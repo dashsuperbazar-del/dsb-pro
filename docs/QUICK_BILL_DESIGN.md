@@ -28,8 +28,11 @@ offline outbox). No new money path.
 | 15 | 3 parallel bills | Bill 1/2/3 chips, each a quick-tagged held cart. |
 
 ## Open (needs owner)
-- A. "To bill" for a cashier: a calculator result can only enter a bill as a typed amount (owner/manager only).
-  Recommended: hide "To bill" for cashiers. Changing the typed-price rule = owner decision.
+- A. DECIDED: Quick Bill + Calculator (icons, POS ⇄ Quick switch, Home tile) are hidden from cashier/staff logins.
+  Staff bill only through the normal POS. Owner/manager see everything.
+- C. DECIDED: Quick Bill drafts (Bill 1/2/3) stay on the device that made them; never synced or shown on other
+  devices. Only the confirmed sale (via POS checkout) syncs, as today. Verify at build: held carts must be local-only;
+  if they sync, quick-tagged carts are excluded from sync.
 - B. Item-list changes for new shops: owner to send.
 
 ## Tests / gates
