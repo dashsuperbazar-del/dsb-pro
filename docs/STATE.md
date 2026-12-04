@@ -3,9 +3,9 @@
 Process: `docs/SINGLE_BUILDER_PLAN.md` v2.0. Design/invariants: `docs/COMPLETE_REMAINING_BUILD_PLAN.md` v1.1.
 Never trust a SHA written here: check `git log origin/main -1`. Keep this file under 120 lines; put detail in PRs.
 
-## Live (11 Nov 2026)
+## Live (4 Dec 2026)
 
-- Database: every migration through **0084** (`itemrestore`) applied live (each preflight showed only the expected group).
+- Database: every migration through **0085** (`shopreset`) applied live (each preflight showed only the expected group).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -37,6 +37,17 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - `lib/infoNotes.ts`: `p.hint` / `small.hint field` hidden; ⓘ on the heading/field shows a floating note.
 - Kept as is on purpose: POS counter layout (most-tested money screen); "Delete Bill" = void.
 - e2e tip: a popup covers the list — close it first (`closeBillSheet` in design-helpers).
+
+## Shop reset (owner, 4 Dec) — live via #204, design `docs/SHOP_RESET_DESIGN.md`
+
+- Settings (owner): Reset everything (CONFIRM + password, blocked by open orders / unsent on this phone,
+  optional backup ZIP, choice: erase or keep old cloud backups) and Recover old data (date-wise, all or nothing).
+- Reset swaps the tenant (fresh tenant, memberships moved, old one archived untouched); restore swaps back.
+- `current_membership()` now trusts a JWT tenant claim only while the user's active membership is in that
+  same active tenant (old tokens can never reach an archived shop).
+- `shop-purge.yml` (daily) erases shops 30 days after reset: photos -> rows -> (if owner chose erase) fresh
+  backup+export, then older B2/R2 copies. Phones drop local copies of erased shops.
+- Dependency advisories fixed by overrides in `pnpm-workspace.yaml` (#204); `pnpm audit` gates CI.
 
 ## Decisions that must not be undone silently
 
