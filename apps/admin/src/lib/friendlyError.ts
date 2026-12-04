@@ -11,6 +11,7 @@ const BY_CODE: Record<string, string> = {
   DSB_CREDIT_LIMIT_NOT_PERMITTED: 'Only an owner or manager can set a credit limit.',
   DSB_CREDIT_OVERRIDE_NOT_PERMITTED:
     'Only an owner or manager can allow a sale over the credit limit. Ask them, or take more payment.',
+  DSB_NO_SALE_PRICE: 'This item has no sale price. Ask the owner or a manager to set it.',
   DSB_PRICE_OVERRIDE_NOT_PERMITTED:
     'Only an owner or manager can type a price. Use the list price, or ask them.',
   DSB_GST_EXTRA_BILL_DISCOUNT:

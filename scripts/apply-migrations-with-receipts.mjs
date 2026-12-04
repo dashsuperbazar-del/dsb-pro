@@ -80,6 +80,7 @@ const GROUP_ORDER = [
   'saleheldstock',
   'pricecheck',
   'costignore',
+  'staffnoprice',
 ];
 
 /**

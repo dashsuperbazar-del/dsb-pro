@@ -90,9 +90,10 @@ export async function listLastPurchaseCosts(
   for (let from = 0; ; from += 1000) {
     const r = await client
       .from('purchase_bill_items')
-      .select('item_id,purchase_bill_id,unit_level,unit_price_paise,created_at')
+      .select('item_id,purchase_bill_id,unit_level,unit_price_paise,created_at,line_no')
       .eq('shop_id', shopId)
       .is('deleted_at', null)
+      .gt('unit_price_paise', 0) // free (bonus) lines are not a cost
       .order('created_at', { ascending: false })
       .order('line_no', { ascending: false })
       .order('id')
@@ -103,20 +104,29 @@ export async function listLastPurchaseCosts(
     if (r.data.length < 1000) break;
   }
   const ids = [...new Set(lines.map((l) => l.purchase_bill_id as string))];
-  const posted = new Set<string>();
+  const posted = new Map<string, string>(); // bill id -> business_date
   for (let i = 0; i < ids.length; i += 100) {
     const b = await client
       .from('purchase_bills')
-      .select('id,status')
+      .select('id,status,business_date')
       .in('id', ids.slice(i, i + 100));
     if (b.error) throw new Error(errorMessage(classifyError(b.error), b.error));
     if (!Array.isArray(b.data)) throw fail();
-    for (const bill of b.data) if (bill.status === 'POSTED') posted.add(bill.id as string);
+    for (const bill of b.data)
+      if (bill.status === 'POSTED') posted.set(bill.id as string, String(bill.business_date));
   }
   const out = new Map<
     string,
     { itemId: string; unitLevel: number; unitPricePaise: number; createdAt: string }
   >();
+  // Same order as the server's cost: bill date, then line time, then line number (newest first).
+  const date = (l: Record<string, unknown>) => posted.get(l.purchase_bill_id as string) ?? '';
+  lines.sort(
+    (a, b) =>
+      date(b).localeCompare(date(a)) ||
+      String(b.created_at).localeCompare(String(a.created_at)) ||
+      num(b.line_no) - num(a.line_no),
+  );
   for (const l of lines) {
     const itemId = l.item_id as string;
     if (out.has(itemId) || !posted.has(l.purchase_bill_id as string)) continue;
