@@ -78,6 +78,7 @@ const GROUP_ORDER = [
   'itemrestore',
   'shopreset',
   'saleheldstock',
+  'pricecheck',
 ];
 
 /**

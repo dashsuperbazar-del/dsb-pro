@@ -43,6 +43,7 @@ import {
   type Item,
   type SaleInvoice,
   type SaleReceipt,
+  priceCheck,
 } from '@dsb-pro/adapters';
 import {
   isDefinitiveFinancialRejectionMessage,
@@ -241,6 +242,8 @@ export function PosScreen() {
   const [tenantId, setTenantId] = useState('');
   const [businessDate, setBusinessDate] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
+  const cartRef = useRef<CartLine[]>([]);
+  cartRef.current = cart;
   const [customerId, setCustomerId] = useState('');
   const [globalDiscount, setGlobalDiscount] = useState('0');
   const [extra, setExtra] = useState('0');
@@ -299,6 +302,8 @@ export function PosScreen() {
   const [creditOverride, setCreditOverride] = useState(false);
   const [creditRefused, setCreditRefused] = useState(false);
   const [pendingPrice, setPendingPrice] = useState<PendingPrice | null>(null);
+  const pendingPriceRef = useRef<PendingPrice | null>(null);
+  pendingPriceRef.current = pendingPrice;
   const [pendingPriceInput, setPendingPriceInput] = useState('');
   const [pendingSave, setPendingSave] = useState(false);
   const [editingPrice, setEditingPrice] = useState<number | null>(null);
@@ -686,15 +691,16 @@ export function PosScreen() {
     const prices = await currentPrices(item.id);
     const chosen = pickPrice(prices, shopId, priceKind, unitLevel);
     if (!chosen) {
-      // Owner decision 2026-10-20: an owner/manager types the price; a cashier cannot sell an unpriced item.
-      if (canTypePrice) {
+      // Owner decisions 2026-10-20 + 4 Dec 2026 (0087): an owner/manager types the price; staff may too, but only
+      // ONLINE (the server checks it is not below cost before the sale; staff never see the cost).
+      if (canTypePrice || navigator.onLine) {
         setPendingPrice({ item, unitLevel, qty, priceKind, discountPaise });
         setPendingPriceInput('');
         setPendingSave(false);
         return false;
       }
       throw new Error(
-        `No ${priceKind} price for ${item.name} / ${unitName(item, unitLevel)}. Ask the owner or a manager to enter a price.`,
+        `No ${priceKind} price for ${item.name} / ${unitName(item, unitLevel)}. Connect to the internet to type a price, or ask the owner or a manager.`,
       );
     }
     const line: CartLine = {
@@ -727,7 +733,52 @@ export function PosScreen() {
     });
     return true;
   }
-  function confirmPendingPrice(ev: Event) {
+  /**
+   * 0087: ask the server about a typed price. Staff: must be online; an existing price or a price below cost is
+   * refused (the cost is never shown). Owner/manager: never blocked, but asked "Below cost — sell anyway?".
+   * Returns false when the price must not be used.
+   */
+  async function typedPriceAllowed(
+    item: Item,
+    priceKind: 'retail' | 'wholesale',
+    unitLevel: 1 | 2 | 3,
+    price: number,
+  ): Promise<boolean> {
+    if (!navigator.onLine) {
+      if (canTypePrice) return true; // checked and flagged by the server when the sale syncs
+      setError('Connect to the internet to sell at a typed price.');
+      return false;
+    }
+    let verdict: 'ok' | 'has_price' | 'below_cost';
+    try {
+      verdict = await priceCheck({
+        shopId,
+        itemId: item.id,
+        kind: priceKind,
+        unitLevel,
+        pricePaise: price,
+      });
+    } catch (e) {
+      if (canTypePrice) return true;
+      setError(`Could not check the price: ${friendlyError(e).text} Try again.`);
+      return false;
+    }
+    if (verdict === 'has_price') {
+      setError('This item already has a price. Ask the owner or a manager to change it.');
+      return false;
+    }
+    if (verdict === 'below_cost') {
+      if (!canTypePrice) {
+        setError('This price is below cost. Ask the owner or a manager.');
+        return false;
+      }
+      return window.confirm(
+        `${item.name}: ${rupees(price)} is below cost. Sell anyway? The sale will be flagged for checking.`,
+      );
+    }
+    return true;
+  }
+  async function confirmPendingPrice(ev: Event) {
     ev.preventDefault();
     if (!pendingPrice) return;
     const price = typedPricePaise(pendingPriceInput);
@@ -736,12 +787,15 @@ export function PosScreen() {
       return;
     }
     setError('');
+    const asked = pendingPrice;
+    if (!(await typedPriceAllowed(asked.item, asked.priceKind, asked.unitLevel, price))) return;
+    if (pendingPriceRef.current !== asked) return; // closed or replaced while the server was asked
     const line: CartLine = {
       ...pendingPrice,
       unitPricePaise: price,
       priceSource: 'manual',
       listPricePaise: null,
-      savePrice: pendingSave,
+      savePrice: canTypePrice && pendingSave,
     };
     setCart((v) => [...v, line]);
     setPendingPrice(null);
@@ -786,13 +840,19 @@ export function PosScreen() {
     setFtQty('1');
     setFtPrice('');
   }
-  function typeLinePrice(n: number, value: string) {
+  async function typeLinePrice(n: number, value: string) {
     const price = typedPricePaise(value);
     if (price === null) {
       setError('Enter a price above zero in rupees, for example 120 or 120.50.');
       return;
     }
     setError('');
+    const target = cart[n];
+    if (target && !target.freeText && price !== target.listPricePaise) {
+      if (!(await typedPriceAllowed(target.item, target.priceKind, target.unitLevel, price)))
+        return;
+      if (cartRef.current[n] !== target) return; // the cart changed while the server was asked
+    }
     setCart((v) =>
       v.map((x, i) =>
         i !== n
@@ -1775,7 +1835,11 @@ export function PosScreen() {
           </details>
         )}
         {pendingPrice && (
-          <form class="price-prompt" aria-label="Enter a price" onSubmit={confirmPendingPrice}>
+          <form
+            class="price-prompt"
+            aria-label="Enter a price"
+            onSubmit={(e) => void confirmPendingPrice(e)}
+          >
             <p>
               <strong>{pendingPrice.item.name}</strong> has no {pendingPrice.priceKind} price for{' '}
               {unitName(pendingPrice.item, pendingPrice.unitLevel)}. Enter the price for this sale.
@@ -1790,14 +1854,16 @@ export function PosScreen() {
                 onInput={(e) => setPendingPriceInput((e.currentTarget as HTMLInputElement).value)}
               />
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={pendingSave}
-                onChange={(e) => setPendingSave((e.currentTarget as HTMLInputElement).checked)}
-              />{' '}
-              Save as this item's sale price
-            </label>
+            {canTypePrice && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={pendingSave}
+                  onChange={(e) => setPendingSave((e.currentTarget as HTMLInputElement).checked)}
+                />{' '}
+                Save as this item's sale price
+              </label>
+            )}
             <button class="primary">Use this price</button>{' '}
             <button type="button" onClick={() => setPendingPrice(null)}>
               Cancel
@@ -1868,7 +1934,7 @@ export function PosScreen() {
                           defaultValue={(l.unitPricePaise / 100).toFixed(2)}
                           aria-label={`Price for ${l.item.name}`}
                           onChange={(e) => {
-                            typeLinePrice(n, (e.currentTarget as HTMLInputElement).value);
+                            void typeLinePrice(n, (e.currentTarget as HTMLInputElement).value);
                             setEditingPrice(null);
                           }}
                           onBlur={() => setEditingPrice(null)}

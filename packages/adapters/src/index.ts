@@ -84,7 +84,16 @@ export {
   restoreItem,
 } from './masterData';
 export type { ItemPrice } from './pricing';
-export { listCurrentPrices, listRetailPrices, PriceRefusedError, setItemPrice } from './pricing';
+export {
+  listCurrentPrices,
+  listOpenPriceFlags,
+  listRetailPrices,
+  priceCheck,
+  PriceRefusedError,
+  setItemPrice,
+  verifyPriceFlag,
+} from './pricing';
+export type { PriceCheck, PriceFlag } from './pricing';
 export { replaceItemImage } from './itemImages';
 export type {
   Customer,
