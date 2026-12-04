@@ -1,5 +1,17 @@
 // Calculator engine (pure). Exact rationals; × ÷ before + −; shop-calculator percent rules.
-import { add, div, formatRational, isZero, mul, parseRational, rat, sub, ZERO, type Grouping, type Rational } from './rational';
+import {
+  add,
+  div,
+  formatRational,
+  isZero,
+  mul,
+  parseRational,
+  rat,
+  sub,
+  ZERO,
+  type Grouping,
+  type Rational,
+} from './rational';
 
 export type Op = '+' | '-' | '×' | '÷';
 export type CalcState = {
@@ -18,17 +30,32 @@ export type CalcState = {
 };
 export type CalcKey =
   | { k: 'digit'; d: string } // '0'-'9' or '00'
-  | { k: 'dot' } | { k: 'back' } | { k: 'clear' }
-  | { k: 'op'; op: Op } | { k: 'percent' } | { k: 'equals' }
+  | { k: 'dot' }
+  | { k: 'back' }
+  | { k: 'clear' }
+  | { k: 'op'; op: Op }
+  | { k: 'percent' }
+  | { k: 'equals' }
   | { k: 'gst'; rateBp: number; mode: 'add' | 'remove' }
-  | { k: 'mc' } | { k: 'mr' } | { k: 'mplus' } | { k: 'mminus' };
+  | { k: 'mc' }
+  | { k: 'mr' }
+  | { k: 'mplus' }
+  | { k: 'mminus' };
 
 const MAX_DIGITS = 15;
 const HISTORY_MAX = 100;
 const HUNDRED = rat(100n);
 
 export function initialCalc(): CalcState {
-  return { terms: [], entry: '', recalled: null, result: null, memory: ZERO, error: null, history: [] };
+  return {
+    terms: [],
+    entry: '',
+    recalled: null,
+    result: null,
+    memory: ZERO,
+    error: null,
+    history: [],
+  };
 }
 const isOp = (t: Rational | Op): t is Op => typeof t === 'string';
 
@@ -81,9 +108,19 @@ export function exprText(terms: Array<Rational | Op>, g: Grouping = 'none'): str
 
 export function pressCalc(s: CalcState, key: CalcKey): CalcState {
   try {
-    return step(s.error ? { ...s, error: null, entry: '', recalled: null, terms: [], result: null } : s, key);
+    return step(
+      s.error ? { ...s, error: null, entry: '', recalled: null, terms: [], result: null } : s,
+      key,
+    );
   } catch (e) {
-    return { ...s, error: e instanceof Error ? e.message : 'Error', entry: '', recalled: null, terms: [], result: null };
+    return {
+      ...s,
+      error: e instanceof Error ? e.message : 'Error',
+      entry: '',
+      recalled: null,
+      terms: [],
+      result: null,
+    };
   }
 }
 
@@ -106,7 +143,9 @@ function step(s: CalcState, key: CalcKey): CalcState {
     case 'back':
       return s.recalled ? { ...s, recalled: null } : { ...s, entry: s.entry.slice(0, -1) };
     case 'clear':
-      return s.entry !== '' || s.recalled ? { ...s, entry: '', recalled: null } : { ...s, terms: [], result: null };
+      return s.entry !== '' || s.recalled
+        ? { ...s, entry: '', recalled: null }
+        : { ...s, terms: [], result: null };
     case 'op': {
       const c = current(s);
       if (c) return { ...s, terms: [...s.terms, c, key.op], entry: '', recalled: null };
@@ -129,12 +168,17 @@ function step(s: CalcState, key: CalcKey): CalcState {
     }
     case 'equals': {
       const c = current(s);
-      const terms = c ? [...s.terms, c] : s.terms.length && isOp(s.terms[s.terms.length - 1]!) ? s.terms.slice(0, -1) : s.terms;
+      const terms = c
+        ? [...s.terms, c]
+        : s.terms.length && isOp(s.terms[s.terms.length - 1]!)
+          ? s.terms.slice(0, -1)
+          : s.terms;
       if (terms.length === 0) return s;
       const value = evaluate(terms);
-      const history = terms.length > 1
-        ? [{ expr: exprText(terms), value }, ...s.history].slice(0, HISTORY_MAX)
-        : s.history;
+      const history =
+        terms.length > 1
+          ? [{ expr: exprText(terms), value }, ...s.history].slice(0, HISTORY_MAX)
+          : s.history;
       return { ...s, terms: [], entry: '', recalled: null, result: value, history };
     }
     case 'gst': {
@@ -164,7 +208,11 @@ function fresh(s: CalcState): CalcState {
 
 function equalsValue(s: CalcState): Rational {
   const c = current(s);
-  const terms = c ? [...s.terms, c] : s.terms.length && isOp(s.terms[s.terms.length - 1]!) ? s.terms.slice(0, -1) : s.terms;
+  const terms = c
+    ? [...s.terms, c]
+    : s.terms.length && isOp(s.terms[s.terms.length - 1]!)
+      ? s.terms.slice(0, -1)
+      : s.terms;
   if (terms.length) return evaluate(terms);
   return s.result ?? ZERO;
 }

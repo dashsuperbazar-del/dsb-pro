@@ -61,7 +61,9 @@ function group(int: string, g: Grouping): string {
 export function formatRational(a: Rational, maxPlaces = 8, g: Grouping = 'in'): string {
   const v = roundScaled(a, maxPlaces);
   const neg = v < 0n;
-  const s = abs(v).toString().padStart(maxPlaces + 1, '0');
+  const s = abs(v)
+    .toString()
+    .padStart(maxPlaces + 1, '0');
   const int = s.slice(0, s.length - maxPlaces);
   const frac = maxPlaces ? s.slice(-maxPlaces).replace(/0+$/, '') : '';
   return `${neg ? '-' : ''}${group(int, g)}${frac ? `.${frac}` : ''}`;

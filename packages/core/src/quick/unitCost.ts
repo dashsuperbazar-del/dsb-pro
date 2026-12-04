@@ -3,9 +3,18 @@ import { multiplyPaiseByRatio } from '../fixedPoint';
 import { smallestUnitsPerTier, type UnitLike, type UnitTier } from '../units';
 
 /** Convert a price/cost known for one unit level to another level of the same item. */
-export function paiseForTier(item: UnitLike, paise: number, fromTier: UnitTier, toTier: UnitTier): number {
+export function paiseForTier(
+  item: UnitLike,
+  paise: number,
+  fromTier: UnitTier,
+  toTier: UnitTier,
+): number {
   if (fromTier === toTier) return paise;
-  return multiplyPaiseByRatio(paise, [smallestUnitsPerTier(item, toTier)], [smallestUnitsPerTier(item, fromTier)]);
+  return multiplyPaiseByRatio(
+    paise,
+    [smallestUnitsPerTier(item, toTier)],
+    [smallestUnitsPerTier(item, fromTier)],
+  );
 }
 
 /** Profit as % of SALE price, in basis points (2500 = 25%). null when it cannot be computed. */

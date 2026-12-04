@@ -11,7 +11,11 @@ export function unitStepPlaces(unitName: string): 0 | 3 {
 export type AmountQty = { qty: string; linePaise: number };
 
 /** null when the amount buys less than one step. */
-export function qtyForAmount(amountPaise: number, unitPricePaise: number, unitName: string): AmountQty | null {
+export function qtyForAmount(
+  amountPaise: number,
+  unitPricePaise: number,
+  unitName: string,
+): AmountQty | null {
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return null;
   if (!Number.isSafeInteger(unitPricePaise) || unitPricePaise <= 0) return null;
   const places = unitStepPlaces(unitName);

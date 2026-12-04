@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { quantityTimesPaise } from '../fixedPoint';
 import { qtyForAmount, unitStepPlaces } from './amountQty';
-import { evaluate, initialCalc, pressCalc, tapePush, tapeTotal, tapeUndo, type CalcKey, type CalcState } from './calcEngine';
+import {
+  evaluate,
+  initialCalc,
+  pressCalc,
+  tapePush,
+  tapeTotal,
+  tapeUndo,
+  type CalcKey,
+  type CalcState,
+} from './calcEngine';
 import { createPressGuard, pressKeypad } from './keypad';
 import { parseQuickEntry } from './quickEntry';
 import { formatRational, parseRational, rat, toPaise } from './rational';
@@ -15,20 +24,52 @@ const items = [
 
 describe('quick add parser (Calculator cases, paise)', () => {
   it('rupees become an amount entry', () => {
-    expect(parseQuickEntry('rice 20rs', items)).toMatchObject({ kind: 'amount', name: 'Basmati rice', amountPaise: 2000 });
-    expect(parseQuickEntry('sugar ₹45', items)).toMatchObject({ kind: 'amount', amountPaise: 4500, item: { id: 'i3' } });
-    expect(parseQuickEntry('rs 50 oil', items)).toMatchObject({ kind: 'amount', amountPaise: 5000, item: { id: 'i2' } });
+    expect(parseQuickEntry('rice 20rs', items)).toMatchObject({
+      kind: 'amount',
+      name: 'Basmati rice',
+      amountPaise: 2000,
+    });
+    expect(parseQuickEntry('sugar ₹45', items)).toMatchObject({
+      kind: 'amount',
+      amountPaise: 4500,
+      item: { id: 'i3' },
+    });
+    expect(parseQuickEntry('rs 50 oil', items)).toMatchObject({
+      kind: 'amount',
+      amountPaise: 5000,
+      item: { id: 'i2' },
+    });
     expect(parseQuickEntry('sugar 90 rupees', items)).toMatchObject({ amountPaise: 9000 });
     expect(parseQuickEntry('rs.12.50 sugar', items)).toMatchObject({ amountPaise: 1250 });
   });
   it('unknown item with rupees keeps the typed name and no item', () => {
-    expect(parseQuickEntry('soap 20rs', items)).toMatchObject({ kind: 'amount', name: 'soap', item: null, amountPaise: 2000 });
+    expect(parseQuickEntry('soap 20rs', items)).toMatchObject({
+      kind: 'amount',
+      name: 'soap',
+      item: null,
+      amountPaise: 2000,
+    });
   });
   it('quantities and unit words', () => {
-    expect(parseQuickEntry('sugar 2kg', items)).toMatchObject({ kind: 'qty', qty: '2', unitWord: 'kg', item: { id: 'i3' } });
+    expect(parseQuickEntry('sugar 2kg', items)).toMatchObject({
+      kind: 'qty',
+      qty: '2',
+      unitWord: 'kg',
+      item: { id: 'i3' },
+    });
     expect(parseQuickEntry('sugar 500g', items)).toMatchObject({ qty: '500', unitWord: 'g' });
-    expect(parseQuickEntry('2 kg rice', items)).toMatchObject({ qty: '2', unitWord: 'kg', name: 'Basmati rice' });
-    expect(parseQuickEntry('kurkure 2', items)).toMatchObject({ kind: 'qty', name: 'kurkure', qty: '2', unitWord: null, item: null });
+    expect(parseQuickEntry('2 kg rice', items)).toMatchObject({
+      qty: '2',
+      unitWord: 'kg',
+      name: 'Basmati rice',
+    });
+    expect(parseQuickEntry('kurkure 2', items)).toMatchObject({
+      kind: 'qty',
+      name: 'kurkure',
+      qty: '2',
+      unitWord: null,
+      item: null,
+    });
     expect(parseQuickEntry('oil', items)).toMatchObject({ qty: '1', item: { id: 'i2' } });
     expect(parseQuickEntry('10 marie', items)).toMatchObject({ name: 'marie', qty: '10' });
   });
@@ -66,8 +107,18 @@ describe('₹X of an item never charges more than ₹X', () => {
 });
 
 const run = (keys: CalcKey[], s: CalcState = initialCalc()) => keys.reduce(pressCalc, s);
-const d = (t: string): CalcKey[] => [...t].map((c) =>
-  c === '.' ? { k: 'dot' } : c === '+' || c === '-' || c === '×' || c === '÷' ? { k: 'op', op: c } : c === '=' ? { k: 'equals' } : c === '%' ? { k: 'percent' } : { k: 'digit', d: c });
+const d = (t: string): CalcKey[] =>
+  [...t].map((c) =>
+    c === '.'
+      ? { k: 'dot' }
+      : c === '+' || c === '-' || c === '×' || c === '÷'
+        ? { k: 'op', op: c }
+        : c === '='
+          ? { k: 'equals' }
+          : c === '%'
+            ? { k: 'percent' }
+            : { k: 'digit', d: c },
+  );
 const shown = (s: CalcState) => formatRational(s.result ?? rat(0n), 8, 'none');
 
 describe('calculator engine', () => {
@@ -98,7 +149,16 @@ describe('calculator engine', () => {
     expect(shown(s)).toBe('118');
     s = pressCalc(s, { k: 'gst', rateBp: 1800, mode: 'remove' });
     expect(shown(s)).toBe('100');
-    s = run([...d('40'), { k: 'mplus' }, { k: 'clear' }, ...d('15'), { k: 'mminus' }, { k: 'clear' }, { k: 'mr' }, { k: 'equals' }]);
+    s = run([
+      ...d('40'),
+      { k: 'mplus' },
+      { k: 'clear' },
+      ...d('15'),
+      { k: 'mminus' },
+      { k: 'clear' },
+      { k: 'mr' },
+      { k: 'equals' },
+    ]);
     expect(shown(s)).toBe('25');
   });
   it('digits: 00, leading zeros, one dot, back, max length', () => {
@@ -132,23 +192,35 @@ describe('review fixes', () => {
   });
   it('MR and % stay exact and the next digit starts fresh', () => {
     expect(shown(run([...d('1÷3='), { k: 'mplus' }, { k: 'mr' }, ...d('×3=')]))).toBe('1');
-    expect(run([...d('5'), { k: 'mplus' }, { k: 'clear' }, { k: 'mr' }, ...d('3')]).entry).toBe('3');
+    expect(run([...d('5'), { k: 'mplus' }, { k: 'clear' }, { k: 'mr' }, ...d('3')]).entry).toBe(
+      '3',
+    );
     expect(run(d('20%5')).entry).toBe('5');
     expect(shown(run(d('200=%=')))).toBe('2');
   });
   it('back after a negative recall does not error', () => {
-    const s = run([...d('5'), { k: 'mminus' }, { k: 'clear' }, { k: 'mr' }, { k: 'back' }, ...d('2+2=')]);
+    const s = run([
+      ...d('5'),
+      { k: 'mminus' },
+      { k: 'clear' },
+      { k: 'mr' },
+      { k: 'back' },
+      ...d('2+2='),
+    ]);
     expect(s.error).toBeNull();
     expect(shown(s)).toBe('4');
   });
   it('all unit spellings', () => {
-    for (const u of ['kilos', 'litres', 'liters', 'ltrs', 'KG']) expect(qtyForAmount(2000, 4000, u)?.qty).toBe('0.5');
+    for (const u of ['kilos', 'litres', 'liters', 'ltrs', 'KG'])
+      expect(qtyForAmount(2000, 4000, u)?.qty).toBe('0.5');
   });
 });
 
 describe('keypad', () => {
   it('entry rules', () => {
-    expect(['1', '.', '2', '3', '4', '5'].reduce((t, k) => pressKeypad(t, k as never), '')).toBe('1.234');
+    expect(['1', '.', '2', '3', '4', '5'].reduce((t, k) => pressKeypad(t, k as never), '')).toBe(
+      '1.234',
+    );
     expect(pressKeypad('', '.')).toBe('0.');
     expect(pressKeypad('5', '.', 0)).toBe('5');
     expect(pressKeypad('0', '00')).toBe('0');

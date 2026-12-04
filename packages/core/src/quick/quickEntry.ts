@@ -5,13 +5,34 @@ import { parseRupeesToPaise } from '../fixedPoint';
 export type QuickItem = { id: string; name: string; uses?: number };
 
 export const UNIT_WORDS: Record<string, string> = {
-  kg: 'kg', kgs: 'kg', kilo: 'kg', kilos: 'kg',
-  g: 'g', gm: 'g', gms: 'g', gram: 'g', grams: 'g',
-  l: 'l', ltr: 'l', ltrs: 'l', litre: 'l', litres: 'l', liter: 'l', liters: 'l',
+  kg: 'kg',
+  kgs: 'kg',
+  kilo: 'kg',
+  kilos: 'kg',
+  g: 'g',
+  gm: 'g',
+  gms: 'g',
+  gram: 'g',
+  grams: 'g',
+  l: 'l',
+  ltr: 'l',
+  ltrs: 'l',
+  litre: 'l',
+  litres: 'l',
+  liter: 'l',
+  liters: 'l',
   ml: 'ml',
-  pc: 'pc', pcs: 'pc', piece: 'pc', pieces: 'pc',
-  pkt: 'pkt', pkts: 'pkt', packet: 'pkt', packets: 'pkt',
-  dz: 'dz', doz: 'dz', dozen: 'dz',
+  pc: 'pc',
+  pcs: 'pc',
+  piece: 'pc',
+  pieces: 'pc',
+  pkt: 'pkt',
+  pkts: 'pkt',
+  packet: 'pkt',
+  packets: 'pkt',
+  dz: 'dz',
+  doz: 'dz',
+  dozen: 'dz',
 };
 
 export type QuickParse<T extends QuickItem> =
@@ -19,7 +40,8 @@ export type QuickParse<T extends QuickItem> =
   | { kind: 'amount'; name: string; amountPaise: number; item: T | null };
 
 const onlyDigits = (t: string) => /^[\d.\s]+$/.test(t);
-const AMOUNT = /(?:₹|\brs\.?|\binr)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:₹|rs\b\.?|rupees?\b|inr\b)/i;
+const AMOUNT =
+  /(?:₹|\brs\.?|\binr)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:₹|rs\b\.?|rupees?\b|inr\b)/i;
 
 /** Items whose name contains the text; names starting with it first, then most used, then A–Z. */
 export function searchQuickItems<T extends QuickItem>(items: readonly T[], text: string): T[] {
@@ -28,7 +50,9 @@ export function searchQuickItems<T extends QuickItem>(items: readonly T[], text:
   const rank = (i: T) => (i.name.toLowerCase().startsWith(q) ? 0 : 1);
   return items
     .filter((i) => i.name.toLowerCase().includes(q))
-    .sort((a, b) => rank(a) - rank(b) || (b.uses ?? 0) - (a.uses ?? 0) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) => rank(a) - rank(b) || (b.uses ?? 0) - (a.uses ?? 0) || a.name.localeCompare(b.name),
+    );
 }
 
 /** Canonical unit ('kg', 'g', 'l', 'ml', 'pc', 'pkt', 'dz') for a typed or stored unit word, or null. */
@@ -43,7 +67,12 @@ function split(text: string): { name: string; qty: string; word: string | undefi
   const lead = /^(\d+(?:\.\d+)?)\s*([a-z]+)\b/i.exec(text);
   const leadIsUnit = !!lead && UNIT_WORDS[(lead[2] ?? '').toLowerCase()] !== undefined;
   const tail = SUFFIX.exec(text);
-  if (!leadIsUnit && tail && !onlyDigits(tail[1] ?? '') && (tail[3] === undefined || UNIT_WORDS[tail[3].toLowerCase()] !== undefined)) {
+  if (
+    !leadIsUnit &&
+    tail &&
+    !onlyDigits(tail[1] ?? '') &&
+    (tail[3] === undefined || UNIT_WORDS[tail[3].toLowerCase()] !== undefined)
+  ) {
     return { name: (tail[1] ?? '').trim(), qty: tail[2] ?? '', word: tail[3] };
   }
   const prefix = /^(\d+(?:\.\d+)?)\s*([a-z]+)?\s+(.+)$/i.exec(text);
@@ -57,8 +86,10 @@ function split(text: string): { name: string; qty: string; word: string | undefi
   return { name: text, qty: '1', word: undefined };
 }
 
-
-export function parseQuickEntry<T extends QuickItem>(input: string, items: readonly T[]): QuickParse<T> | null {
+export function parseQuickEntry<T extends QuickItem>(
+  input: string,
+  items: readonly T[],
+): QuickParse<T> | null {
   let text = input.trim().replace(/\s+/g, ' ');
   if (!text) return null;
   const m = AMOUNT.exec(text);
@@ -69,7 +100,9 @@ export function parseQuickEntry<T extends QuickItem>(input: string, items: reado
     } catch {
       return null;
     }
-    text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ').trim();
+    text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!(amountPaise > 0) || !text || onlyDigits(text)) return null;
     const item = searchQuickItems(items, text)[0] ?? null;
     return { kind: 'amount', name: item?.name ?? text, amountPaise, item };

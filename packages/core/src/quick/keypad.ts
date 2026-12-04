@@ -1,5 +1,6 @@
 // Keypad text entry + tap guard (pure). Keys act on pointerdown; the guard drops the echo of the same press.
-export type KeypadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '00' | '.' | 'back' | 'clear';
+export type KeypadKey =
+  '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '00' | '.' | 'back' | 'clear';
 
 export function pressKeypad(text: string, key: KeypadKey, maxDecimals = 3, maxLength = 12): string {
   if (key === 'clear') return '';
