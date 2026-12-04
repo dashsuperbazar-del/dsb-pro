@@ -75,3 +75,56 @@ export async function listItemPurchasePrices(
   }
   return out;
 }
+
+/**
+ * Price Desk: the LAST posted purchase cost of every item in the shop (newest line wins; voided bills skipped).
+ * Purchases do not maintain the `cost_last` price row, so "last buy cost" is read from the bills themselves.
+ */
+export async function listLastPurchaseCosts(
+  shopId: string,
+): Promise<
+  Array<{ itemId: string; unitLevel: number; unitPricePaise: number; createdAt: string }>
+> {
+  const client = getSupabaseClient();
+  const lines: Array<Record<string, unknown>> = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await client
+      .from('purchase_bill_items')
+      .select('item_id,purchase_bill_id,unit_level,unit_price_paise,created_at')
+      .eq('shop_id', shopId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, from + 999);
+    if (r.error) throw new Error(errorMessage(classifyError(r.error), r.error));
+    if (!Array.isArray(r.data)) throw fail();
+    lines.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  const ids = [...new Set(lines.map((l) => l.purchase_bill_id as string))];
+  const posted = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const b = await client
+      .from('purchase_bills')
+      .select('id,status')
+      .in('id', ids.slice(i, i + 100));
+    if (b.error) throw new Error(errorMessage(classifyError(b.error), b.error));
+    if (!Array.isArray(b.data)) throw fail();
+    for (const bill of b.data) if (bill.status === 'POSTED') posted.add(bill.id as string);
+  }
+  const out = new Map<
+    string,
+    { itemId: string; unitLevel: number; unitPricePaise: number; createdAt: string }
+  >();
+  for (const l of lines) {
+    const itemId = l.item_id as string;
+    if (out.has(itemId) || !posted.has(l.purchase_bill_id as string)) continue;
+    out.set(itemId, {
+      itemId,
+      unitLevel: num(l.unit_level),
+      unitPricePaise: num(l.unit_price_paise),
+      createdAt: String(l.created_at),
+    });
+  }
+  return [...out.values()];
+}
