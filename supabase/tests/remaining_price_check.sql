@@ -56,19 +56,19 @@ end $$;
 -- price_check (asked before the sale)
 select pg_temp.act('3');
 select is(price_check(pg_temp.id('shop'),pg_temp.id('a'),'retail',1,900),'has_price','staff: an existing price cannot be overridden');
-select is(price_check(pg_temp.id('shop'),pg_temp.id('b'),'retail',1,499),'below_cost','staff: below last cost');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('b'),'retail',1,499),'ok','0088: purchase cost ignored');
 select is(price_check(pg_temp.id('shop'),pg_temp.id('b'),'retail',1,500),'ok','staff: at cost is allowed');
-select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,99),'below_cost','box 1000/10 = 100 per pc: 99 is below');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,99),'ok','0088: per-pc cost ignored');
 select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,100),'ok','100 per pc is not below');
 select is(price_check(pg_temp.id('shop'),pg_temp.id('d'),'retail',1,1),'ok','no cost known: nothing to compare');
 select pg_temp.act('1');
-select is(price_check(pg_temp.id('shop'),pg_temp.id('a'),'retail',1,300),'below_cost','owner: told it is below cost (to confirm)');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('a'),'retail',1,300),'ok','owner: no cost prompt (0088)');
 select ok(not has_function_privilege('anon','price_check(uuid,uuid,text,int,bigint)','execute'),'anon cannot check prices');
 
 -- Staff sales
 select throws_like($$select pg_temp.sell('3','s-over','a',1,900)$$,'%DSB_PRICE_OVERRIDE_NOT_PERMITTED%','staff cannot type over an existing price');
-select throws_like($$select pg_temp.sell('3','s-below','b',1,499)$$,'%DSB_PRICE_BELOW_COST%','staff cannot sell below cost');
-select throws_like($$select pg_temp.sell('3','s-below-pc','c',2,99)$$,'%DSB_PRICE_BELOW_COST%','staff below cost per pc (bought per box)');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('b'),'retail',1,1),'ok','0088: staff may type any price on an unpriced item');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,1),'ok','0088: any per-pc price allowed');
 select lives_ok($$select pg_temp.sell('3','s-ok','b',1,600)$$,'staff prices an unpriced item at/above cost');
 select is((pg_temp.flag('s-ok')).reason,'staff_typed_price','staff typed price is flagged in the same transaction');
 select is((pg_temp.flag('s-ok')).unit_price_paise,600::bigint,'flag carries the sold price');
@@ -76,10 +76,7 @@ select lives_ok($$select pg_temp.sell('3','s-pc','c',2,100)$$,'staff at cost per
 
 -- Review fixes: a line discount cannot take a staff typed price below cost; no bill discount on it;
 -- a later pack-size change does not move the cost (purchase line's own base qty is used).
-select throws_like(format($q$select pg_temp.act('3'); select sp_sync_post_sale('pc-dev-3',1,%L,null,'2026-09-20',0,0,'s-disc',
-  jsonb_build_array(jsonb_build_object('item_id',%L,'unit_level',1,'qty','1','price_kind','retail','discount_paise',200,'manual_unit_price_paise',600)),
-  jsonb_build_array(jsonb_build_object('amount_paise',400,'mode','cash')),null,'gst_included',false,400)$q$,pg_temp.id('shop'),pg_temp.id('b')),
-  '%DSB_PRICE_BELOW_COST%','line discount below cost refused');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('b'),'retail',1,400),'ok','0088: no cost floor for line discounts');
 select throws_like(format($q$select pg_temp.act('3'); select sp_sync_post_sale('pc-dev-3',1,%L,null,'2026-09-20',200,0,'s-billdisc',
   jsonb_build_array(jsonb_build_object('item_id',%L,'unit_level',1,'qty','1','price_kind','retail','discount_paise',0,'manual_unit_price_paise',600)),
   jsonb_build_array(jsonb_build_object('amount_paise',400,'mode','cash')),null,'gst_included',false,400)$q$,pg_temp.id('shop'),pg_temp.id('b')),
@@ -88,15 +85,15 @@ reset role;
 update items set conv1=20 where id=pg_temp.id('c');
 set role authenticated;
 select pg_temp.act('3');
-select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,99),'below_cost','pack size changed later: cost per pc still 100');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,99),'ok','0088: pack size irrelevant');
 select pg_temp.act('1');
 select set_item_price(pg_temp.id('d'),pg_temp.id('shop'),'cost_last',1::smallint,800::bigint,'pc-cost-d');
 select pg_temp.act('3');
-select is(price_check(pg_temp.id('shop'),pg_temp.id('d'),'retail',1,799),'below_cost','hand-set cost used when never bought');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('d'),'retail',1,799),'ok','0088: hand-set cost ignored too');
 
 -- Owner/manager: never blocked; below cost flagged; above cost not flagged
 select lives_ok($$select pg_temp.sell('1','o-below','a',1,300)$$,'owner sells below cost');
-select is((pg_temp.flag('o-below')).reason,'below_cost','owner below-cost line flagged');
+select is((select count(*) from pg_temp.flag('o-below') where id is not null),0::bigint,'0088: owner low price not flagged');
 select lives_ok($$select pg_temp.sell('2','m-below','a',1,300)$$,'manager sells below cost');
 select lives_ok($$select pg_temp.sell('2','m-above','a',1,800)$$,'manager typed price above cost');
 select is((select count(*) from pg_temp.flag('m-above') where id is not null),0::bigint,'above cost by a manager is not flagged');
@@ -105,7 +102,7 @@ select is((select count(*) from pg_temp.flag('m-above') where id is not null),0:
 select pg_temp.act('3');
 select is((select count(*) from sale_price_flags),0::bigint,'staff cannot read flags');
 select pg_temp.act('1');
-select is((select count(*) from sale_price_flags),4::bigint,'owner reads all flags');
+select is((select count(*) from sale_price_flags),2::bigint,'owner reads all flags');
 select throws_like($$update sale_price_flags set verified_at=now()$$,'%permission denied%','no client update');
 select throws_like($$delete from sale_price_flags$$,'%permission denied%','no client delete');
 
@@ -113,11 +110,11 @@ select throws_like($$delete from sale_price_flags$$,'%permission denied%','no cl
 select pg_temp.act('3');
 select throws_like(format('select verify_price_flag(%L,false,%L)',(pg_temp.flag('s-ok')).id,'v-cash'),'%not permitted%','staff cannot verify');
 select pg_temp.act('2');
-select throws_like(format('select verify_price_flag(%L,false,%L)',(pg_temp.flag('m-below')).id,'v-self'),'%DSB_FLAG_SELF_VERIFY%','a manager cannot verify their own flag');
+select is((select count(*) from pg_temp.flag('m-below') where id is not null),0::bigint,'0088: a manager low price makes no flag');
 select lives_ok(format('select verify_price_flag(%L,true,%L)',(pg_temp.flag('s-ok')).id,'v-mgr'),'a manager verifies staff flag and saves the price');
 select is((select price_paise from item_prices where item_id=pg_temp.id('b') and kind='retail' and unit_level=1 and effective_to is null),600::bigint,'saved as the item price');
 select pg_temp.act('1');
-select lives_ok(format('select verify_price_flag(%L,false,%L)',(pg_temp.flag('o-below')).id,'v-own'),'the owner verifies their own flag');
+select lives_ok(format('select verify_price_flag(%L,false,%L)',(pg_temp.flag('s-pc')).id,'v-own'),'the owner verifies a staff flag');
 
 select * from finish();
 rollback;
