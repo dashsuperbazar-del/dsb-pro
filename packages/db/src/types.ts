@@ -1,10 +1,3 @@
-[WARN] Unsupported engine: wanted: {"node":">=24"} (current: {"node":"v22.23.5","pnpm":"11.25.0"})
-Scope: all 7 workspace projects
-✓ Lockfile passes supply-chain policies (verified 18h ago)
-Lockfile is up to date, resolution step is skipped
-Already up to date
-
-Done in 694ms using pnpm v11.25.0
 export type Json =
   | string
   | number
