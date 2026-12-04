@@ -186,7 +186,35 @@ jobs:
           supabase stop --no-backup
           if test -n "${DOCUMENT_TARGET_ROOT:-}"; then supabase stop --workdir "$DOCUMENT_TARGET_ROOT" --no-backup; fi
 
+  # Speed (owner decision 4 Dec 2026): on a pull request that touches nothing database-related, the ~20-minute
+  # upgrade proof is skipped. Every push to main, schedule and workflow_dispatch (validate, preflight, upgrade,
+  # deploy) still runs it in full, and any PR touching supabase/, scripts/, packages/db/ or workflows runs it.
+  db_changes:
+    runs-on: ubuntu-latest
+    outputs:
+      db: ${{ steps.d.outputs.db }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: d
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then echo "db=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          CHANGED=$(git diff --name-only "$BASE" HEAD)
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -qE '^(supabase/|scripts/|packages/db/|\.github/workflows/)'; then
+            echo "db=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "db=false" >> "$GITHUB_OUTPUT"
+          fi
+
   phase6_db_upgrade_proof:
+    needs: [db_changes]
+    if: ${{ needs.db_changes.outputs.db == 'true' }}
     # This is deliberately a disposable local database with no repository
     # secrets. It exercises the same manifest and script as the attended live
     # upgrade, starting from a genuine Phase 5-only schema. Every resumable
@@ -1569,7 +1597,19 @@ jobs:
 
   build:
     needs:
-      [lint, typecheck, test, pgtap, phase6_db_upgrade_proof, document_backup_proof, e2e, audit]
+      [
+        lint,
+        typecheck,
+        test,
+        pgtap,
+        db_changes,
+        phase6_db_upgrade_proof,
+        document_backup_proof,
+        e2e,
+        audit,
+      ]
+    # Runs when the upgrade proof was skipped for a non-database PR; any failed or cancelled need still stops it.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.db_changes.outputs.db != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
