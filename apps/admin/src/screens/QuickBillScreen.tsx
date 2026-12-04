@@ -30,6 +30,7 @@ import {
   type QbItem,
   type QbPrice,
   type Slot,
+  readIncoming,
 } from '../lib/quickSale';
 import { listCurrentPrices, listItems } from '@dsb-pro/adapters';
 import {
@@ -113,6 +114,10 @@ export function QuickBillScreen() {
       shopRef.current = id.shopId;
       setRole(id.role);
       setSlot(readJson<Slot>(slotKey(id.shopId), 1));
+      // Calculator "To bill": open the typed-line form with that amount (owner/manager only).
+      const incoming =
+        id.role === 'owner' || id.role === 'manager' ? readIncoming(id.shopId) : null;
+      if (incoming) setMisc({ pricePaise: incoming, name: 'Misc', gstBp: 0 });
       const [cached, held] = await Promise.all([getOfflineItems(), listHeldCartsForShop('quick')]);
       if (!alive) return;
       setItems(cached as QbItem[]);

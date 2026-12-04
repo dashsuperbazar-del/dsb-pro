@@ -34,6 +34,9 @@ import { appRoute } from './lib/paths';
 import { lazyScreen } from './lib/lazyScreen';
 
 // Rarely used screens load on demand (D2 bundle room); the service worker precaches their chunks.
+const CalculatorScreen = lazyScreen(() =>
+  import('./screens/CalculatorScreen').then((m) => m.CalculatorScreen),
+);
 const QuickBillScreen = lazyScreen(() =>
   import('./screens/QuickBillScreen').then((m) => m.QuickBillScreen),
 );
@@ -131,9 +134,14 @@ export function App() {
         </a>
         {session.status === 'active' && <SyncIndicator />}
         {session.status === 'active' && ['owner', 'manager'].includes(session.membership.role) && (
-          <a href={appRoute.quickBill} class="toolbar-action" aria-label="Quick Bill">
-            <Icon name="calc" />
-          </a>
+          <>
+            <a href={appRoute.calculator} class="toolbar-action" aria-label="Calculator">
+              <Icon name="calc" />
+            </a>
+            <a href={appRoute.quickBill} class="toolbar-action" aria-label="Quick Bill">
+              <Icon name="quick" />
+            </a>
+          </>
         )}
         {session.status === 'active' && (
           <a href={appRoute.more} class="toolbar-action" aria-label="Shop tools">
@@ -217,6 +225,7 @@ export function App() {
         <Route path={appRoute.onlineShop} component={OnlineShopScreen} />
         <Route path={appRoute.orders} component={OrdersScreen} />
         <Route path={appRoute.quickBill} component={QuickBillScreen} />
+        <Route path={appRoute.calculator} component={CalculatorScreen} />
         <Route
           default
           component={() => (isHomePath(currentPath) ? <Home session={session} /> : <NotFound />)}
@@ -282,9 +291,14 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
         <div class="dashboard-heading">
           <h1>Overview</h1>
           {['owner', 'manager'].includes(session.membership.role) && (
-            <a class="quiet-link" href={appRoute.quickBill}>
-              Quick Bill
-            </a>
+            <>
+              <a class="quiet-link" href={appRoute.quickBill}>
+                Quick Bill
+              </a>
+              <a class="quiet-link" href={appRoute.calculator}>
+                Calculator
+              </a>
+            </>
           )}
           <a class="quiet-link" href={appRoute.search}>
             Search
