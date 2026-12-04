@@ -79,6 +79,7 @@ const GROUP_ORDER = [
   'shopreset',
   'saleheldstock',
   'pricecheck',
+  'costignore',
 ];
 
 /**
