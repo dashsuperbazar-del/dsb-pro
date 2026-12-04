@@ -28,6 +28,7 @@ create table tenant_resets(
  client_id text,
  unique (created_by, client_id)
 );
+create unique index tenant_resets_one_archived on tenant_resets(archived_tenant) where status='archived';
 create trigger tenant_resets_set_updated_at before insert or update on tenant_resets
   for each row execute function set_updated_at();
 alter table tenant_resets enable row level security;
@@ -65,6 +66,21 @@ begin
 end $$;
 revoke all on function shop_reset_assert_owner() from public, anon, authenticated;
 
+-- Reset/restore of one owner run one at a time; the shop is read only after the lock, so a second tap waits
+-- and then sees the result of the first. Also waits for every posting in flight on these shops and stops new
+-- online orders until commit, so nothing can land in a shop while it is being archived.
+create function shop_reset_lock(p_tenant uuid) returns void
+language plpgsql security definer set search_path=public as $$
+declare v_shop uuid;
+begin
+ -- Same order as postings (fulfil_order etc.): the shop finance lock first, then orders.
+ for v_shop in select id from shops where tenant_id=p_tenant order by id loop
+   perform dsb_lock_shop_finance(p_tenant,v_shop);
+ end loop;
+ lock table orders in share mode;
+end $$;
+revoke all on function shop_reset_lock(uuid) from public, anon, authenticated;
+
 -- Caution screen data: counts of what will be hidden, devices and their last sync, open orders.
 create function shop_reset_preflight() returns jsonb
 language plpgsql stable security definer set search_path=public as $$
@@ -85,7 +101,8 @@ begin
  for m in select * from tenant_users where tenant_id=p_from for update loop
    v_saved:=(select x from jsonb_array_elements(coalesce(p_members,'[]'::jsonb)) x where x->>'userId'=m.user_id::text limit 1);
    if v_saved is not null then
-     update tenant_users set tenant_id=p_to, role=v_saved->>'role', status=v_saved->>'status',
+     update tenant_users set tenant_id=p_to, role=v_saved->>'role',
+       status=case when m.status<>'active' then m.status else v_saved->>'status' end,
        shop_ids=coalesce((select array_agg(s::uuid) from jsonb_array_elements_text(v_saved->'shopIds') s
                           where exists(select 1 from shops where id=s::uuid and tenant_id=p_to)),array[v_default])
       where id=m.id;
@@ -107,6 +124,7 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('userId',user_id,'role',role,'shopIds',to_jsonb(shop_ids),'status',status)),'[]'::jsonb)
    into v_members from tenant_users where tenant_id=p_tenant;
  update tenants set status='archived' where id=p_tenant;
+ update invites set revoked_at=now() where tenant_id=p_tenant and accepted_at is null and revoked_at is null;
  return jsonb_build_object('storefront',v_was,'members',v_members);
 end $$;
 revoke all on function shop_reset_archive(uuid) from public, anon, authenticated;
@@ -115,13 +133,19 @@ create function reset_shop(p_confirm text, p_client_id text) returns jsonb
 language plpgsql security definer set search_path=public as $$
 declare v_old uuid; v_new uuid; v_t tenants; v_map jsonb:='{}'::jsonb; s shops; v_shop uuid; v_arch jsonb; v_row tenant_resets; v_counts jsonb;
 begin
- v_old:=shop_reset_assert_owner();
+ perform shop_reset_assert_owner();
  if p_confirm is distinct from 'CONFIRM' then raise exception 'DSB_RESET_CONFIRM: type CONFIRM to reset'; end if;
  if not shop_reset_fresh_password() then raise exception 'DSB_RESET_PASSWORD: enter your password again'; end if;
  if p_client_id is null or char_length(p_client_id) not between 8 and 80 then raise exception 'DSB_RESET_REQUEST: bad request id'; end if;
  select * into v_row from tenant_resets where created_by=auth.uid() and client_id=p_client_id;
  if found then return jsonb_build_object('resetId',v_row.id,'tenantId',v_row.current_tenant,'purgeAfter',v_row.purge_after); end if;
+ perform pg_advisory_xact_lock(hashtextextended('dsb:shop-reset:'||auth.uid()::text,0));
+ select * into v_row from tenant_resets where created_by=auth.uid() and client_id=p_client_id;
+ if found then return jsonb_build_object('resetId',v_row.id,'tenantId',v_row.current_tenant,'purgeAfter',v_row.purge_after); end if;
+ v_old:=shop_reset_assert_owner();   -- read after the lock: a reset that just finished is seen
+ perform shop_reset_lock(v_old);
  select * into v_t from tenants where id=v_old for update;
+ if v_t.status is distinct from 'active' then raise exception 'DSB_RESET_REQUEST: the shop changed; open the app again'; end if;
  v_counts:=shop_reset_counts(v_old);
  if (v_counts->>'openOrders')::int>0 then
    raise exception 'DSB_RESET_OPEN_ORDERS: % online order(s) are still open; deliver or cancel them first',v_counts->>'openOrders';
@@ -158,16 +182,25 @@ create function restore_reset_point(p_reset_id uuid, p_confirm text, p_client_id
 language plpgsql security definer set search_path=public as $$
 declare v_cur uuid; r tenant_resets; v_arch jsonb; v_row tenant_resets; v_counts jsonb;
 begin
- v_cur:=shop_reset_assert_owner();
+ perform shop_reset_assert_owner();
  if p_confirm is distinct from 'CONFIRM' then raise exception 'DSB_RESET_CONFIRM: type CONFIRM to restore'; end if;
  if not shop_reset_fresh_password() then raise exception 'DSB_RESET_PASSWORD: enter your password again'; end if;
  if p_client_id is null or char_length(p_client_id) not between 8 and 80 then raise exception 'DSB_RESET_REQUEST: bad request id'; end if;
  select * into v_row from tenant_resets where created_by=auth.uid() and client_id=p_client_id;
  if found then return jsonb_build_object('resetId',v_row.id,'tenantId',v_row.current_tenant,'purgeAfter',v_row.purge_after); end if;
+ perform pg_advisory_xact_lock(hashtextextended('dsb:shop-reset:'||auth.uid()::text,0));
+ select * into v_row from tenant_resets where created_by=auth.uid() and client_id=p_client_id;
+ if found then return jsonb_build_object('resetId',v_row.id,'tenantId',v_row.current_tenant,'purgeAfter',v_row.purge_after); end if;
+ v_cur:=shop_reset_assert_owner();   -- read after the lock
  select * into r from tenant_resets where id=p_reset_id and owner_id=auth.uid() for update;
  if not found or r.status<>'archived' or r.purge_after<=now() then raise exception 'DSB_RESET_GONE: this restore point is no longer available'; end if;
  if r.archived_tenant=v_cur then raise exception 'DSB_RESET_GONE: this data is already in use'; end if;
+ perform shop_reset_lock(v_cur);
  perform 1 from tenants where id in (v_cur,r.archived_tenant) order by id for update;
+ if (select status from tenants where id=r.archived_tenant) is distinct from 'archived'
+    or (select status from tenants where id=v_cur) is distinct from 'active' then
+   raise exception 'DSB_RESET_GONE: this restore point is no longer available';
+ end if;
  v_counts:=shop_reset_counts(v_cur);
  if (v_counts->>'openOrders')::int>0 then
    raise exception 'DSB_RESET_OPEN_ORDERS: % online order(s) are still open; deliver or cancel them first',v_counts->>'openOrders';
@@ -198,8 +231,12 @@ declare v_t uuid; v_tbl text; v_n bigint; v_total bigint; v_out jsonb:='[]'::jso
 begin
  set local session_replication_role = replica;
  for v_t in select unnest(shop_reset_due_tenants()) loop
+   -- In use again, or photos not yet removed by the workflow: skip it (logged), never abort the others.
    if exists(select 1 from tenant_users where tenant_id=v_t) or (select status from tenants where id=v_t) is distinct from 'archived' then
-     raise exception 'DSB_PURGE_REFUSED: tenant % is in use', v_t;
+     v_out:=v_out||jsonb_build_object('tenant',v_t,'skipped','in use'); continue;
+   end if;
+   if exists(select 1 from storage.objects where bucket_id in ('bill-documents','item-images') and split_part(name,'/',1)=v_t::text) then
+     v_out:=v_out||jsonb_build_object('tenant',v_t,'skipped','photos still stored'); continue;
    end if;
    v_total:=0;
    for v_tbl in select c.table_name from information_schema.columns c join information_schema.tables t
@@ -210,7 +247,8 @@ begin
      get diagnostics v_n = row_count; v_total:=v_total+v_n;
    end loop;
    delete from tenants where id=v_t;
-   update tenant_resets set status='purged',purged_at=now(),members='[]'::jsonb,counts='{}'::jsonb where archived_tenant=v_t and status='archived';
+   update tenant_resets set status='purged',purged_at=now() where archived_tenant=v_t and status='archived';
+   update tenant_resets set members='[]'::jsonb,counts='{}'::jsonb where archived_tenant=v_t;
    v_out:=v_out||jsonb_build_object('tenant',v_t,'rows',v_total);
  end loop;
  return v_out;
@@ -226,8 +264,8 @@ revoke all on function list_reset_points() from public, anon;
 grant execute on function list_reset_points() to authenticated;
 revoke all on function restore_reset_point(uuid,text,text) from public, anon;
 grant execute on function restore_reset_point(uuid,text,text) to authenticated;
-revoke all on function shop_reset_due_tenants() from public, anon, authenticated;
-revoke all on function purge_due_resets() from public, anon, authenticated;
+revoke all on function shop_reset_due_tenants() from public, anon, authenticated, service_role;
+revoke all on function purge_due_resets() from public, anon, authenticated, service_role;
 
 -- Public order tracking answers "not found" for an archived shop.
 create or replace function public_order_status(p_ref text,p_token text) returns jsonb

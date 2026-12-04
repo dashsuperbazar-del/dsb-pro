@@ -45,18 +45,27 @@ jobs:
         run: |
           echo "start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
           psql "${{ secrets.SUPABASE_DB_URL }}" -v ON_ERROR_STOP=1 -At -c "select purge_due_resets()"
-      - name: Fresh backup (must succeed before older backups are removed)
+      - name: Fresh backup and export (must succeed before older copies are removed)
         if: steps.due.outputs.count != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh workflow run backup.yml --ref "${{ github.ref_name }}"
-          sleep 20
-          RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/backup.yml/runs?per_page=1" --jq '.workflow_runs[0].id')
-          until [ "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .status)" = completed ]; do sleep 30; done
-          test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .conclusion)" = success
-      - name: Remove older cloud backups that held the erased data
+          for WF in backup.yml phase6-json-export.yml; do
+            SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            gh workflow run "$WF" --ref "${{ github.ref_name }}"
+            RUN=""
+            for i in $(seq 1 20); do
+              sleep 15
+              RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/$WF/runs?event=workflow_dispatch&per_page=5" \
+                --jq "[.workflow_runs[] | select(.created_at >= \"$SINCE\")][0].id // empty")
+              [ -n "$RUN" ] && break
+            done
+            test -n "$RUN"
+            until [ "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .status)" = completed ]; do sleep 30; done
+            test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .conclusion)" = success
+          done
+      - name: Remove older cloud backups and exports that held the erased data
         if: steps.due.outputs.count != '0'
         run: |
           set -euo pipefail
@@ -77,16 +86,11 @@ jobs:
           CONF
           AGE=$(( $(date -u +%s) - ${{ steps.rows.outputs.start }} ))s
           for R in b2:APD-BB r2:apd-dsb; do
-            # The fresh backup (made after the erase) must be there before anything older is removed.
-            test "$(rclone lsf "$R" --max-age "$AGE" --include 'backup-*' | wc -l)" -ge 1
-            rclone delete "$R" --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*'
+            # A fresh copy of every kind, made after the erase, must exist before anything older is removed.
+            for P in 'backup-*' 'auth-*' 'documents-*'; do
+              test "$(rclone lsf "$R" --max-depth 1 --max-age "$AGE" --include "$P" | wc -l)" -ge 1
+            done
+            test "$(rclone lsf "$R/exports" --max-age "$AGE" --include 'export-*' | wc -l)" -ge 1
+            rclone delete "$R" --max-depth 1 --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*'
+            rclone delete "$R/exports" --min-age "$AGE" --include 'export-*'
           done
-      - name: Remove older exported-data CI artifacts
-        if: steps.due.outputs.count != '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          START=${{ steps.rows.outputs.start }}
-          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
-            --jq ".artifacts[] | select((.created_at|fromdateiso8601) < $START) | .id" |
-            while read -r id; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"; done

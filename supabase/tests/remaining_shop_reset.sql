@@ -2,7 +2,7 @@
 -- the due archived tenant. No money row is copied, moved or changed by reset/restore.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(36);
 insert into auth.users(id) values ('e8500000-0000-0000-0000-000000000001'),('e8500000-0000-0000-0000-000000000002'),('e8500000-0000-0000-0000-000000000003');
 create function pg_temp.as_user(u text, fresh boolean) returns void language sql as $$
  select set_config('request.jwt.claims',json_build_object('sub',u,'role','authenticated','amr',
@@ -30,6 +30,7 @@ select place_order('e85-shop','d0000000-0000-4000-8000-000000000085',repeat('8',
  jsonb_build_array(jsonb_build_object('itemId',pg_temp.id('i1'),'unitLevel',1,'qty','2')));
 reset role;
 select set_config('e85.o',(select id::text from orders where request_id='d0000000-0000-4000-8000-000000000085'),false);
+insert into invites(tenant_id,role,shop_ids,token,expires_at) values(pg_temp.id('a'),'cashier',array[pg_temp.id('shopA')],'e85-invite-token-000000000000000001',now()+interval '1 day');
 select set_config('e85.stockA',(select sum(qty_base)::text from stock_movements where tenant_id=pg_temp.id('a')),false);
 select set_config('e85.rowsA',(select count(*)::text from stock_movements where tenant_id=pg_temp.id('a')),false);
 
@@ -67,6 +68,9 @@ select is(jsonb_array_length(list_reset_points()),1,'one restore point');
 select is((list_reset_points()->0->>'daysLeft')::int,30,'30 days to restore');
 reset role;
 select is((select status from tenants where id=pg_temp.id('a')),'archived','the old shop is archived, not deleted');
+select isnt((select revoked_at from invites where token='e85-invite-token-000000000000000001'),null,'an open staff invite to the old shop is cancelled');
+-- The owner disables the cashier after the reset; restoring must not give that access back.
+update tenant_users set status='disabled' where user_id='e8500000-0000-0000-0000-000000000002';
 select is((select sum(qty_base)::text from stock_movements where tenant_id=pg_temp.id('a')),current_setting('e85.stockA'),'old stock rows are untouched');
 select is((select enabled from storefront_settings where tenant_id=pg_temp.id('a')),false,'the old online shop is closed');
 select set_config('e85.ref',(select public_ref from orders where id=pg_temp.id('o')),false);
@@ -85,11 +89,17 @@ select is((select count(*) from items)::int,2,'old items are back');
 select is((select sum(qty_base)::text from stock_movements),current_setting('e85.stockA'),'stock is exactly as before the reset');
 select is((select enabled from storefront_settings limit 1),true,'the online shop is open again');
 select is((list_reset_points()->0->>'tenantId')::uuid,pg_temp.id('b'),'the entries made after the reset are kept as their own restore point');
+reset role;
+select is((select status from tenant_users where user_id='e8500000-0000-0000-0000-000000000002'),'disabled','staff disabled after the reset stay disabled after a restore');
+set role authenticated; select pg_temp.owner();
 
 -- Purge: only the due archived shop, every row, and nothing of the live shop.
 select throws_like($$ select purge_due_resets() $$,'%permission denied%','an app user cannot purge');
 reset role;
 update tenant_resets set purge_after=now()-interval '1 second' where archived_tenant=pg_temp.id('b') and status='archived';
+insert into storage.objects(bucket_id,name) values('bill-documents',pg_temp.id('b')::text||'/left.webp');
+select is(purge_due_resets()->0->>'skipped','photos still stored','rows are not erased while the shop''s photos are still stored');
+delete from storage.objects where name=pg_temp.id('b')::text||'/left.webp';
 select is((purge_due_resets()->0->>'tenant')::uuid,pg_temp.id('b'),'the due shop is purged');
 select is((select sum(n) from (select (xpath('/row/n/text()',query_to_xml(format('select count(*) n from public.%I where tenant_id=%L',c.table_name,pg_temp.id('b')),false,true,'')))[1]::text::bigint n
   from information_schema.columns c join information_schema.tables t on t.table_schema=c.table_schema and t.table_name=c.table_name
