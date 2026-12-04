@@ -54,8 +54,9 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - Money is integer paise; ledgers are immutable; corrections are new rows/voids; no client DELETE.
 - The server prices every online order and every hand-over; a price/GST difference at hand-over is refused
   (DSB_ORDER_REQUOTE_REQUIRED), never hidden as a discount. Order line changes may only REDUCE (0083).
-- POLICY (SF2, 8 Nov): a POS sale never takes stock held for an online order, even with negative stock
-  allowed (supersedes the 0030 "no hidden exception" test). Owner was asked; no answer yet — keep unless told.
+- POLICY (owner, Dec 2026, 0086): one stock per product. A counter sale may sell stock held for an online
+  order (checked against stock on hand + the negative-stock setting); the hold stays, so handing over an order
+  whose stock was sold is refused unless negative stock is allowed. Counts/adjustments still cannot go below held.
 - Stock counts keep the 0042 rule (cannot go below what is held).
 - Online payment: free UPI deep link only (owner, 9 Nov); staff verify in their UPI app before hand-over as UPI.
 - Customer messages: one-tap WhatsApp from the staff phone (owner, 9 Nov); no Business API / SMS.
@@ -87,7 +88,6 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 ## Open (owner)
 
-- Answer the POS-vs-held-stock policy question.
 - Open the shop: Online shop settings → publish items → tick open; set UPI ID; shop page details.
 - Real-phone checks: speed of first open, offline sale/purchase, camera/photo upload, printer, an online order
   end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link on another phone.

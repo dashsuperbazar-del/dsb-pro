@@ -3,7 +3,7 @@
 -- minimum and slots are server rules; anon sees only its own order status; rate limit; staff steps are checked.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(34);
+select plan(33);
 insert into auth.users(id) values ('e7900000-0000-0000-0000-000000000001'),('e7900000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub',p_user,'role','authenticated')::text,true) $$;
@@ -65,12 +65,9 @@ select ok(not (public_order_status(current_setting('e79.ref1'),pg_temp.tok(1)) ?
 reset role;
 select is(pg_temp.res(),6::numeric,'6 kg held across two orders');
 
--- POS: free stock is 4. A sale of 5 with negative stock ALLOWED must still be refused (it would eat a hold).
+-- POS: a sale of the free stock (0086: the counter may also sell held stock; see remaining_sale_held_stock.sql).
 set role authenticated;
 select pg_temp.act('e7900000-0000-0000-0000-000000000001');
-select throws_like($$ select post_sale(pg_temp.id('shop'),null,current_date,0,0,'e79-sale-1',
-  jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('a'),'unit_level',2,'qty','5','price_kind','retail')),
-  '[{"mode":"cash","amount_paise":25000}]'::jsonb) $$,'%DSB_STOCK_RESERVED%','a POS sale cannot take held stock even with negative stock allowed');
 select lives_ok($$ select post_sale(pg_temp.id('shop'),null,current_date,0,0,'e79-sale-2',
   jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('a'),'unit_level',2,'qty','4','price_kind','retail')),
   '[{"mode":"cash","amount_paise":20000}]'::jsonb) $$,'a POS sale of the free stock works');
