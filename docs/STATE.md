@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (4 Dec 2026)
 
-- Database: every migration through **0085** (`shopreset`) applied live (each preflight showed only the expected group).
+- Database: every migration through **0087** (`pricecheck`) applied live (each preflight showed only the expected group).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -98,10 +98,13 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distance zones, other-shop
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
-## Quick Bill programme (plan APPROVED 4 Dec incl. staff unpriced sale online-only; build on "start")
+## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
 
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
 
 | Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
 | ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
-| todo    | todo                 | todo                 | todo          | todo          | todo         | todo          | todo         | todo                   |
+| done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
+
+Q9 accepted risks: price_check yes/no lets staff probe cost; GST basis not normalised purchase vs sale; offline
+staff typed-price sale may be refused at sync (handling unverified); days-of-stock on item page deferred.
