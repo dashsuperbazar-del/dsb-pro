@@ -3822,6 +3822,72 @@ export type Database = {
           },
         ]
       }
+      tenant_resets: {
+        Row: {
+          archived_tenant: string
+          client_id: string | null
+          counts: Json
+          created_at: string
+          created_by: string
+          current_tenant: string
+          deleted_at: number | null
+          erase_backups: boolean
+          id: string
+          kind: string
+          members: Json
+          owner_id: string
+          purge_after: string
+          purged_at: string | null
+          reset_at: string
+          restored_at: string | null
+          status: string
+          storefront_was_enabled: boolean
+          updated_at: number
+        }
+        Insert: {
+          archived_tenant: string
+          client_id?: string | null
+          counts?: Json
+          created_at?: string
+          created_by?: string
+          current_tenant: string
+          deleted_at?: number | null
+          erase_backups?: boolean
+          id?: string
+          kind: string
+          members?: Json
+          owner_id: string
+          purge_after: string
+          purged_at?: string | null
+          reset_at?: string
+          restored_at?: string | null
+          status?: string
+          storefront_was_enabled?: boolean
+          updated_at?: number
+        }
+        Update: {
+          archived_tenant?: string
+          client_id?: string | null
+          counts?: Json
+          created_at?: string
+          created_by?: string
+          current_tenant?: string
+          deleted_at?: number | null
+          erase_backups?: boolean
+          id?: string
+          kind?: string
+          members?: Json
+          owner_id?: string
+          purge_after?: string
+          purged_at?: string | null
+          reset_at?: string
+          restored_at?: string | null
+          status?: string
+          storefront_was_enabled?: boolean
+          updated_at?: number
+        }
+        Relationships: []
+      }
       tenant_users: {
         Row: {
           client_id: string | null
@@ -4597,6 +4663,7 @@ export type Database = {
           version: number
         }[]
       }
+      list_reset_points: { Args: never; Returns: Json }
       list_tenant_users_admin: {
         Args: never
         Returns: {
@@ -4957,6 +5024,7 @@ export type Database = {
         Returns: Json
       }
       public_storefront: { Args: { p_slug: string }; Returns: Json }
+      purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
       r0_sync_post_sale: {
         Args: {
@@ -5039,7 +5107,15 @@ export type Database = {
       }
       remove_tenant_user: { Args: { p_user_id: string }; Returns: undefined }
       reopen_document_remark: { Args: { p_remark_id: string }; Returns: number }
+      reset_shop: {
+        Args: { p_client_id: string; p_confirm: string }
+        Returns: Json
+      }
       restore_item: { Args: { p_item_id: string }; Returns: string }
+      restore_reset_point: {
+        Args: { p_client_id: string; p_confirm: string; p_reset_id: string }
+        Returns: Json
+      }
       revoke_device: { Args: { p_id: string }; Returns: undefined }
       revoke_invite: { Args: { p_id: string }; Returns: undefined }
       set_device_label: {
@@ -5069,6 +5145,10 @@ export type Database = {
           p_to: string
         }
         Returns: Json
+      }
+      set_reset_erase_backups: {
+        Args: { p_erase: boolean; p_reset_id: string }
+        Returns: boolean
       }
       set_storefront_extras: {
         Args: { p_extras: Json; p_shop_id: string }
@@ -5117,6 +5197,23 @@ export type Database = {
         Returns: string
       }
       shop_business_date: { Args: { p_shop_id: string }; Returns: string }
+      shop_reset_archive: { Args: { p_tenant: string }; Returns: Json }
+      shop_reset_assert_owner: { Args: never; Returns: string }
+      shop_reset_counts: { Args: { p_tenant: string }; Returns: Json }
+      shop_reset_due_tenants: { Args: never; Returns: string[] }
+      shop_reset_fresh_password: { Args: never; Returns: boolean }
+      shop_reset_gone_tenants: { Args: { p_ids: string[] }; Returns: string[] }
+      shop_reset_lock: { Args: { p_tenant: string }; Returns: undefined }
+      shop_reset_move_members: {
+        Args: {
+          p_from: string
+          p_members: Json
+          p_shop_map: Json
+          p_to: string
+        }
+        Returns: undefined
+      }
+      shop_reset_preflight: { Args: never; Returns: Json }
       sp_gst_extra_tax: {
         Args: { p_net: number; p_rate_bp: number }
         Returns: number

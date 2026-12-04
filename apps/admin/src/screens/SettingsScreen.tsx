@@ -1,3 +1,4 @@
+import { ShopResetPanel } from '../components/ShopResetPanel';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getCurrentMembership,
@@ -344,6 +345,7 @@ export function SettingsScreen() {
         Cashier offline-finalization policy moved to <a href={appRoute.sync}>Sync & offline</a>,
         where it already lived.
       </p>
+      {isOwner && <ShopResetPanel />}
       <section>
         <h2>About</h2>
         <BuildVersion />

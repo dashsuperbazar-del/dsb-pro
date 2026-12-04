@@ -1626,11 +1626,43 @@ if [[ "$itemrestore" != '0' && "$orderadjust" != '2' && ! ( "$itemrestore" == '1
  echo 'Item restore (0084) appears ahead of completed orderadjust. Refusing migration.' >&2; exit 1
 fi
 
+shopreset_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _shopreset_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _shopreset_receipt select exists(select 1 from public.app_migration_receipts where version='0085');
+ else insert into _shopreset_receipt values(false); end if;
+end $$;
+select (select present from _shopreset_receipt),
+ (select count(*) from (values
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.reset_shop(text,text)') and prosecdef and position('DSB_RESET_PASSWORD' in prosrc)>0) and not coalesce(has_function_privilege('anon',to_regprocedure('public.reset_shop(text,text)'),'execute'),false)),
+   (to_regclass('public.tenant_resets') is not null),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.purge_due_resets()') and prosecdef and position('session_replication_role' in prosrc)>0) and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.purge_due_resets()'),'execute'),false)),
+   (position('status=''active''' in coalesce(pg_get_functiondef(to_regprocedure('public.public_order_status(text,text)')),''))>0)
+ ) p(ok) where ok);
+SQL
+)
+read -r shopreset_receipt shopreset_anchors <<<"$(tail -n 1 <<<"$shopreset_probe")"
+case "$shopreset_receipt:$shopreset_anchors" in
+ f:0) shopreset=0; needs_shopreset=true ;;
+ f:4) shopreset=1; needs_shopreset=true ;;
+ t:4) shopreset=2; needs_shopreset=false ;;
+ *) echo "Shop reset (0085) partial/drift state ($shopreset_receipt/$shopreset_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$shopreset" == '2' ]]; then
+ shopreset_expected=$(sha256sum "$repo_root/supabase/migrations/0085_shop_reset.sql" | cut -d' ' -f1)
+ shopreset_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0085'")
+ [[ "$shopreset_expected" == "$shopreset_recorded" ]] || { echo '0085 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$shopreset" != '0' && "$itemrestore" != '2' && ! ( "$shopreset" == '1' && "$itemrestore" == '1' ) ]]; then
+ echo 'Shop reset (0085) appears ahead of completed itemrestore. Refusing migration.' >&2; exit 1
+fi
+
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -1707,6 +1739,8 @@ emit_state() {
   printf 'needs_orderadjust=%s\n' "$needs_orderadjust"
   printf 'itemrestore_state=%s\n' "$itemrestore"
   printf 'needs_itemrestore=%s\n' "$needs_itemrestore"
+  printf 'shopreset_state=%s\n' "$shopreset"
+  printf 'needs_shopreset=%s\n' "$needs_shopreset"
 }
 
 # Legacy (0030-0043) classification is unchanged from before Packet P1: the

@@ -1,0 +1,99 @@
+name: Shop reset purge
+
+# Erases, for good, every shop archived by "Reset everything" more than 30 days ago (docs/SHOP_RESET_DESIGN.md):
+# stored photos first, then every database row; when the owner chose "erase forever", a fresh verified backup and
+# only then the older cloud backups that still held the erased data. Does nothing when no shop is due.
+on:
+  schedule:
+    - cron: '45 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: shop-purge
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Any shop due?
+        id: due
+        run: |
+          N=$(psql "${{ secrets.SUPABASE_DB_URL }}" -At -c "select cardinality(shop_reset_due_tenants())")
+          echo "count=$N" >> "$GITHUB_OUTPUT"
+          echo "shops due for erasure: $N"
+      - name: Erase stored photos of due shops
+        if: steps.due.outputs.count != '0'
+        env:
+          PURGE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PURGE_STORAGE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://zmtvvdgsbdwhowrzkcwr.supabase.co' }}
+          PURGE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/shop-purge-storage.mjs
+      - name: Erase database rows of due shops
+        if: steps.due.outputs.count != '0'
+        id: rows
+        run: |
+          echo "start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+          OUT=$(psql "${{ secrets.SUPABASE_DB_URL }}" -v ON_ERROR_STOP=1 -At -c "select purge_due_resets()")
+          echo "$OUT"
+          # Older cloud backups are removed only when the owner chose "erase forever" for an erased shop.
+          echo "erase_backups=$(echo "$OUT" | jq -r '[.[] | select(.rows != null and .eraseBackups == true)] | length > 0')" >> "$GITHUB_OUTPUT"
+      - name: Fresh backup and export (must succeed before older copies are removed)
+        if: steps.due.outputs.count != '0' && steps.rows.outputs.erase_backups == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for WF in backup.yml phase6-json-export.yml; do
+            SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            gh workflow run "$WF" --ref "${{ github.ref_name }}"
+            RUN=""
+            for i in $(seq 1 20); do
+              sleep 15
+              RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/$WF/runs?event=workflow_dispatch&per_page=5" \
+                --jq "[.workflow_runs[] | select(.created_at >= \"$SINCE\")][0].id // empty")
+              [ -n "$RUN" ] && break
+            done
+            test -n "$RUN"
+            until [ "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .status)" = completed ]; do sleep 30; done
+            test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .conclusion)" = success
+          done
+      - name: Remove older cloud backups and exports that held the erased data
+        if: steps.due.outputs.count != '0' && steps.rows.outputs.erase_backups == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y rclone
+          mkdir -p ~/.config/rclone
+          cat > ~/.config/rclone/rclone.conf <<CONF
+          [b2]
+          type = b2
+          account = ${{ secrets.B2_ACCOUNT_ID }}
+          key = ${{ secrets.B2_APPLICATION_KEY }}
+          [r2]
+          type = s3
+          provider = Cloudflare
+          access_key_id = ${{ secrets.R2_ACCESS_KEY_ID }}
+          secret_access_key = ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          endpoint = ${{ secrets.R2_ENDPOINT }}
+          no_check_bucket = true
+          CONF
+          AGE=$(( $(date -u +%s) - ${{ steps.rows.outputs.start }} ))s
+          for R in b2:APD-BB r2:apd-dsb; do
+            # A fresh copy of every kind, made after the erase, must exist before anything older is removed.
+            for P in 'backup-*' 'auth-*' 'documents-*'; do
+              test "$(rclone lsf "$R" --max-depth 1 --max-age "$AGE" --include "$P" | wc -l)" -ge 1
+            done
+            test "$(rclone lsf "$R/exports" --max-age "$AGE" --include 'export-*' | wc -l)" -ge 1
+            rclone delete "$R" --max-depth 1 --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*'
+            rclone delete "$R/exports" --min-age "$AGE" --include 'export-*'
+          done

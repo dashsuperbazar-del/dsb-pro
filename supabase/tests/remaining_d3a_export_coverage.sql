@@ -21,7 +21,8 @@ insert into export_map values
  ('supplier_payment_schedules','supplierPaymentSchedules',null),('storefront_settings','storefrontSettings',null),('storefront_items','storefrontItems',null),('orders','orders',null),('order_items','orderItems',null),('order_events','orderEvents',null),('stock_reservations','stockReservations',null),('sync_conflicts','syncConflicts',null),('sync_idempotency_keys','syncIdempotencyKeys',null),
  ('tenant_users','tenantUsers',null),('tenants','tenant',null),
  ('app_migration_receipts',null,'operator control table: rebuilt by the upgrade scripts, not business data'),
- ('backup_runs',null,'operator control table: backup job evidence, kept in the operator DR dump');
+ ('backup_runs',null,'operator control table: backup job evidence, kept in the operator DR dump'),
+ ('tenant_resets',null,'reset/restore/purge control rows; spans tenants and holds no business rows');
 
 select is((select string_agg(table_name,',' order by table_name) from information_schema.tables
   where table_schema='public' and table_type='BASE TABLE' and table_name not in (select tbl from export_map)),

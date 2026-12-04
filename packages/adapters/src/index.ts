@@ -385,3 +385,13 @@ export {
   adjustOnlineOrder,
 } from './orders';
 export type { OnlineOrder, OnlineOrderLine, OrderStatus } from './orders';
+export {
+  confirmOwnerPassword,
+  getResetPreflight,
+  resetShop,
+  listResetPoints,
+  restoreResetPoint,
+  setResetEraseBackups,
+  goneTenants,
+} from './shopReset';
+export type { ResetCounts, ResetPreflight, ResetPoint, ResetResult } from './shopReset';
