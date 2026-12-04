@@ -3,6 +3,7 @@ import { useUserId } from '../lib/useUserId';
 import { formatQuantity } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
 import { createBurstDetector, isScanTarget } from '../lib/scanBurst';
+import { haptic } from '../lib/haptics';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   billRoundOff,
@@ -247,6 +248,9 @@ export function PosScreen() {
   const [message, setMessage] = useState('');
   // Errors are shown in plain words with the server code kept apart (central map: lib/friendlyError).
   const [error, setErrorState] = useState<FriendlyError | null>(null);
+  useEffect(() => {
+    if (error) haptic.error();
+  }, [error]);
   const setError = (e: unknown) => setErrorState(e ? friendlyError(e) : null);
   const [busy, setBusy] = useState(false);
   // D4: the card after a finalized sale, and the printed receipt of a synced sale (one receipt at a time).
@@ -702,6 +706,7 @@ export function PosScreen() {
       discountPaise,
       listPricePaise: chosen.price_paise,
     };
+    haptic.tap();
     setCart((v) => {
       if (merge) {
         // Decided inside the update so two quick taps both count (never two lines for one tap pair).
@@ -1197,6 +1202,7 @@ export function PosScreen() {
       setActiveId('');
       setBarcode('');
       setSaleClientId(crypto.randomUUID());
+      haptic.success();
       const soldQuick = quickSourceId;
       setQuickSourceId(''); // before the cart empties, so the "cart cleared" path never cancels its checkout
       setCart([]);

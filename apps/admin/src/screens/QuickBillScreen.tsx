@@ -16,6 +16,7 @@ import {
 import type { HeldCartLine, HeldCartRecord } from '@dsb-pro/sync';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { route } from 'preact-router';
+import { haptic } from '../lib/haptics';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
@@ -68,13 +69,7 @@ const writeJson = (k: string, v: unknown) => {
     // storage full or blocked: only conveniences are lost, never the bill (that is in Dexie)
   }
 };
-const tick = () => {
-  try {
-    navigator.vibrate?.(10);
-  } catch {
-    // no vibration on this device
-  }
-};
+const tick = haptic.tap;
 const unitOf = (item: QbItem, level: 1 | 2 | 3) =>
   (level === 1 ? item.unit1 : level === 2 ? item.unit2 : item.unit3) ?? item.unit1;
 
