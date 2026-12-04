@@ -29,7 +29,7 @@ exactly the expected group.
 | D2 | "₹X of" posts > ₹X | qty floored to item step; property test rates 1–2000 × amounts 5–500 |
 | D3 | Profit % wrong when buy unit ≠ sale unit | one `costPerUnitLevel()` in core via unit factors; tests box/pc/kg/g |
 | D4 | Calculator float errors (0.1+0.2) reach a bill | engine uses scaled BigInt decimals; "To bill" passes paise integers |
-| D5 | Staff typed price OFFLINE can't be floor-checked (staff can't see cost) → refused at sync after cash taken | staff typed price requires ONLINE; offline shows "connect to sell unpriced item". Owner/manager offline OK (flag made at sync) |
+| D5 | Staff typed price OFFLINE can't be floor-checked (staff can't see cost) → refused at sync after cash taken | staff typed price requires ONLINE (owner approved 4 Dec); offline shows "connect to sell unpriced item". Owner/manager offline OK (flag made at sync) |
 | D6 | Price edits from 2 devices overwrite | each save = new dated `item_prices` row via `setItemPrice` (client_id idempotent); history shows both |
 | D7 | Bill-wide Retail/Wholesale switch silently changes typed lines | switch re-prices catalog lines only; line without that kind keeps price + "no wholesale" mark |
 | D8 | Flag lost / self-verified | flags written by the server in the same transaction as the sale; manager cannot verify own flag |
