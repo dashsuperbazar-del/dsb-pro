@@ -46,6 +46,7 @@ import {
 import {
   isDefinitiveFinancialRejectionMessage,
   resolveHeldCart,
+  isResolvedFreeText,
   type HeldCartRecord,
   type OfflineSaleRecord,
 } from '@dsb-pro/sync';
@@ -111,6 +112,8 @@ type CartLine = {
    * and GST % (id ''); the line has no stock and always a typed price.
    */
   freeText?: boolean;
+  /** Bill switched and this line kept its old price: no price of that type, or its discount exceeds the new price. */
+  kindMissing?: 'retail' | 'wholesale' | 'discount';
 };
 /** Common GST rates for a free-text item (basis points). */
 const FREE_TEXT_GST_BP = [0, 500, 1200, 1800, 2800, 300, 25, 4000];
@@ -264,6 +267,9 @@ export function PosScreen() {
   const [shownRows, setShownRows] = useState(PICK_PAGE);
   const [rowLevel, setRowLevel] = useState<Record<string, 1 | 2 | 3>>({});
   const [pickKind, setPickKind] = useState<'retail' | 'wholesale'>('retail');
+  // Read by async handlers (barcode scans) so a scan in flight uses the kind chosen NOW.
+  const pickKindRef = useRef<'retail' | 'wholesale'>('retail');
+  const billKindSeq = useRef(0);
   const [rowPrices, setRowPrices] = useState<Map<string, PriceLite[]>>(new Map());
   const [stockMap, setStockMap] = useState<Map<string, number> | null>(null);
   const [recentIds, setRecentIds] = useState<string[]>([]);
@@ -609,6 +615,40 @@ export function PosScreen() {
     setRowPrices((m) => new Map(m).set(itemId, prices as PriceLite[]));
     return prices;
   }
+  // Owner decision 4 Dec 2026: Retail / Wholesale applies to the WHOLE bill. Catalog lines with a list price are
+  // re-priced from the item's price of that type; typed prices and free-text lines never change. A line whose item
+  // has no price of that type (or whose discount is bigger than the new price) keeps its price and is marked, so
+  // nothing changes silently. Prices are applied inside the cart update to the CURRENT lines, and only the newest
+  // click wins, so quick double clicks or edits during the lookup can never leave a stale price.
+  async function setBillKind(kind: 'retail' | 'wholesale') {
+    const seq = ++billKindSeq.current;
+    pickKindRef.current = kind;
+    setPickKind(kind);
+    const ids = [...new Set(cart.filter((l) => !l.freeText).map((l) => l.item.id))];
+    const found = new Map<string, readonly PriceLite[]>();
+    for (const id of ids) found.set(id, (await currentPrices(id)) as PriceLite[]);
+    if (seq !== billKindSeq.current) return;
+    setCart((v) =>
+      v.map((l) => {
+        if (l.freeText || l.priceSource !== undefined) return l;
+        if (l.priceKind === kind) return l.kindMissing ? { ...l, kindMissing: undefined } : l;
+        const prices = found.get(l.item.id);
+        const chosen = prices ? pickPrice(prices, shopId, kind, l.unitLevel) : undefined;
+        if (!chosen) return { ...l, kindMissing: kind };
+        if (l.discountPaise > quantityTimesPaise(l.qty, chosen.price_paise))
+          return { ...l, kindMissing: 'discount' };
+        return {
+          ...l,
+          priceKind: kind,
+          unitPricePaise: chosen.price_paise,
+          listPricePaise: chosen.price_paise,
+          kindMissing: undefined,
+        };
+      }),
+    );
+    const label = kind === 'retail' ? 'Retail' : 'Wholesale';
+    setMessage(`${label} prices applied to the bill. Lines marked ⚠ kept their old price.`);
+  }
   async function addLine(
     item: Item,
     unitLevel: 1 | 2 | 3,
@@ -809,11 +849,28 @@ export function PosScreen() {
         items,
         customerIds: new Set(customers.map((customer) => customer.id)),
         loadPrices: currentPrices,
+        allowFreeText: canTypePrice,
       });
       setCustomerId(candidate.customerId);
       setGlobalDiscount(candidate.globalDiscount);
       setExtra(candidate.extra);
-      setCart(candidate.lines.map((l) => ({ ...l, listPricePaise: l.unitPricePaise })));
+      setCart(
+        candidate.lines.map((l): CartLine =>
+          isResolvedFreeText(l)
+            ? {
+                item: freeTextItem(l.freeText.name, l.freeText.taxRateBp),
+                unitLevel: 1,
+                qty: l.qty,
+                priceKind: 'retail',
+                unitPricePaise: l.unitPricePaise,
+                discountPaise: l.discountPaise,
+                priceSource: 'manual',
+                listPricePaise: null,
+                freeText: true,
+              }
+            : { ...l, listPricePaise: l.unitPricePaise },
+        ),
+      );
       setHeldCleanup({ id, token });
       setMessage('Cart restored. Removing the held copy…');
     } catch (e) {
@@ -857,7 +914,7 @@ export function PosScreen() {
     setError('');
     try {
       const level = rowLevel[item.id] ?? defaultSellLevel(item);
-      const added = await addLine(item, level, 1, pickKind, 0, true);
+      const added = await addLine(item, level, 1, pickKindRef.current, 0, true);
       if (added) {
         setLastAdded({ id: item.id, name: item.name });
         // Ready for the next search: on a desktop the text is selected so typing replaces it; on a phone
@@ -912,7 +969,7 @@ export function PosScreen() {
           opts.burst && wanted ? items.filter((i) => i.sku?.trim().toLowerCase() === wanted) : [];
         if (bySku.length === 1) {
           if (scanBlocked.current) return;
-          await addLine(bySku[0]!, defaultSellLevel(bySku[0]!), 1, 'retail');
+          await addLine(bySku[0]!, defaultSellLevel(bySku[0]!), 1, pickKindRef.current);
           setBarcode('');
           return;
         }
@@ -921,7 +978,7 @@ export function PosScreen() {
       const item = items.find((i) => i.id === hit.item_id);
       if (!item) throw new Error('Barcode item is unavailable.');
       if (scanBlocked.current) return;
-      await addLine(item, hit.unit_level, 1, 'retail');
+      await addLine(item, hit.unit_level, 1, pickKindRef.current);
       setBarcode('');
     } catch (e) {
       setError(String(e));
@@ -1447,7 +1504,7 @@ export function PosScreen() {
                 type="button"
                 key={k}
                 aria-pressed={pickKind === k}
-                onClick={() => setPickKind(k)}
+                onClick={() => void setBillKind(k)}
               >
                 {k === 'retail' ? 'Retail' : 'Wholesale'}
               </button>
@@ -1683,6 +1740,15 @@ export function PosScreen() {
                       {l.item.name}
                       <small>
                         {unitName(l.item, l.unitLevel)} · {l.priceKind}
+                        {l.kindMissing && (
+                          <span class="warn">
+                            {' '}
+                            ⚠{' '}
+                            {l.kindMissing === 'discount'
+                              ? 'discount above new price, old price kept'
+                              : `no ${l.kindMissing} price, old price kept`}
+                          </span>
+                        )}
                       </small>
                     </td>
                     <td data-label="Quantity">

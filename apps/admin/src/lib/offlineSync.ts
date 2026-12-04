@@ -828,9 +828,12 @@ export async function holdCurrentCart(input: {
   const rt = requireRuntime();
   return holdCart(rt.db, { shopId: rt.identity.shopId, ...input });
 }
-export async function listHeldCartsForShop(): Promise<HeldCartRecord[]> {
+/** POS list by default: Quick Bill's own carts ('quick') are hidden there (one owner per cart). */
+export async function listHeldCartsForShop(
+  source: 'pos' | 'quick' = 'pos',
+): Promise<HeldCartRecord[]> {
   const rt = requireRuntime();
-  return listHeldCarts(rt.db, rt.identity.shopId);
+  return listHeldCarts(rt.db, rt.identity.shopId, { source });
 }
 export async function claimHeldCartForResume(
   id: string,
