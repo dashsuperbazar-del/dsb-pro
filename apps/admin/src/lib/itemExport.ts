@@ -1,6 +1,7 @@
 // Item list export for the Calculator app (owner decision 4 Dec 2026), format v1 — a fixed contract:
-//   v,name,unit,price,cost,gst,sku   (UTF-8, no BOM, RFC 4180 quoting, \r\n line ends)
-// One row per unit level that has a price of the chosen kind. price/cost in rupees with 2 decimals per that
+//   v,name,unit,price,wprice,cost,gst,sku   (UTF-8, no BOM, RFC 4180 quoting, \r\n line ends)
+// One row per unit level with a retail or wholesale price (Calculator 0.0.111 contract, 5 Dec): price = retail
+// (wholesale when there is no retail), wprice = wholesale or empty. price/wprice/cost in rupees with 2 decimals per that
 // unit; cost only when the owner ticks "include cost" (last buy cost converted to that unit); gst in percent.
 import { paiseForTier, toRupeeString, type UnitTier } from '@dsb-pro/core';
 import { toCsv, type Cell } from './csv';
@@ -23,7 +24,7 @@ export type ExportPrice = {
   price_paise: number;
 };
 
-export const ITEM_EXPORT_HEADER = 'v,name,unit,price,cost,gst,sku';
+export const ITEM_EXPORT_HEADER = 'v,name,unit,price,wprice,cost,gst,sku';
 
 const rupees = (p: number) => toRupeeString(p).replace('₹', '').replace(/,/g, '');
 const gstText = (bp: number | null) => {
@@ -34,7 +35,7 @@ const gstText = (bp: number | null) => {
 export function itemsToCsv(
   items: readonly ExportItem[],
   prices: readonly ExportPrice[],
-  opts: { kind: 'retail' | 'wholesale'; includeCost: boolean },
+  opts: { includeCost: boolean },
 ): string {
   const byItem = new Map<string, ExportPrice[]>();
   for (const p of prices) byItem.set(p.item_id, [...(byItem.get(p.item_id) ?? []), p]);
@@ -58,7 +59,9 @@ export function itemsToCsv(
       [3, item.unit3],
     ] as Array<[1 | 2 | 3, string | null]>) {
       if (!unit) continue;
-      const price = ps.find((p) => p.kind === opts.kind && p.unit_level === level);
+      const retail = ps.find((p) => p.kind === 'retail' && p.unit_level === level);
+      const wholesale = ps.find((p) => p.kind === 'wholesale' && p.unit_level === level);
+      const price = retail ?? wholesale;
       if (!price) continue;
       let costText = '';
       const cost = costs.find((c) => c.unit_level === level) ?? costs[0];
@@ -81,6 +84,7 @@ export function itemsToCsv(
         { text: item.name },
         { text: unit },
         { num: rupees(price.price_paise) },
+        retail && wholesale ? { num: rupees(wholesale.price_paise) } : { text: '' },
         costText ? { num: costText } : { text: '' },
         { num: gstText(item.tax_rate_bp) },
         { text: item.sku ?? '' },

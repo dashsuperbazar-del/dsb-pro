@@ -29,23 +29,25 @@ const prices = [
 
 describe('item export v1', () => {
   it('fixed header, one row per priced unit, cost per that unit only when asked, RFC 4180 + formula guard', () => {
-    const csv = itemsToCsv(items, prices, { kind: 'retail', includeCost: true });
+    const csv = itemsToCsv(items, prices, { includeCost: true });
     expect(csv.split('\r\n')).toEqual([
       ITEM_EXPORT_HEADER,
-      "1,'=cmd,pc,1.00,,5,",
-      '1,"Kurkure, ""12""",box,1200.00,960.00,18,K12',
-      '1,"Kurkure, ""12""",pc,10.50,80.00,18,K12',
-      '1,Sugar,kg,60.00,52.50,5,',
+      "1,'=cmd,pc,1.00,,,5,",
+      '1,"Kurkure, ""12""",box,1200.00,1100.00,960.00,18,K12',
+      '1,"Kurkure, ""12""",pc,10.50,,80.00,18,K12',
+      '1,Sugar,kg,60.00,,52.50,5,',
       '',
     ]);
   });
-  it('no cost unless ticked; wholesale kind', () => {
-    expect(itemsToCsv(items, prices, { kind: 'retail', includeCost: false })).not.toContain(
-      '52.50',
-    );
-    expect(
-      itemsToCsv(items, prices, { kind: 'wholesale', includeCost: false }).split('\r\n')[1],
-    ).toBe('1,"Kurkure, ""12""",box,1100.00,,18,K12');
+  it('no cost unless ticked; wholesale-only item', () => {
+    expect(itemsToCsv(items, prices, { includeCost: false })).not.toContain('52.50');
+    // Wholesale-only item: price = wholesale, wprice empty (the Calculator treats empty wprice as retail).
+    const w = itemsToCsv(
+      [{ ...items[0]!, id: 'w', name: 'Atta' }],
+      [{ item_id: 'w', kind: 'wholesale', unit_level: 1, price_paise: 4000 }],
+      { includeCost: false },
+    ).split('\r\n')[1];
+    expect(w).toBe('1,Atta,kg,40.00,,,5,');
   });
 });
 
@@ -59,8 +61,8 @@ describe('cost per level', () => {
       { item_id: 'b', kind: 'retail', unit_level: 2, price_paise: 900 },
       { item_id: 'b', kind: 'cost_last', unit_level: 1, price_paise: 7000 },
     ];
-    expect(itemsToCsv(it2, pr, { kind: 'retail', includeCost: true }).split('\r\n')[1]).toBe(
-      '1,Box,pc,9.00,7.77,5,',
+    expect(itemsToCsv(it2, pr, { includeCost: true }).split('\r\n')[1]).toBe(
+      '1,Box,pc,9.00,,7.77,5,',
     );
   });
 });

@@ -139,7 +139,7 @@
 .qb-keypad {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px; /* 6 px: bigger keys (Calculator 0.0.111) */
 }
 .qb-keypad .key {
   min-height: 56px;
