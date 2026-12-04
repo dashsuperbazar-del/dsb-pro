@@ -68,3 +68,6 @@ Packets: B2 (UI) → B3 list + inline prices → B3 item page/charts → B1. Mig
    with Verify / "Save as item price". Needs a server change (0070 limits typed prices to owner/manager) → migration packet.
    Risk: staff under-pricing — mitigated by flag list + item price capped by nothing, so verify list must be reviewed daily.
 4. Retail | Wholesale switch in BOTH Quick Bill and POS.
+5. Floor (owner "yes"): a staff typed price below the item's last buy cost (per that unit) is refused on the server.
+   No cost known yet → allowed, still flagged. Owner/manager are not floored (warning only). Staff never see the cost
+   number itself (0041); the refusal says "price too low, ask the owner".
