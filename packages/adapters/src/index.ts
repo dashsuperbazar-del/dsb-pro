@@ -391,6 +391,7 @@ export {
   resetShop,
   listResetPoints,
   restoreResetPoint,
+  setResetEraseBackups,
   goneTenants,
 } from './shopReset';
 export type { ResetCounts, ResetPreflight, ResetPoint, ResetResult } from './shopReset';

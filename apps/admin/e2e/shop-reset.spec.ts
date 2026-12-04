@@ -27,6 +27,9 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   // No CONFIRM box until the backup choice is made.
   await expect(panel.getByLabel('Type CONFIRM')).toHaveCount(0);
   await panel.getByLabel('I don’t need a backup').check();
+  // Still no CONFIRM until the owner decides what happens to the old cloud backups.
+  await expect(panel.getByLabel('Type CONFIRM')).toHaveCount(0);
+  await panel.getByLabel(/Erase them too/).check();
   const go = panel.getByRole('button', { name: 'Reset everything', exact: true });
   await panel.getByLabel('Type CONFIRM').fill('confirm');
   await panel.getByLabel('Your password').fill(PASSWORD);
@@ -47,6 +50,8 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
 
   await page.goto('/settings');
   const p2 = page.getByRole('region', { name: 'Reset everything' });
+  // The choice was saved with the restore point and can still be changed.
+  await expect(p2.getByLabel(/Also erase the old cloud backups/)).toBeChecked();
   await p2.getByRole('button', { name: 'Restore…' }).click();
   await p2.getByLabel('Type CONFIRM').fill('CONFIRM');
   await p2.getByLabel('Your password').fill(PASSWORD);

@@ -18,6 +18,9 @@ create table tenant_resets(
  status text not null default 'archived' check (status in ('archived','restored','purged')),
  members jsonb not null default '[]'::jsonb,     -- [{userId,role,shopIds,status}] of the archived tenant
  storefront_was_enabled boolean not null default false,
+ -- Owner's choice (changeable until the purge): also delete the older cloud backups/exports that hold this
+ -- data. Default keep: if the choice was never saved, nothing extra is deleted.
+ erase_backups boolean not null default false,
  counts jsonb not null default '{}'::jsonb,
  restored_at timestamptz,
  purged_at timestamptz,
@@ -172,7 +175,7 @@ language plpgsql stable security definer set search_path=public as $$
 begin
  perform shop_reset_assert_owner();
  return coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'kind',r.kind,'resetAt',r.reset_at,'purgeAfter',r.purge_after,
-     'daysLeft',greatest(0,ceil(extract(epoch from (r.purge_after-now()))/86400))::int,'counts',r.counts,'tenantId',r.archived_tenant)
+     'daysLeft',greatest(0,ceil(extract(epoch from (r.purge_after-now()))/86400))::int,'counts',r.counts,'tenantId',r.archived_tenant,'eraseBackups',r.erase_backups)
      order by r.reset_at desc)
    from tenant_resets r where r.owner_id=auth.uid() and r.status='archived' and r.purge_after>now()),'[]'::jsonb);
 end $$;
@@ -210,11 +213,24 @@ begin
  update storefront_settings set enabled=r.storefront_was_enabled where tenant_id=r.archived_tenant and r.storefront_was_enabled;
  perform shop_reset_move_members(v_cur,r.archived_tenant,r.members,null);
  update tenant_resets set status='restored',restored_at=now() where id=r.id;
- insert into tenant_resets(owner_id,archived_tenant,current_tenant,kind,purge_after,members,storefront_was_enabled,counts,client_id)
-   values(auth.uid(),v_cur,r.archived_tenant,'restore',now()+interval '30 days',v_arch->'members',(v_arch->>'storefront')::boolean,v_counts,p_client_id)
+ insert into tenant_resets(owner_id,archived_tenant,current_tenant,kind,purge_after,members,storefront_was_enabled,counts,client_id,erase_backups)
+   values(auth.uid(),v_cur,r.archived_tenant,'restore',now()+interval '30 days',v_arch->'members',(v_arch->>'storefront')::boolean,v_counts,p_client_id,r.erase_backups)
    returning * into v_row;
  return jsonb_build_object('resetId',v_row.id,'tenantId',r.archived_tenant,'purgeAfter',v_row.purge_after);
 end $$;
+
+-- Owner: choose, until the purge, whether the older cloud backups that hold this data are deleted too.
+create function set_reset_erase_backups(p_reset_id uuid, p_erase boolean) returns boolean
+language plpgsql security definer set search_path=public as $$
+begin
+ perform shop_reset_assert_owner();
+ update tenant_resets set erase_backups=coalesce(p_erase,false)
+  where id=p_reset_id and owner_id=auth.uid() and status='archived';
+ if not found then raise exception 'DSB_RESET_GONE: this restore point is no longer available'; end if;
+ return coalesce(p_erase,false);
+end $$;
+revoke all on function set_reset_erase_backups(uuid,boolean) from public, anon;
+grant execute on function set_reset_erase_backups(uuid,boolean) to authenticated;
 
 -- Operator only (scheduled workflow, database owner): archived tenants whose 30 days are over.
 create function shop_reset_due_tenants() returns uuid[]
@@ -249,7 +265,8 @@ begin
    delete from tenants where id=v_t;
    update tenant_resets set status='purged',purged_at=now() where archived_tenant=v_t and status='archived';
    update tenant_resets set members='[]'::jsonb,counts='{}'::jsonb where archived_tenant=v_t;
-   v_out:=v_out||jsonb_build_object('tenant',v_t,'rows',v_total);
+   v_out:=v_out||jsonb_build_object('tenant',v_t,'rows',v_total,
+     'eraseBackups',coalesce((select bool_or(erase_backups) from tenant_resets where archived_tenant=v_t),false));
  end loop;
  return v_out;
 end $$;

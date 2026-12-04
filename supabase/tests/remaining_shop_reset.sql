@@ -2,7 +2,7 @@
 -- the due archived tenant. No money row is copied, moved or changed by reset/restore.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(36);
+select plan(39);
 insert into auth.users(id) values ('e8500000-0000-0000-0000-000000000001'),('e8500000-0000-0000-0000-000000000002'),('e8500000-0000-0000-0000-000000000003');
 create function pg_temp.as_user(u text, fresh boolean) returns void language sql as $$
  select set_config('request.jwt.claims',json_build_object('sub',u,'role','authenticated','amr',
@@ -66,6 +66,8 @@ select is((select shop_ids from tenant_users where user_id='e8500000-0000-0000-0
 select pg_temp.owner();
 select is(jsonb_array_length(list_reset_points()),1,'one restore point');
 select is((list_reset_points()->0->>'daysLeft')::int,30,'30 days to restore');
+select is((list_reset_points()->0->>'eraseBackups')::boolean,false,'old cloud backups are kept unless the owner chooses to erase them');
+select is(set_reset_erase_backups((list_reset_points()->0->>'id')::uuid,true),true,'the owner can choose to erase the old cloud backups too');
 reset role;
 select is((select status from tenants where id=pg_temp.id('a')),'archived','the old shop is archived, not deleted');
 select isnt((select revoked_at from invites where token='e85-invite-token-000000000000000001'),null,'an open staff invite to the old shop is cancelled');
@@ -100,7 +102,10 @@ update tenant_resets set purge_after=now()-interval '1 second' where archived_te
 insert into storage.objects(bucket_id,name) values('bill-documents',pg_temp.id('b')::text||'/left.webp');
 select is(purge_due_resets()->0->>'skipped','photos still stored','rows are not erased while the shop''s photos are still stored');
 delete from storage.objects where name=pg_temp.id('b')::text||'/left.webp';
-select is((purge_due_resets()->0->>'tenant')::uuid,pg_temp.id('b'),'the due shop is purged');
+update tenant_resets set erase_backups=true where archived_tenant=pg_temp.id('b') and status='archived';
+select set_config('e85.purged',purge_due_resets()::text,false);
+select is((current_setting('e85.purged')::jsonb->0->>'tenant')::uuid,pg_temp.id('b'),'the due shop is purged');
+select is((current_setting('e85.purged')::jsonb->0->>'eraseBackups')::boolean,true,'the purge tells the workflow to erase old backups (owner''s choice)');
 select is((select sum(n) from (select (xpath('/row/n/text()',query_to_xml(format('select count(*) n from public.%I where tenant_id=%L',c.table_name,pg_temp.id('b')),false,true,'')))[1]::text::bigint n
   from information_schema.columns c join information_schema.tables t on t.table_schema=c.table_schema and t.table_name=c.table_name
   where c.table_schema='public' and c.column_name='tenant_id' and t.table_type='BASE TABLE') x)::int,0,'no row of the purged shop remains in any table');

@@ -3831,6 +3831,7 @@ export type Database = {
           created_by: string
           current_tenant: string
           deleted_at: number | null
+          erase_backups: boolean
           id: string
           kind: string
           members: Json
@@ -3851,6 +3852,7 @@ export type Database = {
           created_by?: string
           current_tenant: string
           deleted_at?: number | null
+          erase_backups?: boolean
           id?: string
           kind: string
           members?: Json
@@ -3871,6 +3873,7 @@ export type Database = {
           created_by?: string
           current_tenant?: string
           deleted_at?: number | null
+          erase_backups?: boolean
           id?: string
           kind?: string
           members?: Json
@@ -5142,6 +5145,10 @@ export type Database = {
           p_to: string
         }
         Returns: Json
+      }
+      set_reset_erase_backups: {
+        Args: { p_erase: boolean; p_reset_id: string }
+        Returns: boolean
       }
       set_storefront_extras: {
         Args: { p_extras: Json; p_shop_id: string }

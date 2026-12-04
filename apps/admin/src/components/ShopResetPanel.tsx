@@ -8,6 +8,7 @@ import {
   listResetPoints,
   resetShop,
   restoreResetPoint,
+  setResetEraseBackups,
   type ResetCounts,
   type ResetPoint,
   type ResetPreflight,
@@ -101,6 +102,8 @@ export function ShopResetPanel() {
   const [unsent, setUnsent] = useState<number | null>(null);
   const [step, setStep] = useState<'idle' | 'caution'>('idle');
   const [backup, setBackup] = useState<'' | 'saved' | 'skip'>('');
+  // After 30 days: also erase the old cloud backups (gone forever) or keep them (restorable from backups).
+  const [afterDay30, setAfterDay30] = useState<'' | 'erase' | 'keep'>('');
   const [restoring, setRestoring] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -183,8 +186,29 @@ export function ShopResetPanel() {
                     .join(' · ') || 'No records'}
                 </small>
                 <small class={p.daysLeft <= 3 ? 'reset-days danger' : 'reset-days'}>
-                  {p.daysLeft} day{p.daysLeft === 1 ? '' : 's'} left, then erased for good
+                  {p.daysLeft} day{p.daysLeft === 1 ? '' : 's'} left, then erased from the app
                 </small>
+                <label class="reset-erase-choice">
+                  <input
+                    type="checkbox"
+                    checked={p.eraseBackups}
+                    onChange={(e) => {
+                      const erase = e.currentTarget.checked;
+                      void setResetEraseBackups(p.id, erase)
+                        .then(() =>
+                          setPoints((v) =>
+                            v.map((x) => (x.id === p.id ? { ...x, eraseBackups: erase } : x)),
+                          ),
+                        )
+                        .catch((err: unknown) =>
+                          setError(err instanceof Error ? err.message : String(err)),
+                        );
+                    }}
+                  />{' '}
+                  {p.eraseBackups
+                    ? 'Also erase the old cloud backups (gone forever)'
+                    : 'Old cloud backups are kept (can be restored from backups later)'}
+                </label>
               </div>
               {restoring === p.id ? (
                 <>
@@ -222,9 +246,8 @@ export function ShopResetPanel() {
         <div class="reset-caution">
           <p class="alert">
             <strong>Caution.</strong> The app will start empty, like new. For 30 days you can bring
-            everything back from “Recover old data”. After 30 days it is erased for good: from this
-            app, every phone, the cloud database, the photos and the cloud backups. It cannot be
-            undone after that.
+            everything back from “Recover old data”. After 30 days it is erased from this app, every
+            phone, the cloud database and the photos.
           </p>
           {c && (
             <p>
@@ -278,14 +301,39 @@ export function ShopResetPanel() {
             </label>
             {note && <p class="success">{note}</p>}
           </fieldset>
-          {!blocked && backup && (
+          <fieldset class="reset-backup">
+            <legend>After 30 days, the old cloud backups</legend>
+            <label>
+              <input
+                type="radio"
+                name="reset-after"
+                checked={afterDay30 === 'erase'}
+                onChange={() => setAfterDay30('erase')}
+              />{' '}
+              Erase them too: the data is gone forever, nothing can bring it back
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="reset-after"
+                checked={afterDay30 === 'keep'}
+                onChange={() => setAfterDay30('keep')}
+              />{' '}
+              Keep them: the data can still be restored from a backup later
+            </label>
+            <small class="muted">You can change this from “Recover old data” until day 30.</small>
+          </fieldset>
+          {!blocked && backup && afterDay30 && (
             <Confirm
               label="Reset everything"
               busy={busy}
               onGo={(word, pw) =>
                 void run(async () => {
                   await confirmOwnerPassword(pw);
-                  await resetShop(word, crypto.randomUUID());
+                  const done = await resetShop(word, crypto.randomUUID());
+                  // Default is keep: if this choice is not saved, nothing extra is ever deleted.
+                  if (afterDay30 === 'erase')
+                    await setResetEraseBackups(done.resetId, true).catch(() => undefined);
                 })
               }
             />

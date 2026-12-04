@@ -25,6 +25,8 @@ export type ResetPoint = {
   daysLeft: number;
   counts: Partial<ResetCounts>;
   tenantId: string;
+  /** Owner's choice: on erase, also delete the older cloud backups that hold this data. */
+  eraseBackups: boolean;
 };
 export type ResetResult = { resetId: string; tenantId: string; purgeAfter: string };
 
@@ -86,6 +88,16 @@ export async function restoreResetPoint(
   );
   if (error) fail(error);
   return data as unknown as ResetResult;
+}
+
+/** Owner's choice, until day 30: also delete the older cloud backups holding this data when it is erased. */
+export async function setResetEraseBackups(resetId: string, erase: boolean): Promise<boolean> {
+  const { data, error } = await getSupabaseClient().rpc(
+    'set_reset_erase_backups' as never,
+    { p_reset_id: resetId, p_erase: erase } as never,
+  );
+  if (error) fail(error);
+  return data as unknown as boolean;
 }
 
 /** Of these shop ids, the ones erased for good (purged). */

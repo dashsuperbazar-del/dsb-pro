@@ -1,8 +1,8 @@
 name: Shop reset purge
 
 # Erases, for good, every shop archived by "Reset everything" more than 30 days ago (docs/SHOP_RESET_DESIGN.md):
-# stored photos first, then every database row, then a fresh verified backup, and only then the older cloud
-# backups that still held the erased data. Does nothing when no shop is due.
+# stored photos first, then every database row; when the owner chose "erase forever", a fresh verified backup and
+# only then the older cloud backups that still held the erased data. Does nothing when no shop is due.
 on:
   schedule:
     - cron: '45 21 * * *'
@@ -44,9 +44,12 @@ jobs:
         id: rows
         run: |
           echo "start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
-          psql "${{ secrets.SUPABASE_DB_URL }}" -v ON_ERROR_STOP=1 -At -c "select purge_due_resets()"
+          OUT=$(psql "${{ secrets.SUPABASE_DB_URL }}" -v ON_ERROR_STOP=1 -At -c "select purge_due_resets()")
+          echo "$OUT"
+          # Older cloud backups are removed only when the owner chose "erase forever" for an erased shop.
+          echo "erase_backups=$(echo "$OUT" | jq -r '[.[] | select(.rows != null and .eraseBackups == true)] | length > 0')" >> "$GITHUB_OUTPUT"
       - name: Fresh backup and export (must succeed before older copies are removed)
-        if: steps.due.outputs.count != '0'
+        if: steps.due.outputs.count != '0' && steps.rows.outputs.erase_backups == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -66,7 +69,7 @@ jobs:
             test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN --jq .conclusion)" = success
           done
       - name: Remove older cloud backups and exports that held the erased data
-        if: steps.due.outputs.count != '0'
+        if: steps.due.outputs.count != '0' && steps.rows.outputs.erase_backups == 'true'
         run: |
           set -euo pipefail
           sudo apt-get update && sudo apt-get install -y rclone
