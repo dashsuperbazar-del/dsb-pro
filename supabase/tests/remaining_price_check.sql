@@ -2,7 +2,7 @@
 -- but flagged below cost; flags written with the sale; verify rules; RLS; no client writes.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(33);
 insert into auth.users(id) values
  ('e8700000-0000-0000-0000-000000000001'),('e8700000-0000-0000-0000-000000000002'),
  ('e8700000-0000-0000-0000-000000000003'),('e8700000-0000-0000-0000-000000000004');
@@ -73,6 +73,26 @@ select lives_ok($$select pg_temp.sell('3','s-ok','b',1,600)$$,'staff prices an u
 select is((pg_temp.flag('s-ok')).reason,'staff_typed_price','staff typed price is flagged in the same transaction');
 select is((pg_temp.flag('s-ok')).unit_price_paise,600::bigint,'flag carries the sold price');
 select lives_ok($$select pg_temp.sell('3','s-pc','c',2,100)$$,'staff at cost per pc');
+
+-- Review fixes: a line discount cannot take a staff typed price below cost; no bill discount on it;
+-- a later pack-size change does not move the cost (purchase line's own base qty is used).
+select throws_like(format($q$select pg_temp.act('3'); select sp_sync_post_sale('pc-dev-3',1,%L,null,'2026-09-20',0,0,'s-disc',
+  jsonb_build_array(jsonb_build_object('item_id',%L,'unit_level',1,'qty','1','price_kind','retail','discount_paise',200,'manual_unit_price_paise',600)),
+  jsonb_build_array(jsonb_build_object('amount_paise',400,'mode','cash')),null,'gst_included',false,400)$q$,pg_temp.id('shop'),pg_temp.id('b')),
+  '%DSB_PRICE_BELOW_COST%','line discount below cost refused');
+select throws_like(format($q$select pg_temp.act('3'); select sp_sync_post_sale('pc-dev-3',1,%L,null,'2026-09-20',200,0,'s-billdisc',
+  jsonb_build_array(jsonb_build_object('item_id',%L,'unit_level',1,'qty','1','price_kind','retail','discount_paise',0,'manual_unit_price_paise',600)),
+  jsonb_build_array(jsonb_build_object('amount_paise',400,'mode','cash')),null,'gst_included',false,400)$q$,pg_temp.id('shop'),pg_temp.id('b')),
+  '%DSB_PRICE_BELOW_COST%','bill discount on a staff typed price refused');
+reset role;
+update items set conv1=20 where id=pg_temp.id('c');
+set role authenticated;
+select pg_temp.act('3');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('c'),'retail',2,99),'below_cost','pack size changed later: cost per pc still 100');
+select pg_temp.act('1');
+select set_item_price(pg_temp.id('d'),pg_temp.id('shop'),'cost_last',1::smallint,800::bigint,'pc-cost-d');
+select pg_temp.act('3');
+select is(price_check(pg_temp.id('shop'),pg_temp.id('d'),'retail',1,799),'below_cost','hand-set cost used when never bought');
 
 -- Owner/manager: never blocked; below cost flagged; above cost not flagged
 select lives_ok($$select pg_temp.sell('1','o-below','a',1,300)$$,'owner sells below cost');

@@ -40,7 +40,7 @@ create trigger sale_price_flags_set_updated_at before insert or update on sale_p
 alter table sale_price_flags enable row level security;
 -- Read: owner/manager of the tenant only. No client insert/update/delete: written by the functions below.
 create policy sale_price_flags_read on sale_price_flags for select to authenticated
-  using (tenant_id=current_tenant_id() and coalesce("current_role"(),'') in ('owner','manager'));
+  using (tenant_id=current_tenant_id() and c1_shop_visible(shop_id) and coalesce("current_role"(),'') in ('owner','manager'));
 revoke all on sale_price_flags from public,anon,authenticated;
 grant select on sale_price_flags to authenticated;
 
@@ -52,19 +52,29 @@ $$;
 revoke all on function pc_level_factor(numeric,numeric,int) from public,anon,authenticated;
 
 -- True when p_price (paise per one unit of p_level) is below the last cost. No cost known = false.
+-- Cost per BASE unit comes from the purchase line itself (unit price x qty / base_qty, i.e. the pack size AT
+-- PURCHASE), so a later change of conv1/conv2 cannot move it. Free (zero-price) lines are skipped. Latest = bill
+-- date, then entry order. No purchase: the newest hand-set cost_last at ANY level, converted with today's units.
 create function pc_below_cost(p_tenant uuid,p_shop uuid,p_item uuid,p_level int,p_price bigint) returns boolean
 language plpgsql stable security definer set search_path=public as $$
-declare v_c1 numeric; v_c2 numeric; v_cost bigint; v_cost_level int;
+declare v_c1 numeric; v_c2 numeric; v_unit bigint; v_qty numeric; v_base numeric; v_cost bigint; v_cost_level int;
 begin
  select conv1,conv2 into v_c1,v_c2 from items where id=p_item and tenant_id=p_tenant;
- select l.unit_price_paise,l.unit_level into v_cost,v_cost_level
+ select l.unit_price_paise,l.qty,l.base_qty into v_unit,v_qty,v_base
    from purchase_bill_items l join purchase_bills b on b.id=l.purchase_bill_id
   where l.tenant_id=p_tenant and l.shop_id=p_shop and l.item_id=p_item and l.deleted_at is null and b.status='POSTED'
-  order by l.created_at desc,l.line_no desc limit 1;
- if v_cost is null then
-   v_cost:=sp_list_price(p_tenant,p_shop,p_item,'cost_last',p_level); v_cost_level:=p_level;
+    and l.unit_price_paise>0 and l.qty>0 and l.base_qty>0
+  order by b.business_date desc,l.created_at desc,l.line_no desc limit 1;
+ if v_unit is not null then
+   -- price per base = p_price/f(level) ; cost per base = unit*qty/base
+   return p_price::numeric*v_base < v_unit::numeric*v_qty*pc_level_factor(v_c1,v_c2,p_level);
  end if;
- if v_cost is null or v_cost<=0 then return false; end if;
+ select price_paise,unit_level into v_cost,v_cost_level from item_prices
+  where tenant_id=p_tenant and item_id=p_item and kind='cost_last' and deleted_at is null and price_paise>0
+    and effective_from<=clock_timestamp() and (effective_to is null or effective_to>clock_timestamp())
+    and (shop_id=p_shop or shop_id is null)
+  order by (unit_level=p_level) desc,(shop_id is not null) desc,effective_from desc limit 1;
+ if v_cost is null then return false; end if;
  return p_price::numeric*pc_level_factor(v_c1,v_c2,v_cost_level) < v_cost::numeric*pc_level_factor(v_c1,v_c2,p_level);
 end $$;
 revoke all on function pc_below_cost(uuid,uuid,uuid,int,bigint) from public,anon,authenticated;
@@ -216,6 +226,11 @@ begin
    v_gross:=round(v_qty*v_price)::bigint;
    v_line_discount:=coalesce((v_line->>'discount_paise')::bigint,0);
    if v_line_discount<0 or v_line_discount>v_gross then raise exception 'invalid line discount'; end if;
+   -- 0087: a discount on a staff typed-price line must not take it below cost (net price per unit checked).
+   if v_flag='staff_typed_price' and v_line_discount>0
+      and pc_below_cost(v_tenant,p_shop_id,v_item.id,v_level,floor((v_gross-v_line_discount)/v_qty)::bigint) then
+     raise exception 'DSB_PRICE_BELOW_COST: this price is below cost; ask the owner or a manager';
+   end if;
    v_tax:=case when v_invoice_type='gst_extra' then sp_gst_extra_tax(v_gross-v_line_discount,case when v_free then v_ft_rate else v_item.tax_rate_bp end) else 0 end;
    v_subtotal:=v_subtotal+v_gross+v_tax; v_line_discounts:=v_line_discounts+v_line_discount; v_tax_total:=v_tax_total+v_tax;
    v_prices:=array_append(v_prices,v_price); v_lists:=array_append(v_lists,v_list);
@@ -227,6 +242,10 @@ begin
      else v_required[v_pos]:=v_required[v_pos]+v_base; end if;
    end if;
  end loop;
+ -- 0087: staff cannot add a bill discount on a bill that has a staff typed price (it would bypass the floor).
+ if coalesce(p_discount_paise,0)>0 and 'staff_typed_price'=any(v_flags) then
+   raise exception 'DSB_PRICE_BELOW_COST: no bill discount on a typed price; ask the owner or a manager';
+ end if;
  v_total_discount:=v_line_discounts+coalesce(p_discount_paise,0);
  if v_total_discount>v_subtotal then raise exception 'discount exceeds subtotal'; end if;
  v_total:=v_subtotal-v_total_discount+coalesce(p_extra_charges_paise,0);
