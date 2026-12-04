@@ -43,12 +43,13 @@ export async function listRetailPrices(itemIds: string[]): Promise<ItemPrice[]> 
 }
 const PRICE_COLS = 'id,item_id,shop_id,kind,unit_level,price_paise,effective_from,effective_to';
 /** Price Desk: every current price row the caller may see (RLS hides cost rows from staff). Read-only. */
-export async function listAllCurrentPrices(): Promise<ItemPrice[]> {
+export async function listAllCurrentPrices(shopId: string): Promise<ItemPrice[]> {
   return collectPaginatedRows<ItemPrice>(async (from, to) => {
     const { data, error } = await getSupabaseClient()
       .from('item_prices')
       .select(PRICE_COLS)
       .is('effective_to', null)
+      .or(`shop_id.eq.${shopId},shop_id.is.null`)
       .order('id')
       .range(from, to);
     if (error) throw new Error(friendly(error));

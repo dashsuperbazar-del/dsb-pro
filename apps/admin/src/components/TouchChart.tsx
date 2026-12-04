@@ -31,11 +31,14 @@ export function TouchChart(props: {
     let last: number | null = null;
     for (const date of dates) {
       const p = s.points.find((q) => q.date === date);
-      const v: number | null = p ? p.value : last;
-      if (v == null) continue;
-      d += `${d ? 'L' : 'M'}${x(date).toFixed(1)},${y(v).toFixed(1)}`;
-      last = v;
+      if (!p) continue;
+      const X = x(date).toFixed(1);
+      if (last == null) d += `M${X},${y(p.value).toFixed(1)}`;
+      else d += `L${X},${y(last).toFixed(1)}L${X},${y(p.value).toFixed(1)}`;
+      last = p.value;
     }
+    if (last != null && dates.length)
+      d += `L${x(dates[dates.length - 1]!).toFixed(1)},${y(last).toFixed(1)}`;
     return d;
   };
   const valueAt = (s: ChartSeries, i: number) => {

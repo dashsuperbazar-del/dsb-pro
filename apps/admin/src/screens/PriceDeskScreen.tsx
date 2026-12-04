@@ -32,6 +32,7 @@ type Filter = 'all' | 'missing' | 'below';
 
 export function PriceDeskScreen() {
   const [role, setRole] = useState('');
+  const [ready, setReady] = useState(false);
   const [shopId, setShopId] = useState('');
   const [items, setItems] = useState<DeskItem[] | null>(null);
   const [prices, setPrices] = useState<DeskPrice[]>([]);
@@ -47,7 +48,7 @@ export function PriceDeskScreen() {
     try {
       const [it, pr, buys] = await Promise.all([
         listItems(),
-        listAllCurrentPrices(),
+        listAllCurrentPrices(shop),
         listLastPurchaseCosts(shop),
       ]);
       setItems(it);
@@ -64,6 +65,7 @@ export function PriceDeskScreen() {
     void waitForOfflineRuntime().then(() => {
       const id = getOfflineRuntimeIdentity();
       setRole(id?.role ?? '');
+      setReady(true);
       setShopId(id?.shopId ?? '');
       if (id && (id.role === 'owner' || id.role === 'manager')) void load(id.shopId);
     });
@@ -105,6 +107,7 @@ export function PriceDeskScreen() {
   async function onSaveAll() {
     if (!edits.length || bad.length || saving) return;
     setSaving(true);
+    setResults({});
     const res = await saveAll(edits, (e) =>
       setItemPrice({
         itemId: e.itemId,
@@ -121,14 +124,17 @@ export function PriceDeskScreen() {
     // Saved boxes clear; failed ones keep the typed text so it can be fixed and saved again.
     setTexts((t) => {
       const n = { ...t };
-      for (const r of res) if (r.ok) delete n[editKey(r.edit)];
+      // Only if the box still holds what was saved: text typed during the save is kept.
+      for (const r of res)
+        if (r.ok && parsePriceText(n[editKey(r.edit)] ?? '') === r.edit.pricePaise)
+          delete n[editKey(r.edit)];
       return n;
     });
     setSaving(false);
     await load();
   }
 
-  if (role && role !== 'owner' && role !== 'manager')
+  if (ready && role !== 'owner' && role !== 'manager')
     return (
       <FullScreenPage title="Price Desk" fallback={appRoute.home}>
         <p>Only the owner or a manager can open the Price Desk.</p>
@@ -155,7 +161,15 @@ export function PriceDeskScreen() {
           placeholder={current == null ? 'no price' : rupees(current)}
           value={text}
           aria-invalid={invalid ? true : undefined}
-          onInput={(e) => setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }))}
+          disabled={saving}
+          onInput={(e) => {
+            setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }));
+            setResults((r) => {
+              const n = { ...r };
+              delete n[key];
+              return n;
+            });
+          }}
         />
         {r && !r.ok && (
           <small class="alert" role="alert">

@@ -94,6 +94,7 @@ export async function listLastPurchaseCosts(
       .eq('shop_id', shopId)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
+      .order('line_no', { ascending: false })
       .order('id')
       .range(from, from + 999);
     if (r.error) throw new Error(errorMessage(classifyError(r.error), r.error));

@@ -155,9 +155,14 @@ export function priceSeries(
   kind: string,
   level: Level,
 ): SeriesPoint[] {
-  return history
-    .filter((p) => p.kind === kind && p.unit_level === level && p.effective_from)
-    .map((p) => ({ date: p.effective_from!.slice(0, 10), paise: p.price_paise }))
+  const byDate = new Map<string, number>();
+  // Full timestamp order, so a second change on the same day wins (one point per day).
+  for (const p of history
+    .filter((h) => h.kind === kind && h.unit_level === level && h.effective_from)
+    .sort((a, b) => a.effective_from!.localeCompare(b.effective_from!)))
+    byDate.set(p.effective_from!.slice(0, 10), p.price_paise);
+  return [...byDate]
+    .map(([date, paise]) => ({ date, paise }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 

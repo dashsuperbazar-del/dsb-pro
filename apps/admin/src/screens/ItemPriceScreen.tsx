@@ -71,7 +71,10 @@ export function ItemPriceScreen() {
       listItemPriceHistory(itemId),
       listItemPurchasePrices(shop, itemId, 200),
     ]);
-    const last = buys[0];
+    // Same "last" as the desk: newest entered line (then highest line number).
+    const last = [...buys].sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
+    )[0];
     setPrices(
       withPurchaseCosts(
         cur,
@@ -121,13 +124,24 @@ export function ItemPriceScreen() {
     };
   }, [itemId]);
   useEffect(() => {
-    if (!item?.image_path) return;
+    if (!item?.image_path) {
+      setPhoto('');
+      return;
+    }
+    let alive = true;
     let url = '';
     getItemImage(item.image_path).then(
-      (b) => setPhoto((url = URL.createObjectURL(b))),
-      () => setPhoto(''),
+      (b) => {
+        url = URL.createObjectURL(b);
+        if (alive) setPhoto(url);
+        else URL.revokeObjectURL(url);
+      },
+      () => alive && setPhoto(''),
     );
-    return () => url && URL.revokeObjectURL(url);
+    return () => {
+      alive = false;
+      if (url) URL.revokeObjectURL(url);
+    };
   }, [item?.image_path]);
 
   if (ident && ident.role !== 'owner' && ident.role !== 'manager')
@@ -171,7 +185,9 @@ export function ItemPriceScreen() {
     const failed = res.filter((r) => !r.ok);
     setTexts((t) => {
       const n = { ...t };
-      for (const r of res) if (r.ok) delete n[editKey(r.edit)];
+      for (const r of res)
+        if (r.ok && parsePriceText(n[editKey(r.edit)] ?? '') === r.edit.pricePaise)
+          delete n[editKey(r.edit)];
       return n;
     });
     setMsg(failed.length ? `Not saved: ${failed.map((f) => f.error).join('; ')}` : 'Prices saved.');
