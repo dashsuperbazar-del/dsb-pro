@@ -59,3 +59,12 @@ B3 Price Desk (owner/manager only — shows cost):
 Risks: wrong margin if cost unit ≠ sale unit (always convert via unit factors, test it); two devices editing a price
 (both kept as dated rows, newest effective wins, shown in history); photo size (compress to webp ≤150 KB on device).
 Packets: B2 (UI) → B3 list + inline prices → B3 item page/charts → B1. Migration only if a bulk-price RPC is needed (decide at build).
+
+### B decisions (owner, 4 Dec)
+1. Profit % on LAST buy cost (average shown beside it).
+2. Small/big quantity = existing unit levels (pc/pkt/box); design only, no slabs.
+3. Item with no sale price: anyone (staff too) may sell it at a typed price, ONLY for items with no price of that kind.
+   Each such bill is flagged; owner/manager get a "To verify (n)" drop-down list (bill, item, typed price, who, when)
+   with Verify / "Save as item price". Needs a server change (0070 limits typed prices to owner/manager) → migration packet.
+   Risk: staff under-pricing — mitigated by flag list + item price capped by nothing, so verify list must be reviewed daily.
+4. Retail | Wholesale switch in BOTH Quick Bill and POS.
