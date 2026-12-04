@@ -9,6 +9,8 @@ import {
   holdCart,
   listHeldCarts,
   releaseHeldCartClaim,
+  saveQuickCart,
+  setQuickCheckout,
   resolveHeldCart,
 } from './heldCarts';
 import type { HeldCartRecord } from './types';
@@ -238,5 +240,66 @@ describe('Quick Bill held carts (4 Dec 2026)', () => {
       quick.id,
     ]);
     expect(await listHeldCarts(value, 'shop-1')).toHaveLength(2);
+  });
+});
+
+describe('saveQuickCart', () => {
+  const line = {
+    itemId: 'item-1',
+    unitLevel: 1 as const,
+    qty: '2',
+    priceKind: 'retail' as const,
+    discountPaise: 0,
+  };
+  it('one record per slot, updated in place, empty removes it', async () => {
+    const value = db();
+    await value.open();
+    const a = await saveQuickCart(value, { shopId: 'shop-1', slot: 1, lines: [line] }, 100);
+    const b = await saveQuickCart(value, { shopId: 'shop-1', slot: 1, lines: [line, line] }, 200);
+    expect(b).toMatchObject({ id: a!.id, createdAt: 100, label: 'Quick 1', source: 'quick' });
+    expect(await listHeldCarts(value, 'shop-1', { source: 'quick' })).toHaveLength(1);
+    expect(await listHeldCarts(value, 'shop-1', { source: 'pos' })).toHaveLength(0);
+    expect(await saveQuickCart(value, { shopId: 'shop-1', slot: 1, lines: [] }, 300)).toBeNull();
+    expect(await listHeldCarts(value, 'shop-1')).toHaveLength(0);
+  });
+  it('refuses to change a bill the POS is resuming, until the lease ends', async () => {
+    const value = db();
+    await value.open();
+    const a = await saveQuickCart(value, { shopId: 'shop-1', slot: 2, lines: [line] }, 1000);
+    await claimHeldCart(value, a!.id, 't', 1000);
+    await expect(
+      saveQuickCart(value, { shopId: 'shop-1', slot: 2, lines: [] }, 1001),
+    ).rejects.toThrow(/open at the POS/);
+    await expect(
+      saveQuickCart(
+        value,
+        { shopId: 'shop-1', slot: 2, lines: [line] },
+        1000 + HELD_CART_CLAIM_LEASE_MS,
+      ),
+    ).resolves.toMatchObject({ resumeToken: null });
+  });
+});
+
+describe('quick checkout lock', () => {
+  it('Charge locks the bill against edits until checkout is cancelled', async () => {
+    const value = db();
+    await value.open();
+    const line = {
+      itemId: 'item-1',
+      unitLevel: 1 as const,
+      qty: '2',
+      priceKind: 'retail' as const,
+      discountPaise: 0,
+    };
+    const a = await saveQuickCart(value, { shopId: 'shop-1', slot: 3, lines: [line] });
+    expect(await setQuickCheckout(value, a!.id, true, 5)).toBe(true);
+    await expect(
+      saveQuickCart(value, { shopId: 'shop-1', slot: 3, lines: [line, line] }),
+    ).rejects.toThrow(/at the POS checkout/);
+    expect(await setQuickCheckout(value, a!.id, false)).toBe(true);
+    await expect(
+      saveQuickCart(value, { shopId: 'shop-1', slot: 3, lines: [line, line] }),
+    ).resolves.toMatchObject({ lines: [line, line] });
+    expect(await setQuickCheckout(value, 'nope', true)).toBe(false);
   });
 });

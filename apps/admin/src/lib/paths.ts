@@ -31,4 +31,5 @@ export const appRoute = {
   auditLog: appPath('/audit-log'),
   onlineShop: appPath('/online-shop'),
   orders: appPath('/orders'),
+  quickBill: appPath('/quick'),
 };

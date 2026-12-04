@@ -1,0 +1,172 @@
+/* Full-screen pages (4 Dec 2026) and Quick Bill — calculator feel: big total, white tiles, round chips. */
+.full-page-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.full-page-bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.4rem;
+}
+.full-page-back {
+  min-width: var(--touch, 44px);
+  min-height: var(--touch, 44px);
+  font-size: 1.4rem;
+  border: none;
+  background: transparent;
+}
+.full-page-actions {
+  display: flex;
+  gap: 8px;
+}
+.quick-bill .chip {
+  border-radius: 999px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-sunken, var(--surface-2));
+}
+.quick-bill .chip.on,
+.quick-bill .chip[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.qb-slots,
+.qb-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.qb-row .pick-kind {
+  margin-left: auto;
+}
+.qb-quick {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.qb-quick input {
+  flex: 1;
+  min-width: 0;
+}
+.qb-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.qb-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.qb-tile strong {
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.qb-tile small {
+  color: var(--text-muted);
+}
+.qb-lines {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.qb-lines li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.qb-lines li > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.qb-lines small {
+  color: var(--text-muted);
+}
+.qb-qty {
+  width: 5.5em;
+  padding: 2px 4px;
+}
+.qb-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qb-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.qb-total strong {
+  font-size: 1.8rem;
+  white-space: nowrap;
+}
+.qb-display {
+  text-align: right;
+  font-size: 2.4rem;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.qb-keypad {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.qb-keypad .key {
+  min-height: 56px;
+  font-size: 1.5rem;
+  border-radius: 16px;
+  border: none;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.qb-keypad .key.op {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.qb-charge {
+  width: 100%;
+  min-height: 56px;
+  margin: 12px 0 calc(var(--bottom-clear, 0px) + 12px);
+  font-size: 1.2rem;
+  border-radius: 16px;
+}
+.qb-misc label {
+  display: block;
+  margin: 8px 0;
+}
+.qb-note {
+  margin: 0;
+}

@@ -309,6 +309,8 @@ export type HeldCartRecord = {
   resumingAt?: number | null;
   /** 'quick' = owned by Quick Bill on this device; hidden from the POS held list. */
   source?: 'quick';
+  /** Quick Bill: set when Charge opened it at the POS; Quick Bill refuses edits until it is sold or cancelled. */
+  atCheckout?: number | null;
 };
 
 export type OfflineReturnType = 'SALE' | 'PURCHASE';

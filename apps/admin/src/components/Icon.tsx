@@ -13,8 +13,10 @@ export type IconName =
   | 'arrow'
   | 'scan'
   | 'mic'
-  | 'bag';
+  | 'bag'
+  | 'calc';
 const paths: Record<IconName, string> = {
+  calc: 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M8 6h8v3H8zM8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01',
   home: 'M3 10l9-7 9 7M5 9v12h14V9M9 21v-7h6v7',
   bag: 'M5 7h14l-1 14H6L5 7M9 7a3 3 0 0 1 6 0M9 11a3 3 0 0 0 6 0',
   bill: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3M8 8h8M8 12h5',

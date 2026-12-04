@@ -1,0 +1,219 @@
+// Quick Bill (4 Dec 2026): pure helpers. Quick Bill only BUILDS a cart (a held cart tagged 'quick'); the POS
+// checkout posts it. Prices come from `pickPrice` (the POS function) and totals from the POS arithmetic.
+import {
+  billRoundOff,
+  canonicalQuantity,
+  normalizeUnitWord,
+  qtyForAmount,
+  quantityTimesPaise,
+  type QuickParse,
+} from '@dsb-pro/core';
+import type { HeldCartLine } from '@dsb-pro/sync';
+import { pickPrice } from './posPicker';
+
+export type QbItem = {
+  id: string;
+  name: string;
+  unit1: string;
+  unit2: string | null;
+  unit3: string | null;
+  tax_rate_bp?: number | null;
+};
+export type QbPrice = {
+  kind: string;
+  unit_level: number;
+  shop_id: string | null;
+  price_paise: number;
+};
+export type Level = 1 | 2 | 3;
+export type Kind = 'retail' | 'wholesale';
+
+export const QUICK_SLOTS = [1, 2, 3] as const;
+export type Slot = (typeof QUICK_SLOTS)[number];
+export const slotLabel = (slot: Slot) => `Quick ${slot}`;
+
+const levels = (item: QbItem): Array<{ level: Level; name: string }> =>
+  (
+    [
+      [1, item.unit1],
+      [2, item.unit2],
+      [3, item.unit3],
+    ] as Array<[Level, string | null]>
+  )
+    .filter((x): x is [Level, string] => !!x[1])
+    .map(([level, name]) => ({ level, name }));
+
+// Exact conversions between typed and stored units (only same family; never a rounded quantity).
+const FACTOR: Record<string, { family: string; base: bigint }> = {
+  kg: { family: 'mass', base: 1000n },
+  g: { family: 'mass', base: 1n },
+  l: { family: 'vol', base: 1000n },
+  ml: { family: 'vol', base: 1n },
+  dz: { family: 'count', base: 12n },
+  pc: { family: 'count', base: 1n },
+};
+/** qty in `from` units expressed in `to` units, exactly (≤ 6 decimals), else null. */
+export function convertQty(qty: string, from: string, to: string): string | null {
+  const a = FACTOR[from];
+  const b = FACTOR[to];
+  if (!a || !b || a.family !== b.family) return null;
+  let micros: bigint;
+  try {
+    const c = canonicalQuantity(qty);
+    const [w = '0', f = ''] = c.split('.');
+    micros = BigInt(w) * 1_000_000n + BigInt(f.padEnd(6, '0') || '0');
+  } catch {
+    return null;
+  }
+  const num = micros * a.base;
+  if (num % b.base !== 0n) return null;
+  const v = num / b.base;
+  const whole = v / 1_000_000n;
+  const frac = (v % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
+/** Unit level + quantity for a typed unit word on this item; null when the item has no such unit. */
+export function levelForWord(
+  item: QbItem,
+  word: string | null,
+  qty: string,
+): { level: Level; qty: string } | null {
+  const ls = levels(item);
+  if (!word) return null;
+  const want = normalizeUnitWord(word);
+  if (!want) return null;
+  for (const l of ls) if (normalizeUnitWord(l.name) === want) return { level: l.level, qty };
+  for (const l of ls) {
+    const have = normalizeUnitWord(l.name);
+    const c = have ? convertQty(qty, want, have) : null;
+    if (c && Number(c) > 0) return { level: l.level, qty: c };
+  }
+  return null;
+}
+
+export type QbResolved =
+  { ok: true; line: HeldCartLine; note?: string } | { ok: false; reason: string; item?: QbItem };
+
+/**
+ * Turns a parsed quick entry into a cart line. Catalog items only (typed prices are a separate, owner/manager
+ * action). `defaultLevel` is the plain-add unit (POS: largest unit).
+ */
+export function resolveQuick(
+  parsed: QuickParse<QbItem>,
+  prices: readonly QbPrice[],
+  ctx: { shopId: string; kind: Kind; defaultLevel: (item: QbItem) => Level },
+): QbResolved {
+  const item = parsed.item;
+  if (!item) return { ok: false, reason: `"${parsed.name}" is not in your item list.` };
+  if (parsed.kind === 'amount') {
+    const level = ctx.defaultLevel(item);
+    const price = pickPrice(prices, ctx.shopId, ctx.kind, level);
+    if (!price) return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+    const unit = levels(item).find((l) => l.level === level)?.name ?? item.unit1;
+    const r = qtyForAmount(parsed.amountPaise, price.price_paise, unit);
+    if (!r)
+      return {
+        ok: false,
+        reason: `₹${(parsed.amountPaise / 100).toFixed(2)} is less than one ${unit} of ${item.name}.`,
+        item,
+      };
+    return {
+      ok: true,
+      line: {
+        itemId: item.id,
+        unitLevel: level,
+        qty: r.qty,
+        priceKind: ctx.kind,
+        discountPaise: 0,
+      },
+      note: `≈ ₹${(parsed.amountPaise / 100).toFixed(2)} → ${r.qty} ${unit} = ₹${(r.linePaise / 100).toFixed(2)}`,
+    };
+  }
+  let qty: string;
+  try {
+    qty = canonicalQuantity(parsed.qty);
+  } catch {
+    return { ok: false, reason: 'Quantity is not a number.', item };
+  }
+  if (!(Number(qty) > 0)) return { ok: false, reason: 'Quantity must be above zero.', item };
+  let level = ctx.defaultLevel(item);
+  if (parsed.unitWord) {
+    const m = levelForWord(item, parsed.unitWord, qty);
+    if (!m) return { ok: false, reason: `${item.name} is not sold in ${parsed.unitWord}.`, item };
+    level = m.level;
+    qty = m.qty;
+  }
+  if (!pickPrice(prices, ctx.shopId, ctx.kind, level))
+    return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+  return {
+    ok: true,
+    line: { itemId: item.id, unitLevel: level, qty, priceKind: ctx.kind, discountPaise: 0 },
+  };
+}
+
+/** Line amount exactly as the POS shows it (qty × price − discount); free-text lines use their typed price. */
+export function lineAmountPaise(line: HeldCartLine, unitPricePaise: number | null): number | null {
+  const price = line.freeText ? line.freeText.unitPricePaise : unitPricePaise;
+  if (price == null) return null;
+  try {
+    return quantityTimesPaise(line.qty, price) - line.discountPaise;
+  } catch {
+    return null;
+  }
+}
+
+/** Bill total as the POS previews it for a GST-included bill: sum of lines, then the shop round-off. */
+export function quickTotal(amounts: ReadonlyArray<number | null>): {
+  subtotalPaise: number;
+  roundOffPaise: number;
+  totalPaise: number;
+  complete: boolean;
+} {
+  const known = amounts.filter((a): a is number => a !== null);
+  const subtotalPaise = known.reduce((s, a) => s + a, 0);
+  const roundOffPaise = subtotalPaise > 0 ? billRoundOff(subtotalPaise) : 0;
+  return {
+    subtotalPaise,
+    roundOffPaise,
+    totalPaise: Math.max(0, subtotalPaise) + roundOffPaise,
+    complete: known.length === amounts.length,
+  };
+}
+
+/** Re-pricing a bill to another kind: catalog lines follow; lines with no price of that kind keep theirs. */
+export function switchKind(
+  lines: readonly HeldCartLine[],
+  kind: Kind,
+  has: (line: HeldCartLine, kind: Kind) => boolean,
+): { lines: HeldCartLine[]; kept: number } {
+  let kept = 0;
+  const next = lines.map((l) => {
+    if (l.freeText || l.priceKind === kind) return l;
+    if (!has(l, kind)) {
+      kept += 1;
+      return l;
+    }
+    return { ...l, priceKind: kind };
+  });
+  return { lines: next, kept };
+}
+
+/** "×" key: multiplies the last line's quantity exactly. */
+export function multiplyQty(qty: string, by: string): string | null {
+  try {
+    const a = canonicalQuantity(qty);
+    const b = canonicalQuantity(by);
+    const [aw = '0', af = ''] = a.split('.');
+    const [bw = '0', bf = ''] = b.split('.');
+    const prod = BigInt(aw + af.padEnd(6, '0')) * BigInt(bw + bf.padEnd(6, '0'));
+    if (prod % 1_000_000n !== 0n) return null; // more than 6 decimals: refuse rather than round
+    const v = prod / 1_000_000n;
+    const whole = v / 1_000_000n;
+    const frac = (v % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+    const out = frac ? `${whole}.${frac}` : `${whole}`;
+    return Number(out) > 0 ? canonicalQuantity(out) : null;
+  } catch {
+    return null;
+  }
+}
