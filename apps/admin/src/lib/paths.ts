@@ -32,4 +32,5 @@ export const appRoute = {
   onlineShop: appPath('/online-shop'),
   orders: appPath('/orders'),
   quickBill: appPath('/quick'),
+  calculator: appPath('/calc'),
 };

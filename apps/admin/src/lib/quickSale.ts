@@ -217,3 +217,25 @@ export function multiplyQty(qty: string, by: string): string | null {
     return null;
   }
 }
+
+/** Calculator → Quick Bill hand-off ("To bill"): a typed amount waiting on this device for 10 minutes. */
+export const QB_INCOMING_KEY = 'dsb-pro:qb:incoming';
+export function readIncoming(shopId: string, now = Date.now()): number | null {
+  try {
+    const raw = localStorage.getItem(QB_INCOMING_KEY);
+    localStorage.removeItem(QB_INCOMING_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { pricePaise?: unknown; at?: unknown; shopId?: unknown };
+    if (v.shopId !== shopId) return null;
+    if (
+      typeof v.pricePaise !== 'number' ||
+      !Number.isSafeInteger(v.pricePaise) ||
+      v.pricePaise <= 0
+    )
+      return null;
+    if (typeof v.at !== 'number' || now - v.at > 10 * 60_000 || v.at - now > 60_000) return null;
+    return v.pricePaise;
+  } catch {
+    return null;
+  }
+}

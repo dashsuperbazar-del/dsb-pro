@@ -170,3 +170,37 @@
 .qb-note {
   margin: 0;
 }
+/* Calculator */
+.calc-expr {
+  min-height: 1.4em;
+  text-align: right;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.calc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.calculator .chip,
+.full-page-actions .chip {
+  border-radius: 999px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-sunken, var(--surface-2));
+}
+.calculator .chip.on,
+.full-page-actions .chip.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.qb-keypad .key.eq {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.calc-panel {
+  max-height: 40vh;
+  overflow: auto;
+}
