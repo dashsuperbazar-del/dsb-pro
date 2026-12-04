@@ -71,6 +71,7 @@ import {
   releaseHeldCartForResume,
   completeHeldCartForResume,
   discardHeldCartById,
+  setQuickCheckoutFlag,
 } from '../lib/offlineSync';
 import { mergeCatalog, watchOfflineCatalog } from '../lib/catalogWatch';
 import { ReceiptHeader } from '../components/ReceiptHeader';
@@ -285,6 +286,10 @@ export function PosScreen() {
   const [holdLabelResetVersion, setHoldLabelResetVersion] = useState(0);
   const [resumeBusyId, setResumeBusyId] = useState('');
   const [heldCleanup, setHeldCleanup] = useState<{ id: string; token: string } | null>(null);
+  /** Quick Bill cart loaded here: its saved copy stays on the device until this sale is done (never lost on Back). */
+  const [quickSourceId, setQuickSourceId] = useState('');
+  const quickResumeStarted = useRef(false);
+  const [quickCleanup, setQuickCleanup] = useState('');
   const [role, setRole] = useState('');
   const [invoiceType, setInvoiceType] = useState<SaleInvoiceType>('gst_included');
   const [creditOverride, setCreditOverride] = useState(false);
@@ -467,6 +472,21 @@ export function PosScreen() {
   useEffect(() => {
     if (catalogReady && hasFinePointer()) barcodeRef.current?.focus({ preventScroll: true });
   }, [catalogReady]);
+  useEffect(() => {
+    if (!catalogReady || !shopId || !role || quickResumeStarted.current) return;
+    if (!canTypePrice) return; // Quick Bill is owner/manager only
+    const id = new URLSearchParams(window.location.search).get('resume');
+    if (!id || !id.startsWith('quick:')) return;
+    quickResumeStarted.current = true;
+    history.replaceState(history.state, '', window.location.pathname);
+    void openQuickBill(id);
+  }, [catalogReady, shopId, role]);
+  // Cart emptied without a sale (cleared): the quick bill goes back to Quick Bill, editable again.
+  useEffect(() => {
+    if (cart.length || !quickSourceId) return;
+    void setQuickCheckoutFlag(quickSourceId, false).catch(() => undefined);
+    setQuickSourceId('');
+  }, [cart.length]);
   // A message must be seen: in checkout it sits just above the Finalize bar and is brought into view.
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -882,6 +902,60 @@ export function PosScreen() {
       setResumeBusyId('');
     }
   }
+  // Quick Bill → Charge. Claim (so Quick Bill cannot change it mid-load), resolve with POS prices, then release the
+  // claim but KEEP the saved quick bill; it is removed only after this sale is posted or queued.
+  async function openQuickBill(id: string) {
+    setError('');
+    if (cart.length) {
+      setError('Hold or clear the current cart before opening a quick bill.');
+      return;
+    }
+    const token = crypto.randomUUID();
+    let claimed = false;
+    try {
+      const record = await claimHeldCartForResume(id, token);
+      if (!record) {
+        setError('This quick bill no longer exists.');
+        return;
+      }
+      claimed = true;
+      const candidate = await resolveHeldCart(record, {
+        shopId,
+        items,
+        customerIds: new Set(customers.map((customer) => customer.id)),
+        loadPrices: currentPrices,
+        allowFreeText: canTypePrice,
+      });
+      setCart(
+        candidate.lines.map((l): CartLine =>
+          isResolvedFreeText(l)
+            ? {
+                item: freeTextItem(l.freeText.name, l.freeText.taxRateBp),
+                unitLevel: 1,
+                qty: l.qty,
+                priceKind: 'retail',
+                unitPricePaise: l.unitPricePaise,
+                discountPaise: l.discountPaise,
+                priceSource: 'manual',
+                listPricePaise: null,
+                freeText: true,
+              }
+            : { ...l, listPricePaise: l.unitPricePaise },
+        ),
+      );
+      const kinds = candidate.lines.filter((l) => !isResolvedFreeText(l)).map((l) => l.priceKind);
+      if (kinds.length && kinds.every((k) => k === 'wholesale')) {
+        pickKindRef.current = 'wholesale';
+        setPickKind('wholesale');
+      }
+      setQuickSourceId(id);
+      setMessage(`${record.label} loaded. It stays saved on this device until this sale is done.`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      if (claimed) await releaseHeldCartForResume(id, token).catch(() => false);
+    }
+  }
   async function retryHeldCleanup() {
     if (!heldCleanup) return;
     setError('');
@@ -1123,7 +1197,14 @@ export function PosScreen() {
       setActiveId('');
       setBarcode('');
       setSaleClientId(crypto.randomUUID());
+      const soldQuick = quickSourceId;
+      setQuickSourceId(''); // before the cart empties, so the "cart cleared" path never cancels its checkout
       setCart([]);
+      if (soldQuick) {
+        // The sale is posted or safely queued: the quick bill is done. If removing it fails, it stays locked
+        // "at checkout" in Quick Bill (it cannot be charged again) and this screen offers a retry.
+        await discardHeldCartById(soldQuick).catch(() => setQuickCleanup(soldQuick));
+      }
       setCheckout(false);
       setGlobalDiscount('0');
       setExtra('0');
@@ -1382,6 +1463,11 @@ export function PosScreen() {
         </a>
       </p>
       <h1>Sales POS</h1>
+      {canTypePrice && (
+        <a class="button pos-quick-switch" href={appRoute.quickBill}>
+          ⇄ Quick
+        </a>
+      )}
       <p class="hint field">Add items, review your bill, then enter the payment.</p>
       <div class="pos-overview no-print" aria-label="Bill summary">
         <div>
@@ -1971,7 +2057,12 @@ export function PosScreen() {
             </label>
             <button
               type="button"
-              disabled={!cart.length || Boolean(heldCleanup)}
+              disabled={!cart.length || Boolean(heldCleanup) || Boolean(quickSourceId)}
+              title={
+                quickSourceId
+                  ? 'This is a quick bill; it is already saved in Quick Bill.'
+                  : undefined
+              }
               onClick={() => void holdCartNow()}
             >
               Hold cart
@@ -1979,6 +2070,19 @@ export function PosScreen() {
             {heldCleanup && (
               <button type="button" onClick={() => void retryHeldCleanup()}>
                 Retry held-cart cleanup
+              </button>
+            )}
+            {quickCleanup && (
+              <button
+                type="button"
+                onClick={() =>
+                  void discardHeldCartById(quickCleanup).then(
+                    () => setQuickCleanup(''),
+                    (e) => setError(`The sold quick bill could not be removed: ${String(e)}`),
+                  )
+                }
+              >
+                Remove the sold quick bill
               </button>
             )}
           </div>

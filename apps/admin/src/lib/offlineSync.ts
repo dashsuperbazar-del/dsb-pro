@@ -141,6 +141,8 @@ import {
   type OfflineSupplierPaymentRecord,
   type QueueOfflineSupplierPaymentInput,
   type SupplierPayCopy,
+  saveQuickCart as saveQuickCartInDb,
+  setQuickCheckout as setQuickCheckoutInDb,
 } from '@dsb-pro/sync';
 
 type Runtime = {
@@ -834,6 +836,16 @@ export async function listHeldCartsForShop(
 ): Promise<HeldCartRecord[]> {
   const rt = requireRuntime();
   return listHeldCarts(rt.db, rt.identity.shopId, { source });
+}
+export async function saveQuickCart(
+  slot: number,
+  lines: HeldCartLine[],
+): Promise<HeldCartRecord | null> {
+  const rt = requireRuntime();
+  return saveQuickCartInDb(rt.db, { shopId: rt.identity.shopId, slot, lines });
+}
+export async function setQuickCheckoutFlag(id: string, on: boolean): Promise<boolean> {
+  return setQuickCheckoutInDb(requireRuntime().db, id, on);
 }
 export async function claimHeldCartForResume(
   id: string,

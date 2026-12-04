@@ -74,6 +74,62 @@ export async function holdCart(
   await db.heldCarts.put(record);
   return record;
 }
+/**
+ * Quick Bill (4 Dec 2026): one durable held cart per quick slot on this device ('quick' source, label "Quick N").
+ * Saving an empty slot removes it. Refused while the POS is resuming it (an active claim), so a bill being
+ * checked out can never change under the cashier.
+ */
+export async function saveQuickCart(
+  db: DsbSyncDb,
+  input: { shopId: string; slot: number; lines: HeldCartLine[] },
+  now = Date.now(),
+): Promise<HeldCartRecord | null> {
+  const id = `quick:${input.shopId}:${input.slot}`;
+  return db.transaction('rw', db.heldCarts, async () => {
+    const existing = await db.heldCarts.get(id);
+    if (existing?.atCheckout)
+      throw new Error(
+        'This quick bill is at the POS checkout. Finish the sale there, or cancel checkout.',
+      );
+    if (existing?.resumeToken && (existing.resumingAt ?? 0) > now - HELD_CART_CLAIM_LEASE_MS)
+      throw new Error(
+        'This quick bill is open at the POS checkout. Finish or cancel it there first.',
+      );
+    if (!input.lines.length) {
+      if (existing) await db.heldCarts.delete(id);
+      return null;
+    }
+    const record: HeldCartRecord = {
+      id,
+      shopId: input.shopId,
+      createdAt: existing?.createdAt ?? now,
+      label: `Quick ${input.slot}`,
+      customerId: '',
+      globalDiscount: '0',
+      extra: '0',
+      lines: input.lines,
+      resumeToken: null,
+      resumingAt: null,
+      source: 'quick',
+    };
+    await db.heldCarts.put(record);
+    return record;
+  });
+}
+/** Quick Bill Charge (true) / cancel checkout (false). Returns false when the bill no longer exists. */
+export async function setQuickCheckout(
+  db: DsbSyncDb,
+  id: string,
+  on: boolean,
+  now = Date.now(),
+): Promise<boolean> {
+  return db.transaction('rw', db.heldCarts, async () => {
+    const r = await db.heldCarts.get(id);
+    if (!r || r.source !== 'quick') return false;
+    await db.heldCarts.put({ ...r, atCheckout: on ? now : null });
+    return true;
+  });
+}
 export async function listHeldCarts(
   db: DsbSyncDb,
   shopId: string,

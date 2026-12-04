@@ -1,0 +1,78 @@
+import { test, expect, type Page } from '@playwright/test';
+import { setupPosShop, toPayment } from './pos-shop-setup';
+// Quick Bill (owner decisions 4 Dec 2026): builds a bill on this device, Charge opens the normal POS checkout,
+// the sale posts through the existing path, and the quick bill is kept until that sale is done.
+const NAME = 'Basmati rice 1kg';
+
+async function openQuick(page: Page) {
+  await page.goto('/quick');
+  await expect(page.getByRole('heading', { name: 'Quick Bill' })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Add ${NAME}` })).toContainText('1,200/piece');
+}
+
+test('quick add, tiles, keypad, 3 bills, kept after reload and Back, then charged through the POS', async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await setupPosShop(page, 'quickbill');
+  await openQuick(page);
+
+  // Keypad 2 then a tile = 2 pieces; quick add "rice 3" adds 3 more (same line).
+  await page.getByRole('button', { name: '2', exact: true }).click();
+  await page.getByRole('button', { name: `Add ${NAME}` }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
+  await page.getByLabel('Quick add').fill('rice 3');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
+  await expect(page.getByTestId('qb-total')).toHaveText('₹6,000.00');
+
+  // "₹2500 of rice" at ₹1200/piece = 2 whole pieces (never more than asked).
+  await page.getByRole('tab', { name: /Bill 2/ }).click();
+  await page.getByLabel('Quick add').fill('rice 2500rs');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
+  await expect(page.getByTestId('qb-total')).toHaveText('₹2,400.00');
+
+  // Typed amount line (owner): 45 then +.
+  for (const k of ['4', '5']) await page.getByRole('button', { name: k, exact: true }).click();
+  await page.getByRole('button', { name: 'Add typed amount' }).click();
+  await page.getByRole('button', { name: 'Add typed line' }).click();
+  await expect(page.getByTestId('qb-total')).toHaveText('₹2,445.00');
+
+  // Saved on the device: a reload keeps both bills.
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Bill 1 (1)' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Bill 2 (2)' })).toBeVisible();
+
+  // Charge Bill 1 → POS; Back without paying keeps the quick bill.
+  await page.getByRole('tab', { name: /Bill 1/ }).click();
+  await page.getByRole('button', { name: /Charge ₹6,000.00/ }).click();
+  await expect(page.getByRole('heading', { name: 'Sales POS', exact: true })).toBeVisible();
+  await expect(page.locator('#pos-cart tbody tr')).toContainText('₹6,000.00');
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Bill 1 (1)' })).toBeVisible();
+  // Locked while at checkout: no edits, so the sale can never delete lines it did not sell.
+  await expect(page.getByText('This bill is at the POS checkout.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Charge ₹6,000.00/ })).toBeDisabled();
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Cancel checkout' }).click();
+  await expect(page.getByText('This bill is at the POS checkout.')).toHaveCount(0);
+
+  // Charge again and pay: the sale posts and Bill 1 is cleared; Bill 2 stays.
+  await page.getByRole('button', { name: /Charge ₹6,000.00/ }).click();
+  await expect(page.locator('#pos-cart tbody tr')).toContainText('₹6,000.00');
+  await toPayment(page);
+  await page.getByLabel('Amount ₹').first().fill('6000');
+  await page.getByRole('button', { name: 'Finalize sale' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Sale finalized' }).first(),
+  ).toBeVisible();
+  await page.goto('/quick');
+  await expect(page.getByRole('tab', { name: 'Bill 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Bill 2 (2)' })).toBeVisible();
+  // The sold bill is now this device's last bill.
+  await page.getByRole('tab', { name: 'Bill 1', exact: true }).click();
+  await page.getByRole('button', { name: /Repeat this device's last bill/ }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
+});
