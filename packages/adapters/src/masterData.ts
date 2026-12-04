@@ -185,6 +185,16 @@ export async function addItemBarcode(input: {
     .single();
   return must(data, error) as ItemBarcode;
 }
+export async function listItemBarcodes(itemId: string): Promise<ItemBarcode[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('item_barcodes')
+    .select('id,item_id,barcode,unit_level')
+    .eq('item_id', itemId)
+    .is('deleted_at', null)
+    .order('barcode');
+  if (error) throw new Error(friendly(error));
+  return (data ?? []) as ItemBarcode[];
+}
 export async function findItemByBarcode(barcode: string): Promise<ItemBarcode | null> {
   const { data, error } = await getSupabaseClient()
     .from('item_barcodes')
