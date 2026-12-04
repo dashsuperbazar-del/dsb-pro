@@ -74,6 +74,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'itemrestore',
   'shopreset',
   'saleheldstock',
+  'pricecheck',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -271,6 +272,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0084': ['itemrestore', 'supabase/migrations/0084_item_restore.sql'],
   '0085': ['shopreset', 'supabase/migrations/0085_shop_reset.sql'],
   '0086': ['saleheldstock', 'supabase/migrations/0086_sale_held_stock.sql'],
+  '0087': ['pricecheck', 'supabase/migrations/0087_price_check.sql'],
 });
 
 /**

@@ -268,7 +268,7 @@ test('a credit sale over the customer limit warns, is blocked, and posts with th
   expect(row).toEqual({ overridden: true, credit_limit: '10000' });
 });
 
-test('a cashier cannot sell an unpriced item or change a price; a manager can override a price', async ({
+test('a cashier prices an unpriced item only at/above cost and cannot change a price; a manager can override a price', async ({
   page,
   browser,
 }) => {
@@ -287,10 +287,21 @@ test('a cashier cannot sell an unpriced item or change a price; a manager can ov
   const cashier = await joinAs(browser, page, 'cashier');
   await cashier.goto('/pos');
   await addToCart(cashier, unpriced);
+  // 0087 (owner, 4 Dec 2026): online, a cashier may price an UNPRICED item, never below cost (bought at ₹5)
+  // and never "save as sale price"; the cost itself is not shown.
+  const prompt = cashier.getByRole('form', { name: 'Enter a price' });
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByText("Save as this item's sale price")).toHaveCount(0);
+  await prompt.getByLabel('Price for this sale ₹').fill('4');
+  await prompt.getByRole('button', { name: 'Use this price' }).click();
   await expect(cashier.getByRole('alert')).toContainText(
-    'Ask the owner or a manager to enter a price.',
+    'This price is below cost. Ask the owner or a manager.',
   );
-  await expect(cashier.getByRole('form', { name: 'Enter a price' })).toHaveCount(0);
+  await prompt.getByLabel('Price for this sale ₹').fill('6');
+  await prompt.getByRole('button', { name: 'Use this price' }).click();
+  await expect(cashier.locator('#pos-cart tr').filter({ hasText: unpriced })).toContainText(
+    '₹6.00',
+  );
   await addToCart(cashier, priced);
   await expect(cashier.locator('#pos-cart tr').filter({ hasText: priced })).toContainText('₹90.00');
   await expect(cashier.getByRole('button', { name: 'Change price' })).toHaveCount(0);

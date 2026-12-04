@@ -89,10 +89,14 @@ export {
   listAllCurrentPrices,
   listCurrentPrices,
   listItemPriceHistory,
+  listOpenPriceFlags,
   listRetailPrices,
+  priceCheck,
   PriceRefusedError,
   setItemPrice,
+  verifyPriceFlag,
 } from './pricing';
+export type { PriceCheck, PriceFlag } from './pricing';
 export { getItemImage } from './itemImageStorage';
 export { replaceItemImage } from './itemImages';
 export type {

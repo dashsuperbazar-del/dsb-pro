@@ -2722,6 +2722,121 @@ export type Database = {
           },
         ]
       }
+      sale_price_flags: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          doc_no: string
+          id: string
+          item_id: string
+          item_name: string
+          price_kind: string
+          reason: string
+          sale_invoice_id: string
+          sale_invoice_item_id: string
+          saved_as_price: boolean
+          shop_id: string
+          tenant_id: string
+          unit_level: number
+          unit_name: string | null
+          unit_price_paise: number
+          updated_at: number
+          verified_at: string | null
+          verified_by: string | null
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by: string
+          deleted_at?: number | null
+          doc_no: string
+          id?: string
+          item_id: string
+          item_name: string
+          price_kind: string
+          reason: string
+          sale_invoice_id: string
+          sale_invoice_item_id: string
+          saved_as_price?: boolean
+          shop_id: string
+          tenant_id: string
+          unit_level: number
+          unit_name?: string | null
+          unit_price_paise: number
+          updated_at?: number
+          verified_at?: string | null
+          verified_by?: string | null
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          doc_no?: string
+          id?: string
+          item_id?: string
+          item_name?: string
+          price_kind?: string
+          reason?: string
+          sale_invoice_id?: string
+          sale_invoice_item_id?: string
+          saved_as_price?: boolean
+          shop_id?: string
+          tenant_id?: string
+          unit_level?: number
+          unit_name?: string | null
+          unit_price_paise?: number
+          updated_at?: number
+          verified_at?: string | null
+          verified_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_price_flags_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_price_flags_sale_invoice_id_fkey"
+            columns: ["sale_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "customer_invoice_outstanding"
+            referencedColumns: ["sale_invoice_id"]
+          },
+          {
+            foreignKeyName: "sale_price_flags_sale_invoice_id_fkey"
+            columns: ["sale_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "sale_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_price_flags_sale_invoice_item_id_fkey"
+            columns: ["sale_invoice_item_id"]
+            isOneToOne: false
+            referencedRelation: "sale_invoice_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_price_flags_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_price_flags_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sale_return_items: {
         Row: {
           amount_paise: number
@@ -4727,6 +4842,20 @@ export type Database = {
         }
         Returns: Json
       }
+      pc_below_cost: {
+        Args: {
+          p_item: string
+          p_level: number
+          p_price: number
+          p_shop: string
+          p_tenant: string
+        }
+        Returns: boolean
+      }
+      pc_level_factor: {
+        Args: { p_conv1: number; p_conv2: number; p_level: number }
+        Returns: number
+      }
       phase3_assert_shop: { Args: { p_shop_id: string }; Returns: string }
       phase4_current_price: {
         Args: {
@@ -4984,6 +5113,16 @@ export type Database = {
       post_stock_count: {
         Args: { p_stock_count_id: string }
         Returns: undefined
+      }
+      price_check: {
+        Args: {
+          p_item_id: string
+          p_kind: string
+          p_price_paise: number
+          p_shop_id: string
+          p_unit_level: number
+        }
+        Returns: string
       }
       profit_line_costs: {
         Args: {
@@ -5314,6 +5453,14 @@ export type Database = {
           p_printer_width: string
           p_shop_id: string
           p_timezone: string
+        }
+        Returns: undefined
+      }
+      verify_price_flag: {
+        Args: {
+          p_client_id: string
+          p_flag_id: string
+          p_save_as_price: boolean
         }
         Returns: undefined
       }

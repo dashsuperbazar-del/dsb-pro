@@ -71,6 +71,7 @@
       "scope": "shop",
       "optional": true
     },
+    { "key": "salePriceFlags", "table": "sale_price_flags", "scope": "shop", "optional": true },
     { "key": "financialRequests", "table": "financial_requests", "scope": "shop" },
     { "key": "shopFinancialHistory", "table": "shop_financial_history", "scope": "shop" },
     { "key": "syncIdempotencyKeys", "table": "sync_idempotency_keys", "scope": "tenant" },

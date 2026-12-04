@@ -22,6 +22,7 @@ import {
 } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { route } from 'preact-router';
+import { haptic } from '../lib/haptics';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { listLastPurchaseCosts } from '@dsb-pro/adapters';
 import { withPurchaseCosts } from '../lib/priceDesk';
@@ -79,13 +80,7 @@ function save(calc: CalcState, tape: TapeEntry[], gstBp: number) {
     // storage blocked: the calculator still works, it just forgets on reload
   }
 }
-const tick = () => {
-  try {
-    navigator.vibrate?.(10);
-  } catch {
-    // no vibration
-  }
-};
+const tick = haptic.tap;
 
 const KEYS: Array<{ k: string; key: CalcKey; cls?: string; label?: string }> = [
   { k: 'C', key: { k: 'clear' }, cls: 'op', label: 'Clear' },

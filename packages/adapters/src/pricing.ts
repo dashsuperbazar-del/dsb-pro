@@ -95,3 +95,66 @@ export async function setItemPrice(input: {
   if (!data) throw new Error('Price update did not return an id.');
   return data as string;
 }
+
+/** 0087: ask the server before a typed price is used. Never returns the cost. */
+export type PriceCheck = 'ok' | 'has_price' | 'below_cost';
+export async function priceCheck(input: {
+  shopId: string;
+  itemId: string;
+  kind: 'retail' | 'wholesale';
+  unitLevel: 1 | 2 | 3;
+  pricePaise: number;
+}): Promise<PriceCheck> {
+  const { data, error } = await getSupabaseClient().rpc('price_check', {
+    p_shop_id: input.shopId,
+    p_item_id: input.itemId,
+    p_kind: input.kind,
+    p_unit_level: input.unitLevel,
+    p_price_paise: input.pricePaise,
+  });
+  if (error) throw new Error(friendly(error));
+  if (data !== 'ok' && data !== 'has_price' && data !== 'below_cost')
+    throw new Error('The server sent an unexpected price check.');
+  return data;
+}
+
+export type PriceFlag = {
+  id: string;
+  sale_invoice_id: string;
+  item_id: string;
+  item_name: string;
+  doc_no: string;
+  unit_level: 1 | 2 | 3;
+  unit_name: string | null;
+  price_kind: 'retail' | 'wholesale';
+  unit_price_paise: number;
+  reason: 'staff_typed_price' | 'below_cost';
+  created_by: string;
+  created_at: string;
+};
+/** Owner/manager: flagged sale lines not yet checked ("To verify"), newest first. */
+export async function listOpenPriceFlags(shopId: string): Promise<PriceFlag[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('sale_price_flags')
+    .select(
+      'id,sale_invoice_id,item_id,item_name,doc_no,unit_level,unit_name,price_kind,unit_price_paise,reason,created_by,created_at',
+    )
+    .eq('shop_id', shopId)
+    .is('verified_at', null)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(friendly(error));
+  return (data ?? []) as PriceFlag[];
+}
+export async function verifyPriceFlag(
+  id: string,
+  saveAsPrice: boolean,
+  clientId: string,
+): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('verify_price_flag', {
+    p_flag_id: id,
+    p_save_as_price: saveAsPrice,
+    p_client_id: clientId,
+  });
+  if (error) throw new Error(friendly(error));
+}
