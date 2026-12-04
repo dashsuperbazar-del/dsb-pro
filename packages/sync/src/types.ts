@@ -290,6 +290,11 @@ export type HeldCartLine = {
   qty: string | number;
   priceKind: 'retail' | 'wholesale';
   discountPaise: number;
+  /**
+   * Quick Bill (4 Dec 2026): a free-text line (0070) — typed name, GST % and price, no item (itemId '').
+   * Optional, so every older record stays valid. Resumed only where typed prices are allowed.
+   */
+  freeText?: { name: string; taxRateBp: number; unitPricePaise: number };
 };
 export type HeldCartRecord = {
   id: string;
@@ -302,6 +307,8 @@ export type HeldCartRecord = {
   lines: HeldCartLine[];
   resumeToken?: string | null;
   resumingAt?: number | null;
+  /** 'quick' = owned by Quick Bill on this device; hidden from the POS held list. */
+  source?: 'quick';
 };
 
 export type OfflineReturnType = 'SALE' | 'PURCHASE';
