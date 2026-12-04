@@ -71,3 +71,6 @@ Packets: B2 (UI) → B3 list + inline prices → B3 item page/charts → B1. Mig
 5. Floor (owner "yes"): a staff typed price below the item's last buy cost (per that unit) is refused on the server.
    No cost known yet → allowed, still flagged. Owner/manager are not floored (warning only). Staff never see the cost
    number itself (0041); the refusal says "price too low, ask the owner".
+6. Owner/manager below-cost sale: never blocked, but a confirm prompt ("Below cost ₹x — sell anyway?") AND the bill
+   is flagged in "To verify". A manager's own flags can be verified only by the owner (no self-verify); the owner
+   may verify their own.
