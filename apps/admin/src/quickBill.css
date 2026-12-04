@@ -204,3 +204,69 @@
   max-height: 40vh;
   overflow: auto;
 }
+
+/* Price Desk + item page */
+.pd-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+.pd-row.missing {
+  border-left: 4px solid var(--warning, #d97706);
+}
+.pd-tag {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--warning, #d97706);
+  font-weight: 700;
+}
+.pd-cell {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.pd-box {
+  display: grid;
+  gap: 2px;
+}
+.pd-box input {
+  min-height: 44px;
+  max-width: 100%;
+}
+.ip-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ip-photo {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2, #f3f4f6);
+}
+.touch-chart {
+  margin: 0;
+}
+.touch-chart-scroll {
+  overflow-x: auto;
+  touch-action: pan-x;
+}
+.touch-chart svg {
+  display: block;
+  touch-action: none;
+}
+.touch-chart-table {
+  width: 100%;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.touch-chart-table td,
+.touch-chart-table th {
+  text-align: left;
+  padding: 2px 6px;
+}

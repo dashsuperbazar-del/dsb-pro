@@ -1,5 +1,6 @@
 import { getSupabaseClient } from './client';
 import { classifyError, errorMessage } from './errors';
+import { collectPaginatedRows } from './masterData';
 
 export type ItemPrice = {
   id: string;
@@ -39,6 +40,35 @@ export async function listRetailPrices(itemIds: string[]): Promise<ItemPrice[]> 
     out.push(...((data ?? []) as ItemPrice[]));
   }
   return out;
+}
+const PRICE_COLS = 'id,item_id,shop_id,kind,unit_level,price_paise,effective_from,effective_to';
+/** Price Desk: every current price row the caller may see (RLS hides cost rows from staff). Read-only. */
+export async function listAllCurrentPrices(shopId: string): Promise<ItemPrice[]> {
+  return collectPaginatedRows<ItemPrice>(async (from, to) => {
+    const { data, error } = await getSupabaseClient()
+      .from('item_prices')
+      .select(PRICE_COLS)
+      .is('effective_to', null)
+      .or(`shop_id.eq.${shopId},shop_id.is.null`)
+      .order('id')
+      .range(from, to);
+    if (error) throw new Error(friendly(error));
+    return (data ?? []) as ItemPrice[];
+  });
+}
+/** Item page: every dated price row of one item, old and current, oldest first. Read-only. */
+export async function listItemPriceHistory(itemId: string): Promise<ItemPrice[]> {
+  return collectPaginatedRows<ItemPrice>(async (from, to) => {
+    const { data, error } = await getSupabaseClient()
+      .from('item_prices')
+      .select(PRICE_COLS)
+      .eq('item_id', itemId)
+      .order('effective_from')
+      .order('id')
+      .range(from, to);
+    if (error) throw new Error(friendly(error));
+    return (data ?? []) as ItemPrice[];
+  });
 }
 /** The server refused the price (not permitted, invalid price…): it was definitely not written. */
 export class PriceRefusedError extends Error {}

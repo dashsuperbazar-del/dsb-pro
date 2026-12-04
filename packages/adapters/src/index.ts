@@ -82,10 +82,13 @@ export {
   setItemTaxRate,
   listArchivedItems,
   restoreItem,
+  listItemBarcodes,
 } from './masterData';
 export type { ItemPrice } from './pricing';
 export {
+  listAllCurrentPrices,
   listCurrentPrices,
+  listItemPriceHistory,
   listOpenPriceFlags,
   listRetailPrices,
   priceCheck,
@@ -94,6 +97,7 @@ export {
   verifyPriceFlag,
 } from './pricing';
 export type { PriceCheck, PriceFlag } from './pricing';
+export { getItemImage } from './itemImageStorage';
 export { replaceItemImage } from './itemImages';
 export type {
   Customer,
@@ -281,7 +285,7 @@ export {
 export type { SupplierSchedule, SupplierPaymentDue } from './supplierSchedule';
 export { mergeParties, listSupplierDuplicateBills, getPartyMergePreview } from './partyMerge';
 export type { DuplicateBillGroup, MergePreview } from './partyMerge';
-export { listItemPurchasePrices } from './priceHistory';
+export { listItemPurchasePrices, listLastPurchaseCosts } from './priceHistory';
 export type { ItemPurchasePrice } from './priceHistory';
 export { listItemSaleMovements } from './demand';
 export type { ItemSaleMovements, SaleMovement } from './demand';

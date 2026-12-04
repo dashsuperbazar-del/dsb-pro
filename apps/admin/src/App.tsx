@@ -38,6 +38,12 @@ import { lazyScreen } from './lib/lazyScreen';
 const CalculatorScreen = lazyScreen(() =>
   import('./screens/CalculatorScreen').then((m) => m.CalculatorScreen),
 );
+const PriceDeskScreen = lazyScreen(() =>
+  import('./screens/PriceDeskScreen').then((m) => m.PriceDeskScreen),
+);
+const ItemPriceScreen = lazyScreen(() =>
+  import('./screens/ItemPriceScreen').then((m) => m.ItemPriceScreen),
+);
 const QuickBillScreen = lazyScreen(() =>
   import('./screens/QuickBillScreen').then((m) => m.QuickBillScreen),
 );
@@ -226,6 +232,8 @@ export function App() {
         <Route path={appRoute.onlineShop} component={OnlineShopScreen} />
         <Route path={appRoute.orders} component={OrdersScreen} />
         <Route path={appRoute.quickBill} component={QuickBillScreen} />
+        <Route path={appRoute.priceDesk} component={PriceDeskScreen} />
+        <Route path={appRoute.itemPrice} component={ItemPriceScreen} />
         <Route path={appRoute.calculator} component={CalculatorScreen} />
         <Route
           default
@@ -298,6 +306,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
               </a>
               <a class="quiet-link" href={appRoute.calculator}>
                 Calculator
+              </a>
+              <a class="quiet-link" href={appRoute.priceDesk}>
+                Price Desk
               </a>
             </>
           )}

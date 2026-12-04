@@ -24,6 +24,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { route } from 'preact-router';
 import { haptic } from '../lib/haptics';
 import { FullScreenPage } from '../components/FullScreenPage';
+import { listLastPurchaseCosts } from '@dsb-pro/adapters';
+import { withPurchaseCosts } from '../lib/priceDesk';
 import { itemsToCsv, type ExportItem, type ExportPrice } from '../lib/itemExport';
 import {
   getOfflineItems,
@@ -173,11 +175,26 @@ export function CalculatorScreen() {
       setMsg('Could not read the saved item list on this device.');
     }
   }
-  function exportCsv() {
+  async function exportCsv() {
     if (!list) return;
-    const csv = itemsToCsv(list.items, list.prices, {
+    const includeCost = role === 'owner' && withCost;
+    let prices = list.prices;
+    if (includeCost) {
+      // Last cost = the last posted purchase (purchases never update the cost_last price row).
+      const shopId = getOfflineRuntimeIdentity()?.shopId;
+      try {
+        if (!shopId) throw new Error('no shop');
+        prices = withPurchaseCosts(prices, await listLastPurchaseCosts(shopId));
+      } catch {
+        setMsg(
+          'Cost needs the internet (it is read from your purchase bills). Connect, or untick Include cost.',
+        );
+        return;
+      }
+    }
+    const csv = itemsToCsv(list.items, prices, {
       kind,
-      includeCost: role === 'owner' && withCost,
+      includeCost,
     });
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -377,7 +394,14 @@ export function CalculatorScreen() {
                   const p = priceOf(i.id);
                   return (
                     <li key={i.id}>
-                      {i.name} · {i.unit1} ·{' '}
+                      {canBill ? (
+                        <a href={`${appRoute.itemPrice}?id=${encodeURIComponent(i.id)}`}>
+                          {i.name}
+                        </a>
+                      ) : (
+                        i.name
+                      )}{' '}
+                      · {i.unit1} ·{' '}
                       {p == null ? (
                         <em class="muted">no price</em>
                       ) : (
@@ -398,7 +422,7 @@ export function CalculatorScreen() {
                 />{' '}
                 Include cost
               </label>{' '}
-              <button type="button" onClick={exportCsv}>
+              <button type="button" onClick={() => void exportCsv()}>
                 Export items (CSV)
               </button>
             </p>
