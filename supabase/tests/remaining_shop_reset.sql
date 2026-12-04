@@ -2,7 +2,7 @@
 -- the due archived tenant. No money row is copied, moved or changed by reset/restore.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(31);
+select plan(33);
 insert into auth.users(id) values ('e8500000-0000-0000-0000-000000000001'),('e8500000-0000-0000-0000-000000000002'),('e8500000-0000-0000-0000-000000000003');
 create function pg_temp.as_user(u text, fresh boolean) returns void language sql as $$
  select set_config('request.jwt.claims',json_build_object('sub',u,'role','authenticated','amr',
@@ -56,6 +56,11 @@ select is((reset_shop('CONFIRM','e85-reset-0001')->>'tenantId')::uuid,pg_temp.id
 select throws_like(format($f$ select post_purchase(%L,null,'OLD-1',current_date,0,0,'e85-old-bill','[]'::jsonb) $f$,pg_temp.id('shopA')),'%shop not in tenant%','an unsent old-shop entry can never post into the new shop');
 select pg_temp.as_user('e8500000-0000-0000-0000-000000000002',true);
 select is(current_tenant_id(),pg_temp.id('b'),'staff logins move to the new shop');
+-- A staff login token issued before the reset still names the old shop: it must not reach it.
+select set_config('request.jwt.claims',json_build_object('sub','e8500000-0000-0000-0000-000000000002','role','authenticated',
+  'tenant_id',pg_temp.id('a'),'app_role','cashier','shop_ids',json_build_array(pg_temp.id('shopA')))::text,true);
+select is(current_tenant_id(),pg_temp.id('b'),'an old token naming the archived shop is ignored: the membership decides');
+select is((select count(*) from items)::int,0,'an old token cannot read the archived shop');
 select is((select shop_ids from tenant_users where user_id='e8500000-0000-0000-0000-000000000002'),(select array_agg(id) from shops where tenant_id=pg_temp.id('b')),'staff keep access to the (new) shop');
 select pg_temp.owner();
 select is(jsonb_array_length(list_reset_points()),1,'one restore point');

@@ -255,3 +255,42 @@ language sql stable security definer set search_path=public as $$
 $$;
 revoke all on function shop_reset_gone_tenants(uuid[]) from public, anon;
 grant execute on function shop_reset_gone_tenants(uuid[]) to authenticated;
+
+-- A login token carries the shop (tenant) it was issued for, for up to an hour. After a reset or restore
+-- that shop is archived: a token naming it must never read or write there. The claim is trusted only while
+-- the user's active membership is in that same, active tenant; otherwise the membership row decides.
+create or replace function "current_membership"()
+returns table (tenant_id uuid, role text, shop_ids uuid[])
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  claim_tenant_id uuid;
+begin
+  claim_tenant_id := nullif(auth.jwt() ->> 'tenant_id', '')::uuid;
+
+  if claim_tenant_id is not null and exists(
+       select 1 from tenant_users tu join tenants t on t.id = tu.tenant_id
+       where tu.user_id = auth.uid() and tu.tenant_id = claim_tenant_id
+         and tu.status = 'active' and t.status = 'active') then
+    return query
+      select
+        claim_tenant_id,
+        auth.jwt() ->> 'app_role',
+        coalesce(
+          (select array_agg(elem::uuid) from jsonb_array_elements_text(auth.jwt() -> 'shop_ids') as elem),
+          '{}'::uuid[]
+        );
+    return;
+  end if;
+
+  return query
+    select tu.tenant_id, tu.role, tu.shop_ids
+    from tenant_users tu join tenants t on t.id = tu.tenant_id
+    where tu.user_id = auth.uid()
+      and tu.status = 'active'
+      and t.status = 'active';
+end;
+$$;

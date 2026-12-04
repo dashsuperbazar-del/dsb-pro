@@ -20,6 +20,7 @@ import { useOrderAlerts } from './lib/orderAlerts';
 import { useKeyboardOpen } from './lib/keyboardOpen';
 import { useInfoNotes } from './lib/infoNotes';
 import { useSearchSelects } from './lib/searchSelect';
+import { useResetCleanup } from './lib/resetCleanup';
 import { t } from './lib/i18n';
 import { VerificationBanner } from './components/VerificationBanner';
 import { MoreScreen } from './screens/MoreScreen';
@@ -107,6 +108,7 @@ export function App() {
     });
   }, [active]);
   const testMode = import.meta.env.VITE_TEST_MODE === 'phase4-shop-test';
+  useResetCleanup(session.status === 'active' ? session.membership.tenantId : null);
   const orderPulse = useOrderAlerts(
     session.status === 'active' &&
       ['owner', 'manager', 'cashier'].includes(session.membership.role),

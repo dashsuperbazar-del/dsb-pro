@@ -1213,3 +1213,47 @@ section[aria-label='Stock items'] .record-list > button {
   padding: 6px 12px;
   font-size: 13px;
 }
+/* Shop reset (Settings, owner) */
+.shop-reset {
+  display: grid;
+  gap: 10px;
+}
+.reset-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.reset-points li {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.reset-points li > div {
+  display: grid;
+  gap: 2px;
+}
+.reset-days.danger {
+  color: var(--danger);
+  font-weight: 600;
+}
+.reset-caution,
+.reset-confirm,
+.reset-backup {
+  display: grid;
+  gap: 10px;
+}
+.home-recover {
+  display: block;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-weight: 600;
+  text-decoration: none;
+}

@@ -81,6 +81,8 @@ jobs:
         run: node --test scripts/test-bill-document-backup.mjs
       - name: D3b exact JSON and target guards
         run: node --test scripts/restore-business-json.test.mjs
+      - name: Shop reset purge script tests
+        run: node --test scripts/shop-purge-storage.test.mjs
       - name: SP0 measurement integrity and disposable-target guards
         run: node --test scripts/navigation-baseline.test.mjs
 

@@ -5,6 +5,7 @@ import {
   getDefaultShopId,
   getShopBusinessDate,
   getSupplierOutstanding,
+  listResetPoints,
   listParties,
   listPurchaseHistory,
   type PurchaseRecord,
@@ -57,6 +58,13 @@ function shortDate(d: string) {
 export function HomeOverview({ rev }: { rev: number }) {
   const [d, setD] = useState<Data>(EMPTY);
   const [toolsOpen, setToolsOpen] = useState(false);
+  // Owner only (the server refuses others): old data that can still be recovered after a reset.
+  const [recover, setRecover] = useState<number | null>(null);
+  useEffect(() => {
+    listResetPoints()
+      .then((p) => setRecover(p.length ? Math.max(...p.map((x) => x.daysLeft)) : null))
+      .catch(() => setRecover(null));
+  }, [rev]);
   useEffect(() => {
     let live = true;
     const put = (p: Partial<Data>) => live && setD((v) => ({ ...v, ...p }));
@@ -106,6 +114,11 @@ export function HomeOverview({ rev }: { rev: number }) {
   const money = (v: number | bigint | null) => (v === null ? '…' : rupees(v.toString()));
   return (
     <section class="home-overview" aria-label="Shop overview">
+      {recover !== null && (
+        <a class="home-recover" href={appRoute.settings} data-testid="home-recover">
+          ↺ Recover old data ({recover} day{recover === 1 ? '' : 's'} left) ›
+        </a>
+      )}
       <form
         class="home-search"
         role="search"
