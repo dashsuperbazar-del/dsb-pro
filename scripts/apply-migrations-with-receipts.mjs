@@ -76,6 +76,7 @@ const GROUP_ORDER = [
   'storefrontux',
   'orderadjust',
   'itemrestore',
+  'shopreset',
 ];
 
 /**
