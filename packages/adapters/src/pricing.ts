@@ -97,7 +97,7 @@ export async function setItemPrice(input: {
 }
 
 /** 0087: ask the server before a typed price is used. Never returns the cost. */
-export type PriceCheck = 'ok' | 'has_price' | 'below_cost';
+export type PriceCheck = 'ok' | 'has_price' | 'below_cost' | 'no_price';
 export async function priceCheck(input: {
   shopId: string;
   itemId: string;
@@ -113,7 +113,7 @@ export async function priceCheck(input: {
     p_price_paise: input.pricePaise,
   });
   if (error) throw new Error(friendly(error));
-  if (data !== 'ok' && data !== 'has_price' && data !== 'below_cost')
+  if (data !== 'ok' && data !== 'has_price' && data !== 'below_cost' && data !== 'no_price')
     throw new Error('The server sent an unexpected price check.');
   return data;
 }

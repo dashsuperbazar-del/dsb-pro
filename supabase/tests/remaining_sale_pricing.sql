@@ -88,11 +88,11 @@ select is((pg_temp.line('s-mgr')).overridden_by,'e5000000-0000-0000-0000-0000000
 select throws_like($$select pg_temp.sp('3','s-cash',null,jsonb_build_array(pg_temp.ln('a','1',900,0,1049)),900,'gst_included',false,900)$$,
   '%DSB_PRICE_OVERRIDE_NOT_PERMITTED%','cashier cannot type a price over an existing one');
 -- 0087 (owner, 4 Dec): a cashier MAY price an unpriced item at or above cost (remaining_price_check.sql); below cost is refused.
-select lives_ok($$select pg_temp.sp('3','s-cash2',null,jsonb_build_array(pg_temp.ln('b','1',400,0,null)),400,'gst_included',false,400)$$,
-  '0088: cashier may price an unpriced item (purchase cost ignored)');
+select throws_like($$select pg_temp.sp('3','s-cash2',null,jsonb_build_array(pg_temp.ln('b','1',400,0,null)),400,'gst_included',false,400)$$,
+  '%DSB_NO_SALE_PRICE%','0089: cashier cannot sell an unpriced item');
 select throws_matching($$select pg_temp.sp('3','s-cash3',null,jsonb_build_array(pg_temp.ln('b','1',null,0,null)),900,'gst_included',false,900)$$,
   'sale price unavailable|offline sale price changed','cashier cannot sell an unpriced item');
-select is((select count(*) from sale_invoices where client_id like 's-cash%'),1::bigint,'only the allowed typed-price sale is written');
+select is((select count(*) from sale_invoices where client_id like 's-cash%'),0::bigint,'refused sales write nothing');
 select throws_like($$select pg_temp.sp('1','s-zero',null,jsonb_build_array(pg_temp.ln('b','1',0,0,null)),0,'gst_included',false,0)$$,
   '%invalid sale line%','a typed price must be above zero');
 select throws_like($$select pg_temp.sp('1','s-str',null,jsonb_build_array(pg_temp.ln('a','1',null,0,1049)||'{"manual_unit_price_paise":"900"}'),900,'gst_included',false,900)$$,

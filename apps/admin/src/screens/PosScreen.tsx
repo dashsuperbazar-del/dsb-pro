@@ -40,6 +40,7 @@ import {
   recordCustomerPayment,
   getSaleReceipt,
   type Customer,
+  type PriceCheck,
   type Item,
   type SaleInvoice,
   type SaleReceipt,
@@ -691,16 +692,16 @@ export function PosScreen() {
     const prices = await currentPrices(item.id);
     const chosen = pickPrice(prices, shopId, priceKind, unitLevel);
     if (!chosen) {
-      // Owner decisions 2026-10-20 + 4 Dec 2026 (0087): an owner/manager types the price; staff may too, but only
-      // ONLINE (the server checks it is not below cost before the sale; staff never see the cost).
-      if (canTypePrice || navigator.onLine) {
+      // Owner decisions 2026-10-20 + 4 Dec 2026 (0089): only an owner/manager types a price for an item with no
+      // sale price; staff cannot sell it (it shows under "No sale price" for the owner to price).
+      if (canTypePrice) {
         setPendingPrice({ item, unitLevel, qty, priceKind, discountPaise });
         setPendingPriceInput('');
         setPendingSave(false);
         return false;
       }
       throw new Error(
-        `No ${priceKind} price for ${item.name} / ${unitName(item, unitLevel)}. Connect to the internet to type a price, or ask the owner or a manager.`,
+        `${item.name} / ${unitName(item, unitLevel)} has no ${priceKind} price. Ask the owner or a manager to set it.`,
       );
     }
     const line: CartLine = {
@@ -749,7 +750,7 @@ export function PosScreen() {
       setError('Connect to the internet to sell at a typed price.');
       return false;
     }
-    let verdict: 'ok' | 'has_price' | 'below_cost';
+    let verdict: PriceCheck;
     try {
       verdict = await priceCheck({
         shopId,
@@ -765,6 +766,10 @@ export function PosScreen() {
     }
     if (verdict === 'has_price') {
       setError('This item already has a price. Ask the owner or a manager to change it.');
+      return false;
+    }
+    if (verdict === 'no_price') {
+      setError('This item has no sale price. Ask the owner or a manager to set it.');
       return false;
     }
     if (verdict === 'below_cost') {
