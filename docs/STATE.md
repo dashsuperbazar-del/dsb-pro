@@ -99,7 +99,9 @@ Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distanc
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
 ## Quick Bill programme (plan APPROVED 4 Dec incl. staff unpriced sale online-only; build on "start")
+
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
+
 | Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
-|---|---|---|---|---|---|---|---|---|
-| todo | todo | todo | todo | todo | todo | todo | todo | todo |
+| ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
+| todo    | todo                 | todo                 | todo          | todo          | todo         | todo          | todo         | todo                   |
