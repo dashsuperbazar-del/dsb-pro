@@ -39,3 +39,23 @@ offline outbox). No new money path.
 Parser, keypad reducer, held-cart mapping (old records still valid), CSV export unit tests; QB total == POS total
 (kg/pc/dz, GST incl/excl, discount, typed line); "₹X of" never > ₹X for rates 1–2000, amounts 5–500;
 e2e: QB → Charge → POS → sale in history; offline; killed mid-bill. Bundle gate (lazy chunk). One green CI run.
+
+## B. Item list + Price Desk (owner input 4 Dec, plan only)
+Facts found in code: `item_prices` already keeps retail/wholesale/mrp/cost_last per unit level 1–3 with dated history
+(old rows closed, never overwritten); `items.image_path` + private `item-images` bucket (150 KB); `item_barcodes`;
+`PriceHistory` + `DemandChart` exist (I08 done); cost hidden from staff (0041).
+
+B1 Calculator "Items" sheet = read-only simple view of DSB items: name · unit · retail · wholesale · stock · tap → Price Desk item page.
+B2 Bill-wide Retail | Wholesale switch next to "Repeat last bill" (Quick Bill and POS). Switch re-prices every catalog
+   line from `item_prices` of that kind; typed lines untouched; item with no wholesale price falls back to retail and is marked.
+B3 Price Desk (owner/manager only — shows cost):
+ - List: every item with last buy cost per unit, retail, wholesale, margin %. Filter chip "Missing sale price (n)" first
+   (new items from purchase bills land here). Each row lets you type retail/wholesale per unit (pc/pkt/dz…) inline, Save all.
+ - Item page (full screen, ←): photo, barcodes (scan/add), units; buy history sorted (date, supplier, qty, cost/unit);
+   sale prices per kind/unit with history; margin % and markup % on each; below-cost warning; price trend chart (12 months),
+   cost vs sale lines; demand chart; avg/min/max cost, last change, days of stock. Charts: tap/drag shows date+price,
+   horizontal scroll, table view under each chart. Charts appear once ≥3 data points.
+ - Price change = new dated item_prices row (history kept, sync-safe: server time wins order, nothing overwritten).
+Risks: wrong margin if cost unit ≠ sale unit (always convert via unit factors, test it); two devices editing a price
+(both kept as dated rows, newest effective wins, shown in history); photo size (compress to webp ≤150 KB on device).
+Packets: B2 (UI) → B3 list + inline prices → B3 item page/charts → B1. Migration only if a bulk-price RPC is needed (decide at build).
