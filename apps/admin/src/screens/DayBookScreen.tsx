@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { daySummaryText } from '../lib/daySummary';
 import {
   getDayBook,
   getDefaultShopId,
@@ -96,6 +97,34 @@ export function DayBookScreen() {
         <StatTile label="Received" value={v('receipts_paise')} tone="success" />
         <StatTile label="Expenses" value={v('expenses_paise')} />
       </div>
+      {rows && (
+        <a
+          class="kit-btn wide"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="day-summary-share"
+          href={`https://wa.me/?text=${encodeURIComponent(
+            daySummaryText(
+              'Day Book',
+              new Date(date + 'T00:00').toLocaleDateString('en-IN', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              }),
+              {
+                sold: v('sales_paise'),
+                purchased: v('purchases_paise'),
+                received: v('receipts_paise'),
+                paidOut: v('payments_paise'),
+                expenses: v('expenses_paise'),
+                netCash: v('net_cashflow_paise'),
+              },
+            ),
+          )}`}
+        >
+          Share summary on WhatsApp
+        </a>
+      )}
       <a class="kit-btn wide" href={appRoute.reports}>
         Full reports
       </a>
