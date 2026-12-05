@@ -49,6 +49,7 @@ describe('buildGstr1', () => {
           rate_bp: 1800,
           taxable_paise: 1000,
           tax_paise: 181,
+          doc_total_paise: 1181,
         },
       ],
       SHOP,
@@ -151,6 +152,34 @@ describe('buildGstr1', () => {
     expect(r.warnings.join('\n')).toMatch(/no HSN/);
     expect(r.warnings.join('\n')).toMatch(/BADGSTIN/);
     expect(r.warnings.join('\n')).toMatch(/CN-9/);
+    expect(r.b2cs[0].taxable).toBe(10000);
+    expect(r.docs.find((d) => d.nature === 'Credit Note')?.total).toBe(1);
+  });
+});
+
+describe('rounding and signs', () => {
+  it('splits CGST/SGST once per row, not per line', () => {
+    const l = { ...base, tax_paise: 1 };
+    const r = buildGstr1(
+      [l, { ...l, doc_id: 'x' }, { ...l, doc_id: 'y' }, { ...l, doc_id: 'z' }],
+      SHOP,
+    );
+    expect([r.b2cs[0].cgst, r.b2cs[0].sgst]).toEqual([2, 2]);
+  });
+  it('negative amounts stay numeric in CSV', () => {
+    const r = buildGstr1(
+      [{ ...base, kind: 'credit_note', doc_id: 'c', doc_no: 'CN-1', orig_date: '2026-09-01' }],
+      SHOP,
+    );
+    expect(gstr1CsvFiles(r).find((f) => f.name === 'b2cs.csv')!.text).toContain(',5,-100.00,');
+    expect(r.warnings.join()).toMatch(/negative/);
+  });
+});
+
+describe('extra charges', () => {
+  it('warns when bill total exceeds its taxed lines', () => {
+    const r = buildGstr1([{ ...base, doc_total_paise: 13500 }], SHOP);
+    expect(r.warnings.join()).toMatch(/DSB-000001/);
   });
 });
 

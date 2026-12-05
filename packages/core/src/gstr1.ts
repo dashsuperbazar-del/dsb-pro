@@ -130,8 +130,7 @@ export function creditNoteDeadline(invoiceDate: string): string {
 
 function split(taxable: number, tax: number, inter: boolean): Tax {
   if (inter) return { taxable, igst: tax, cgst: 0, sgst: 0 };
-  const cgst = Math.round(tax / 2);
-  return { taxable, igst: 0, cgst, sgst: tax - cgst };
+  return { taxable, igst: 0, cgst: tax, sgst: 0 }; // intra tax held whole; halved once per row at the end
 }
 function add(a: Tax, b: Tax): Tax {
   return {
@@ -180,6 +179,17 @@ export function buildGstr1(lines: Gstr1SourceLine[], shopGstin: string | null): 
   let noHsn = 0;
   let totals = zero();
 
+  const gross = new Map<string, { total: number; lines: number; no: string }>();
+  for (const l of lines)
+    if (l.kind === 'sale') {
+      const g = gross.get(l.doc_id) ?? { total: l.doc_total_paise, lines: 0, no: l.doc_no ?? '' };
+      gross.set(l.doc_id, { ...g, lines: g.lines + l.taxable_paise + l.tax_paise });
+    }
+  const extra = [...gross.values()].filter((g) => g.total - g.lines > 100).map((g) => g.no);
+  if (extra.length)
+    warnings.push(
+      `Bill(s) with delivery/packing charges not included in taxable value: ${extra.join(', ')}. Add tax on those charges with your CA.`,
+    );
   for (const l of lines) {
     if (l.kind === 'void_invoice' || l.kind === 'void_credit_note') {
       if (l.doc_no)
@@ -197,15 +207,17 @@ export function buildGstr1(lines: Gstr1SourceLine[], shopGstin: string | null): 
     const inter = registered && !!home && gstin.slice(0, 2) !== home;
     const rate = l.rate_bp / 100;
     const sign = l.kind === 'credit_note' ? -1 : 1;
-    const t = split(l.taxable_paise, l.tax_paise, inter);
-    totals = add(totals, sign < 0 ? neg(t) : t);
-    if (!l.hsn?.trim()) noHsn++;
     if (
       l.kind === 'credit_note' &&
       l.orig_date &&
       l.business_date > creditNoteDeadline(l.orig_date)
-    )
-      late.add(l.doc_no ?? l.doc_id);
+    ) {
+      late.add(l.doc_no ?? l.doc_id); // Sec 34: too late to reduce tax; kept only in the document count
+      continue;
+    }
+    const t = split(l.taxable_paise, l.tax_paise, inter);
+    totals = add(totals, sign < 0 ? neg(t) : t);
+    if (!l.hsn?.trim()) noHsn++;
 
     if (registered && l.kind === 'sale') {
       const k = `${l.doc_id}|${rate}`;
@@ -243,6 +255,16 @@ export function buildGstr1(lines: Gstr1SourceLine[], shopGstin: string | null): 
     const h = hsnMap.get(hk) ?? { ...zero(), hsn: (l.hsn ?? '').trim(), uqc, qty: 0, rate };
     hsnMap.set(hk, { ...h, ...add(h, sign < 0 ? neg(t) : t), qty: h.qty + sign * l.qty });
   }
+  const halve = <T extends Tax>(x: T): T => {
+    const whole = x.cgst + x.sgst;
+    const cgst = Math.round(whole / 2);
+    return { ...x, cgst, sgst: whole - cgst };
+  };
+  for (const x of b2cs.values())
+    if (x.taxable < 0)
+      warnings.push(
+        `B2C at ${x.rate}% is negative (returns exceed sales); the portal does not accept a negative B2CS row — ask your CA.`,
+      );
   if (noHsn)
     warnings.push(
       `${noHsn} line(s) have no HSN code. The portal rejects HSN rows without one — set HSN on those items.`,
@@ -251,26 +273,29 @@ export function buildGstr1(lines: Gstr1SourceLine[], shopGstin: string | null): 
     warnings.push(`Invalid buyer GSTIN treated as B2C: ${[...badGstin].join(', ')}`);
   if (late.size)
     warnings.push(
-      `Credit note(s) after the 30 Nov deadline for their invoice's year: ${[...late].join(', ')}. Tax on them cannot be reduced.`,
+      `Credit note(s) after the 30 Nov deadline for their invoice's year: ${[...late].join(', ')}. They are left out of the tax tables (tax cannot be reduced).`,
     );
   const r2 = (m: Map<string, HsnRow>) =>
     [...m.values()]
+      .map(halve)
       .sort((a, b) => a.hsn.localeCompare(b.hsn) || a.rate - b.rate)
       .map((h) => ({ ...h, qty: Math.round(h.qty * 1000) / 1000 }));
   return {
-    b2b: [...b2b.values()].sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) || a.docNo.localeCompare(b.docNo, 'en', { numeric: true }),
-    ),
-    b2cs: [...b2cs.values()].sort((a, b) => a.rate - b.rate),
-    cdnr: [...cdnr.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    b2b: [...b2b.values()]
+      .map(halve)
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) || a.docNo.localeCompare(b.docNo, 'en', { numeric: true }),
+      ),
+    b2cs: [...b2cs.values()].map(halve).sort((a, b) => a.rate - b.rate),
+    cdnr: [...cdnr.values()].map(halve).sort((a, b) => a.date.localeCompare(b.date)),
     hsnB2b: r2(hsnB2b),
     hsnB2c: r2(hsnB2c),
     docs: [
       ...docRanges('Invoices for outward supply', invoices),
       ...docRanges('Credit Note', notes),
     ],
-    totals,
+    totals: halve(totals),
     warnings,
   };
 }
@@ -284,7 +309,7 @@ const amt = (p: number) => (p / 100).toFixed(2);
 const FORMULA = /^(?:\s*[=+\-@]|[\t\r\n])/;
 const esc = (v: string | number) => {
   let s = String(v);
-  if (typeof v === 'string' && FORMULA.test(s)) s = `'${s}`;
+  if (typeof v === 'string' && !/^-?\d+(\.\d+)?$/.test(s) && FORMULA.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const csv = (header: string[], rows: (string | number)[][]) =>

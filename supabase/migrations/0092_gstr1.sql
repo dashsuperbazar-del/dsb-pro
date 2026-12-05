@@ -195,3 +195,7 @@ begin
   'gstr1Filings',coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at,x.id) from (select * from gstr1_filings where tenant_id=v_tenant and shop_id=p_shop_id) x),'[]'::jsonb)
  );
 end $$;
+
+-- Review: a customer attached or changed before finalisation also takes the snapshot (finalised rows are immutable).
+create trigger sale_invoices_buyer_gstin_upd after update of customer_id,status on sale_invoices for each row
+ when (new.status='FINALIZED' and new.customer_id is not null) execute function k8_snapshot_buyer_gstin();
