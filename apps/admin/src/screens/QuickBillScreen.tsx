@@ -16,6 +16,7 @@ import type { HeldCartLine, HeldCartRecord } from '@dsb-pro/sync';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { route } from 'preact-router';
 import { haptic } from '../lib/haptics';
+import { CameraScanner } from '../components/CameraScanner';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
@@ -31,8 +32,9 @@ import {
   type Slot,
   readIncoming,
 } from '../lib/quickSale';
-import { listCurrentPrices, listItems } from '@dsb-pro/adapters';
+import { findItemByBarcode, listCurrentPrices, listItems } from '@dsb-pro/adapters';
 import {
+  findOfflineBarcode,
   getOfflineItems,
   getOfflinePrices,
   getOfflineRuntimeIdentity,
@@ -47,6 +49,9 @@ const GST_CHIPS = [0, 500, 1200, 1800, 2800];
 type Draft = { lines: HeldCartLine[]; kind: Kind };
 const EMPTY: Draft = { lines: [], kind: 'retail' };
 const usesKey = (shop: string) => `dsb-pro:qb:uses:${shop}`;
+const recentKey = (shop: string) => `dsb-pro:qb:recent:${shop}`;
+const speedKey = (shop: string) => `dsb-pro:qb:speed:${shop}`;
+type Speed = { secs: number; lines: number };
 const lastQtyKey = (shop: string) => `dsb-pro:qb:lastqty:${shop}`;
 const lastBillKey = (shop: string) => `dsb-pro:qb:last:${shop}`;
 const pendingLastKey = (shop: string, slot: number) => `dsb-pro:qb:charged:${shop}:${slot}`;
@@ -79,6 +84,7 @@ export function QuickBillScreen() {
   const [drafts, setDrafts] = useState<Record<Slot, Draft>>({ 1: EMPTY, 2: EMPTY, 3: EMPTY });
   const [locked, setLocked] = useState<Set<Slot>>(new Set());
   const [amountOnly, setAmountOnly] = useState('');
+  const startedAt = useRef<Partial<Record<Slot, number>>>({});
   // Undo reverses exactly the last smart-bar add (merges included), only while the bill is unchanged since.
   const lastAdd = useRef<{
     slot: Slot;
@@ -176,6 +182,16 @@ export function QuickBillScreen() {
     () => readJson<Record<string, number>>(usesKey(shopId), {}),
     [shopId, drafts],
   );
+  // K1: tile positions stay put while billing (cashiers learn positions); order refreshes on the next visit.
+  const usesAtOpen = useMemo(() => readJson<Record<string, number>>(usesKey(shopId), {}), [shopId]);
+  const recent = useMemo(
+    () =>
+      readJson<string[]>(recentKey(shopId), [])
+        .map((id) => items.find((i) => i.id === id))
+        .filter((i): i is QbItem => !!i)
+        .slice(0, 6),
+    [shopId, items, drafts],
+  );
   const tiles = useMemo(() => {
     const typed = quick.trim();
     const pool = typed
@@ -184,10 +200,11 @@ export function QuickBillScreen() {
           typed.replace(/[\d.₹]+|rs|kg|g\b/gi, '').trim() || typed,
         )
       : [...items].sort(
-          (a, b) => (uses[b.id] ?? 0) - (uses[a.id] ?? 0) || a.name.localeCompare(b.name),
+          (a, b) =>
+            (usesAtOpen[b.id] ?? 0) - (usesAtOpen[a.id] ?? 0) || a.name.localeCompare(b.name),
         );
     return pool.slice(0, 24);
-  }, [items, uses, quick]);
+  }, [items, uses, usesAtOpen, quick]);
   useEffect(() => {
     const want = [...new Set([...neededIds, ...tiles.map((t) => t.id)])].filter(
       (id) => !prices.has(id),
@@ -259,11 +276,19 @@ export function QuickBillScreen() {
     const p = prices.get(l.itemId);
     return p ? (pickPrice(p, shopId, l.priceKind, l.unitLevel)?.price_paise ?? null) : null;
   };
+  const speed = useMemo(() => {
+    const list = readJson<Speed[]>(speedKey(shopId), []).slice(0, 20);
+    if (!list.length) return null;
+    const avg = (f: (x: Speed) => number) =>
+      Math.round((list.reduce((a, x) => a + f(x), 0) / list.length) * 10) / 10;
+    return { n: list.length, secs: avg((x) => x.secs), lines: avg((x) => x.lines) };
+  }, [shopId, locked]);
   const amounts = draft.lines.map((l) => lineAmountPaise(l, priceOf(l)));
   const totals = quickTotal(amounts);
 
   function addLine(line: HeldCartLine) {
     setErr('');
+    if (!draft.lines.length) startedAt.current[slot] = Date.now();
     update(slot, (d) => {
       const at = d.lines.findIndex(
         (l) =>
@@ -285,6 +310,13 @@ export function QuickBillScreen() {
       const u = readJson<Record<string, number>>(usesKey(shopId), {});
       u[line.itemId] = (u[line.itemId] ?? 0) + 1;
       writeJson(usesKey(shopId), u);
+      writeJson(
+        recentKey(shopId),
+        [
+          line.itemId,
+          ...readJson<string[]>(recentKey(shopId), []).filter((x) => x !== line.itemId),
+        ].slice(0, 12),
+      );
       const lq = readJson<Record<string, string>>(lastQtyKey(shopId), {});
       lq[line.itemId] = String(line.qty);
       writeJson(lastQtyKey(shopId), lq);
@@ -319,6 +351,10 @@ export function QuickBillScreen() {
     ev?.preventDefault();
     const text = textIn ?? quick;
     setChoices(null);
+    if (/^\s*\d{8,14}\s*$/.test(text)) {
+      void scanCode(text.trim());
+      return;
+    }
     const r = parseSmartEntry(text, smartItems);
     if (r.kind === 'empty') {
       setErr(
@@ -371,6 +407,36 @@ export function QuickBillScreen() {
     if (la && la.slot === slot && la.after === null && la.before !== draft.lines)
       la.after = draft.lines;
   }, [draft.lines, slot]);
+  // K1: barcode in Quick Bill (camera, or a scanner typing digits into the bar). Unknown codes add nothing.
+  async function scanCode(code: string) {
+    setErr('');
+    let hit;
+    try {
+      hit = navigator.onLine
+        ? await findItemByBarcode(code).catch(() => findOfflineBarcode(code))
+        : await findOfflineBarcode(code);
+    } catch {
+      hit = null;
+    }
+    if (!hit) return setErr(`No item with barcode ${code}.`);
+    const item = itemById.get(hit.item_id);
+    if (!item) return setErr('That barcode’s item is not available on this device yet.');
+    const level = (hit.unit_level ?? 1) as 1 | 2 | 3;
+    if (!pickPrice(prices.get(item.id) ?? [], shopId, draft.kind, level))
+      return setErr(
+        `${item.name} has no ${draft.kind} price. Set it in Price Desk or Inventory first.`,
+      );
+    addLine({
+      itemId: item.id,
+      unitLevel: level,
+      qty: '1',
+      priceKind: draft.kind,
+      discountPaise: 0,
+    });
+    tick();
+    setQuick('');
+    setMsg(`Added ${item.name}`);
+  }
   function stepLine(i: number, dir: 1 | -1) {
     const l = draft.lines[i];
     if (!l || l.freeText) return;
@@ -492,6 +558,18 @@ export function QuickBillScreen() {
       pendingLastKey(shopId, slot),
       draft.lines.filter((l) => !l.freeText),
     );
+    const t0 = startedAt.current[slot];
+    if (t0) {
+      const list = readJson<Speed[]>(speedKey(shopId), []);
+      writeJson(
+        speedKey(shopId),
+        [{ secs: Math.round((Date.now() - t0) / 1000), lines: draft.lines.length }, ...list].slice(
+          0,
+          50,
+        ),
+      );
+      delete startedAt.current[slot];
+    }
     setLocked((l) => new Set(l).add(slot));
     route(`${appRoute.pos}?resume=${encodeURIComponent(rec.id)}`);
   }
@@ -531,6 +609,11 @@ export function QuickBillScreen() {
         <a class="button primary" href={appRoute.pos}>
           Open Sales
         </a>
+        {speed && (
+          <p class="muted qb-speed" data-testid="qb-speed">
+            Last {speed.n} bills: {speed.secs} s and {speed.lines} lines on average
+          </p>
+        )}
       </FullScreenPage>
     );
   }
@@ -587,6 +670,7 @@ export function QuickBillScreen() {
         <button type="submit" class="primary">
           Add
         </button>
+        <CameraScanner compact onCode={(code) => void scanCode(code)} />
       </form>
       {choices && (
         <div class="card qb-choose" role="group" aria-label="Choose">
@@ -616,6 +700,15 @@ export function QuickBillScreen() {
         <p role="status" class="muted">
           {msg}
         </p>
+      )}
+      {recent.length > 0 && !quick.trim() && (
+        <div class="qb-recent" role="group" aria-label="Recent items">
+          {recent.map((r) => (
+            <button key={r.id} type="button" class="chip" onClick={() => tapTile(r)}>
+              {r.name}
+            </button>
+          ))}
+        </div>
       )}
       <div class="qb-tiles">
         {tiles.map((t) => {
