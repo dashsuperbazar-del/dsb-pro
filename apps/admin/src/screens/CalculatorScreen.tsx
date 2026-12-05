@@ -109,6 +109,37 @@ export function CalculatorScreen() {
   const first = useRef(load());
   const [calc, setCalc] = useState<CalcState>(first.current.calc);
   const [tape, setTape] = useState<TapeEntry[]>(first.current.tape);
+  // U1 (owner, 5 Dec): the keypad fills the bottom of the screen; drag the bar above it to resize.
+  const [padVh, setPadVh] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('dsb-calc-pad-vh'));
+      return v >= 30 && v <= 75 ? v : 52;
+    } catch {
+      return 52;
+    }
+  });
+  function dragPad(ev: PointerEvent) {
+    const el = ev.currentTarget as HTMLElement;
+    el.setPointerCapture(ev.pointerId);
+    const move = (e: PointerEvent) => {
+      const vh = Math.round(((window.innerHeight - e.clientY) / window.innerHeight) * 100);
+      setPadVh(Math.min(75, Math.max(30, vh)));
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      setPadVh((v) => {
+        try {
+          localStorage.setItem('dsb-calc-pad-vh', String(v));
+        } catch {
+          // ignore
+        }
+        return v;
+      });
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  }
   const [gstBp, setGstBp] = useState(first.current.gstBp);
   const [panel, setPanel] = useState<'none' | 'history' | 'tape' | 'items'>('none');
   const [list, setList] = useState<{ items: ExportItem[]; prices: ExportPrice[] } | null>(null);
@@ -450,7 +481,13 @@ export function CalculatorScreen() {
           )}
         </section>
       )}
-      <div class="qb-keypad calc-keypad">
+      <div
+        class="calc-pad-handle"
+        role="separator"
+        aria-label="Drag to resize the keypad"
+        onPointerDown={dragPad}
+      />
+      <div class="qb-keypad calc-keypad" style={{ height: `${padVh}dvh` }}>
         {KEYS.map(({ k, key, cls, label }) => (
           <button
             key={k}

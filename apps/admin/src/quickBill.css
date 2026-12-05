@@ -298,3 +298,20 @@
 .qb-recent .chip {
   white-space: nowrap;
 }
+/* U1: the Calculator keypad fills its (resizable) height; keys stretch, no empty gap below. */
+.calc-keypad {
+  grid-auto-rows: 1fr;
+  margin-bottom: var(--bottom-clear, 0px);
+}
+.calc-keypad .key {
+  min-height: 0;
+}
+.calc-pad-handle {
+  height: 20px;
+  margin: 4px auto;
+  width: 64px;
+  border-radius: 999px;
+  background: var(--border);
+  cursor: ns-resize;
+  touch-action: none;
+}
