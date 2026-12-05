@@ -599,6 +599,16 @@ export function PosScreen() {
     invoiceType === 'gst_extra' && bill ? bill.totalPaise : Math.max(0, preview) + previewRoundOff;
   const gst = invoiceType === 'gst_extra' && bill ? splitGst(bill.taxPaise) : null;
   const selectedCustomer = customers.find((c) => c.id === customerId);
+  // K3 (owner decision 5 Dec 2026: warn only): GST Rule 46 — a bill of ₹50,000 or more to an unregistered buyer
+  // needs the buyer's name, address and state. Shown, never blocking.
+  const bigBillWarning =
+    previewTotal >= 5_000_000 && !selectedCustomer?.gstin
+      ? !selectedCustomer
+        ? 'Bill of ₹50,000 or more: GST rules need the buyer’s name, address and state. Choose or add the customer.'
+        : !selectedCustomer.address?.trim()
+          ? `Bill of ₹50,000 or more: GST rules need ${selectedCustomer.name}’s address and state. Add them to the customer.`
+          : null
+      : null;
   const creditLimit = selectedCustomer?.sale_credit_limit_paise;
   const unpaidPaise = Math.max(0, previewTotal - tenderTotalOf(tenders));
   const outstandingPaise = customerId ? (balances[customerId] ?? 0) : 0;
@@ -2297,6 +2307,11 @@ export function PosScreen() {
             )}
           </div>
         ))}
+        {bigBillWarning && (
+          <p role="status" class="notice" data-testid="big-bill-warning">
+            {bigBillWarning}
+          </p>
+        )}
         {(overLimit || (creditRefused && !!customerId)) && (
           <div role="alert" class="alert credit-warning" data-testid="credit-limit-warning">
             <p>

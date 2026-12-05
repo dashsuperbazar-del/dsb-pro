@@ -287,3 +287,14 @@
   flex-basis: 100%;
   margin: 0;
 }
+
+/* K1: recent items strip (tiles below stay in place while billing) */
+.qb-recent {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 4px 0;
+}
+.qb-recent .chip {
+  white-space: nowrap;
+}
