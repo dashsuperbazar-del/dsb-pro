@@ -1158,8 +1158,12 @@ export function PosScreen() {
     }
   }
 
-  async function finalizeSale() {
+  /** K2: `paidInFull` = one-tap exact payment (Quick Bill). Same sale path; the tender is the exact bill total. */
+  async function finalizeSale(paidInFull?: Tender['mode']) {
     if (busy) return;
+    const pay: Tender[] = paidInFull
+      ? [{ mode: paidInFull, amount: (previewTotal / 100).toFixed(2) }]
+      : tenders;
     if (heldCleanup) {
       setError('Retry held-cart cleanup before finalizing this sale.');
       return;
@@ -1168,7 +1172,7 @@ export function PosScreen() {
       setError('Add at least one item.');
       return;
     }
-    if (overLimit && !creditOverride) {
+    if (!paidInFull && overLimit && !creditOverride) {
       setError(
         canTypePrice
           ? "This credit sale is over the customer's credit limit. Tick the override to allow it, or take more payment."
@@ -1182,7 +1186,10 @@ export function PosScreen() {
     }
     // Typed prices, GST added on top and any customer (credit limit) go through the new sale format.
     const needsV2 =
-      invoiceType === 'gst_extra' || !!customerId || cart.some((l) => l.priceSource === 'manual');
+      invoiceType === 'gst_extra' ||
+      !!customerId ||
+      !!paidInFull || // K2: the server must confirm the exact total the one-tap tender was built from
+      cart.some((l) => l.priceSource === 'manual');
     const plans: SalePricePlan[] = cart
       .filter((l) => l.priceSource === 'manual' && l.savePrice && !l.freeText)
       .map((l) => ({
@@ -1200,7 +1207,7 @@ export function PosScreen() {
     const soldCustomerName = selectedCustomer?.name ?? null;
     // The numbers this sale was sent with; shown only if the saved copy cannot be read back.
     const sentTotalPaise = previewTotal;
-    const sentPaidPaise = Math.min(tenderTotalOf(tenders), previewTotal);
+    const sentPaidPaise = Math.min(tenderTotalOf(pay), previewTotal);
     try {
       // Kept before sending: written only once this sale is confirmed (never for a rejected sale).
       addSalePricePlans(shopId, plans);
@@ -1220,7 +1227,7 @@ export function PosScreen() {
           ...(l.priceSource === 'manual' ? { manualUnitPricePaise: l.unitPricePaise } : {}),
           ...(l.freeText ? { freeText: { name: l.item.name, taxRateBp: l.item.tax_rate_bp } } : {}),
         })),
-        payments: tenders
+        payments: pay
           .filter((t) => paise(t.amount) > 0)
           .map((t) => ({ amountPaise: paise(t.amount), mode: t.mode })),
         ...(needsV2
@@ -2388,6 +2395,26 @@ export function PosScreen() {
             <small>Entered</small>
             <strong>{money(tenderTotal)}</strong>
           </div>
+          {quickSourceId && previewTotal > 0 && (
+            <div class="quick-pay" data-testid="quick-pay">
+              {(['cash', 'upi'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  class="primary"
+                  disabled={
+                    busy ||
+                    !cart.length ||
+                    Boolean(heldCleanup) ||
+                    (invoiceType === 'gst_extra' && !bill)
+                  }
+                  onClick={() => void finalizeSale(m)}
+                >
+                  Paid {m === 'cash' ? 'cash' : 'UPI'} {money(previewTotal)}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             class="primary"
             type="button"

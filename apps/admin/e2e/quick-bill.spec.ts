@@ -80,3 +80,28 @@ test('quick add, tiles, −/+, amount only, 3 bills, kept after reload and Back,
   await page.getByRole('button', { name: /Repeat this device's last bill/ }).click();
   await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
 });
+
+test('K2: one-tap "Paid UPI" posts the quick bill for its exact total and clears it', async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await setupPosShop(page, 'quickpay');
+  await openQuick(page);
+  await page.getByRole('button', { name: `Add ${NAME}` }).click();
+  await page.getByRole('button', { name: `More ${NAME}` }).click();
+  await page.getByRole('button', { name: /Charge ₹2,400.00/ }).click();
+  await expect(page.locator('#pos-cart tbody tr')).toContainText('₹2,400.00');
+  await toPayment(page);
+  // The manual tender is untouched; the one-tap button pays exactly the bill total.
+  await page.getByRole('button', { name: 'Paid UPI ₹2,400.00' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Sale finalized' }).first(),
+  ).toBeVisible();
+  // The saved sale records the full amount paid (no credit balance).
+  const facts = page.locator('.sale-done-facts');
+  await expect(facts).toContainText('Paid₹2,400.00');
+  await expect(facts).not.toContainText('Balance on credit');
+  await page.goto('/quick');
+  await expect(page.getByRole('tab', { name: 'Bill 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Charge ₹2,400.00/ })).toHaveCount(0);
+});
