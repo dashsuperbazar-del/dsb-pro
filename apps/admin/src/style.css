@@ -2943,3 +2943,20 @@ label {
 .bill-card-costchange button {
   margin-left: 6px;
 }
+/* U6: per-line unit toggle (pcs | pack | box) on POS and Quick Bill lines */
+.unit-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+}
+.unit-toggle .chip {
+  min-height: 32px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.unit-toggle .chip.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}

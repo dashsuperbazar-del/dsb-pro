@@ -6,6 +6,7 @@ import {
   markupBp,
   isBelowCost,
   paiseForTier,
+  smallestUnitsPerTier,
   parseRupeesToPaise,
   type UnitTier,
 } from '@dsb-pro/core';
@@ -190,4 +191,37 @@ export function withPurchaseCosts(
       price_paise: b.unitPricePaise,
     })),
   ];
+}
+
+/** "1 pack = 10 pcs" (and "1 Box = 6 pack = 60 pcs"): how this item's units convert. */
+export function unitLine(i: DeskItem): string {
+  const lv = levelsOf(i);
+  if (lv.length < 2) return `Sold per ${i.unit1}`;
+  try {
+    const top = smallestUnitsPerTier(units(i), '1');
+    if (lv.length === 2) return `1 ${i.unit1} = ${i.conv1} ${i.unit2}`;
+    return `1 ${i.unit1} = ${i.conv1} ${i.unit2} = ${top} ${i.unit3}`;
+  } catch {
+    return `${lv.map((l) => l[1]).join(' / ')}: conversion not set`;
+  }
+}
+
+/** Prices at the item's other unit levels from one typed price (same price kind). `approx` when rounded to paise. */
+export function derivePrices(
+  i: DeskItem,
+  from: Level,
+  paise: number,
+): Array<{ level: Level; paise: number; approx: boolean }> {
+  const out: Array<{ level: Level; paise: number; approx: boolean }> = [];
+  for (const [level] of levelsOf(i)) {
+    if (level === from) continue;
+    try {
+      const p = paiseForTier(units(i), paise, String(from) as UnitTier, String(level) as UnitTier);
+      const back = paiseForTier(units(i), p, String(level) as UnitTier, String(from) as UnitTier);
+      if (p > 0) out.push({ level, paise: p, approx: back !== paise });
+    } catch {
+      /* conversion not set: nothing to derive */
+    }
+  }
+  return out;
 }
