@@ -81,6 +81,7 @@ const GROUP_ORDER = [
   'pricecheck',
   'costignore',
   'staffnoprice',
+  'dpdperase',
 ];
 
 /**

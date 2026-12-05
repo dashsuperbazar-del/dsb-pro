@@ -12,6 +12,8 @@ export type Customer = {
   /** salepricing (0065): enforced credit limit, null = none. Absent in the offline cache. */
   sale_credit_limit_paise?: number | null;
   notes: string | null;
+  /** K6 (0090): set once the owner erased this customer's personal data. */
+  erased_at?: string | null;
 };
 export type SaleLineInput = {
   itemId: string;
@@ -92,7 +94,9 @@ function must<T>(value: T | null, error: unknown): T {
 export async function listCustomers(): Promise<Customer[]> {
   const { data, error } = await getSupabaseClient()
     .from('customers')
-    .select('id,name,phone,address,gstin,credit_limit_paise,sale_credit_limit_paise,notes')
+    .select(
+      'id,name,phone,address,gstin,credit_limit_paise,sale_credit_limit_paise,notes,erased_at',
+    )
     .order('name');
   if (error) throw new Error(friendly(error));
   return (data ?? []) as Customer[];

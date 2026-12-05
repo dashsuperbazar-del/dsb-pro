@@ -8,6 +8,7 @@ import {
   getCurrentMembership,
   getDefaultShopId,
   getStorefrontSettings,
+  eraseCustomerPersonalData,
   getShopBusinessDate,
   listCustomerBalances,
   listCustomerLedger,
@@ -85,6 +86,7 @@ export function CustomersScreen() {
   const [view, setView] = useState<'receipt' | 'ledger'>('receipt');
   const [canViewSuppliers, setCanViewSuppliers] = useState(false);
   const [canEditMaster, setCanEditMaster] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   const [search, setSearch] = useState('');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
@@ -154,6 +156,7 @@ export function CustomersScreen() {
     if (gen !== baseGeneration.current) return;
     setCanViewSuppliers(membership.role !== 'cashier');
     setCanEditMaster(['owner', 'manager'].includes(membership.role));
+    setIsOwner(membership.role === 'owner');
     setTenantId(membership.tenantId);
     setShopId(shop);
     const balanceMap = Object.fromEntries(b.map((x) => [x.customer_id, x.balance_paise]));
@@ -504,6 +507,27 @@ export function CustomersScreen() {
               >
                 Send reminder on WhatsApp
               </a>
+            )}
+            {customer && isOwner && !customer.erased_at && (
+              <button
+                type="button"
+                class="danger"
+                onClick={() => {
+                  const reason = window.prompt(
+                    `Erase ${customer.name}'s personal data (name, phone, address, GSTIN, notes)? Bills, payments and khata stay. This cannot be undone. Reason:`,
+                  );
+                  if (!reason || reason.trim().length < 3) return;
+                  setError('');
+                  void eraseCustomerPersonalData(customer.id, reason)
+                    .then(() => {
+                      setMessage('Personal data erased. Bills and khata are kept.');
+                      return refreshBase();
+                    })
+                    .catch((e: unknown) => setError(String(e instanceof Error ? e.message : e)));
+                }}
+              >
+                Erase personal data (DPDP)
+              </button>
             )}
             {customer && canEditMaster && (
               <PartyEditor
