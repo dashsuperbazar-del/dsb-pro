@@ -163,7 +163,11 @@ function u32(value: number): number[] {
 
 /** Builds a standards-compliant ZIP using STORE entries so recovery needs no proprietary tool. */
 export function buildBusinessExportArchive(data: Record<string, unknown>): Uint8Array {
-  const files = buildBusinessExportFiles(data);
+  return buildStoreZip(buildBusinessExportFiles(data));
+}
+
+/** STORE-only ZIP of named byte files (no compression, no external library). */
+export function buildStoreZip(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;

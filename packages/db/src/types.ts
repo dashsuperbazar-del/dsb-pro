@@ -740,6 +740,72 @@ export type Database = {
           },
         ]
       }
+      gstr1_filings: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          filed_by: string
+          fingerprint: string
+          id: string
+          line_count: number
+          period: string
+          shop_id: string
+          tax_paise: number
+          taxable_paise: number
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          filed_by?: string
+          fingerprint: string
+          id?: string
+          line_count: number
+          period: string
+          shop_id: string
+          tax_paise: number
+          taxable_paise: number
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          filed_by?: string
+          fingerprint?: string
+          id?: string
+          line_count?: number
+          period?: string
+          shop_id?: string
+          tax_paise?: number
+          taxable_paise?: number
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gstr1_filings_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gstr1_filings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invites: {
         Row: {
           accepted_at: string | null
@@ -2522,6 +2588,74 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "permissions"
             referencedColumns: ["code"]
+          },
+        ]
+      }
+      sale_buyer_gstin: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          gstin: string
+          id: string
+          sale_invoice_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          gstin: string
+          id?: string
+          sale_invoice_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          gstin?: string
+          id?: string
+          sale_invoice_id?: string
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_buyer_gstin_sale_invoice_id_fkey"
+            columns: ["sale_invoice_id"]
+            isOneToOne: true
+            referencedRelation: "customer_invoice_outstanding"
+            referencedColumns: ["sale_invoice_id"]
+          },
+          {
+            foreignKeyName: "sale_buyer_gstin_sale_invoice_id_fkey"
+            columns: ["sale_invoice_id"]
+            isOneToOne: true
+            referencedRelation: "sale_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_buyer_gstin_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_buyer_gstin_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -4696,6 +4830,38 @@ export type Database = {
           taxable_sales_paise: number
         }[]
       }
+      get_gstr1_filings: {
+        Args: { p_shop_id: string }
+        Returns: {
+          changed: boolean
+          filed_at: string
+          now_tax_paise: number
+          now_taxable_paise: number
+          period: string
+          tax_paise: number
+          taxable_paise: number
+        }[]
+      }
+      get_gstr1_lines: {
+        Args: { p_from: string; p_shop_id: string; p_to: string }
+        Returns: {
+          business_date: string
+          buyer_gstin: string
+          buyer_name: string
+          doc_id: string
+          doc_no: string
+          doc_total_paise: number
+          hsn: string
+          kind: string
+          orig_date: string
+          orig_doc_no: string
+          qty: number
+          rate_bp: number
+          tax_paise: number
+          taxable_paise: number
+          unit_name: string
+        }[]
+      }
       get_item_sales_report: {
         Args: { p_from: string; p_shop_id: string; p_to: string }
         Returns: {
@@ -4841,6 +5007,10 @@ export type Database = {
         Args: { p_client_id: string; p_plan: Json; p_shop_id: string }
         Returns: Json
       }
+      k8_gstr1_fingerprint: {
+        Args: { p_period: string; p_shop_id: string }
+        Returns: Record<string, unknown>
+      }
       list_document_remarks: {
         Args: { p_doc_id: string; p_doc_kind: string }
         Returns: {
@@ -4881,6 +5051,10 @@ export type Database = {
           status: string
           user_id: string
         }[]
+      }
+      mark_gstr1_filed: {
+        Args: { p_client_id: string; p_period: string; p_shop_id: string }
+        Returns: string
       }
       merge_parties: {
         Args: {

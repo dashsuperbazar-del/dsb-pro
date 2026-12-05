@@ -83,6 +83,7 @@ const GROUP_ORDER = [
   'staffnoprice',
   'dpdperase',
   'expiry',
+  'gstr1',
 ];
 
 /**

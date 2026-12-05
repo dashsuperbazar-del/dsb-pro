@@ -73,6 +73,8 @@
     },
     { "key": "salePriceFlags", "table": "sale_price_flags", "scope": "shop", "optional": true },
     { "key": "itemExpiryMarks", "table": "item_expiry_marks", "scope": "shop", "optional": true },
+    { "key": "saleBuyerGstin", "table": "sale_buyer_gstin", "scope": "shop", "optional": true },
+    { "key": "gstr1Filings", "table": "gstr1_filings", "scope": "shop", "optional": true },
     { "key": "financialRequests", "table": "financial_requests", "scope": "shop" },
     { "key": "shopFinancialHistory", "table": "shop_financial_history", "scope": "shop" },
     { "key": "syncIdempotencyKeys", "table": "sync_idempotency_keys", "scope": "tenant" },

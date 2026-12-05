@@ -1,3 +1,4 @@
+import { Gstr1Panel } from '../components/Gstr1Panel';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useState } from 'preact/hooks';
 import {
@@ -79,6 +80,7 @@ export function ReportsScreen() {
   const [partyLedger, setPartyLedger] = useState<PartyLedgerRow[]>([]);
   const [msg, setMsg] = useState('');
   const [canCount, setCanCount] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   useEffect(() => {
     void (async () => {
       try {
@@ -86,6 +88,7 @@ export function ReportsScreen() {
         setShop(s);
         const m = await getCurrentMembership();
         setCanCount(m?.role === 'owner' || m?.role === 'manager');
+        setIsOwner(m?.role === 'owner');
         const [ps, d] = await Promise.all([listParties(), getShopBusinessDate(s)]);
         setParties(ps);
         setBusinessDate(d);
@@ -411,6 +414,9 @@ export function ReportsScreen() {
           </table>
         </ScrollTable>
       </section>
+      {view === 'sales' && shop && businessDate && (
+        <Gstr1Panel shop={shop} businessDate={businessDate} isOwner={isOwner} />
+      )}
       <section class="card" hidden={view !== 'stock'}>
         <h2>Low stock / reorder</h2>
         <p class="hint">

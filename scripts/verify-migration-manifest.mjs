@@ -79,6 +79,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'staffnoprice',
   'dpdperase',
   'expiry',
+  'gstr1',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -281,6 +282,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0089': ['staffnoprice', 'supabase/migrations/0089_staff_no_unpriced_sale.sql'],
   '0090': ['dpdperase', 'supabase/migrations/0090_dpdp_customer_erasure.sql'],
   '0091': ['expiry', 'supabase/migrations/0091_purchase_expiry.sql'],
+  '0092': ['gstr1', 'supabase/migrations/0092_gstr1.sql'],
 });
 
 /**
