@@ -8,7 +8,7 @@
 //             (entry script, modulepreloads, stylesheets): <= 260 KiB, the
 //             ratified ceiling, now applied to what blocks the first paint;
 //   total   — every emitted JS/CSS file, which the service worker also
-//             downloads once at install (dist/precache.json): <= 330 KiB (300 → 310 → 330 on 9 Nov 2026: on-demand online-shop/orders screens and the workScreens split; 330 → 360 on 4 Dec 2026 for the on-demand Quick Bill / Calculator / Price Desk screens; the initial gate was LOWERED to 220 KiB the same day).
+//             downloads once at install (dist/precache.json): <= 330 KiB (300 → 310 → 330 on 9 Nov 2026: on-demand online-shop/orders screens and the workScreens split; 330 → 360 on 4 Dec 2026 for the on-demand Quick Bill / Calculator / Price Desk screens; the initial gate was LOWERED to 220 KiB the same day; 360 → 380 on 6 Dec 2026 for the on-demand GSTR-1 / unit-price / cost-change code (initial gate unchanged)).
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ import { gzipSync } from 'node:zlib';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const assets = join(root, 'apps', 'admin', 'dist', 'assets');
 const LIMIT = 220 * 1024; // initial, 220 KiB (lowered from 260 on 9 Nov 2026 after Inventory/Suppliers moved to the workScreens chunk)
-const TOTAL_LIMIT = 360 * 1024; // every JS/CSS file (precached at install)
+const TOTAL_LIMIT = 380 * 1024; // every JS/CSS file (precached at install)
 
 if (!existsSync(assets)) {
   console.error(`check-bundle-size: ${assets} does not exist — run the build first.`);
