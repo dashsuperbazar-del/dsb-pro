@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   archiveCustomer: vi.fn(),
   getCurrentMembership: vi.fn(),
   getDefaultShopId: vi.fn().mockResolvedValue('shop'),
+  getStorefrontSettings: vi.fn().mockResolvedValue(null),
   getShopBusinessDate: vi.fn().mockResolvedValue('2026-10-17'),
   listCustomerBalances: vi.fn(),
   listCustomerLedger: vi.fn().mockResolvedValue([]),
