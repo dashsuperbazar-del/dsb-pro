@@ -15,7 +15,9 @@ import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import {
   deskRows,
+  derivePrices,
   editKey,
+  unitLine,
   parsePriceText,
   pct,
   saveAll,
@@ -30,6 +32,8 @@ import {
 
 type Filter = 'all' | 'missing' | 'below';
 
+type DeskCellLike = { level: Level; retail: number | null; wholesale: number | null };
+
 export function PriceDeskScreen() {
   const [role, setRole] = useState('');
   const [ready, setReady] = useState(false);
@@ -40,6 +44,9 @@ export function PriceDeskScreen() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('missing');
   const [texts, setTexts] = useState<Record<string, string>>({});
+  // U4: boxes filled from another unit's typed price (grey "auto"); hints where a price already exists.
+  const [autos, setAutos] = useState<Record<string, boolean>>({});
+  const [hints, setHints] = useState<Record<string, number>>({});
   const [results, setResults] = useState<Record<string, SaveResult>>({});
   const [saving, setSaving] = useState(false);
 
@@ -130,6 +137,12 @@ export function PriceDeskScreen() {
           delete n[editKey(r.edit)];
       return n;
     });
+    setAutos((a) => {
+      const n = { ...a };
+      for (const x of res) if (x.ok) delete n[editKey(x.edit)];
+      return n;
+    });
+    setHints({});
     setSaving(false);
     await load();
   }
@@ -141,12 +154,59 @@ export function PriceDeskScreen() {
       </FullScreenPage>
     );
 
+  function fillFrom(
+    item: DeskItem,
+    kind: SaleKind,
+    level: Level,
+    text: string,
+    cells: DeskCellLike[],
+  ) {
+    const v = parsePriceText(text);
+    const targets = derivePrices(item, level, typeof v === 'number' ? v : 0);
+    {
+      const n = { ...texts, [editKey({ itemId: item.id, kind, level })]: text };
+      const a = { ...autos };
+      delete a[editKey({ itemId: item.id, kind, level })]; // the box just typed is the user's own
+      const h = { ...hints };
+      for (const c of cells) {
+        if (c.level === level) continue;
+        const key = editKey({ itemId: item.id, kind, level: c.level });
+        const d =
+          typeof v === 'number' && v > 0 ? targets.find((x) => x.level === c.level) : undefined;
+        const current = kind === 'retail' ? c.retail : c.wholesale;
+        delete h[key];
+        if (n[key] && !a[key]) continue; // typed by the user: never replaced
+        if (!d) {
+          if (a[key]) delete n[key];
+          delete a[key];
+        } else if (current != null && current !== d.paise) {
+          if (a[key]) delete n[key];
+          delete a[key];
+          h[key] = d.paise; // a price exists: suggest, never overwrite
+        } else if (d.approx) {
+          if (a[key]) delete n[key];
+          delete a[key];
+          h[key] = d.paise; // rounded to paise: only a suggestion, never filled in
+        } else if (current == null) {
+          n[key] = (d.paise / 100).toFixed(2);
+          a[key] = true;
+        }
+      }
+      setTexts(n);
+      setAutos(a);
+      setHints(h);
+    }
+  }
+
+  const autoN = Object.keys(autos).filter((k) => texts[k]).length;
+
   const box = (
     itemId: string,
     kind: SaleKind,
     level: Level,
     current: number | null,
     label: string,
+    onTyped?: (text: string) => void,
   ) => {
     const key = editKey({ itemId, kind, level });
     const text = texts[key] ?? '';
@@ -163,7 +223,14 @@ export function PriceDeskScreen() {
           aria-invalid={invalid ? true : undefined}
           disabled={saving}
           onInput={(e) => {
-            setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }));
+            const value = (e.target as HTMLInputElement).value;
+            setTexts((t) => ({ ...t, [key]: value }));
+            setAutos((a) => {
+              const n = { ...a };
+              delete n[key];
+              return n;
+            });
+            onTyped?.(value);
             setResults((r) => {
               const n = { ...r };
               delete n[key];
@@ -175,6 +242,23 @@ export function PriceDeskScreen() {
           <small class="alert" role="alert">
             {r.error}
           </small>
+        )}
+        {autos[key] && <small class="muted">auto</small>}
+        {hints[key] != null && (
+          <button
+            type="button"
+            class="link"
+            onClick={() => {
+              setTexts((t) => ({ ...t, [key]: (hints[key] / 100).toFixed(2) }));
+              setHints((h) => {
+                const n = { ...h };
+                delete n[key];
+                return n;
+              });
+            }}
+          >
+            auto would be ≈{rupees(hints[key])} — tap to use
+          </button>
         )}
         {r?.ok && <small class="muted">Saved</small>}
       </label>
@@ -194,7 +278,7 @@ export function PriceDeskScreen() {
           disabled={!edits.length || bad.length > 0 || saving}
           onClick={() => void onSaveAll()}
         >
-          {saving ? 'Saving…' : `Save all (${edits.length})`}
+          {saving ? 'Saving…' : `Save all (${edits.length}${autoN ? `, ${autoN} auto` : ''})`}
         </button>
       }
     >
@@ -240,6 +324,7 @@ export function PriceDeskScreen() {
                 <strong>{r.item.name}</strong>
               </a>
               {r.missing && <span class="pd-tag">No sale price</span>}
+              <p class="muted pd-units">{unitLine(r.item)}</p>
               {r.cells.map((c) => (
                 <div key={c.level} class="pd-cell">
                   <span>
@@ -255,6 +340,7 @@ export function PriceDeskScreen() {
                     c.level,
                     c.retail,
                     `Retail per ${c.unit} for ${r.item.name}`,
+                    (t) => fillFrom(r.item, 'retail', c.level, t, r.cells),
                   )}
                   {box(
                     r.item.id,
@@ -262,6 +348,7 @@ export function PriceDeskScreen() {
                     c.level,
                     c.wholesale,
                     `Wholesale per ${c.unit} for ${r.item.name}`,
+                    (t) => fillFrom(r.item, 'wholesale', c.level, t, r.cells),
                   )}
                 </div>
               ))}
