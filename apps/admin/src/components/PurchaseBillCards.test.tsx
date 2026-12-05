@@ -202,7 +202,7 @@ test('Speak fills only its own card, and only when exactly one item matches', as
     });
   }
   await say('item 3');
-  expect(current[1]).toMatchObject({ item: null, search: 'item', qty: '' });
+  expect(current[1]).toMatchObject({ item: null, search: 'Item', qty: '' });
   expect(messages.at(-1)).toContain('2 items match');
   await say('item c 6 pack 20');
   expect(current[1]).toMatchObject({

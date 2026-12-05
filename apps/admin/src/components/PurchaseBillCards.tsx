@@ -1,3 +1,4 @@
+import { titleCaseName } from '@dsb-pro/core';
 import { defaultCostMode, rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -580,7 +581,8 @@ export function PurchaseBillCards(props: {
                     const at = place(card.key, (c) => ({
                       ...c,
                       item: null,
-                      search: v.name,
+                      // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
+                      search: titleCaseName(v.name),
                       unitLevel: 1,
                     }));
                     if (at === null) return;
