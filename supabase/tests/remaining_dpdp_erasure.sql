@@ -2,7 +2,7 @@
 -- sales, payments and balances are untouched.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(15);
 insert into auth.users(id) values ('e9000000-0000-0000-0000-000000000001'),('e9000000-0000-0000-0000-000000000002');
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','e9000000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
@@ -43,8 +43,9 @@ select throws_like($$select erase_customer_personal_data(current_setting('dp.cus
 select pg_temp.act('1');
 select throws_like($$select erase_customer_personal_data(current_setting('dp.cust')::uuid,' ')$$,'%DSB_ERASE_REASON%','a reason is required');
 select lives_ok($$select erase_customer_personal_data(current_setting('dp.cust')::uuid,'customer asked by phone')$$,'owner erases');
-select is((select name from customers where id=pg_temp.id('cust')),'Erased customer '||left(pg_temp.id('cust')::text,8),'name anonymised');
+select is((select name from customers where id=pg_temp.id('cust')),'Erased customer '||pg_temp.id('cust')::text,'name anonymised');
 select ok((select phone is null and address is null and gstin is null and notes is null and erased_at is not null from customers where id=pg_temp.id('cust')),'contact fields cleared');
+select throws_like($$update customers set phone='9999999999' where id=current_setting('dp.cust')::uuid$$,'%DSB_CUSTOMER_ERASED%','erased customer cannot get personal data back');
 select throws_like($$select erase_customer_personal_data(current_setting('dp.cust')::uuid,'again please')$$,'%DSB_ALREADY_ERASED%','second erase refused');
 reset role;
 select is((select count(*)::int from audit_log where table_name='customers' and row_id=pg_temp.id('cust')

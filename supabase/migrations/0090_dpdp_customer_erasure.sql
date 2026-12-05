@@ -15,7 +15,7 @@ revoke all on function dpdp_redact_json(jsonb,text[]) from public,anon,authentic
 
 create or replace function erase_customer_personal_data(p_customer_id uuid,p_reason text) returns void
 language plpgsql security definer set search_path=public as $$
-declare v_tenant uuid:=current_tenant_id(); v_c customers%rowtype; v_digits text; v_orders uuid[];
+declare v_tenant uuid:=current_tenant_id(); v_c customers%rowtype; v_phones text[]; v_orders uuid[]:='{}';
  v_keys text[]:=array['name','normalized_name','phone','address','gstin','notes'];
  v_okeys text[]:=array['contact_name','contact_phone','contact_address','customer_note'];
 begin
@@ -24,15 +24,24 @@ begin
  select * into v_c from customers where id=p_customer_id and tenant_id=v_tenant for update;
  if not found then raise exception 'customer not in tenant'; end if;
  if v_c.erased_at is not null then raise exception 'DSB_ALREADY_ERASED: this customer was already erased'; end if;
- v_digits:=right(regexp_replace(coalesce(v_c.phone,''),'[^0-9]','','g'),10);
+ -- Every number this customer ever had (current + audit history), as the last 10 digits.
+ select coalesce(array_agg(distinct d),'{}') into v_phones from (
+  select right(regexp_replace(x,'[^0-9]','','g'),10) d from (
+   select v_c.phone x
+   union all select before->>'phone' from audit_log where tenant_id=v_tenant and table_name='customers' and row_id=v_c.id
+   union all select after->>'phone' from audit_log where tenant_id=v_tenant and table_name='customers' and row_id=v_c.id
+  ) a where x is not null) b where char_length(d)=10;
+ if exists(select 1 from orders where tenant_id=v_tenant and status not in ('DELIVERED','CANCELLED')
+   and right(regexp_replace(contact_phone,'[^0-9]','','g'),10)=any(v_phones)) then
+  raise exception 'DSB_ERASE_LIVE_ORDERS: finish or cancel this customer''s open online orders first';
+ end if;
 
- update customers set name='Erased customer '||left(id::text,8), phone=null, address=null, gstin=null, notes=null,
+ update customers set name='Erased customer '||id::text, phone=null, address=null, gstin=null, notes=null,
   erased_at=now() where id=v_c.id;
 
- if char_length(v_digits)=10 then
+ if cardinality(v_phones)>0 then
   select coalesce(array_agg(id),'{}') into v_orders from orders
-   where tenant_id=v_tenant and status in ('DELIVERED','CANCELLED')
-     and right(regexp_replace(contact_phone,'[^0-9]','','g'),10)=v_digits;
+   where tenant_id=v_tenant and right(regexp_replace(contact_phone,'[^0-9]','','g'),10)=any(v_phones);
   update orders set contact_name='Erased', contact_phone='000000', contact_address=null, customer_note=null
    where id=any(v_orders);
   update audit_log set before=dpdp_redact_json(before,v_okeys), after=dpdp_redact_json(after,v_okeys)
@@ -48,3 +57,14 @@ begin
 end $$;
 revoke all on function erase_customer_personal_data(uuid,text) from public,anon;
 grant execute on function erase_customer_personal_data(uuid,text) to authenticated;
+
+-- An erased customer stays erased: personal fields cannot be written again (archive etc. still work).
+create or replace function customers_keep_erased() returns trigger language plpgsql set search_path=public as $$
+begin
+ if old.erased_at is not null and (new.erased_at is null or new.name is distinct from old.name or new.phone is not null
+   or new.address is not null or new.gstin is not null or new.notes is not null) then
+  raise exception 'DSB_CUSTOMER_ERASED: this customer''s personal data was erased and cannot be re-entered';
+ end if;
+ return new;
+end $$;
+create trigger customers_keep_erased before update on customers for each row execute function customers_keep_erased();

@@ -516,7 +516,7 @@ export function CustomersScreen() {
                   const reason = window.prompt(
                     `Erase ${customer.name}'s personal data (name, phone, address, GSTIN, notes)? Bills, payments and khata stay. This cannot be undone. Reason:`,
                   );
-                  if (!reason || !reason.trim()) return;
+                  if (!reason || reason.trim().length < 3) return;
                   setError('');
                   void eraseCustomerPersonalData(customer.id, reason)
                     .then(() => {
