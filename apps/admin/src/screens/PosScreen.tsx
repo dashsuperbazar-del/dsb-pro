@@ -1164,7 +1164,6 @@ export function PosScreen() {
     const pay: Tender[] = paidInFull
       ? [{ mode: paidInFull, amount: (previewTotal / 100).toFixed(2) }]
       : tenders;
-    if (paidInFull) setTenders(pay);
     if (heldCleanup) {
       setError('Retry held-cart cleanup before finalizing this sale.');
       return;
@@ -1187,7 +1186,10 @@ export function PosScreen() {
     }
     // Typed prices, GST added on top and any customer (credit limit) go through the new sale format.
     const needsV2 =
-      invoiceType === 'gst_extra' || !!customerId || cart.some((l) => l.priceSource === 'manual');
+      invoiceType === 'gst_extra' ||
+      !!customerId ||
+      !!paidInFull || // K2: the server must confirm the exact total the one-tap tender was built from
+      cart.some((l) => l.priceSource === 'manual');
     const plans: SalePricePlan[] = cart
       .filter((l) => l.priceSource === 'manual' && l.savePrice && !l.freeText)
       .map((l) => ({
@@ -2400,7 +2402,12 @@ export function PosScreen() {
                   key={m}
                   type="button"
                   class="primary"
-                  disabled={busy || !cart.length || Boolean(heldCleanup)}
+                  disabled={
+                    busy ||
+                    !cart.length ||
+                    Boolean(heldCleanup) ||
+                    (invoiceType === 'gst_extra' && !bill)
+                  }
                   onClick={() => void finalizeSale(m)}
                 >
                   Paid {m === 'cash' ? 'cash' : 'UPI'} {money(previewTotal)}
