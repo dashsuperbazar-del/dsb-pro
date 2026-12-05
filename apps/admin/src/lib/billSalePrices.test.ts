@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, it, test } from 'vitest';
 import type { Item, ItemPrice } from '@dsb-pro/adapters';
 import {
   cardSaleResult,
@@ -21,6 +21,7 @@ import {
   updatePricePlan,
   writePriceList,
   type PriceLoad,
+  costChangeSuggestion,
 } from './billSalePrices';
 import { emptyCard, withItem, type BillCard } from './billCards';
 
@@ -328,5 +329,23 @@ describe('stored plan and writes', () => {
     });
     expect(order).toEqual([w.clientId, 'two']);
     expect(failed).toEqual([{ write: { ...w, clientId: 'two' }, message: 'network' }]);
+  });
+});
+
+describe('U5 costChangeSuggestion', () => {
+  it('keeps the margin ratio, rounded to 50 paise', () => {
+    expect(costChangeSuggestion(95000, 100000, 120000)).toEqual({
+      deltaPaise: 5000,
+      suggestPaise: 126300,
+    });
+    expect(costChangeSuggestion(10000, 9000, 12000)).toEqual({
+      deltaPaise: -1000,
+      suggestPaise: 10800,
+    });
+  });
+  it('is silent when nothing changed or a figure is missing', () => {
+    expect(costChangeSuggestion(100, 100, 120)).toBeNull();
+    expect(costChangeSuggestion(null, 100, 120)).toBeNull();
+    expect(costChangeSuggestion(100, 110, null)).toBeNull();
   });
 });

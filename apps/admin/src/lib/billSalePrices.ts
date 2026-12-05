@@ -346,3 +346,17 @@ export async function writePriceList(
   }
   return failed;
 }
+
+/** U5: when the buy cost changed, the sale price that keeps the old margin ratio, rounded to 50 paise.
+ * null when nothing changed or a figure is missing. Display only: written only when the owner taps it. */
+export function costChangeSuggestion(
+  oldCostPaise: number | null,
+  newCostPaise: number | null,
+  salePaise: number | null,
+): { deltaPaise: number; suggestPaise: number } | null {
+  if (!oldCostPaise || !newCostPaise || !salePaise || oldCostPaise === newCostPaise) return null;
+  if (oldCostPaise <= 0 || newCostPaise <= 0 || salePaise <= 0) return null;
+  const raw = (salePaise * newCostPaise) / oldCostPaise;
+  const suggestPaise = Math.max(50, Math.round(raw / 50) * 50);
+  return { deltaPaise: newCostPaise - oldCostPaise, suggestPaise };
+}

@@ -1,8 +1,8 @@
-import { titleCaseName } from '@dsb-pro/core';
+import { paiseForTier, parseRupeesToPaise, titleCaseName, type UnitTier } from '@dsb-pro/core';
 import { defaultCostMode, rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Item, Party } from '@dsb-pro/adapters';
+import { listItemPurchasePrices, type Item, type Party } from '@dsb-pro/adapters';
 import {
   emptyCard,
   evaluateCard,
@@ -36,6 +36,8 @@ import {
   saleFields,
   type CardSale,
   type PriceLoad,
+  costChangeSuggestion,
+  currentPricePaise,
 } from '../lib/billSalePrices';
 import { CameraScanner } from './CameraScanner';
 import { UnitFields } from './UnitFields';
@@ -990,6 +992,11 @@ export function PurchaseBillCards(props: {
 
 // Old DSB "Sale prices (optional — updates item)": prices for one unit of the item, shown from its current
 // prices. Typing pins the unit; switching the unit drops what was typed (it was for the other unit).
+/** U5: a purchase line whose total is exactly qty × rate (no discount or GST), so its rate is the real cost. */
+function plainLine(x: { qty: number; unitPricePaise: number; lineTotalPaise: number }) {
+  return Math.abs(Math.round(x.qty * x.unitPricePaise) - x.lineTotalPaise) <= 1;
+}
+
 function SalePriceBox(props: {
   n: number;
   card: BillCard;
@@ -1005,6 +1012,57 @@ function SalePriceBox(props: {
   const result = cardSaleResult(card, load, props.shopId);
   const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) =>
     props.onSale({ ...(card.sale ?? {}), level: f.level, [field]: value });
+  // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
+  const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setLastCost(null);
+    Promise.resolve()
+      .then(() => listItemPurchasePrices(props.shopId, item.id, 5))
+      .then((r) => {
+        // Paid lines only, at the plain rate (no discount/GST in the line total).
+        const b = r.find((x) => x.unitPricePaise > 0 && plainLine(x));
+        if (live && b) setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
+      })
+      .catch(() => undefined); // offline or no history: no prompt
+    return () => {
+      live = false;
+    };
+  }, [props.shopId, item.id]);
+  const change = (() => {
+    if (
+      !lastCost ||
+      card.costMode !== 'unit' ||
+      !card.price.trim() ||
+      card.discount?.trim() ||
+      card.gst?.trim()
+    )
+      return null;
+    try {
+      const typed = parseRupeesToPaise(card.price.trim());
+      const u = {
+        unit1: item.unit1,
+        unit2: item.unit2 ?? undefined,
+        unit3: item.unit3 ?? undefined,
+        conv1: item.conv1 ?? undefined,
+        conv2: item.conv2 ?? undefined,
+      };
+      const at = (paise: number, from: number) =>
+        paiseForTier(u, paise, String(from) as UnitTier, String(f.level) as UnitTier);
+      const oldC = at(lastCost.paise, lastCost.level);
+      const newC = at(typed, card.unitLevel);
+      const nowSale = currentPricePaise(
+        load?.state === 'ok' ? load.prices : [],
+        props.shopId,
+        'retail',
+        f.level,
+      );
+      const s = costChangeSuggestion(oldC, newC, nowSale);
+      return s && { ...s, oldC, newC, nowSale: nowSale! };
+    } catch {
+      return null;
+    }
+  })();
   return (
     <div class="bill-card-sale" role="group" aria-label={`Item ${n} sale prices`}>
       <strong class="bill-card-sale-title">
@@ -1024,6 +1082,23 @@ function SalePriceBox(props: {
           </button>
         ))}
       </div>
+      {change && (
+        <p
+          class={change.deltaPaise > 0 ? 'bill-card-costchange warn' : 'bill-card-costchange'}
+          role="status"
+        >
+          Cost {rupees(change.oldC)} → {rupees(change.newC)} per {unit} (
+          {change.deltaPaise > 0 ? '+' : '−'}
+          {rupees(Math.abs(change.deltaPaise))}). Sale {rupees(change.nowSale)} → keep margin{' '}
+          <button
+            type="button"
+            disabled={props.disabled}
+            onClick={() => type('retail', paiseToDecimal(change.suggestPaise))}
+          >
+            Use {rupees(change.suggestPaise)}
+          </button>
+        </p>
+      )}
       <label>
         Retail ₹ per {unit}
         <input
