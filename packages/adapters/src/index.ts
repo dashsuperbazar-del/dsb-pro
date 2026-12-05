@@ -409,3 +409,5 @@ export {
   goneTenants,
 } from './shopReset';
 export type { ResetCounts, ResetPreflight, ResetPoint, ResetResult } from './shopReset';
+export { listExpiryMarks, setPurchaseLineExpiry, getNearExpiry } from './expiry';
+export type { NearExpiryRow } from './expiry';

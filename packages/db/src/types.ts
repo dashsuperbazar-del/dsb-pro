@@ -857,6 +857,77 @@ export type Database = {
           },
         ]
       }
+      item_expiry_marks: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          expiry_date: string
+          id: string
+          item_id: string
+          purchase_bill_item_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          expiry_date: string
+          id?: string
+          item_id: string
+          purchase_bill_item_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          expiry_date?: string
+          id?: string
+          item_id?: string
+          purchase_bill_item_id?: string
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "item_expiry_marks_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "item_expiry_marks_purchase_bill_item_id_fkey"
+            columns: ["purchase_bill_item_id"]
+            isOneToOne: true
+            referencedRelation: "purchase_bill_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "item_expiry_marks_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "item_expiry_marks_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       item_prices: {
         Row: {
           client_id: string | null
@@ -4658,6 +4729,20 @@ export type Database = {
           unit_name: string
         }[]
       }
+      get_near_expiry: {
+        Args: { p_days: number; p_shop_id: string }
+        Returns: {
+          bill_date: string
+          bill_no: string
+          days_left: number
+          expiry_date: string
+          item_id: string
+          item_name: string
+          line_qty: number
+          on_hand: number
+          unit_name: string
+        }[]
+      }
       get_opening_settlement_options: {
         Args: { p_shop_id: string }
         Returns: Json
@@ -5292,6 +5377,10 @@ export type Database = {
           p_to: string
         }
         Returns: Json
+      }
+      set_purchase_line_expiry: {
+        Args: { p_client_id: string; p_expiry: string; p_line_id: string }
+        Returns: string
       }
       set_reset_erase_backups: {
         Args: { p_erase: boolean; p_reset_id: string }

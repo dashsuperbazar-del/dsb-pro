@@ -14,7 +14,7 @@ insert into export_map values
  ('parties','parties',null),('party_merges','partyMerges',null),('payment_allocations','allocations',null),('payments','payments',null),
  ('permissions','permissions',null),('purchase_bill_charges','purchaseCharges',null),('purchase_bill_images','purchaseImages',null),('purchase_bill_items','purchaseLines',null),('purchase_bills','purchases',null),
  ('purchase_return_items','purchaseReturnLines',null),('purchase_returns','purchaseReturns',null),
- ('role_permissions','rolePermissions',null),('sale_invoice_items','saleLines',null),('sale_invoices','sales',null),('sale_price_flags','salePriceFlags',null),
+ ('role_permissions','rolePermissions',null),('sale_invoice_items','saleLines',null),('sale_invoices','sales',null),('sale_price_flags','salePriceFlags',null),('item_expiry_marks','itemExpiryMarks',null),
  ('sale_return_items','saleReturnLines',null),('sale_returns','saleReturns',null),('schema_meta','schemaMeta',null),
  ('shop_financial_history','shopFinancialHistory',null),('shops','shops',null),('stock_count_lines','stockCountLines',null),
  ('stock_counts','stockCounts',null),('stock_current','stockCurrent',null),('stock_movements','stockMovements',null),
