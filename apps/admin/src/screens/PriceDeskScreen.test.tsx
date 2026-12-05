@@ -59,9 +59,34 @@ test('U4: shows the conversion, fills empty boxes from a typed price, never over
   expect(host.textContent).toContain('auto');
   await type('Wholesale per pcs for Boroplus', '4.5');
   expect(box('Wholesale per pack for Boroplus').value).toBe('');
-  expect(host.textContent).toContain('auto would be ₹45.00');
+  expect(host.textContent).toContain('auto would be ≈₹45.00');
   // A box the user typed is not replaced by a later auto-fill.
   await type('Retail per pack for Boroplus', '48');
   await type('Retail per pcs for Boroplus', '6');
   expect(box('Retail per pack for Boroplus').value).toBe('48');
+});
+
+test('U4: a rounded gram price is only suggested, and Save all counts auto prices', async () => {
+  api.listItems.mockResolvedValue([
+    {
+      id: 'p',
+      name: 'Protex',
+      sku: null,
+      unit1: 'Kg',
+      unit2: 'Gms',
+      unit3: null,
+      conv1: 1000,
+      conv2: null,
+    },
+  ]);
+  api.listAllCurrentPrices.mockResolvedValue([]);
+  await act(async () => render(<PriceDeskScreen />, host));
+  await vi.waitFor(() => expect(host.textContent).toContain('1 Kg = 1000 Gms'));
+  await act(async () => (host.querySelectorAll('.chip')[2] as HTMLButtonElement).click());
+  await type('Retail per Kg for Protex', '155');
+  expect(box('Retail per Gms for Protex').value).toBe('');
+  expect(host.textContent).toContain('auto would be ≈');
+  await type('Retail per Kg for Protex', '160');
+  expect(box('Retail per Gms for Protex').value).toBe('0.16');
+  expect(host.textContent).toContain('Save all (2, 1 auto)');
 });

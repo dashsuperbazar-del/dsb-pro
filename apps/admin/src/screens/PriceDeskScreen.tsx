@@ -115,8 +115,6 @@ export function PriceDeskScreen() {
     if (!edits.length || bad.length || saving) return;
     setSaving(true);
     setResults({});
-    setAutos({});
-    setHints({});
     const res = await saveAll(edits, (e) =>
       setItemPrice({
         itemId: e.itemId,
@@ -139,6 +137,12 @@ export function PriceDeskScreen() {
           delete n[editKey(r.edit)];
       return n;
     });
+    setAutos((a) => {
+      const n = { ...a };
+      for (const x of res) if (x.ok) delete n[editKey(x.edit)];
+      return n;
+    });
+    setHints({});
     setSaving(false);
     await load();
   }
@@ -179,6 +183,10 @@ export function PriceDeskScreen() {
           if (a[key]) delete n[key];
           delete a[key];
           h[key] = d.paise; // a price exists: suggest, never overwrite
+        } else if (d.approx) {
+          if (a[key]) delete n[key];
+          delete a[key];
+          h[key] = d.paise; // rounded to paise: only a suggestion, never filled in
         } else if (current == null) {
           n[key] = (d.paise / 100).toFixed(2);
           a[key] = true;
@@ -189,6 +197,8 @@ export function PriceDeskScreen() {
       setHints(h);
     }
   }
+
+  const autoN = Object.keys(autos).filter((k) => texts[k]).length;
 
   const box = (
     itemId: string,
@@ -247,7 +257,7 @@ export function PriceDeskScreen() {
               });
             }}
           >
-            auto would be {rupees(hints[key])} — tap to use
+            auto would be ≈{rupees(hints[key])} — tap to use
           </button>
         )}
         {r?.ok && <small class="muted">Saved</small>}
@@ -268,7 +278,7 @@ export function PriceDeskScreen() {
           disabled={!edits.length || bad.length > 0 || saving}
           onClick={() => void onSaveAll()}
         >
-          {saving ? 'Saving…' : `Save all (${edits.length})`}
+          {saving ? 'Saving…' : `Save all (${edits.length}${autoN ? `, ${autoN} auto` : ''})`}
         </button>
       }
     >
