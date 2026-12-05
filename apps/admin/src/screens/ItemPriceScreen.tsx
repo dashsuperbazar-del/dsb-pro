@@ -165,7 +165,7 @@ export function ItemPriceScreen() {
     if (v === null) continue;
     if (typeof v === 'string') bad = true;
     else {
-      const [, kind, lv] = key.split('|') as [string, SaleKind, string];
+      const [, kind, lv] = key.split('|') as [string, SaleKind | 'mrp', string];
       edits.push({ itemId, kind, level: Number(lv) as Level, pricePaise: v });
     }
   }
@@ -351,8 +351,32 @@ export function ItemPriceScreen() {
               per <strong>{c.unit}</strong> · last cost{' '}
               {c.costPaise == null ? '—' : rupees(c.costPaise)}
             </p>
+            {(() => {
+              // K3b: MRP per unit (optional). A sale price above it is flagged (warn only, owner decision).
+              const mrp =
+                prices.find((p) => p.kind === 'mrp' && p.unit_level === c.level)?.price_paise ??
+                null;
+              const key = editKey({ itemId, kind: 'mrp', level: c.level });
+              return (
+                <label class="pd-box">
+                  <span>MRP {mrp == null ? 'not set' : rupees(mrp)}</span>
+                  <input
+                    inputMode="decimal"
+                    aria-label={`New MRP per ${c.unit}`}
+                    placeholder="MRP"
+                    value={texts[key] ?? ''}
+                    onInput={(e) =>
+                      setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }))
+                    }
+                  />
+                </label>
+              );
+            })()}
             {(['retail', 'wholesale'] as const).map((kind) => {
               const cur = kind === 'retail' ? c.retail : c.wholesale;
+              const mrpNow =
+                prices.find((p) => p.kind === 'mrp' && p.unit_level === c.level)?.price_paise ??
+                null;
               const key = editKey({ itemId, kind, level: c.level });
               return (
                 <label key={kind} class="pd-box">
@@ -360,6 +384,9 @@ export function ItemPriceScreen() {
                     {kind === 'retail' ? 'Retail' : 'Wholesale'}{' '}
                     {cur == null ? 'no price' : rupees(cur)} · {marginText(cur, c.costPaise)}
                     {c.belowCost.includes(kind) && <strong class="alert"> · BELOW COST</strong>}
+                    {cur != null && mrpNow != null && cur > mrpNow && (
+                      <strong class="alert"> · ABOVE MRP</strong>
+                    )}
                   </span>
                   <input
                     inputMode="decimal"

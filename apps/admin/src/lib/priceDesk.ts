@@ -114,7 +114,12 @@ export const marginText = (sale: number | null, cost: number | null) =>
     ? '—'
     : `${pct(marginBp(sale, cost))} margin · ${pct(markupBp(sale, cost))} markup`;
 
-export type PriceEdit = { itemId: string; kind: SaleKind; level: Level; pricePaise: number };
+export type PriceEdit = {
+  itemId: string;
+  kind: SaleKind | 'mrp';
+  level: Level;
+  pricePaise: number;
+};
 export const editKey = (e: Pick<PriceEdit, 'itemId' | 'kind' | 'level'>) =>
   `${e.itemId}|${e.kind}|${e.level}`;
 
