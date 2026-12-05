@@ -39,3 +39,10 @@ export function whatsAppLink(phone: string, text: string): string {
   const full = /^\d{10}$/.test(digits) ? `91${digits}` : digits;
   return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
 }
+
+/** Khata (udhaar) reminder sent from the shop phone. Only for a positive balance (customer owes). */
+export function khataReminder(customerName: string, owesPaise: number, shop: ShopInfo): string {
+  const amt = rupees(owesPaise);
+  const upi = shop.upiId ? ` You can pay by UPI to ${shop.upiId}.` : '';
+  return `Namaste ${customerName}, ${shop.name}: your pending balance is ${amt}. Please pay at your convenience.${upi} Thank you!`;
+}

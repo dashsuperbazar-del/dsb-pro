@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { OnlineOrder } from '@dsb-pro/adapters';
-import { orderMessage, whatsAppLink } from './orderMessages';
+import { khataReminder, orderMessage, whatsAppLink } from './orderMessages';
 
 const o = {
   id: 'o1',
@@ -42,4 +42,12 @@ test('WhatsApp link adds 91 to a 10-digit number and keeps longer ones', () => {
   expect(whatsAppLink('98765 43210', 'hi')).toBe('https://wa.me/919876543210?text=hi');
   expect(whatsAppLink('+91 98765-43210', 'a b')).toBe('https://wa.me/919876543210?text=a%20b');
   expect(whatsAppLink('09876543210', 'x')).toBe('https://wa.me/919876543210?text=x');
+});
+
+test('khata reminder: amount and optional UPI id', () => {
+  const m = khataReminder('Ravi', 123450, { name: 'DSB', upiId: 'dsb@upi' });
+  expect(m).toContain('Ravi');
+  expect(m).toContain('1,234.50');
+  expect(m).toContain('dsb@upi');
+  expect(khataReminder('Ravi', 100, { name: 'DSB', upiId: null })).not.toContain('UPI');
 });

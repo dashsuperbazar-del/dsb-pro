@@ -7,6 +7,7 @@ import {
   archiveCustomer,
   getCurrentMembership,
   getDefaultShopId,
+  getStorefrontSettings,
   getShopBusinessDate,
   listCustomerBalances,
   listCustomerLedger,
@@ -27,6 +28,7 @@ import { TaskTabs } from '../components/TaskTabs';
 import { ScrollTable } from '../components/ScrollTable';
 import { rupees } from '../lib/money';
 import { appRoute } from '../lib/paths';
+import { khataReminder, whatsAppLink, type ShopInfo } from '../lib/orderMessages';
 import {
   listOpenFinancialAttempts,
   newFinancialDraft,
@@ -100,6 +102,7 @@ export function CustomersScreen() {
   const [allocations, setAllocations] = useState<AllocationDraft[]>([]);
   const [tenantId, setTenantId] = useState('');
   const [shopId, setShopId] = useState('');
+  const [shopInfo, setShopInfo] = useState<ShopInfo>({ name: 'our shop', upiId: null });
   const [businessDate, setBusinessDate] = useState('');
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'bank' | 'other'>('cash');
@@ -139,6 +142,9 @@ export function CustomersScreen() {
       throw new Error('No tenant membership.');
     }
     const shop = await getDefaultShopId();
+    void getStorefrontSettings(shop)
+      .then((c) => c && setShopInfo({ name: c.displayName, upiId: c.upiId ?? null }))
+      .catch(() => undefined);
     noteSnapshotShops(userId, membership.shopIds, shop);
     const [c, b, d] = await Promise.all([
       listCustomers(),
@@ -484,6 +490,20 @@ export function CustomersScreen() {
                 {(balances[customer.id] ?? 0) < 0 ? 'Advance available' : 'Customer owes'}{' '}
                 {money(Math.abs(balances[customer.id] ?? 0))}
               </p>
+            )}
+            {customer && customer.phone && (balances[customer.id] ?? 0) > 0 && (
+              <a
+                class="button"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="khata-reminder"
+                href={whatsAppLink(
+                  customer.phone,
+                  khataReminder(customer.name, balances[customer.id] ?? 0, shopInfo),
+                )}
+              >
+                Send reminder on WhatsApp
+              </a>
             )}
             {customer && canEditMaster && (
               <PartyEditor
