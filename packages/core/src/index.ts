@@ -73,6 +73,7 @@ export type { CatalogSearchItem } from './catalogSearch';
 
 export {
   buildBusinessExportArchive,
+  buildStoreZip,
   buildBusinessExportFiles,
   buildInvoicePdf,
 } from './businessExport';
@@ -85,3 +86,5 @@ export { saleBillTotals, saleGstExtraTax, saleLineTotals, splitGst } from './sal
 export type { SaleBillResult, SaleInvoiceType, SaleLineInput, SaleLineResult } from './saleGst';
 export * from './quick';
 export { titleCaseName } from './titleCase';
+export { buildGstr1, gstr1CsvFiles, uqcFor, creditNoteDeadline } from './gstr1';
+export type { Gstr1SourceLine, Gstr1Report } from './gstr1';
