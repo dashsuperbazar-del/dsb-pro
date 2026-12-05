@@ -39,7 +39,7 @@ end $$;
 revoke all on function set_purchase_line_expiry(uuid,date,text) from public,anon;
 grant execute on function set_purchase_line_expiry(uuid,date,text) to authenticated;
 
--- Lines expiring within p_days of the shop's business date (or already expired) for items still in stock.
+-- Lines (still in stock on a FIFO view) expiring within p_days of the shop's business date (or already expired) for items still in stock.
 create or replace function get_near_expiry(p_shop_id uuid,p_days int) returns table(
  item_id uuid,item_name text,expiry_date date,days_left int,bill_date date,bill_no text,line_qty numeric,unit_name text,on_hand numeric)
 language plpgsql stable security definer set search_path=public as $$
@@ -56,7 +56,12 @@ begin
  join items i on i.id=m.item_id
  join stock_current s on s.tenant_id=m.tenant_id and s.shop_id=m.shop_id and s.item_id=m.item_id
  where m.tenant_id=v_tenant and m.shop_id=p_shop_id and m.deleted_at is null
-   and m.expiry_date<=v_today+p_days and s.on_hand>0
+   and m.expiry_date<=v_today+p_days
+   -- FIFO view: this line still has units only if stock exceeds everything bought after it.
+   and s.on_hand>coalesce((select sum(l2.base_qty) from purchase_bill_items l2
+     join purchase_bills b2 on b2.id=l2.purchase_bill_id and b2.status='POSTED'
+     where l2.tenant_id=m.tenant_id and l2.shop_id=m.shop_id and l2.item_id=m.item_id and l2.deleted_at is null
+       and (b2.business_date,l2.created_at,l2.id)>(b.business_date,l.created_at,l.id)),0)
  order by m.expiry_date,i.name;
 end $$;
 revoke all on function get_near_expiry(uuid,int) from public,anon;
