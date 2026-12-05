@@ -277,6 +277,7 @@ export type Database = {
           created_by: string
           credit_limit_paise: number
           deleted_at: number | null
+          erased_at: string | null
           gstin: string | null
           id: string
           name: string
@@ -294,6 +295,7 @@ export type Database = {
           created_by?: string
           credit_limit_paise?: number
           deleted_at?: number | null
+          erased_at?: string | null
           gstin?: string | null
           id?: string
           name: string
@@ -311,6 +313,7 @@ export type Database = {
           created_by?: string
           credit_limit_paise?: number
           deleted_at?: number | null
+          erased_at?: string | null
           gstin?: string | null
           id?: string
           name?: string
@@ -4443,6 +4446,7 @@ export type Database = {
         Args: { p_as_of: string; p_shop_id: string }
         Returns: undefined
       }
+      dpdp_redact_json: { Args: { p: Json; p_keys: string[] }; Returns: Json }
       dr_can_see: { Args: { p_kind: string; p_shop: string }; Returns: boolean }
       dr_current_purchase: { Args: { p_bill: string }; Returns: string }
       dr_lock_remark: {
@@ -4536,6 +4540,10 @@ export type Database = {
           p_original_id: string
         }
         Returns: Json
+      }
+      erase_customer_personal_data: {
+        Args: { p_customer_id: string; p_reason: string }
+        Returns: undefined
       }
       expire_due_orders: { Args: { p_shop_id: string }; Returns: number }
       find_bills_by_code: {

@@ -77,6 +77,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'pricecheck',
   'costignore',
   'staffnoprice',
+  'dpdperase',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -277,6 +278,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0087': ['pricecheck', 'supabase/migrations/0087_price_check.sql'],
   '0088': ['costignore', 'supabase/migrations/0088_ignore_purchase_cost.sql'],
   '0089': ['staffnoprice', 'supabase/migrations/0089_staff_no_unpriced_sale.sql'],
+  '0090': ['dpdperase', 'supabase/migrations/0090_dpdp_customer_erasure.sql'],
 });
 
 /**

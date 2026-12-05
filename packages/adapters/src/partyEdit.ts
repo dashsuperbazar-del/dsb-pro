@@ -107,3 +107,12 @@ export function archiveParty(partyId: string): Promise<void> {
 export function archiveCustomer(customerId: string): Promise<void> {
   return archive('archive_customer', { p_customer_id: customerId });
 }
+
+/** K6 DPDP (0090): owner-only. Anonymises the customer's personal data; bills, payments and khata are kept. */
+export async function eraseCustomerPersonalData(customerId: string, reason: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('erase_customer_personal_data', {
+    p_customer_id: customerId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw new Error(friendly(error));
+}

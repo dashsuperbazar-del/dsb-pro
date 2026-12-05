@@ -59,6 +59,7 @@ export {
   updateCustomer,
   archiveParty,
   archiveCustomer,
+  eraseCustomerPersonalData,
 } from './partyEdit';
 export type { PartyDetailsInput, NormalizedPartyDetails } from './partyEdit';
 export {
