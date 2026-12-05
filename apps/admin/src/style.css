@@ -2931,3 +2931,15 @@ label {
   font-weight: 600;
   border-radius: 14px;
 }
+
+/* U5: cost changed since the last purchase — suggested sale price */
+.bill-card-costchange {
+  margin: 4px 0;
+  font-size: var(--text-sm);
+}
+.bill-card-costchange.warn {
+  color: var(--warning-text, var(--text));
+}
+.bill-card-costchange button {
+  margin-left: 6px;
+}

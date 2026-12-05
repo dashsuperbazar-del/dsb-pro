@@ -19,6 +19,8 @@ import {
   type Party,
 } from '@dsb-pro/adapters';
 import { paiseForTier, type UnitTier } from '@dsb-pro/core';
+import { costChangeSuggestion } from '../lib/billSalePrices';
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { DemandChart } from '../components/DemandChart';
 import { FullScreenPage } from '../components/FullScreenPage';
@@ -61,6 +63,12 @@ export function ItemPriceScreen() {
   const [code, setCode] = useState('');
   const [codeLevel, setCodeLevel] = useState<Level>(1);
   const [busy, setBusy] = useState(false);
+  const [buyPair, setBuyPair] = useState<{
+    at: string;
+    date: string;
+    last: { level: number; paise: number };
+    prev: { level: number; paise: number };
+  } | null>(null);
   const [buyPoints, setBuyPoints] = useState<Array<{ date: string; level: number; paise: number }>>(
     [],
   );
@@ -86,6 +94,21 @@ export function ItemPriceScreen() {
       buys.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.unitPricePaise })),
     );
     setHistory(hist.filter((h) => h.kind !== 'cost_last' || !last));
+    // U5: the two newest purchases, for "cost changed since the sale price was set".
+    const sorted = [...buys].sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
+    );
+    const prev = sorted.find((b) => b.billId !== sorted[0]?.billId);
+    setBuyPair(
+      sorted[0] && prev
+        ? {
+            at: sorted[0].createdAt,
+            date: sorted[0].businessDate,
+            last: { level: sorted[0].unitLevel, paise: sorted[0].unitPricePaise },
+            prev: { level: prev.unitLevel, paise: prev.unitPricePaise },
+          }
+        : null,
+    );
   }
   useEffect(() => {
     let alive = true;
@@ -378,26 +401,80 @@ export function ItemPriceScreen() {
                 prices.find((p) => p.kind === 'mrp' && p.unit_level === c.level)?.price_paise ??
                 null;
               const key = editKey({ itemId, kind, level: c.level });
+              const setAt = prices.find(
+                (p) => p.kind === kind && p.unit_level === c.level,
+              )?.effective_from;
+              const rise = (() => {
+                if (
+                  !buyPair ||
+                  cur == null ||
+                  (setAt && Date.parse(setAt) >= Date.parse(buyPair.at))
+                )
+                  return null;
+                try {
+                  const u = {
+                    unit1: item.unit1,
+                    unit2: item.unit2 ?? undefined,
+                    unit3: item.unit3 ?? undefined,
+                    conv1: item.conv1 ?? undefined,
+                    conv2: item.conv2 ?? undefined,
+                  };
+                  const at = (x: { level: number; paise: number }) =>
+                    paiseForTier(
+                      u,
+                      x.paise,
+                      String(x.level) as UnitTier,
+                      String(c.level) as UnitTier,
+                    );
+                  const oldC = at(buyPair.prev);
+                  const newC = at(buyPair.last);
+                  const sug = costChangeSuggestion(oldC, newC, cur);
+                  return sug && { ...sug, oldC, newC };
+                } catch {
+                  return null;
+                }
+              })();
               return (
-                <label key={kind} class="pd-box">
-                  <span>
-                    {kind === 'retail' ? 'Retail' : 'Wholesale'}{' '}
-                    {cur == null ? 'no price' : rupees(cur)} · {marginText(cur, c.costPaise)}
-                    {c.belowCost.includes(kind) && <strong class="alert"> · BELOW COST</strong>}
-                    {cur != null && mrpNow != null && cur > mrpNow && (
-                      <strong class="alert"> · ABOVE MRP</strong>
-                    )}
-                  </span>
-                  <input
-                    inputMode="decimal"
-                    aria-label={`New ${kind} price per ${c.unit}`}
-                    placeholder="new price"
-                    value={texts[key] ?? ''}
-                    onInput={(e) =>
-                      setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }))
-                    }
-                  />
-                </label>
+                <Fragment key={kind}>
+                  {rise && (
+                    <p
+                      class={
+                        rise.deltaPaise > 0 ? 'bill-card-costchange warn' : 'bill-card-costchange'
+                      }
+                    >
+                      Cost {rupees(rise.oldC)} → {rupees(rise.newC)} on {buyPair!.date} — price not
+                      updated since.{' '}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setTexts((t) => ({ ...t, [key]: (rise.suggestPaise / 100).toFixed(2) }));
+                        }}
+                      >
+                        Use {rupees(rise.suggestPaise)}
+                      </button>
+                    </p>
+                  )}
+                  <label class="pd-box">
+                    <span>
+                      {kind === 'retail' ? 'Retail' : 'Wholesale'}{' '}
+                      {cur == null ? 'no price' : rupees(cur)} · {marginText(cur, c.costPaise)}
+                      {c.belowCost.includes(kind) && <strong class="alert"> · BELOW COST</strong>}
+                      {cur != null && mrpNow != null && cur > mrpNow && (
+                        <strong class="alert"> · ABOVE MRP</strong>
+                      )}
+                    </span>
+                    <input
+                      inputMode="decimal"
+                      aria-label={`New ${kind} price per ${c.unit}`}
+                      placeholder="new price"
+                      value={texts[key] ?? ''}
+                      onInput={(e) =>
+                        setTexts((t) => ({ ...t, [key]: (e.target as HTMLInputElement).value }))
+                      }
+                    />
+                  </label>
+                </Fragment>
               );
             })}
           </div>
