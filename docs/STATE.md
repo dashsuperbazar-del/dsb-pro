@@ -3,9 +3,9 @@
 Process: `docs/SINGLE_BUILDER_PLAN.md` v2.0. Design/invariants: `docs/COMPLETE_REMAINING_BUILD_PLAN.md` v1.1.
 Never trust a SHA written here: check `git log origin/main -1`. Keep this file under 120 lines; put detail in PRs.
 
-## Live (4 Dec 2026)
+## Live (5 Dec 2026)
 
-- Database: every migration through **0087** (`pricecheck`) applied live (each preflight showed only the expected group).
+- Database: every migration through **0089** (`staffnoprice`) applied live (each preflight showed only the expected group).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -64,6 +64,9 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - Bundle gates (`scripts/check-bundle-size.mjs`): initial ≤ 220 KiB gz (was 260; Inventory/Suppliers moved to the
   on-demand `workScreens` chunk), total ≤ 330 KiB. Rare screens live in `rareScreens`.
 - Old DSB is retired: no legacy import, no shadow run.
+- Owner 5 Dec: purchase price ignored for sale checks (0088); staff cannot sell an item with no sale price (0089).
+- Owner 5 Dec: legal checks are WARN ONLY — B2C bill ≥ ₹50,000, cash ≥ ₹2 lakh (per bill, not per day), above MRP.
+- Quick pay (K2) always goes as sale v2 so the server confirms the exact total the one-tap tender used.
 
 ## How to add a migration (cheapest path)
 
@@ -108,3 +111,9 @@ Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QU
 
 Q9 accepted risks: price_check yes/no lets staff probe cost; GST basis not normalised purchase vs sale; offline
 staff typed-price sale may be refused at sync (handling unverified); days-of-stock on item page deferred.
+
+## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
+
+Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225.
+Next: K6 DPDP (migration; erasure anonymises profile only, ledgers kept) → K7 expiry → K8 GSTR-1 → K9–K11.
+Owner backlog after the plan: U1 Calculator keypad fills screen + resizable display; U2 new item names Title Case.
