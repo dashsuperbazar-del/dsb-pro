@@ -95,7 +95,12 @@ export function ItemPriceScreen() {
     );
     setHistory(hist.filter((h) => h.kind !== 'cost_last' || !last));
     // U5: the two newest purchases, for "cost changed since the sale price was set".
-    const sorted = [...buys].sort(
+    const paid = buys.filter(
+      (b) =>
+        b.unitPricePaise > 0 &&
+        Math.abs(Math.round(b.qty * b.unitPricePaise) - b.lineTotalPaise) <= 1,
+    );
+    const sorted = [...paid].sort(
       (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
     );
     const prev = sorted.find((b) => b.billId !== sorted[0]?.billId);
@@ -406,6 +411,7 @@ export function ItemPriceScreen() {
               )?.effective_from;
               const rise = (() => {
                 if (
+                  kind !== 'retail' ||
                   !buyPair ||
                   cur == null ||
                   (setAt && Date.parse(setAt) >= Date.parse(buyPair.at))

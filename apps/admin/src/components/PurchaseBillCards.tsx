@@ -992,6 +992,11 @@ export function PurchaseBillCards(props: {
 
 // Old DSB "Sale prices (optional — updates item)": prices for one unit of the item, shown from its current
 // prices. Typing pins the unit; switching the unit drops what was typed (it was for the other unit).
+/** U5: a purchase line whose total is exactly qty × rate (no discount or GST), so its rate is the real cost. */
+function plainLine(x: { qty: number; unitPricePaise: number; lineTotalPaise: number }) {
+  return Math.abs(Math.round(x.qty * x.unitPricePaise) - x.lineTotalPaise) <= 1;
+}
+
 function SalePriceBox(props: {
   n: number;
   card: BillCard;
@@ -1013,17 +1018,26 @@ function SalePriceBox(props: {
     let live = true;
     setLastCost(null);
     Promise.resolve()
-      .then(() => listItemPurchasePrices(props.shopId, item.id, 1))
-      .then(
-        (r) => live && r[0] && setLastCost({ level: r[0].unitLevel, paise: r[0].unitPricePaise }),
-      )
+      .then(() => listItemPurchasePrices(props.shopId, item.id, 5))
+      .then((r) => {
+        // Paid lines only, at the plain rate (no discount/GST in the line total).
+        const b = r.find((x) => x.unitPricePaise > 0 && plainLine(x));
+        if (live && b) setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
+      })
       .catch(() => undefined); // offline or no history: no prompt
     return () => {
       live = false;
     };
   }, [props.shopId, item.id]);
   const change = (() => {
-    if (!lastCost || card.costMode !== 'unit' || !card.price.trim()) return null;
+    if (
+      !lastCost ||
+      card.costMode !== 'unit' ||
+      !card.price.trim() ||
+      card.discount?.trim() ||
+      card.gst?.trim()
+    )
+      return null;
     try {
       const typed = parseRupeesToPaise(card.price.trim());
       const u = {
