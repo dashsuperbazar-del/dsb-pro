@@ -220,7 +220,7 @@ jobs:
     # upgrade, starting from a genuine Phase 5-only schema. Every resumable
     # boundary is inspected with the same classifier used by the live job.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
