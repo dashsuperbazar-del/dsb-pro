@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { costAt, deskRows, parsePriceText, priceSeries, saveAll, type DeskItem } from './priceDesk';
+import { derivePrices, unitLine } from './priceDesk';
 
 const box: DeskItem = {
   id: 'b',
@@ -131,5 +132,39 @@ describe('last purchase cost', () => {
       { item_id: 'a', kind: 'retail', unit_level: 1, price_paise: 150 },
       { item_id: 'a', kind: 'cost_last', unit_level: 2, price_paise: 9 },
     ]);
+  });
+});
+
+describe('U4 unit line and derived prices', () => {
+  const pack = {
+    id: 'b',
+    name: 'Boroplus',
+    sku: null,
+    unit1: 'pack',
+    unit2: 'pcs',
+    unit3: null,
+    conv1: 10,
+    conv2: null,
+  };
+  const kg = {
+    id: 'p',
+    name: 'Protex',
+    sku: null,
+    unit1: 'Kg',
+    unit2: 'Gms',
+    unit3: null,
+    conv1: 1000,
+    conv2: null,
+  };
+  it('describes the conversion', () => {
+    expect(unitLine(pack)).toBe('1 pack = 10 pcs');
+    expect(unitLine({ ...pack, unit2: null, conv1: null })).toBe('Sold per pack');
+  });
+  it('derives the other unit both ways', () => {
+    expect(derivePrices(pack, 2, 500)).toEqual([{ level: 1, paise: 5000, approx: false }]);
+    expect(derivePrices(pack, 1, 4500)).toEqual([{ level: 2, paise: 450, approx: false }]);
+  });
+  it('marks a rounded gram price approximate', () => {
+    expect(derivePrices(kg, 1, 15500)).toEqual([{ level: 2, paise: 16, approx: true }]);
   });
 });
