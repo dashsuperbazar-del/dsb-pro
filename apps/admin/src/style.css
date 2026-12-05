@@ -2918,3 +2918,16 @@ label {
   color: var(--text-muted);
   letter-spacing: 0.2px;
 }
+
+/* U3: second "+ Add item" under the last purchase line (no scrolling back up on long bills). */
+.bill-add-bottom {
+  display: block;
+  width: 100%;
+  margin: 8px 0 12px;
+  min-height: 48px;
+  border: 2px dashed var(--brand, #2563eb);
+  background: transparent;
+  color: var(--brand, #2563eb);
+  font-weight: 600;
+  border-radius: 14px;
+}

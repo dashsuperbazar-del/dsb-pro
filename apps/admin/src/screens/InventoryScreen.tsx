@@ -3695,6 +3695,17 @@ export function InventoryScreen({
               focusCard={focusCard}
               lastUnit={lastUnit}
             />
+            {/* U3 (owner, 5 Dec): a second add button under the last item, so long bills need no scroll up. */}
+            {!purchaseLocked && purchaseCards.length > 0 && (
+              <button
+                type="button"
+                class="bill-add-bottom"
+                disabled={editLocked}
+                onClick={addItemRow}
+              >
+                + Add another item
+              </button>
+            )}
             <div class="bill-total" aria-label="Bill total" data-testid="bill-total">
               <p>
                 <span>
