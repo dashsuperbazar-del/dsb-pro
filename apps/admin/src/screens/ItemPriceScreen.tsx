@@ -41,6 +41,7 @@ import {
   type Level,
   type PriceEdit,
   type SaleKind,
+  unitLine,
 } from '../lib/priceDesk';
 
 export function ItemPriceScreen() {
@@ -345,6 +346,7 @@ export function ItemPriceScreen() {
       </section>
       <section class="card" aria-label="Sale prices">
         <h2>Prices</h2>
+        <p class="muted pd-units">{unitLine(row.item)}</p>
         {row.cells.map((c) => (
           <div key={c.level} class="pd-cell">
             <p>
