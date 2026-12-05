@@ -5,13 +5,12 @@ import '../quickBill.css';
 // Owner/manager only (staff bill through the POS).
 import {
   canonicalQuantity,
-  createPressGuard,
-  parseQuickEntry,
+  normalizeUnitWord,
   parseRupeesToPaise,
-  pressKeypad,
+  parseSmartEntry,
   searchQuickItems,
+  stepQty,
   toRupeeString,
-  type KeypadKey,
 } from '@dsb-pro/core';
 import type { HeldCartLine, HeldCartRecord } from '@dsb-pro/sync';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -23,9 +22,8 @@ import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
 import {
   QUICK_SLOTS,
   lineAmountPaise,
-  multiplyQty,
   quickTotal,
-  resolveQuick,
+  resolveSmart,
   switchKind,
   type Kind,
   type QbItem,
@@ -44,7 +42,6 @@ import {
   waitForOfflineRuntime,
 } from '../lib/offlineSync';
 
-const KEY_ROWS = ['7', '8', '9', 'C', '4', '5', '6', '⌫', '1', '2', '3', '×', '00', '0', '.', '+'];
 const money = (p: number) => toRupeeString(p);
 const GST_CHIPS = [0, 500, 1200, 1800, 2800];
 type Draft = { lines: HeldCartLine[]; kind: Kind };
@@ -81,7 +78,17 @@ export function QuickBillScreen() {
   const [slot, setSlot] = useState<Slot>(1);
   const [drafts, setDrafts] = useState<Record<Slot, Draft>>({ 1: EMPTY, 2: EMPTY, 3: EMPTY });
   const [locked, setLocked] = useState<Set<Slot>>(new Set());
-  const [entry, setEntry] = useState('');
+  const [amountOnly, setAmountOnly] = useState('');
+  // Undo reverses exactly the last smart-bar add (merges included), only while the bill is unchanged since.
+  const lastAdd = useRef<{
+    slot: Slot;
+    before: HeldCartLine[];
+    after: HeldCartLine[] | null;
+  } | null>(null);
+  const [choices, setChoices] = useState<{
+    why: string;
+    options: Array<{ label: string; text: string }>;
+  } | null>(null);
   const [quick, setQuick] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -91,7 +98,6 @@ export function QuickBillScreen() {
   );
   const [undo, setUndo] = useState<{ slot: Slot; line: HeldCartLine; at: number } | null>(null);
   const [ready, setReady] = useState(false);
-  const guard = useRef(createPressGuard(40));
   const pending = useRef<Record<number, Draft> | null>(null);
   const shopRef = useRef('');
   const longPress = useRef<{ timer?: number; held: boolean }>({ held: false });
@@ -263,6 +269,7 @@ export function QuickBillScreen() {
         (l) =>
           !l.freeText &&
           !line.freeText &&
+          line.discountPaise === 0 &&
           l.itemId === line.itemId &&
           l.unitLevel === line.unitLevel &&
           l.priceKind === line.priceKind &&
@@ -293,91 +300,107 @@ export function QuickBillScreen() {
       return;
     }
     const last = readJson<Record<string, string>>(lastQtyKey(shopId), {})[item.id];
-    const qty =
-      useLast && last ? last : entry && Number(entry) > 0 ? entry.replace(/\.$/, '') : '1';
-    setEntry('');
+    const qty = useLast && last ? last : '1';
     addLine({ itemId: item.id, unitLevel: level, qty, priceKind: draft.kind, discountPaise: 0 });
     setMsg(`Added ${item.name} × ${qty}`);
   }
 
-  function addQuick(ev?: Event) {
+  // Smart entry bar (Q13, Calculator 0.0.111 port): several items per entry, never guesses (offers choices).
+  const smartItems = useMemo(
+    () =>
+      items.map((i) => {
+        const lvl = defaultSellLevel(i);
+        const u = unitOf(i, lvl);
+        return { ...i, uses: uses[i.id] ?? 0, unit: normalizeUnitWord(u) ?? u.toLowerCase() };
+      }),
+    [items, uses],
+  );
+  function addQuick(ev?: Event, textIn?: string) {
     ev?.preventDefault();
-    const parsed = parseQuickEntry(quick, items);
-    if (!parsed) {
-      setErr('Type an item and a quantity, e.g. "sugar 500g" or "rice 20rs".');
+    const text = textIn ?? quick;
+    setChoices(null);
+    const r = parseSmartEntry(text, smartItems);
+    if (r.kind === 'empty') {
+      setErr(
+        'Type an item and a quantity, e.g. "sugar 500g", "rice 20rs" or "sugar 2kg, gud 1kg".',
+      );
       return;
     }
-    const pr = parsed.item ? (prices.get(parsed.item.id) ?? []) : [];
-    const r = resolveQuick(parsed, pr, {
-      shopId,
-      kind: draft.kind,
-      defaultLevel: defaultSellLevel,
-    });
-    if (!r.ok) {
-      setErr(r.reason);
+    if (r.kind === 'undo') {
+      const la = lastAdd.current;
+      if (!la || la.slot !== slot || JSON.stringify(la.after) !== JSON.stringify(draft.lines))
+        return setErr('Undo works right after adding. Use × to remove a line.');
+      update(slot, (d) => ({ ...d, lines: la.before }));
+      lastAdd.current = null;
+      setQuick('');
+      setMsg('Last add undone.');
       return;
     }
-    addLine(r.line);
-    setNote(r.note ?? '');
-    setQuick('');
-    setMsg(`Added ${parsed.name}`);
-  }
-
-  function press(key: string, fn: () => void, at: number) {
-    if (!guard.current(key, at)) return;
+    if (r.kind === 'error') return setErr(r.message);
+    if (r.kind === 'choose') {
+      setErr('');
+      setChoices({ why: r.why, options: r.options });
+      return;
+    }
+    if (r.kind === 'unknown') {
+      setErr(`"${r.name}" is not in your item list.`);
+      return;
+    }
+    // Resolve EVERY line first: nothing is added unless all lines are good.
+    const lines: HeldCartLine[] = [];
+    const notes: string[] = [];
+    for (const e of r.lines) {
+      const res = resolveSmart(e, prices.get(e.item.id) ?? [], {
+        shopId,
+        kind: draft.kind,
+        defaultLevel: defaultSellLevel,
+      });
+      if (!res.ok) return setErr(res.reason);
+      lines.push(res.line);
+      if (res.note) notes.push(res.note);
+    }
+    lastAdd.current = { slot, before: draft.lines, after: null };
+    for (const l of lines) addLine(l);
     tick();
-    fn();
+    setNote(notes.join(' · '));
+    setQuick('');
+    setMsg(`Added ${r.lines.map((e) => e.item.name).join(', ')}`);
   }
-  const keyProps = (key: string, fn: () => void) => ({
-    onPointerDown: (e: PointerEvent) => {
-      e.preventDefault();
-      press(key, fn, e.timeStamp);
-    },
-    // Keyboard / assistive "click" with no pointer (detail 0) still works; a pointer's click is the echo.
-    onClick: (e: MouseEvent) => {
-      if (e.detail === 0) press(key, fn, e.timeStamp + 1e6);
-    },
-  });
-  const typeKey = (k: KeypadKey) => setEntry((t) => pressKeypad(t, k, 3, 9));
-  // Calculator layout: 7 8 9 C / 4 5 6 ⌫ / 1 2 3 × / 00 0 . +
-  const OPS: Record<string, { label: string; run: () => void }> = {
-    C: { label: 'Clear', run: () => typeKey('clear') },
-    '⌫': { label: 'Backspace', run: () => typeKey('back') },
-    '×': { label: 'Multiply last line', run: () => timesKey() },
-    '+': { label: 'Add typed amount', run: () => plusKey() },
-  };
-  function timesKey() {
-    const last = draft.lines.length - 1;
-    if (last < 0 || !entry) {
-      setErr('Type a number, then × to multiply the last line.');
-      return;
-    }
-    update(slot, (d) => {
-      const l = d.lines[last]!;
-      const q = multiplyQty(String(l.qty), entry);
-      if (!q) {
-        setErr('That quantity is not exact; type it directly.');
-        return d;
-      }
-      return { ...d, lines: d.lines.map((x, i) => (i === last ? { ...x, qty: q } : x)) };
-    });
-    setEntry('');
+  useEffect(() => {
+    const la = lastAdd.current;
+    if (la && la.slot === slot && la.after === null && la.before !== draft.lines)
+      la.after = draft.lines;
+  }, [draft.lines, slot]);
+  function stepLine(i: number, dir: 1 | -1) {
+    const l = draft.lines[i];
+    if (!l || l.freeText) return;
+    if (l.discountPaise > 0)
+      return setErr('This line has a discount: remove it and add it again to change the quantity.');
+    const item = itemById.get(l.itemId);
+    const u = item ? unitOf(item, l.unitLevel) : 'pc';
+    const next = stepQty(String(l.qty), normalizeUnitWord(u) ?? u, dir);
+    if (next === null) return setErr('Use × to remove the line.');
+    tick();
+    setErr('');
+    update(slot, (d) => ({
+      ...d,
+      lines: d.lines.map((x, j) => (j === i ? { ...x, qty: next } : x)),
+    }));
   }
-  function plusKey() {
-    const v = Number(entry);
-    if (!entry || !(v > 0)) {
-      setErr('Type an amount, then + to add it as a typed line.');
-      return;
-    }
+  function addAmount(ev: Event) {
+    ev.preventDefault();
     let pricePaise: number;
     try {
-      pricePaise = parseRupeesToPaise(entry.replace(/\.$/, ''));
+      pricePaise = parseRupeesToPaise(amountOnly.trim());
     } catch {
-      setErr('That amount is not valid.');
-      return;
+      return setErr('Type an amount in rupees, e.g. 45 or 45.50.');
     }
+    if (!(pricePaise > 0)) return setErr('Type an amount above zero.');
+    setErr('');
     setMisc({ pricePaise, name: 'Misc', gstBp: 0 });
+    setAmountOnly('');
   }
+
   function confirmMisc(ev: Event) {
     ev.preventDefault();
     if (!misc) return;
@@ -395,7 +418,6 @@ export function QuickBillScreen() {
       },
     });
     setMisc(null);
-    setEntry('');
   }
   function removeLine(i: number) {
     const line = draft.lines[i];
@@ -497,7 +519,6 @@ export function QuickBillScreen() {
     flush();
     setSlot(s);
     writeJson(slotKey(shopId), s);
-    setEntry('');
     setErr('');
   }
 
@@ -559,7 +580,7 @@ export function QuickBillScreen() {
       <form class="qb-quick" onSubmit={addQuick}>
         <input
           aria-label="Quick add"
-          placeholder='Quick add: "sugar 500g" or "rice 20rs"'
+          placeholder='Type: "kurkure 12 5dz, sugar 2kg"'
           value={quick}
           onInput={(e) => setQuick((e.currentTarget as HTMLInputElement).value)}
         />
@@ -567,6 +588,24 @@ export function QuickBillScreen() {
           Add
         </button>
       </form>
+      {choices && (
+        <div class="card qb-choose" role="group" aria-label="Choose">
+          <p>{choices.why}</p>
+          {choices.options.map((o) => (
+            <button
+              key={o.text}
+              type="button"
+              class="chip"
+              onClick={() => {
+                setQuick(o.text);
+                addQuick(undefined, o.text);
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
       {note && <p class="muted qb-note">{note}</p>}
       {err && (
         <p role="alert" class="error">
@@ -677,6 +716,16 @@ export function QuickBillScreen() {
                   {l.priceKind === 'wholesale' && !l.freeText ? ' · wholesale' : ''}
                 </small>
               </div>
+              {!l.freeText && l.discountPaise === 0 && (
+                <>
+                  <button type="button" aria-label={`Less ${name}`} onClick={() => stepLine(i, -1)}>
+                    −
+                  </button>
+                  <button type="button" aria-label={`More ${name}`} onClick={() => stepLine(i, 1)}>
+                    +
+                  </button>
+                </>
+              )}
               <span class="qb-amount">{amount == null ? 'no price' : money(amount)}</span>
               <button type="button" aria-label={`Remove ${name}`} onClick={() => removeLine(i)}>
                 ×
@@ -702,25 +751,16 @@ export function QuickBillScreen() {
         </span>
         <strong data-testid="qb-total">{money(totals.totalPaise)}</strong>
       </div>
-      <div class="qb-display" aria-label="Typed number">
-        {entry || '0'}
-      </div>
-      <div class="qb-keypad">
-        {KEY_ROWS.map((k) => {
-          const op = OPS[k];
-          return (
-            <button
-              key={k}
-              type="button"
-              class={op ? 'key op' : 'key'}
-              aria-label={op?.label}
-              {...keyProps(k, op ? op.run : () => typeKey(k as KeypadKey))}
-            >
-              {k}
-            </button>
-          );
-        })}
-      </div>
+      <form class="qb-quick qb-amount-only" onSubmit={addAmount}>
+        <input
+          aria-label="Amount only (₹)"
+          placeholder="Amount only (₹)"
+          inputMode="decimal"
+          value={amountOnly}
+          onInput={(e) => setAmountOnly((e.currentTarget as HTMLInputElement).value)}
+        />
+        <button type="submit">+ Add amount</button>
+      </form>
       <button
         type="button"
         class="primary qb-charge"

@@ -10,32 +10,36 @@ async function openQuick(page: Page) {
   await expect(page.getByRole('button', { name: `Add ${NAME}` })).toContainText('1,200/piece');
 }
 
-test('quick add, tiles, keypad, 3 bills, kept after reload and Back, then charged through the POS', async ({
+test('quick add, tiles, −/+, amount only, 3 bills, kept after reload and Back, then charged through the POS', async ({
   page,
 }) => {
   test.setTimeout(180000);
   await setupPosShop(page, 'quickbill');
   await openQuick(page);
 
-  // Keypad 2 then a tile = 2 pieces; quick add "rice 3" adds 3 more (same line).
-  await page.getByRole('button', { name: '2', exact: true }).click();
+  // A tile adds 1, + makes 2; the smart bar adds 3 more (same line). A bare "rice" only offers choices.
   await page.getByRole('button', { name: `Add ${NAME}` }).click();
+  await page.getByRole('button', { name: `More ${NAME}` }).click();
   await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
   await page.getByLabel('Quick add').fill('rice 3');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Choose' })).toBeVisible();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
+  await page.getByLabel('Quick add').fill(`${NAME} 3`);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
   await expect(page.getByTestId('qb-total')).toHaveText('₹6,000.00');
 
   // "₹2500 of rice" at ₹1200/piece = 2 whole pieces (never more than asked).
   await page.getByRole('tab', { name: /Bill 2/ }).click();
-  await page.getByLabel('Quick add').fill('rice 2500rs');
+  await page.getByLabel('Quick add').fill(`${NAME} 2500rs`);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
   await expect(page.getByTestId('qb-total')).toHaveText('₹2,400.00');
 
-  // Typed amount line (owner): 45 then +.
-  for (const k of ['4', '5']) await page.getByRole('button', { name: k, exact: true }).click();
-  await page.getByRole('button', { name: 'Add typed amount' }).click();
+  // Amount only (owner): 45 then + Add amount.
+  await page.getByLabel('Amount only (₹)').fill('45');
+  await page.getByRole('button', { name: '+ Add amount' }).click();
   await page.getByRole('button', { name: 'Add typed line' }).click();
   await expect(page.getByTestId('qb-total')).toHaveText('₹2,445.00');
 
