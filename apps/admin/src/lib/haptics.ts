@@ -8,7 +8,7 @@ function buzz(pattern: number | number[]) {
   }
 }
 export const haptic = {
-  tap: () => buzz(10),
+  tap: () => buzz(15), // 15 ms: 10 was not felt on the owner's phone (Calculator 0.0.111)
   success: () => buzz([20, 40, 60]),
   error: () => buzz([40, 60, 40]),
 };

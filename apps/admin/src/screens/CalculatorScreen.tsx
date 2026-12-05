@@ -192,14 +192,11 @@ export function CalculatorScreen() {
         return;
       }
     }
-    const csv = itemsToCsv(list.items, prices, {
-      kind,
-      includeCost,
-    });
+    const csv = itemsToCsv(list.items, prices, { includeCost });
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dsb-items-${kind}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `dsb-items-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();

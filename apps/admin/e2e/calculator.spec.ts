@@ -30,10 +30,10 @@ test('calculator: %, GST, tape, items + CSV, To bill', async ({ page }) => {
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export items (CSV)' }).click();
   const file = await dl;
-  expect(file.suggestedFilename()).toMatch(/^dsb-items-retail-.*\.csv$/);
+  expect(file.suggestedFilename()).toMatch(/^dsb-items-.*\.csv$/);
   const text = await (await file.createReadStream()).toArray();
   expect(Buffer.concat(text).toString()).toMatch(
-    /^v,name,unit,price,cost,gst,sku\r\n1,Basmati rice 1kg,piece,1200\.00,950\.00,/,
+    /^v,name,unit,price,wprice,cost,gst,sku\r\n1,Basmati rice 1kg,piece,1200\.00,[0-9.]*,950\.00,/,
   );
 
   await page.getByRole('button', { name: 'To bill' }).click();
