@@ -301,7 +301,6 @@
 /* U1: the Calculator keypad fills its (resizable) height; keys stretch, no empty gap below. */
 .calc-keypad {
   grid-auto-rows: 1fr;
-  margin-bottom: var(--bottom-clear, 0px);
 }
 .calc-keypad .key {
   min-height: 0;

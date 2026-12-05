@@ -110,14 +110,38 @@ export function CalculatorScreen() {
   const [calc, setCalc] = useState<CalcState>(first.current.calc);
   const [tape, setTape] = useState<TapeEntry[]>(first.current.tape);
   // U1 (owner, 5 Dec): the keypad fills the bottom of the screen; drag the bar above it to resize.
-  const [padVh, setPadVh] = useState<number>(() => {
+  // null = fit exactly the space between the chips and the bottom bar (default); a number = owner's dragged size.
+  const [padVh, setPadVh] = useState<number | null>(() => {
     try {
       const v = Number(localStorage.getItem('dsb-calc-pad-vh'));
-      return v >= 30 && v <= 75 ? v : 52;
+      return v >= 30 && v <= 75 ? v : null;
     } catch {
-      return 52;
+      return null;
     }
   });
+  const padRef = useRef<HTMLDivElement>(null);
+  const [fitPx, setFitPx] = useState<number | null>(null);
+  useEffect(() => {
+    if (padVh !== null) return;
+    const fit = () => {
+      const el = padRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const nav = document.querySelector('.bottom-nav')?.getBoundingClientRect().height ?? 0;
+      setFitPx(Math.max(240, Math.floor(window.innerHeight - top - nav - 8)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [padVh]);
+  function resetPad() {
+    try {
+      localStorage.removeItem('dsb-calc-pad-vh');
+    } catch {
+      // ignore
+    }
+    setPadVh(null);
+  }
   function dragPad(ev: PointerEvent) {
     const el = ev.currentTarget as HTMLElement;
     el.setPointerCapture(ev.pointerId);
@@ -130,7 +154,7 @@ export function CalculatorScreen() {
       el.removeEventListener('pointerup', up);
       setPadVh((v) => {
         try {
-          localStorage.setItem('dsb-calc-pad-vh', String(v));
+          if (v !== null) localStorage.setItem('dsb-calc-pad-vh', String(v));
         } catch {
           // ignore
         }
@@ -484,10 +508,21 @@ export function CalculatorScreen() {
       <div
         class="calc-pad-handle"
         role="separator"
-        aria-label="Drag to resize the keypad"
+        aria-label="Drag to resize the keypad (double-tap to fit)"
         onPointerDown={dragPad}
+        onDblClick={resetPad}
       />
-      <div class="qb-keypad calc-keypad" style={{ height: `${padVh}dvh` }}>
+      <div
+        ref={padRef}
+        class="qb-keypad calc-keypad"
+        style={
+          padVh !== null
+            ? { height: `${padVh}dvh` }
+            : fitPx !== null
+              ? { height: `${fitPx}px` }
+              : undefined
+        }
+      >
         {KEYS.map(({ k, key, cls, label }) => (
           <button
             key={k}
