@@ -767,25 +767,33 @@ export function PosScreen() {
   async function switchUnit(n: number, level: 1 | 2 | 3) {
     const l = cart[n];
     if (!l || l.freeText || l.unitLevel === level) return;
+    if (l.discountPaise > 0 || l.priceSource !== undefined) {
+      setError(
+        `${l.item.name} has a discount or typed price. Remove the line and add it in the other unit.`,
+      );
+      return;
+    }
     setError('');
     try {
+      const kind = pickKindRef.current;
       const prices = await currentPrices(l.item.id);
-      const chosen = pickPrice(prices, shopId, l.priceKind, level);
+      const chosen = pickPrice(prices, shopId, kind, level);
       if (!chosen) {
         setError(
-          `${l.item.name} / ${unitName(l.item, level)} has no ${l.priceKind} price. Set it in Price Desk.`,
+          `${l.item.name} / ${unitName(l.item, level)} has no ${kind} price. Set it in Price Desk.`,
         );
         return;
       }
       setCart((v) =>
-        v.map((x, i) =>
-          i === n && x.item.id === l.item.id
+        v.map((x) =>
+          x === l
             ? {
                 ...x,
                 unitLevel: level,
+                priceKind: kind,
+                kindMissing: undefined,
                 unitPricePaise: chosen.price_paise,
                 listPricePaise: chosen.price_paise,
-                priceSource: undefined,
                 mrpPaise: pickPrice(prices, shopId, 'mrp', level)?.price_paise ?? null,
               }
             : x,

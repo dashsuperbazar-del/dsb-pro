@@ -517,6 +517,10 @@ export function QuickBillScreen() {
     const l = draft.lines[i];
     const item = l ? itemById.get(l.itemId) : undefined;
     if (!l || !item || l.freeText || l.unitLevel === level) return;
+    if (l.discountPaise > 0) {
+      setErr(`${item.name} has a discount. Remove the line and add it in the other unit.`);
+      return;
+    }
     if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level)) {
       setErr(
         `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Price Desk.`,
@@ -526,9 +530,7 @@ export function QuickBillScreen() {
     setErr('');
     update(slot, (d) => ({
       ...d,
-      lines: d.lines.map((x, j) =>
-        j === i && x.itemId === l.itemId ? { ...x, unitLevel: level } : x,
-      ),
+      lines: d.lines.map((x) => (x === l ? { ...x, unitLevel: level } : x)),
     }));
   }
   function setKind(kind: Kind) {
