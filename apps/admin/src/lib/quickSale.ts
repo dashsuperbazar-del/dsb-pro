@@ -7,6 +7,7 @@ import {
   qtyForAmount,
   quantityTimesPaise,
   type QuickParse,
+  type SmartEntry,
 } from '@dsb-pro/core';
 import type { HeldCartLine } from '@dsb-pro/sync';
 import { pickPrice } from './posPicker';
@@ -150,6 +151,49 @@ export function resolveQuick(
     ok: true,
     line: { itemId: item.id, unitLevel: level, qty, priceKind: ctx.kind, discountPaise: 0 },
   };
+}
+
+/**
+ * Smart entry bar (Q13): one parsed entry -> a cart line, with DSB's money rules. "₹X of" rounds the quantity DOWN
+ * (resolveQuick/qtyForAmount); a typed rate ("@58") is refused here (Quick Bill lines carry server prices only; type a
+ * price on the POS line); a discount becomes the line discount (a % is taken off the line, rounded down to paise).
+ */
+export function resolveSmart(
+  e: SmartEntry<QbItem & { unit: string }>,
+  prices: readonly QbPrice[],
+  ctx: { shopId: string; kind: Kind; defaultLevel: (item: QbItem) => Level },
+): QbResolved {
+  const item = e.item;
+  if (e.ratePaise !== undefined)
+    return {
+      ok: false,
+      reason: `${item.name}: a typed rate is not allowed in Quick Bill. Change the price on the POS line.`,
+      item,
+    };
+  const parsed: QuickParse<QbItem> =
+    e.amountPaise !== undefined
+      ? { kind: 'amount', name: item.name, amountPaise: e.amountPaise, item }
+      : { kind: 'qty', name: item.name, qty: e.qty ?? '1', unitWord: e.unit ?? null, item };
+  const r = resolveQuick(parsed, prices, ctx);
+  if (!r.ok || !e.disc) return r;
+  if (e.amountPaise !== undefined)
+    return { ok: false, reason: `${item.name}: rupees and a discount together: keep one.`, item };
+  const price = pickPrice(prices, ctx.shopId, ctx.kind, r.line.unitLevel);
+  if (!price) return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+  const gross = quantityTimesPaise(String(r.line.qty), price.price_paise);
+  let disc: number;
+  if (e.disc.kind === 'amt') disc = e.disc.paise;
+  else {
+    const pct = BigInt(Math.round(Number(canonicalQuantity(e.disc.value)) * 1e6));
+    disc = Number((BigInt(gross) * pct) / 100_000_000n);
+  }
+  if (!(disc > 0) || disc >= gross)
+    return {
+      ok: false,
+      reason: `${item.name}: the discount must be less than the line amount.`,
+      item,
+    };
+  return { ...r, line: { ...r.line, discountPaise: disc } };
 }
 
 /** Line amount exactly as the POS shows it (qty × price − discount); free-text lines use their typed price. */

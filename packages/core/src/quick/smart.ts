@@ -1,0 +1,687 @@
+// Smart entry bar (Quick Bill), ported from the Calculator app 0.0.111 (same owner, MIT; handoff 5 Dec 2026).
+// "kurkure 12 5dz", "do kilo cheeni", "rice 20rs", "sugar 2kg -5%", "sugar 2kg, gud 1kg", "undo".
+// Item names are matched FIRST (longest match wins), so numbers inside a name ("Kurkure 12", "10 Marie", "44/-") stay
+// part of the name. When two items fit equally it offers choices: it NEVER guesses.
+// This module only READS the text. Money rules are DSB's and live in the caller (apps/admin lib/quickSale.ts):
+// "₹X of" rounds the quantity DOWN, typed rates are refused in Quick Bill, prices come from the server.
+import { parseRupeesToPaise } from '../fixedPoint';
+
+export type SmartItem = {
+  id: string;
+  name: string;
+  uses?: number;
+  /** canonical unit it is sold in */ unit: string;
+};
+export type SmartDisc = { kind: 'pct'; value: string } | { kind: 'amt'; paise: number };
+export type SmartEntry<T extends SmartItem> = {
+  item: T;
+  /** decimal string; absent with amountPaise (worked out from the price) */
+  qty?: string;
+  unit?: string;
+  amountPaise?: number;
+  /** a typed rate ("@58", "58/kg") in paise per rateUnit (or per the item's unit) */
+  ratePaise?: number;
+  rateUnit?: string;
+  disc?: SmartDisc;
+};
+export type SmartResult<T extends SmartItem> =
+  | { kind: 'empty' }
+  | { kind: 'undo' }
+  | { kind: 'lines'; lines: SmartEntry<T>[] }
+  | { kind: 'choose'; why: string; options: Array<{ label: string; text: string }> }
+  | { kind: 'unknown'; name: string; suggestions: T[] }
+  | { kind: 'error'; message: string };
+
+export const SMART_UNITS: Record<string, string> = {
+  kg: 'kg',
+  kgs: 'kg',
+  kilo: 'kg',
+  kilos: 'kg',
+  kilogram: 'kg',
+  kilograms: 'kg',
+  kilu: 'kg',
+  g: 'g',
+  gm: 'g',
+  gms: 'g',
+  gram: 'g',
+  grams: 'g',
+  gr: 'g',
+  l: 'l',
+  lt: 'l',
+  ltr: 'l',
+  ltrs: 'l',
+  litre: 'l',
+  litres: 'l',
+  liter: 'l',
+  liters: 'l',
+  ml: 'ml',
+  mls: 'ml',
+  pc: 'pc',
+  pcs: 'pc',
+  piece: 'pc',
+  pieces: 'pc',
+  nos: 'pc',
+  no: 'pc',
+  nag: 'pc',
+  pkt: 'pkt',
+  pkts: 'pkt',
+  packet: 'pkt',
+  packets: 'pkt',
+  pack: 'pkt',
+  packs: 'pkt',
+  pk: 'pkt',
+  dz: 'dz',
+  doz: 'dz',
+  dozen: 'dz',
+  dozens: 'dz',
+  darjan: 'dz',
+  darzan: 'dz',
+  dajan: 'dz',
+  box: 'box',
+  boxes: 'box',
+  bag: 'bag',
+  bags: 'bag',
+  bori: 'bag',
+  case: 'case',
+  cases: 'case',
+  ctn: 'ctn',
+  carton: 'ctn',
+  cartons: 'ctn',
+  bdl: 'bdl',
+  bundle: 'bdl',
+  bundles: 'bdl',
+  tray: 'tray',
+  trays: 'tray',
+  strip: 'strip',
+  strips: 'strip',
+  roll: 'roll',
+  rolls: 'roll',
+  m: 'm',
+  metre: 'm',
+  meter: 'm',
+  mtr: 'm',
+  qtl: 'qtl',
+  quintal: 'qtl',
+  quintals: 'qtl',
+};
+const NUM_WORDS: Record<string, number> = {
+  ek: 1,
+  do: 2,
+  teen: 3,
+  tin: 3,
+  char: 4,
+  chaar: 4,
+  paanch: 5,
+  panch: 5,
+  chhe: 6,
+  che: 6,
+  chah: 6,
+  saat: 7,
+  sat: 7,
+  aath: 8,
+  ath: 8,
+  nau: 9,
+  das: 10,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+const FIXED: Record<string, number> = {
+  aadha: 0.5,
+  adha: 0.5,
+  aadhaa: 0.5,
+  half: 0.5,
+  paav: 0.25,
+  pav: 0.25,
+  pao: 0.25,
+  quarter: 0.25,
+  dedh: 1.5,
+  dhai: 2.5,
+  dhaai: 2.5,
+  adhai: 2.5,
+};
+const MONEY = new Set(['rs', 'rs.', 'rupee', 'rupees', 'inr', '₹', 'rupay', 'rupaye']);
+const SEPARATORS = new Set([',', ';', '+', '&', 'and', 'aur']);
+/** Shop words for the same thing (cheeni = sugar). Extend from real shop use. */
+export const SMART_ALIASES: string[][] = [
+  ['sugar', 'cheeni', 'chini', 'shakkar'],
+  ['rice', 'chawal', 'chaval'],
+  ['salt', 'namak'],
+  ['jaggery', 'gud', 'gur'],
+  ['egg', 'anda', 'ande'],
+  ['tea', 'chai', 'chaay'],
+  ['milk', 'doodh', 'dudh'],
+  ['flour', 'atta', 'aata'],
+];
+
+type Tok = { raw: string; t: string; num?: number };
+
+function tokenize(text: string): Tok[] {
+  const s = text
+    .toLowerCase()
+    .replace(/½/g, ' 0.5 ')
+    .replace(/¼/g, ' 0.25 ')
+    .replace(/¾/g, ' 0.75 ')
+    .replace(/(\d+)\s*\/\s*(\d+)(?!\d)/g, (_m, a: string, b: string) =>
+      Number(b) > 0 ? ` ${Number(a) / Number(b)} ` : ' ',
+    );
+  const out: Tok[] = [];
+  for (const m of s.matchAll(
+    /\d*\.\d+|\d+(?:\.\d+)?|₹|@|%|\/-|\/|-|,|;|\+|&|rs\.|[\p{L}\p{M}]+/gu,
+  )) {
+    const raw = m[0];
+    out.push(/^\.?\d/.test(raw) ? { raw, t: raw, num: Number(raw) } : { raw, t: raw });
+  }
+  return out;
+}
+
+/** "eggs" -> "egg"; short words and "ss" endings stay. */
+export function singular(w: string): string {
+  return w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+}
+/** Typo skeleton: letters only, repeats collapsed, vowels after the first letter dropped ("sugr" ~ "sugar"). */
+export function skeleton(w: string): string {
+  const s = w
+    .toLowerCase()
+    .replace(/[^a-z]/g, '')
+    .replace(/(.)\1+/g, '$1');
+  return s.slice(0, 1) + s.slice(1).replace(/[aeiou]/g, '');
+}
+
+type Indexed<T> = { item: T; toks: string[]; alpha: number };
+type Index<T> = { idx: Indexed<T>[]; byTok: Map<string, Indexed<T>[]> };
+const indexCache = new WeakMap<readonly SmartItem[], Index<SmartItem>>();
+
+function indexFor<T extends SmartItem>(items: readonly T[]): Index<T> {
+  const c = indexCache.get(items);
+  if (c) return c as unknown as Index<T>;
+  const idx = items.map((item) => {
+    const toks = tokenize(item.name)
+      .filter((t) => !['/-', '/', '-', ',', ';', '+', '&', '@', '%', '₹'].includes(t.t))
+      .map((t) => (t.num !== undefined ? String(t.num) : singular(t.t)));
+    return { item, toks, alpha: toks.filter((x) => !/^\d/.test(x)).length };
+  });
+  const byTok = new Map<string, Indexed<T>[]>();
+  for (const it of idx)
+    for (const tk of new Set(it.toks)) byTok.set(tk, [...(byTok.get(tk) ?? []), it]);
+  const fresh = { idx, byTok };
+  indexCache.set(items, fresh as unknown as Index<SmartItem>);
+  return fresh;
+}
+
+const aliasCache = new Map<string, Set<string>>();
+function variants(w: string): Set<string> {
+  const c = aliasCache.get(w);
+  if (c) return c;
+  const set = new Set([w, singular(w)]);
+  for (const g of SMART_ALIASES)
+    if (g.includes(w) || g.includes(singular(w))) for (const x of g) set.add(singular(x));
+  aliasCache.set(w, set);
+  return set;
+}
+
+function same(input: Tok, nameTok: string): boolean {
+  if (input.num !== undefined) return /^\d/.test(nameTok) && Number(nameTok) === input.num;
+  if (/^\d/.test(nameTok)) return input.t === 'half' && Number(nameTok) === 0.5;
+  return variants(input.t).has(nameTok);
+}
+
+type Match<T> = { end: number; items: T[] };
+
+/** The longest item name (or contiguous part of one) starting at token i. */
+function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): Match<T> | null {
+  const first = toks[i];
+  if (!first) return null;
+  const keys =
+    first.num !== undefined
+      ? [String(first.num)]
+      : first.t === 'half'
+        ? ['0.5']
+        : [...variants(first.t)];
+  const cand = new Set<Indexed<T>>();
+  for (const k of keys) for (const it of index.byTok.get(k) ?? []) cand.add(it);
+  let best: Array<{ it: Indexed<T>; k: number }> = [];
+  let bestK = 0;
+  for (const it of cand) {
+    for (let a = 0; a < it.toks.length; a++) {
+      let k = 0;
+      while (i + k < toks.length && a + k < it.toks.length && same(toks[i + k]!, it.toks[a + k]!))
+        k++;
+      if (k === 0) continue;
+      const span = it.toks.slice(a, a + k);
+      const alphaInSpan = span.filter((x) => !/^\d/.test(x)).length;
+      if (alphaInSpan === 0) continue;
+      const dropped = [...it.toks.slice(0, a), ...it.toks.slice(a + k)];
+      const droppedAlpha = dropped.filter((x) => !/^\d/.test(x)).length;
+      const partialWord = alphaInSpan === 1 && droppedAlpha > 0;
+      const full = dropped.length === 0;
+      const score = k + (full ? 0.5 : 0) - (partialWord ? 0.25 : 0);
+      if (score > bestK) {
+        bestK = score;
+        best = [{ it, k }];
+      } else if (score === bestK) best.push({ it, k });
+    }
+  }
+  if (best.length === 0) return null;
+  return { end: i + best[0]!.k, items: [...new Set(best.map((b) => b.it.item))] };
+}
+
+type Qty = {
+  num?: number;
+  unit?: string;
+  amount?: number;
+  rate?: number;
+  rateUnit?: string;
+  disc?: { kind: 'pct' | 'amt'; value: number };
+  any: boolean;
+};
+
+function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
+  const q: Qty = { any: false };
+  let i = p;
+  const at = (j: number) => toks[j];
+  const numAt = (j: number): { v: number; end: number } | null => {
+    const t = at(j);
+    if (!t) return null;
+    if (t.num !== undefined) return { v: t.num, end: j + 1 };
+    if (NUM_WORDS[t.t] !== undefined) return { v: NUM_WORDS[t.t]!, end: j + 1 };
+    if (FIXED[t.t] !== undefined) return { v: FIXED[t.t]!, end: j + 1 };
+    if (t.t === 'sawa' || t.t === 'paune') {
+      const base = numAt(j + 1) ?? { v: 1, end: j + 1 }; // "sawa kilo" = 1.25, "paune" = 0.75
+      return { v: base.v + (t.t === 'sawa' ? 0.25 : -0.25), end: base.end };
+    }
+    return null;
+  };
+  for (;;) {
+    const t = at(i);
+    if (!t) break;
+    if (MONEY.has(t.t)) {
+      const n = numAt(i + 1);
+      if (n === null || q.amount !== undefined || q.num !== undefined) break; // a quantity AND rupees: not both
+      q.amount = n.v;
+      q.any = true;
+      i = n.end;
+      continue;
+    }
+    if (t.t === '@') {
+      const n = numAt(i + 1);
+      if (n === null) break;
+      q.rate = n.v;
+      i = n.end;
+      if (at(i)?.t === '/' && SMART_UNITS[at(i + 1)?.t ?? ''] !== undefined) {
+        q.rateUnit = SMART_UNITS[at(i + 1)!.t];
+        i += 2;
+      }
+      q.any = true;
+      continue;
+    }
+    if (t.t === '-' || t.t === 'less') {
+      const n = numAt(i + 1);
+      if (n === null) break;
+      i = n.end;
+      if (at(i)?.t === '%') {
+        q.disc = { kind: 'pct', value: n.v };
+        i++;
+      } else q.disc = { kind: 'amt', value: n.v };
+      q.any = true;
+      continue;
+    }
+    const n = numAt(i);
+    if (n !== null) {
+      const nx = at(n.end);
+      if (nx && (MONEY.has(nx.t) || nx.t === '/-')) {
+        if (q.amount !== undefined || q.num !== undefined) break;
+        q.amount = n.v;
+        q.any = true;
+        i = n.end + 1;
+        continue;
+      }
+      if (nx?.t === '/' && SMART_UNITS[at(n.end + 1)?.t ?? ''] !== undefined) {
+        q.rate = n.v;
+        q.rateUnit = SMART_UNITS[at(n.end + 1)!.t];
+        q.any = true;
+        i = n.end + 2;
+        continue;
+      }
+      if (q.num !== undefined || q.amount !== undefined) break; // a second quantity belongs to the next item
+      q.num = n.v;
+      const frac = at(n.end); // "1 1/2 kg" = 1.5
+      if (frac?.num !== undefined && frac.num > 0 && frac.num < 1 && Number.isInteger(n.v)) {
+        q.num = n.v + frac.num;
+        i = n.end + 1;
+      } else i = n.end;
+      q.any = true;
+      const u = SMART_UNITS[at(i)?.t ?? ''];
+      if (u !== undefined) {
+        q.unit = u;
+        i++;
+      }
+      continue;
+    }
+    const u = SMART_UNITS[t.t];
+    if (u !== undefined && q.unit === undefined && q.num === undefined) {
+      q.num = 1;
+      q.unit = u;
+      q.any = true;
+      i++;
+      continue;
+    }
+    break;
+  }
+  return { q, end: i };
+}
+
+type Seg<T> = { item: T | null; choices: T[]; name: string; from: number; to: number; q: Qty };
+
+const merge = (a: Qty, b: Qty): Qty => ({
+  ...a,
+  ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)),
+  any: a.any || b.any,
+});
+
+/** A float from the reader as a decimal string with at most 6 places, or null when it is not exact enough. */
+function decimal(v: number): string | null {
+  if (!Number.isFinite(v)) return null;
+  const r = Math.round(v * 1e6) / 1e6;
+  if (Math.abs(r - v) > 1e-9) return null; // 1/3 kg: refuse rather than round silently
+  return String(r);
+}
+function toPaise(v: number): number | null {
+  try {
+    return parseRupeesToPaise(String(Math.round(v * 1e6) / 1e6));
+  } catch {
+    return null;
+  }
+}
+
+const joinRaw = (ts: Tok[]) => ts.map((x) => x.raw).join(' ');
+
+export function parseSmartEntry<T extends SmartItem>(
+  text: string,
+  items: readonly T[],
+): SmartResult<T> {
+  if (text.trim().toLowerCase() === 'undo') return { kind: 'undo' };
+  const toks = tokenize(text);
+  if (toks.length === 0) return { kind: 'empty' };
+  const index = indexFor(items);
+  const idx = index.idx;
+  const segs: Seg<T>[] = [];
+  let pending: Qty | null = null;
+  let p = 0;
+  while (p < toks.length) {
+    const t = toks[p]!;
+    if (SEPARATORS.has(t.t)) {
+      p++;
+      continue;
+    }
+    const m =
+      t.num === undefined || (toks[p + 1] !== undefined && toks[p + 1]!.num === undefined)
+        ? matchAt(toks, p, index)
+        : null;
+    const startsQty = readQty(toks, p);
+    if (startsQty.end > p && (m === null || startsQty.end >= m.end)) {
+      const cur = segs[segs.length - 1];
+      if (pending === null && cur && !cur.q.any) cur.q = merge(cur.q, startsQty.q);
+      else if (
+        pending === null &&
+        cur &&
+        cur.q.any &&
+        startsQty.q.num === undefined &&
+        startsQty.q.amount === undefined
+      )
+        cur.q = merge(cur.q, startsQty.q); // @rate / -disc after a quantity
+      else {
+        if (
+          pending !== null &&
+          (pending.num !== undefined || pending.amount !== undefined) &&
+          (startsQty.q.num !== undefined || startsQty.q.amount !== undefined)
+        ) {
+          return { kind: 'error', message: 'Two quantities for one item: keep one.' };
+        }
+        pending = pending === null ? startsQty.q : merge(pending, startsQty.q);
+      }
+      p = startsQty.end;
+      continue;
+    }
+    if (m !== null) {
+      // "44/-" inside a name: the "/-" after the name's number is part of the name, not rupees
+      const end = toks[m.end]?.t === '/-' && toks[m.end - 1]?.num !== undefined ? m.end + 1 : m.end;
+      segs.push({
+        item: m.items.length === 1 ? m.items[0]! : null,
+        choices: m.items,
+        name: '',
+        from: p,
+        to: end,
+        q: pending ?? { any: false },
+      });
+      pending = null;
+      p = end;
+      continue;
+    }
+    const from = p;
+    while (p < toks.length) {
+      const w = toks[p]!;
+      if (
+        SEPARATORS.has(w.t) ||
+        w.num !== undefined ||
+        readQty(toks, p).end > p ||
+        matchAt(toks, p, index) !== null ||
+        !/^[\p{L}\p{M}]/u.test(w.t)
+      )
+        break;
+      p++;
+    }
+    if (p === from) return { kind: 'error', message: `Could not read "${t.raw}".` };
+    segs.push({
+      item: null,
+      choices: [],
+      name: joinRaw(toks.slice(from, p)),
+      from,
+      to: p,
+      q: pending ?? { any: false },
+    });
+    pending = null;
+  }
+  if (pending !== null) {
+    const last = segs[segs.length - 1];
+    if (!last)
+      return { kind: 'error', message: 'Which item is that quantity for? Type the item name too.' };
+    if (last.q.num !== undefined || last.q.amount !== undefined)
+      return {
+        kind: 'error',
+        message: 'Two quantities (or a quantity and rupees) for one item: keep one.',
+      };
+    last.q = merge(last.q, pending);
+  }
+  if (segs.length === 0) return { kind: 'error', message: 'Type an item name.' };
+
+  // "lays 10" with both "Lays" and "Lays 10": the 10 may be the name or the quantity, so ask
+  for (const s of segs) {
+    const it = idx.find((x) => x.item === s.item);
+    const last = toks[s.to - 1];
+    if (
+      !it ||
+      s.q.num !== undefined ||
+      s.q.amount !== undefined ||
+      last?.num === undefined ||
+      s.to - s.from < 2
+    )
+      continue;
+    const shorter = idx.find(
+      (x) =>
+        x !== it &&
+        x.toks.length === s.to - s.from - 1 &&
+        x.toks.every((tk, j) => same(toks[s.from + j]!, tk)),
+    );
+    if (shorter) {
+      return {
+        kind: 'choose',
+        why: `"${joinRaw(toks.slice(s.from, s.to))}": the item, or ${last.num} of ${shorter.item.name}?`,
+        options: [
+          { label: `1 × ${it.item.name}`, text: `${it.item.name} 1` },
+          { label: `${last.num} × ${shorter.item.name}`, text: `${last.num} ${shorter.item.name}` },
+        ],
+      };
+    }
+  }
+  // a later part that only names some of an item's words ("rice 2 bran oil"): ask
+  for (let j = 1; j < segs.length; j++) {
+    const s = segs[j]!;
+    const it = idx.find((x) => x.item === s.item);
+    if (!it) continue;
+    const typedAlpha = toks
+      .slice(s.from, s.to)
+      .filter((x) => x.num === undefined && x.t !== '/-').length;
+    if (typedAlpha < it.alpha) {
+      const before = joinRaw(toks.slice(0, s.from));
+      const rest = joinRaw(toks.slice(s.to));
+      return {
+        kind: 'choose',
+        why: `Is "${joinRaw(toks.slice(s.from, s.to))}" ${it.item.name}? Type the full name to add it.`,
+        options: [
+          { label: it.item.name, text: `${before}, ${it.item.name}${rest ? ' ' + rest : ''}` },
+        ],
+      };
+    }
+  }
+  // choices before anything else: never guess between items
+  for (const s of segs) {
+    const it = idx.find((x) => x.item === s.item);
+    const typed = toks.slice(s.from, s.to).filter((x) => x.num === undefined).length;
+    const partial =
+      s.item !== null && s.choices.length === 1 && !!it && typed === 1 && it.alpha > 1;
+    if (s.choices.length > 1 || partial) {
+      const before = joinRaw(toks.slice(0, s.from));
+      const after = joinRaw(toks.slice(s.to));
+      return {
+        kind: 'choose',
+        why: `Which "${joinRaw(toks.slice(s.from, s.to))}"?`,
+        options: s.choices.slice(0, 8).map((c) => ({
+          label: c.name,
+          text: [before, c.name, after].filter((x) => x !== '').join(' '),
+        })),
+      };
+    }
+  }
+  const unknown = segs.find((s) => s.item === null);
+  if (unknown && segs.length > 1)
+    return {
+      kind: 'error',
+      message: `"${unknown.name}" is not in your items: add it on its own line.`,
+    };
+  if (unknown) {
+    const near = suggestSmartItems(unknown.name, items).slice(0, 4);
+    if (near.length > 0 && unknown.name.length >= 3) {
+      const after = joinRaw(toks.slice(unknown.to));
+      return {
+        kind: 'choose',
+        why: `"${unknown.name}" is not in your items. Did you mean:`,
+        options: near.map((c) => ({
+          label: c.name,
+          text: [c.name, after].filter((x) => x !== '').join(' '),
+        })),
+      };
+    }
+    return { kind: 'unknown', name: unknown.name, suggestions: near };
+  }
+
+  const lines: SmartEntry<T>[] = [];
+  for (const s of segs) {
+    const it = s.item!;
+    const q = s.q;
+    if (q.disc && q.num === undefined && q.amount === undefined)
+      return { kind: 'error', message: `Type a quantity for ${it.name}.` };
+    const e: SmartEntry<T> = { item: it };
+    if (q.amount !== undefined) {
+      const paise = toPaise(q.amount);
+      if (paise === null || !(paise > 0))
+        return { kind: 'error', message: 'Rupees must be more than 0.' };
+      e.amountPaise = paise;
+    } else {
+      const num = q.num ?? 1;
+      if (!(num > 0)) return { kind: 'error', message: 'Quantity must be more than 0.' };
+      const qty = decimal(num);
+      if (qty === null)
+        return { kind: 'error', message: `${it.name}: type the quantity as a decimal, e.g. 0.25.` };
+      // "sugar 250": 250 g or 250 kg? ask, never guess
+      if (
+        q.unit === undefined &&
+        q.num !== undefined &&
+        q.num >= 50 &&
+        (it.unit === 'kg' || it.unit === 'l')
+      ) {
+        const small = it.unit === 'kg' ? 'g' : 'ml';
+        const rest = (u: string) => `${joinRaw(toks.slice(0, s.to))} ${q.num}${u}`;
+        return {
+          kind: 'choose',
+          why: `${q.num} ${small} or ${q.num} ${it.unit}?`,
+          options: [
+            { label: `${q.num} ${small}`, text: rest(small) },
+            { label: `${q.num} ${it.unit}`, text: rest(it.unit) },
+          ],
+        };
+      }
+      e.qty = qty;
+      if (q.unit !== undefined) e.unit = q.unit;
+    }
+    if (q.rate !== undefined) {
+      const rp = toPaise(q.rate);
+      if (rp === null || !(rp > 0)) return { kind: 'error', message: 'Rate must be more than 0.' };
+      e.ratePaise = rp;
+      if (q.rateUnit !== undefined) e.rateUnit = q.rateUnit;
+    }
+    if (q.disc) {
+      if (q.disc.kind === 'pct') {
+        const v = decimal(q.disc.value);
+        if (v === null || !(q.disc.value > 0) || q.disc.value >= 100)
+          return { kind: 'error', message: 'Discount % must be between 0 and 100.' };
+        e.disc = { kind: 'pct', value: v };
+      } else {
+        const dp = toPaise(q.disc.value);
+        if (dp === null || !(dp > 0))
+          return { kind: 'error', message: 'Discount must be more than 0.' };
+        e.disc = { kind: 'amt', paise: dp };
+      }
+    }
+    lines.push(e);
+  }
+  return { kind: 'lines', lines };
+}
+
+/** Up to 5 items for what is being typed: start of name, start of a word, an alias, a typo; most used first. */
+export function suggestSmartItems<T extends SmartItem>(q: string, items: readonly T[]): T[] {
+  const s = q.trim().toLowerCase();
+  if (s === '') return [];
+  const aliasWords = new Set<string>();
+  if (s.length >= 2)
+    for (const g of SMART_ALIASES)
+      if (g.some((v) => v.startsWith(s))) for (const v of g) aliasWords.add(v);
+  const sk = s.length >= 3 ? skeleton(s) : '';
+  const scored: Array<{ it: T; score: number }> = [];
+  for (const it of items) {
+    const name = it.name.toLowerCase();
+    const words = name.split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
+    let score = -1;
+    if (name.startsWith(s)) score = 0;
+    else if (words.some((w) => w.startsWith(s))) score = 1;
+    else if (words.some((w) => aliasWords.has(w) || aliasWords.has(singular(w)))) score = 2;
+    else if (sk.length >= 2 && words.some((w) => skeleton(w).startsWith(sk))) score = 3;
+    if (score >= 0) scored.push({ it, score });
+  }
+  return scored
+    .sort(
+      (a, b) =>
+        a.score - b.score ||
+        (b.it.uses ?? 0) - (a.it.uses ?? 0) ||
+        a.it.name.localeCompare(b.it.name),
+    )
+    .slice(0, 5)
+    .map((x) => x.it);
+}

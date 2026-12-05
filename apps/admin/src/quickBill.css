@@ -90,7 +90,7 @@
 }
 .qb-lines li {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto auto;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -269,4 +269,21 @@
 .touch-chart-table th {
   text-align: left;
   padding: 2px 6px;
+}
+
+/* Q13: −/+ on lines, choices from the entry bar, amount-only line (Calculator layout, no big keypad). */
+.qb-lines li > button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 1.25rem;
+}
+.qb-choose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.qb-choose p {
+  flex-basis: 100%;
+  margin: 0;
 }

@@ -5,3 +5,5 @@ export * from './amountQty';
 export * from './unitCost';
 export * from './keypad';
 export * from './quickEntry';
+export * from './smart';
+export * from './qtyStep';

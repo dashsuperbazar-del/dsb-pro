@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuickEntry } from '@dsb-pro/core';
+import { parseQuickEntry, parseSmartEntry } from '@dsb-pro/core';
 import {
   convertQty,
   levelForWord,
@@ -7,6 +7,7 @@ import {
   multiplyQty,
   quickTotal,
   resolveQuick,
+  resolveSmart,
   switchKind,
   type QbItem,
   type QbPrice,
@@ -109,5 +110,36 @@ describe('Quick Bill helpers', () => {
     expect(multiplyQty('0.5', '3')).toBe('1.5');
     expect(multiplyQty('2', '12')).toBe('24');
     expect(multiplyQty('0.0005', '0.0005')).toBeNull();
+  });
+});
+
+describe('smart entry bar → cart lines (Q13, DSB money rules)', () => {
+  const smart = items.map((i) => ({ ...i, unit: i.unit1 }));
+  const lines = (t: string) => {
+    const r = parseSmartEntry(t, smart);
+    if (r.kind !== 'lines') return r.kind;
+    return r.lines.map((e) => resolveSmart(e, prices, ctx));
+  };
+  it('₹X of rounds the quantity DOWN (line ≤ ₹X)', () => {
+    expect(lines('sugar 20rs')).toMatchObject([{ ok: true, line: { qty: '0.333' } }]);
+  });
+  it('a typed rate is refused; a unit the item is not sold in is refused', () => {
+    expect(lines('sugar 2kg @58')).toMatchObject([{ ok: false }]);
+    expect(lines('sugar 3 dz')).toMatchObject([{ ok: false }]);
+  });
+  it('discounts: ₹ off and % off rounded down; never ≥ the line', () => {
+    expect(lines('sugar 2kg -10')).toMatchObject([{ ok: true, line: { discountPaise: 1000 } }]);
+    expect(lines('kurkure 12 3 -5%')).toMatchObject([
+      { ok: true, line: { discountPaise: expect.any(Number) } },
+    ]);
+    expect(lines('sugar 1kg -1000')).toMatchObject([{ ok: false }]);
+  });
+  it('several items at once; ambiguous names ask', () => {
+    expect(lines('sugar 2kg, kurkure 12 1dz')).toMatchObject([{ ok: true }, { ok: true }]);
+    const two = [
+      ...smart,
+      { id: 'k14', name: 'Kurkure 14', unit1: 'dz', unit2: null, unit3: null, unit: 'dz' },
+    ];
+    expect(parseSmartEntry('kurkure 2', two).kind).toBe('choose');
   });
 });
