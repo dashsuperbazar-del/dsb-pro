@@ -1,3 +1,4 @@
+import { titleCaseName } from '@dsb-pro/core';
 import {
   ackSync,
   classifyError,
@@ -1331,7 +1332,13 @@ export async function queueItemOffline(input: {
   fields: OfflineItemFields;
 }): Promise<OfflineItemRecord> {
   const rt = requireRuntime();
-  const record = await queueOfflineItem(rt.db, { ...input, tenantId: rt.identity.tenantId });
+  // U2: the same Title Case the online create uses, so the queued name and its replay never differ.
+  const fields = { ...input.fields, name: titleCaseName(input.fields.name) };
+  const record = await queueOfflineItem(rt.db, {
+    ...input,
+    fields,
+    tenantId: rt.identity.tenantId,
+  });
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-items'));
   void runSyncNow().catch(() => undefined);
   return record;

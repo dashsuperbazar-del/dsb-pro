@@ -84,3 +84,4 @@ export type { PurchaseCharge, PurchaseLineAmounts, PurchasePaymentType } from '.
 export { saleBillTotals, saleGstExtraTax, saleLineTotals, splitGst } from './saleGst';
 export type { SaleBillResult, SaleInvoiceType, SaleLineInput, SaleLineResult } from './saleGst';
 export * from './quick';
+export { titleCaseName } from './titleCase';
