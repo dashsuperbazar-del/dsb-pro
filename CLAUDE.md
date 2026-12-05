@@ -30,3 +30,11 @@ CI proof/apply/verify) — see P2 as the template — and regenerates packages/d
 Repo: pnpm monorepo per DSB_PRO_BUILD_PLAN.md §4. Docker works in cloud sessions: start `dockerd &`, then
 `pnpm exec supabase start`. Commands: pnpm test | pnpm build | pnpm exec supabase db reset |
 pnpm exec supabase gen types typescript --local > packages/db/src/types.ts (CI fails if it is stale).
+
+Token discipline (every session): one packet per session — when its PR merges, update STATE.md, push, and tell the
+user "SESSION DONE — start fresh". Read with grep/rg + line ranges (≤150 lines); never whole files, lockfiles,
+generated types or full logs. Pipe command output through `tail -n 40`/grep; for CI fetch only failed-job logs.
+No subagents except the mandatory fresh review; give it paths + the exact question, not history. Prompt the user
+"→ /model sonnet" for mechanical work (lint/type fixes, CI reruns, STATE.md) and "→ /model opus" for design,
+migrations, money logic, review. Prompt "→ /compact" when context passes ~50% or after tests green / PR opened.
+Replies ≤5 lines unless asked; long summaries/reviews go to a file, reply with path + 3-line gist.
