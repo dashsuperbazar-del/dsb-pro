@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   getDefaultShopId: vi.fn().mockResolvedValue('shop'),
   listParties: vi.fn().mockResolvedValue([]),
   listPurchaseHistory: vi.fn().mockResolvedValue([]),
+  listExpiryMarks: vi.fn().mockResolvedValue({}),
+  setPurchaseLineExpiry: vi.fn(),
   getPurchaseDetail: vi.fn(),
   getPurchaseExtras: vi.fn().mockRejectedValue(new Error('not mocked')),
   voidPaidPurchaseOutcome: vi.fn(),

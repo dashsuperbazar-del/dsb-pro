@@ -1,3 +1,4 @@
+import { BillExpiry } from '../components/BillExpiry';
 import { Tabs } from '../components/Kit';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity } from '@dsb-pro/core';
@@ -988,6 +989,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
                 );
               })}
             </div>
+            {canPost && detail.bill.status === 'POSTED' && <BillExpiry lines={detail.lines} />}
             {!!extras?.charges.length && (
               <p data-testid="bill-charges">
                 Extra charges:{' '}

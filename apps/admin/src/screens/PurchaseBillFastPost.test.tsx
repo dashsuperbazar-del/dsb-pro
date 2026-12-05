@@ -32,6 +32,8 @@ const api = vi.hoisted(() => ({
   listCurrentPrices: vi.fn().mockResolvedValue([]),
   setItemPrice: vi.fn(),
   listPurchaseHistory: vi.fn().mockResolvedValue([]),
+  listExpiryMarks: vi.fn().mockResolvedValue({}),
+  setPurchaseLineExpiry: vi.fn(),
   getPurchaseDetail: vi.fn(),
   listSupplierPurchaseLines: vi.fn().mockResolvedValue([]),
   listSupplierBillsForDuplicateCheck: vi.fn().mockResolvedValue([]),

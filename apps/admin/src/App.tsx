@@ -25,6 +25,7 @@ import { t } from './lib/i18n';
 import { VerificationBanner } from './components/VerificationBanner';
 import { MoreScreen } from './screens/MoreScreen';
 import { NoPricePanel } from './components/NoPricePanel';
+import { NearExpiryPanel } from './components/NearExpiryPanel';
 import { PriceFlagsPanel } from './components/PriceFlagsPanel';
 import { Icon } from './components/Icon';
 import { applyTheme, readTheme } from './components/ThemeToggle';
@@ -322,6 +323,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
         </div>
         {['owner', 'manager'].includes(session.membership.role) && <PriceFlagsPanel />}
         {['owner', 'manager'].includes(session.membership.role) && <NoPricePanel />}
+        {['owner', 'manager'].includes(session.membership.role) && <NearExpiryPanel />}
         {session.offline && (
           <p class="banner warning" role="status">
             Offline: showing the last saved shop data. Sales can be queued safely and will sync
