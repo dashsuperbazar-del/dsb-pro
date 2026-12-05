@@ -105,6 +105,42 @@ test.describe('phone', () => {
     await expect(cartQty(page, 'Zed empty tin')).toHaveValue('1');
   });
 
+  test("U6: a cart line switches between tin and box at that unit's price", async ({ page }) => {
+    test.setTimeout(150000);
+    await setupPosShop(page, 'u6-unit');
+    await page.goto('/inventory');
+    await addItemForm(page);
+    await page.getByPlaceholder('Item name').fill('Zed oil tin');
+    await page.getByPlaceholder('Big unit (e.g. case)').fill('box');
+    await page.getByPlaceholder('Small unit (e.g. pack)').fill('tin');
+    await page.getByPlaceholder('Small units per big').fill('12');
+    await page.getByRole('button', { name: 'Create item' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Created' }).first()).toBeVisible();
+    // Price both units on the Price Desk.
+    await page.goto('/prices');
+    await page.getByRole('button', { name: /^All/ }).click();
+    await page.getByLabel('Retail per tin for Zed oil tin').fill('50');
+    await page.getByLabel('Retail per box for Zed oil tin').fill('560');
+    await page.getByRole('button', { name: /Save all/ }).click();
+    await expect(page.getByText('Saved').first()).toBeVisible();
+    await openPos(page);
+    await page.getByLabel('Find product').fill('Zed');
+    await page.getByRole('button', { name: 'Add Zed oil tin', exact: true }).tap();
+    const line = page.locator('#pos-cart tbody tr').filter({ hasText: 'Zed oil tin' });
+    const units = page
+      .getByRole('group', { name: 'Bill unit for Zed oil tin' })
+      .getByRole('button');
+    // Default: the small unit (tin).
+    await expect(units.filter({ hasText: 'tin' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(line).toContainText('₹50.00');
+    await units.filter({ hasText: 'box' }).tap();
+    await expect(units.filter({ hasText: 'box' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(line).toContainText('₹560.00');
+    await expect(cartQty(page, 'Zed oil tin')).toHaveValue('1');
+    await units.filter({ hasText: 'tin' }).tap();
+    await expect(line).toContainText('₹50.00');
+  });
+
   test('the barcode box still adds the linked item', async ({ page }) => {
     test.setTimeout(120000);
     await setupPosShop(page, 'd4b-barcode');

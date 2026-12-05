@@ -763,6 +763,38 @@ export function PosScreen() {
     });
     return true;
   }
+  /** U6: sell this line in another unit of the item (pcs ↔ pack ↔ box). Same qty, that unit's list price. */
+  async function switchUnit(n: number, level: 1 | 2 | 3) {
+    const l = cart[n];
+    if (!l || l.freeText || l.unitLevel === level) return;
+    setError('');
+    try {
+      const prices = await currentPrices(l.item.id);
+      const chosen = pickPrice(prices, shopId, l.priceKind, level);
+      if (!chosen) {
+        setError(
+          `${l.item.name} / ${unitName(l.item, level)} has no ${l.priceKind} price. Set it in Price Desk.`,
+        );
+        return;
+      }
+      setCart((v) =>
+        v.map((x, i) =>
+          i === n && x.item.id === l.item.id
+            ? {
+                ...x,
+                unitLevel: level,
+                unitPricePaise: chosen.price_paise,
+                listPricePaise: chosen.price_paise,
+                priceSource: undefined,
+                mrpPaise: pickPrice(prices, shopId, 'mrp', level)?.price_paise ?? null,
+              }
+            : x,
+        ),
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   /**
    * 0087: ask the server about a typed price. Staff: must be online; an existing price or a price below cost is
    * refused (the cost is never shown). Owner/manager: never blocked, but asked "Below cost — sell anyway?".
@@ -1939,6 +1971,28 @@ export function PosScreen() {
                       {l.item.name}
                       <small>
                         {unitName(l.item, l.unitLevel)} · {l.priceKind}
+                        {!l.freeText && l.item.unit2 && (
+                          <span
+                            class="unit-toggle"
+                            role="group"
+                            aria-label={`Bill unit for ${l.item.name}`}
+                          >
+                            {([1, 2, 3] as const)
+                              .filter((lv) =>
+                                lv === 1 ? true : lv === 2 ? !!l.item.unit2 : !!l.item.unit3,
+                              )
+                              .map((lv) => (
+                                <button
+                                  type="button"
+                                  class={l.unitLevel === lv ? 'chip on' : 'chip'}
+                                  aria-pressed={l.unitLevel === lv}
+                                  onClick={() => void switchUnit(n, lv)}
+                                >
+                                  {unitName(l.item, lv)}
+                                </button>
+                              ))}
+                          </span>
+                        )}
                         {l.kindMissing && (
                           <span class="warn">
                             {' '}

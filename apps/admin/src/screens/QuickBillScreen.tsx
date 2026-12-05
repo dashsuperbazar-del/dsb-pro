@@ -512,6 +512,25 @@ export function QuickBillScreen() {
     setErr('');
     update(slot, (d) => ({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, qty } : l)) }));
   }
+  /** U6: sell this line in another unit (pcs ↔ pack ↔ box); its price follows that unit. */
+  function switchUnit(i: number, level: 1 | 2 | 3) {
+    const l = draft.lines[i];
+    const item = l ? itemById.get(l.itemId) : undefined;
+    if (!l || !item || l.freeText || l.unitLevel === level) return;
+    if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level)) {
+      setErr(
+        `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Price Desk.`,
+      );
+      return;
+    }
+    setErr('');
+    update(slot, (d) => ({
+      ...d,
+      lines: d.lines.map((x, j) =>
+        j === i && x.itemId === l.itemId ? { ...x, unitLevel: level } : x,
+      ),
+    }));
+  }
   function setKind(kind: Kind) {
     update(slot, (d) => {
       const r = switchKind(
@@ -808,6 +827,22 @@ export function QuickBillScreen() {
                   {unit} × {price == null ? '—' : toRupeeString(price)}
                   {l.priceKind === 'wholesale' && !l.freeText ? ' · wholesale' : ''}
                 </small>
+                {item && !l.freeText && item.unit2 && (
+                  <span class="unit-toggle" role="group" aria-label={`Bill unit for ${name}`}>
+                    {([1, 2, 3] as const)
+                      .filter((lv) => (lv === 1 ? true : lv === 2 ? !!item.unit2 : !!item.unit3))
+                      .map((lv) => (
+                        <button
+                          type="button"
+                          class={l.unitLevel === lv ? 'chip on' : 'chip'}
+                          aria-pressed={l.unitLevel === lv}
+                          onClick={() => switchUnit(i, lv)}
+                        >
+                          {unitOf(item, lv)}
+                        </button>
+                      ))}
+                  </span>
+                )}
               </div>
               {!l.freeText && l.discountPaise === 0 && (
                 <>
