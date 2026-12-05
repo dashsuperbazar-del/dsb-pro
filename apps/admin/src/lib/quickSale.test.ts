@@ -142,4 +142,9 @@ describe('smart entry bar → cart lines (Q13, DSB money rules)', () => {
     ];
     expect(parseSmartEntry('kurkure 2', two).kind).toBe('choose');
   });
+  it('review 2: caps, whole pieces, box unit', () => {
+    expect(lines('sugar 99999999999999kg')).toMatchObject([{ ok: false }]);
+    expect(lines('kurkure 12 1.5 pc')).toMatchObject([{ ok: false }]);
+    expect(lines('kurkure 12 2')).toMatchObject([{ ok: true, line: { qty: '2' } }]);
+  });
 });

@@ -79,6 +79,12 @@ export function QuickBillScreen() {
   const [drafts, setDrafts] = useState<Record<Slot, Draft>>({ 1: EMPTY, 2: EMPTY, 3: EMPTY });
   const [locked, setLocked] = useState<Set<Slot>>(new Set());
   const [amountOnly, setAmountOnly] = useState('');
+  // Undo reverses exactly the last smart-bar add (merges included), only while the bill is unchanged since.
+  const lastAdd = useRef<{
+    slot: Slot;
+    before: HeldCartLine[];
+    after: HeldCartLine[] | null;
+  } | null>(null);
   const [choices, setChoices] = useState<{
     why: string;
     options: Array<{ label: string; text: string }>;
@@ -321,9 +327,13 @@ export function QuickBillScreen() {
       return;
     }
     if (r.kind === 'undo') {
-      if (!draft.lines.length) return setErr('Nothing to undo.');
-      removeLine(draft.lines.length - 1);
+      const la = lastAdd.current;
+      if (!la || la.slot !== slot || JSON.stringify(la.after) !== JSON.stringify(draft.lines))
+        return setErr('Undo works right after adding. Use × to remove a line.');
+      update(slot, (d) => ({ ...d, lines: la.before }));
+      lastAdd.current = null;
       setQuick('');
+      setMsg('Last add undone.');
       return;
     }
     if (r.kind === 'error') return setErr(r.message);
@@ -349,15 +359,23 @@ export function QuickBillScreen() {
       lines.push(res.line);
       if (res.note) notes.push(res.note);
     }
+    lastAdd.current = { slot, before: draft.lines, after: null };
     for (const l of lines) addLine(l);
     tick();
     setNote(notes.join(' · '));
     setQuick('');
     setMsg(`Added ${r.lines.map((e) => e.item.name).join(', ')}`);
   }
+  useEffect(() => {
+    const la = lastAdd.current;
+    if (la && la.slot === slot && la.after === null && la.before !== draft.lines)
+      la.after = draft.lines;
+  }, [draft.lines, slot]);
   function stepLine(i: number, dir: 1 | -1) {
     const l = draft.lines[i];
     if (!l || l.freeText) return;
+    if (l.discountPaise > 0)
+      return setErr('This line has a discount: remove it and add it again to change the quantity.');
     const item = itemById.get(l.itemId);
     const u = item ? unitOf(item, l.unitLevel) : 'pc';
     const next = stepQty(String(l.qty), normalizeUnitWord(u) ?? u, dir);
@@ -698,7 +716,7 @@ export function QuickBillScreen() {
                   {l.priceKind === 'wholesale' && !l.freeText ? ' · wholesale' : ''}
                 </small>
               </div>
-              {!l.freeText && (
+              {!l.freeText && l.discountPaise === 0 && (
                 <>
                   <button type="button" aria-label={`Less ${name}`} onClick={() => stepLine(i, -1)}>
                     −

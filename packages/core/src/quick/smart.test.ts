@@ -101,3 +101,14 @@ describe('line − / +', () => {
     expect(stepQty('17', 'dz', -1)).toBe('16');
   });
 });
+
+describe('review 2 regressions (Q13)', () => {
+  it('a second discount or a/0 is refused, never lost or misread', () => {
+    for (const t of ['sugar 2kg -5% -5%', 'sugar 2kg -10 -5%', 'sugar 1/0'])
+      expect([t, parseSmartEntry(t, items).kind]).toEqual([t, 'error']);
+  });
+  it('rupees with more than 2 decimals are floored to paise', () => {
+    const r = parseSmartEntry('sugar 44.995rs', items);
+    expect(r.kind === 'lines' && r.lines[0]?.amountPaise).toBe(4499);
+  });
+});

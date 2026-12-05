@@ -169,8 +169,9 @@ function tokenize(text: string): Tok[] {
     .replace(/½/g, ' 0.5 ')
     .replace(/¼/g, ' 0.25 ')
     .replace(/¾/g, ' 0.75 ')
-    .replace(/(\d+)\s*\/\s*(\d+)(?!\d)/g, (_m, a: string, b: string) =>
-      Number(b) > 0 ? ` ${Number(a) / Number(b)} ` : ' ',
+    .replace(
+      /(\d+)\s*\/\s*(\d+)(?!\d)/g,
+      (_m, a: string, b: string) => (Number(b) > 0 ? ` ${Number(a) / Number(b)} ` : ' ÷0 '), // a/0: unreadable, the entry is refused
     );
   const out: Tok[] = [];
   for (const m of s.matchAll(
@@ -323,6 +324,7 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
       continue;
     }
     if (t.t === '-' || t.t === 'less') {
+      if (q.disc) break; // one discount per item (a second one is refused, never lost)
       const n = numAt(i + 1);
       if (n === null) break;
       i = n.end;
@@ -395,7 +397,8 @@ function decimal(v: number): string | null {
 }
 function toPaise(v: number): number | null {
   try {
-    return parseRupeesToPaise(String(Math.round(v * 1e6) / 1e6));
+    // floor to whole paise: "44.995rs" never becomes more than typed
+    return parseRupeesToPaise(String(Math.floor(Math.round(v * 1e6) / 1e4) / 100));
   } catch {
     return null;
   }
@@ -428,6 +431,11 @@ export function parseSmartEntry<T extends SmartItem>(
     const startsQty = readQty(toks, p);
     if (startsQty.end > p && (m === null || startsQty.end >= m.end)) {
       const cur = segs[segs.length - 1];
+      const clash = (x: Qty | null | undefined) =>
+        !!x &&
+        ((x.disc && startsQty.q.disc) || (x.rate !== undefined && startsQty.q.rate !== undefined));
+      if (clash(pending) || (pending === null && clash(cur?.q)))
+        return { kind: 'error', message: 'Two discounts (or two rates) for one item: keep one.' };
       if (pending === null && cur && !cur.q.any) cur.q = merge(cur.q, startsQty.q);
       else if (
         pending === null &&

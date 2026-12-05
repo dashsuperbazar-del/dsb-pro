@@ -30,6 +30,8 @@ export const UNIT_WORDS: Record<string, string> = {
   pkts: 'pkt',
   packet: 'pkt',
   packets: 'pkt',
+  box: 'box',
+  boxes: 'box',
   dz: 'dz',
   doz: 'dz',
   dozen: 'dz',
