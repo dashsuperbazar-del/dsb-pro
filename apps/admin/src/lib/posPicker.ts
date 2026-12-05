@@ -10,7 +10,7 @@ type ItemUnits = { unit2: string | null; unit3: string | null };
 export function pickPrice<T extends PriceRow>(
   prices: readonly T[],
   shopId: string,
-  kind: 'retail' | 'wholesale',
+  kind: 'retail' | 'wholesale' | 'mrp',
   level: 1 | 2 | 3,
 ): T | undefined {
   const matching = prices.filter((p) => p.kind === kind && p.unit_level === level);

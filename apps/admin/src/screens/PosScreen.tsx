@@ -107,6 +107,8 @@ type CartLine = {
   discountPaise: number;
   /** salepricing: 'manual' = typed by an owner/manager at the counter (stored with the sale). */
   priceSource?: 'manual';
+  /** K3b: the item's MRP for this unit when added (warn only, owner decision 5 Dec 2026). */
+  mrpPaise?: number | null;
   /** The active list price when the item was added (null = the item had none). */
   listPricePaise?: number | null;
   /** "Save as this item's sale price" (default off): written only after the sale is confirmed. */
@@ -598,6 +600,22 @@ export function PosScreen() {
   const previewTotal =
     invoiceType === 'gst_extra' && bill ? bill.totalPaise : Math.max(0, preview) + previewRoundOff;
   const gst = invoiceType === 'gst_extra' && bill ? splitGst(bill.taxPaise) : null;
+  // K3b (owner decision 5 Dec 2026: warn only): Legal Metrology — never sell above MRP. GST-on-top bills compare the
+  // price including GST.
+  const aboveMrp = cart
+    .filter((l) => {
+      if (!l.mrpPaise || l.freeText) return false;
+      const incl =
+        invoiceType === 'gst_extra'
+          ? (l.unitPricePaise * (10_000 + (l.item.tax_rate_bp ?? 0))) / 10_000
+          : l.unitPricePaise;
+      return incl > l.mrpPaise;
+    })
+    .map((l) => `${l.item.name} (MRP ${money(l.mrpPaise!)})`);
+  // K3c (owner decision: warn only): Income-tax s.269ST — no ₹2 lakh or more in cash from one person in a day.
+  const cashThisBill = tenders
+    .filter((t) => t.mode === 'cash')
+    .reduce((a, t) => a + paise(t.amount), 0);
   const selectedCustomer = customers.find((c) => c.id === customerId);
   // K3 (owner decision 5 Dec 2026: warn only): GST Rule 46 — a bill of ₹50,000 or more to an unregistered buyer
   // needs the buyer's name, address and state. Shown, never blocking.
@@ -722,6 +740,7 @@ export function PosScreen() {
       unitPricePaise: chosen.price_paise,
       discountPaise,
       listPricePaise: chosen.price_paise,
+      mrpPaise: pickPrice(prices, shopId, 'mrp', unitLevel)?.price_paise ?? null,
     };
     haptic.tap();
     setCart((v) => {
@@ -2307,6 +2326,17 @@ export function PosScreen() {
             )}
           </div>
         ))}
+        {aboveMrp.length > 0 && (
+          <p role="status" class="notice" data-testid="mrp-warning">
+            Above MRP: {aboveMrp.join(', ')}. Selling above MRP is not allowed by law.
+          </p>
+        )}
+        {cashThisBill >= 20_000_000 && (
+          <p role="status" class="notice" data-testid="cash-limit-warning">
+            Cash of ₹2,00,000 or more from one person in a day is not allowed by income-tax law
+            (s.269ST). Take the rest by UPI or bank.
+          </p>
+        )}
         {bigBillWarning && (
           <p role="status" class="notice" data-testid="big-bill-warning">
             {bigBillWarning}
