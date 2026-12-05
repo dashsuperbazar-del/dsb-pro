@@ -1,4 +1,3 @@
-import { titleCaseName } from '@dsb-pro/core';
 import { getSupabaseClient } from './client';
 import { classifyError, errorMessage } from './errors';
 import { deleteItemImage, putItemImage } from './itemImageStorage';
@@ -112,7 +111,7 @@ export async function createItem(input: {
     p_item_id: input.clientId,
     p_client_id: input.clientId,
     p_item: {
-      name: titleCaseName(input.name),
+      name: input.name,
       sku: input.sku ?? null,
       unit1: input.unit1,
       unit2: input.unit2 ?? null,
