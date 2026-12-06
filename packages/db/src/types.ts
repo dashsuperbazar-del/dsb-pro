@@ -2568,6 +2568,98 @@ export type Database = {
           },
         ]
       }
+      repacks: {
+        Row: {
+          bulk_item_id: string
+          bulk_qty_base: number
+          bulk_unit_cost: number
+          business_date: string
+          client_id: string
+          cost_known: boolean
+          cost_total_paise: number
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          id: string
+          note: string | null
+          packed_item_id: string
+          packed_qty_base: number
+          packed_unit_cost: number
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          bulk_item_id: string
+          bulk_qty_base: number
+          bulk_unit_cost?: number
+          business_date: string
+          client_id: string
+          cost_known: boolean
+          cost_total_paise?: number
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          note?: string | null
+          packed_item_id: string
+          packed_qty_base: number
+          packed_unit_cost?: number
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          bulk_item_id?: string
+          bulk_qty_base?: number
+          bulk_unit_cost?: number
+          business_date?: string
+          client_id?: string
+          cost_known?: boolean
+          cost_total_paise?: number
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          note?: string | null
+          packed_item_id?: string
+          packed_qty_base?: number
+          packed_unit_cost?: number
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "repacks_bulk_item_id_fkey"
+            columns: ["bulk_item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repacks_packed_item_id_fkey"
+            columns: ["packed_item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repacks_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repacks_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       role_permissions: {
         Row: {
           code: string
@@ -5351,6 +5443,18 @@ export type Database = {
       post_purchase_v2: {
         Args: { p_bill: Json; p_client_id: string; p_shop_id: string }
         Returns: Json
+      }
+      post_repack: {
+        Args: {
+          p_bulk_item_id: string
+          p_bulk_qty_base: number
+          p_client_id: string
+          p_note: string
+          p_packed_item_id: string
+          p_packed_qty_base: number
+          p_shop_id: string
+        }
+        Returns: string
       }
       post_return: {
         Args: {
