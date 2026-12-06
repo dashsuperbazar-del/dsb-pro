@@ -797,5 +797,7 @@ test('typed total names the unit and the small-unit cost (1 box = 12 pack)', asy
   await type('Item 1 quantity', '2');
   await click(button('Total'));
   await type('Item 1 total ₹', '780');
-  expect(q('[data-testid="cost-derivation"]').textContent).toContain('₹390.00 per box · ₹32.50 per pack');
+  expect(q('[data-testid="cost-derivation"]').textContent).toContain(
+    '₹390.00 per box · ₹32.50 per pack',
+  );
 });
