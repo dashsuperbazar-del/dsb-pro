@@ -2961,6 +2961,28 @@ label {
   border-color: var(--accent);
 }
 
+/* #7 Items Price Desk: each unit's price is a link to the item's price page; ✎ when none. */
+.pd-cell {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pd-price {
+  white-space: nowrap;
+  font-weight: 600;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  text-decoration: none;
+}
+.pd-price small {
+  font-weight: 400;
+  color: var(--muted, #667);
+}
 /* #4: bill photo shown inline on the bill; tap opens the full viewer. */
 .bill-photo-inline {
   display: block;

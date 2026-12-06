@@ -26,7 +26,11 @@ test('owner can import a legacy DSB backup into an empty shop and sell imported 
   test.setTimeout(60000);
   await createOwnerShop(page);
   let releaseInitialDate!: () => void,
+    markHeldDone!: () => void,
     dateCalls = 0;
+  const heldDone = new Promise<void>((resolve) => {
+    markHeldDone = resolve;
+  });
   const heldDate = new Promise<void>((resolve) => {
     releaseInitialDate = resolve;
   });
@@ -34,7 +38,9 @@ test('owner can import a legacy DSB backup into an empty shop and sell imported 
     if (++dateCalls === 1) {
       const response = await route.fetch();
       await heldDate;
-      await route.fulfill({ response });
+      // The app may already have aborted this stale request; either way it is done.
+      await route.fulfill({ response }).catch(() => undefined);
+      markHeldDone();
     } else await route.continue();
   });
   await page.getByRole('link', { name: 'Stock', exact: true }).click();
@@ -82,11 +88,9 @@ test('owner can import a legacy DSB backup into an empty shop and sell imported 
   );
   // Finish the initial pre-import refresh AFTER the post-import refresh. Its
   // empty catalog must never overwrite the newer catalog and stock.
-  const initialResponse = page.waitForResponse((response) =>
-    response.url().endsWith('/rest/v1/rpc/shop_business_date'),
-  );
+  expect(dateCalls).toBeGreaterThan(0);
   releaseInitialDate();
-  await initialResponse;
+  await heldDone;
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>

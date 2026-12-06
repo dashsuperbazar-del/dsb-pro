@@ -119,9 +119,10 @@ test.describe('phone', () => {
     // Price both units on the Price Desk.
     await page.goto('/prices');
     await page.getByRole('button', { name: /^All/ }).click();
-    await page.getByLabel('Retail per tin for Zed oil tin').fill('50');
-    await page.getByLabel('Retail per box for Zed oil tin').fill('560');
-    await page.getByRole('button', { name: /Save all/ }).click();
+    await page.getByRole('link', { name: 'Prices per tin for Zed oil tin' }).click();
+    await page.getByLabel('New retail price per tin').fill('50');
+    await page.getByLabel('New retail price per box').fill('560');
+    await page.getByRole('button', { name: 'Save (2)' }).click();
     await expect(page.getByText('Saved').first()).toBeVisible();
     await openPos(page);
     await page.getByLabel('Find product').fill('Zed');

@@ -40,7 +40,7 @@ test('U5: item page flags a sale price older than the latest cost change', async
   ).toBeVisible();
   await page.goto('/prices');
   await page.getByRole('button', { name: /^All/ }).click();
-  await page.getByRole('link', { name: 'Basmati rice 1kg' }).click();
+  await page.getByRole('link', { name: 'Basmati rice 1kg', exact: true }).click();
   const flag = page.locator('.bill-card-costchange').first();
   await expect(flag).toContainText('₹950.00 → ₹1,000.00');
   await flag.getByRole('button', { name: 'Use ₹1,263.00' }).click();
