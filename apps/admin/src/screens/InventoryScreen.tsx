@@ -2571,7 +2571,11 @@ export function InventoryScreen({
         return;
       }
       if (outcome.kind === 'rejected') {
-        setError(outcome.message);
+        setError(
+          /PAYLOAD_MISMATCH/.test(outcome.message)
+            ? 'This bill was changed after an earlier try that may already have posted. Check Bills before entering it again.'
+            : outcome.message,
+        );
         return;
       }
       const party = parties.find((p) => p.id === partyId)?.name ?? 'the supplier';

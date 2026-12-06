@@ -296,6 +296,8 @@ export function plainEditRefusal(message: string): string {
   if (/DSB_EDIT_PAYMENT_GONE/.test(message))
     return "This bill's payment was released or voided. Save the corrected bill as Credit and record any payment separately.";
   if (/DSB_FUTURE_DATE/.test(message)) return 'A paid bill cannot be dated after today.';
+  if (/DSB_QUICK_BILL_TOTAL_LOCKED/.test(message))
+    return "A quick bill keeps its total (it is already in the supplier's ledger). Make the items, discount or charges add up to it.";
   if (/not permitted|permission/i.test(message))
     return 'Only the owner or a manager can edit a bill. Ask them.';
   return message;
