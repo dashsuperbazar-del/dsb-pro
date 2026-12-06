@@ -303,7 +303,7 @@ test('an item cost can be entered as its total; an inexact total is shown, never
 
   // Exact: Rs 100.00 for 4 pieces is Rs 25.00 each.
   await fillBillItem(purchase, 1, 'Total Cost Item A', '4', '100', { total: true });
-  await expect(card(1).getByTestId('cost-derivation')).toContainText('₹25.00 per unit');
+  await expect(card(1).getByTestId('cost-derivation')).toContainText('₹25.00 per piece');
   await expect(purchase.getByTestId('item-1-amount')).toHaveText('Amount ₹100.00');
   await expect(total).toContainText('₹100.00');
 
@@ -313,7 +313,7 @@ test('an item cost can be entered as its total; an inexact total is shown, never
   await expect(purchase.getByTestId('item-2-amount')).toHaveText('');
   await expect(total).toContainText('1 item ready');
   await card(2)
-    .getByRole('button', { name: /Use ₹33\.33 per unit/ })
+    .getByRole('button', { name: /Use ₹33\.33 per piece/ })
     .click();
   await expect(purchase.getByLabel('Item 2 rate ₹', { exact: true })).toHaveValue('33.33');
   await expect(purchase.getByTestId('item-2-amount')).toHaveText('Amount ₹99.99');

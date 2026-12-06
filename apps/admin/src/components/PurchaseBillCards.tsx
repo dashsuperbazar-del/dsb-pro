@@ -855,6 +855,8 @@ export function PurchaseBillCards(props: {
             {typedTotal && (
               <CostDerivation
                 derived={deriveUnitCostFromTotal(card.qty, card.price)}
+                unit={item ? unitName(item, card.unitLevel) : undefined}
+                small={item ? smallOf(item, card.unitLevel) : undefined}
                 onUse={(unitPaise) =>
                   patch(card.key, (c) => ({
                     ...c,
@@ -1168,4 +1170,12 @@ function SalePriceBox(props: {
       )}
     </div>
   );
+}
+
+// Smallest unit of an item and how many of it one unit at `level` holds (1 pack = 90 pcs → {pcs, 90}).
+function smallOf(item: Item, level: 1 | 2 | 3) {
+  const c1 = item.conv1 ?? 1;
+  const c2 = item.unit3 ? (item.conv2 ?? 1) : 1;
+  const per = level === 1 ? c1 * c2 : level === 2 ? c2 : 1;
+  return { name: item.unit3 || item.unit2 || item.unit1, per };
 }
