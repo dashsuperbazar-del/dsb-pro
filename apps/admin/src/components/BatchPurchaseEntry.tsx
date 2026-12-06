@@ -27,6 +27,7 @@ export function BatchPurchaseEntry({
   draftPrefix,
   disabled,
   onSaved,
+  open = false,
 }: {
   items: Item[];
   parties: Party[];
@@ -34,6 +35,8 @@ export function BatchPurchaseEntry({
   draftPrefix: string;
   disabled: boolean;
   onSaved: () => void;
+  /** Start open (⚡ Batch on the bill list). */
+  open?: boolean;
 }) {
   const [rows, setRows] = useState<BatchRow[]>(() => [blankRow(today)]);
   const [searches, setSearches] = useState<Record<number, string>>({});
@@ -132,7 +135,13 @@ export function BatchPurchaseEntry({
   }
 
   return (
-    <details class="card" aria-label="Batch bill entry" onToggle={onToggle} onKeyDown={enterToNext}>
+    <details
+      class="card"
+      aria-label="Batch bill entry"
+      open={open || undefined}
+      onToggle={onToggle}
+      onKeyDown={enterToNext}
+    >
       <summary>Batch entry (save several bills as drafts)</summary>
       <p class="hint">
         One row per bill. Bills are saved as drafts and nothing posts until you review and post each

@@ -522,7 +522,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
       </div>
       <nav class="context-actions" aria-label="Purchase actions">
         {canPost && (
-          <a class="button-link bills-batch" href={appRoute.purchases + '?new=1'}>
+          <a class="button-link bills-batch" href={appRoute.purchases + '?new=1&batch=1'}>
             ⚡ Batch
           </a>
         )}
@@ -532,7 +532,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
           </a>
         )}
         <a href={appRoute.purchases}>Bill list</a>
-        <a href={appRoute.suppliers}>Suppliers & payments</a>
+        {!entering && <a href={appRoute.suppliers}>Suppliers & payments</a>}
       </nav>
       {error && <p role="alert">{error}</p>}
       {loading && !rows.length && <p role="status">Loading purchases…</p>}
@@ -550,6 +550,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
             purchaseSupplierId={query.get('supplier') ?? ''}
             purchaseRepeatId={query.get('repeat') ?? ''}
             purchaseEditId={query.get('edit') ?? ''}
+            purchaseBatch={query.get('batch') === '1'}
             onPurchasePosted={() => {
               billCache.clear();
               void refresh();
