@@ -85,6 +85,7 @@ const GROUP_ORDER = [
   'expiry',
   'gstr1',
   'repack',
+  'quickbill',
 ];
 
 /**

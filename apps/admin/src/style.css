@@ -3019,3 +3019,19 @@ label {
   align-self: flex-start;
   font-size: 0.85rem;
 }
+
+/* Quick bill total inside New Bill (old DSB): one amount to the supplier's ledger, items later. */
+.quick-total {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  margin: 8px 0;
+  border: 1px solid #f0d98a;
+  border-radius: 12px;
+  background: #fffbea;
+}
+.quick-total > small:first-child {
+  font-weight: 700;
+  color: #9a6400;
+  text-transform: uppercase;
+}
