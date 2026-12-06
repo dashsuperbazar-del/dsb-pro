@@ -1,3 +1,4 @@
+import { ReorderPanel } from '../components/ReorderPanel';
 import { Gstr1Panel } from '../components/Gstr1Panel';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useState } from 'preact/hooks';
@@ -416,6 +417,9 @@ export function ReportsScreen() {
       </section>
       {view === 'sales' && shop && businessDate && (
         <Gstr1Panel shop={shop} businessDate={businessDate} isOwner={isOwner} />
+      )}
+      {view === 'stock' && shop && businessDate && (
+        <ReorderPanel shop={shop} businessDate={businessDate} />
       )}
       <section class="card" hidden={view !== 'stock'}>
         <h2>Low stock / reorder</h2>
