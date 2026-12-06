@@ -5444,6 +5444,10 @@ export type Database = {
         Args: { p_bill: Json; p_client_id: string; p_shop_id: string }
         Returns: Json
       }
+      post_quick_purchase: {
+        Args: { p_bill: Json; p_client_id: string; p_shop_id: string }
+        Returns: Json
+      }
       post_repack: {
         Args: {
           p_bulk_item_id: string

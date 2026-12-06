@@ -16,9 +16,11 @@ export function repeatPurchase(
   bill: PurchaseRecord,
   lines: PurchaseHistoryLine[],
   items: Item[],
+  /** Editing a quick bill (mig 0094): it has no items yet, and adding them is the point. */
+  allowEmpty = false,
 ): PurchaseDraftLine[] {
   if (bill.status !== 'POSTED') throw new Error('A void purchase cannot be repeated.');
-  if (!lines.length) throw new Error('This purchase has no items.');
+  if (!lines.length && !allowEmpty) throw new Error('This purchase has no items.');
   return lines.map((line) => {
     const item = items.find((i) => i.id === line.item_id);
     if (!item)

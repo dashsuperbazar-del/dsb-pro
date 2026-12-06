@@ -86,6 +86,21 @@ const billCache = createDetailCache<OpenBill>(async (key) => {
 const isPhoneScreen = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 640px)').matches;
 
+// A quick bill (mig 0094) has no item lines yet: subtotal 0 and its whole total as the 'Items pending' charge.
+function isQuickBill(b: {
+  status?: string;
+  subtotal_paise: string;
+  extra_charges_paise: string;
+  total_paise: string;
+}) {
+  return (
+    b.status !== 'VOID' &&
+    b.subtotal_paise === '0' &&
+    b.total_paise !== '0' &&
+    b.extra_charges_paise === b.total_paise
+  );
+}
+
 export function PurchasesScreen({ url }: { url?: string }) {
   const query = new URL(url ?? window.location.href, window.location.origin).searchParams;
   const entering = query.get('new') === '1';
@@ -461,7 +476,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
   )
     .filter(
       (b) =>
-        (statusFilter !== 'pending' || !!pending?.has(b.id)) &&
+        (statusFilter !== 'pending' || !!pending?.has(b.id) || isQuickBill(b)) &&
         (!supplier || b.party_id === supplier) &&
         (`${b.bill_no ?? ''} ${name(b.party_id)} ${b.business_date} ${rupees(b.total_paise)}`
           .toLowerCase()
@@ -683,7 +698,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
                   <small>
                     {b.bill_no || b.bill_code || b.id.slice(0, 8)} · {b.business_date}
                   </small>
-                  {pending?.has(b.id) && (
+                  {(pending?.has(b.id) || isQuickBill(b)) && (
                     <span class="badge remark-open" data-testid="list-pending">
                       ⚡ Items pending
                     </span>

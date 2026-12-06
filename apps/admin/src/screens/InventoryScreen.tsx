@@ -85,6 +85,8 @@ import {
   type BillDocument,
   listSupplierBillsForDuplicateCheck,
   findSupplierBillDuplicates,
+  postQuickPurchaseOutcome,
+  QUICK_BILL_CHARGE,
 } from '@dsb-pro/adapters';
 import {
   buildLegacyDsbImportPlan,
@@ -116,7 +118,6 @@ import { repeatPurchase, rankedPurchaseParties } from '../lib/purchaseWorkflow';
 import { readCatalogForScreen, markCatalogDirty, catalogDirtySince } from '../lib/catalogRead';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { BatchPurchaseEntry } from '../components/BatchPurchaseEntry';
-import { QuickBillEntry } from '../components/QuickBillEntry';
 import { paperTotalCheck } from '../lib/quickBill';
 import { shopContext } from '../lib/shopContext';
 import {
@@ -377,6 +378,10 @@ export function InventoryScreen({
   const [purchaseCharges, setPurchaseCharges] = useState<ChargeRow[]>([]);
   const [purchasePaymentType, setPurchasePaymentType] = useState<PurchasePaymentType>('credit');
   const [purchaseNotes, setPurchaseNotes] = useState('');
+  // Quick bill (mig 0094): the paper bill's total only; it posts to the supplier's ledger now, items later.
+  const [quickTotal, setQuickTotal] = useState('');
+  // Editing a quick bill: its locked total, checked like a paper total while items are added.
+  const quickExpected = useRef<string | undefined>(undefined);
   // Purchases are online-only (no outbox): Post waits for a connection; the draft keeps everything.
   const [online, setOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false,
@@ -1034,7 +1039,7 @@ export function InventoryScreen({
         } | null = null;
         if (sourceId) {
           const d = await getPurchaseDetail(shopId, sourceId);
-          const cart = repeatPurchase(d.bill, d.lines, itemsRef.current);
+          const cart = repeatPurchase(d.bill, d.lines, itemsRef.current, !!purchaseEditId);
           if (!active) return;
           if (d.bill.party_id && !partiesRef.current.some((p) => p.id === d.bill.party_id))
             throw new Error('The original supplier is unavailable. Start a new purchase manually.');
@@ -1047,12 +1052,22 @@ export function InventoryScreen({
           const extras = await getPurchaseExtras(shopId, sourceId);
           if (!active) return;
           if (extras.charges.length) charges = chargeRowsFromPaise(extras.charges);
+          // A quick bill (mig 0094) has no items yet: its 'Items pending' charge is not a real charge. Adding
+          // items must make up its total (the server keeps the total: "ledger total wins").
+          const quick =
+            !d.lines.length && extras.charges.some((c) => c.label === QUICK_BILL_CHARGE);
+          if (quick) {
+            charges = chargeRowsFromPaise(
+              extras.charges.filter((c) => c.label !== QUICK_BILL_CHARGE),
+            );
+            if (purchaseEditId) quickExpected.current = String(d.bill.total_paise);
+          }
           const cards = cart.map((line, i) => {
             const x = extras.lines.find((e) => e.lineNo === d.lines[i]?.line_no);
             return cardFromLine(x ? { ...line, discountBp: x.discountBp, gstBp: x.gstBp } : line);
           });
           setPurchaseSupplier(d.bill.party_id || '');
-          setPurchaseCards(cards);
+          setPurchaseCards(cards.length ? cards : [emptyCard()]);
           setPurchaseDiscount(paiseToDecimal(d.bill.discount_paise));
           setPurchaseCharges(charges);
           const label = d.bill.bill_no || d.bill.id.slice(0, 8);
@@ -1097,7 +1112,8 @@ export function InventoryScreen({
         setPurchasePaymentType(edit?.type ?? 'credit');
         setPurchaseNotes(edit?.notes ?? '');
         setBusinessDate(edit?.date ?? newDate);
-        setPurchaseExpectedTotal(undefined);
+        setPurchaseExpectedTotal(quickExpected.current);
+        quickExpected.current = undefined;
         setPurchaseBillNo(edit?.billNo ?? '');
         setBillDocuments([]);
         setDocumentBusy(false);
@@ -2164,8 +2180,12 @@ export function InventoryScreen({
       setError('Shop data is still loading.');
       return;
     }
+    if (!purchaseLocked && !purchaseEditOf && !purchaseBill.lines.length && quickTotal.trim()) {
+      await postQuick(form);
+      return;
+    }
     if (!purchaseBill.lines.length && !(purchaseLocked && lockedPurchase.current)) {
-      setError('Add at least one item.');
+      setError('Add at least one item, or enter the quick bill total.');
       return;
     }
     if (!purchaseLocked) {
@@ -2502,6 +2522,79 @@ export function InventoryScreen({
           ? `${corrected} stock and supplier balance updated.${carriedNote}${extra}`
           : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}${extra}`,
       );
+    } finally {
+      setPurchaseBusy(false);
+    }
+  }
+  // Quick bill: one total to the supplier's ledger now (and paid now when Cash/UPI); no stock moves. The request id is
+  // the form's purchaseClientId, so pressing Post again after an unknown answer can never post it twice.
+  async function postQuick(form: HTMLFormElement) {
+    if (!shopId) return;
+    if (!online) {
+      setError("A quick bill needs the internet: it goes to the supplier's ledger now.");
+      return;
+    }
+    let totalPaise: number;
+    try {
+      totalPaise = parseRupeesToPaise(quickTotal.trim());
+    } catch {
+      totalPaise = 0;
+    }
+    if (!(totalPaise > 0)) {
+      setError('Enter the quick bill total in rupees, more than zero.');
+      return;
+    }
+    const f = new FormData(form);
+    const partyId = String(f.get('partyId') || '');
+    if (!partyId) {
+      setError("Choose the supplier: a quick bill goes to the supplier's ledger.");
+      return;
+    }
+    const clientId = purchaseClientId;
+    setPurchaseBusy(true);
+    try {
+      const outcome = await postQuickPurchaseOutcome({
+        shopId,
+        clientId,
+        partyId,
+        billNo: String(f.get('billNo') || ''),
+        businessDate: String(f.get('date') || '') || null,
+        paymentType: purchasePaymentType,
+        notes: purchaseNotes,
+        totalPaise,
+        images: billDocuments.map((d) => d.path),
+      });
+      if (outcome.kind === 'unknown') {
+        setError(
+          `No clear answer from the server (${outcome.message}). Press Post again: it is sent with the same id, so it cannot post twice.`,
+        );
+        return;
+      }
+      if (outcome.kind === 'rejected') {
+        setError(
+          /PAYLOAD_MISMATCH/.test(outcome.message)
+            ? 'This bill was changed after an earlier try that may already have posted. Check Bills before entering it again.'
+            : outcome.message,
+        );
+        return;
+      }
+      const party = parties.find((p) => p.id === partyId)?.name ?? 'the supplier';
+      if (clientId === purchaseClientId) {
+        setPurchaseClientId(crypto.randomUUID());
+        for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
+        setBillDocuments([]);
+        setQuickTotal('');
+        setPurchaseBillNo('');
+        setPurchasePaymentType('credit');
+        setPurchaseNotes('');
+        setDraftTouched(false);
+        setDraftStatus('');
+      }
+      setError('');
+      setMessage(
+        `Quick bill posted: ${rupees(totalPaise)} to ${party}'s ledger${outcome.value.paymentId ? `, paid by ${PAYMENT_LABEL[purchasePaymentType]}` : ''}. Add its items later from Bills → ⚡ Items pending.`,
+      );
+      onPurchasePosted?.();
     } finally {
       setPurchaseBusy(false);
     }
@@ -3415,23 +3508,7 @@ export function InventoryScreen({
             ))}
           </div>
         )}
-        {purchaseOnly && purchaseContextActive && shopToday && !purchaseBatch && (
-          <QuickBillEntry
-            parties={parties}
-            today={shopToday}
-            draftPrefix={draftPrefix}
-            tenantId={tenantId}
-            shopId={shopId}
-            disabled={
-              purchaseLocked ||
-              contextBusy ||
-              !purchaseContextReady ||
-              accountChanged ||
-              !catalogLoaded
-            }
-            onSaved={refreshDrafts}
-          />
-        )}
+
         {purchaseOnly && purchaseContextActive && shopToday && purchaseBatch && (
           <BatchPurchaseEntry
             open={purchaseBatch}
@@ -3700,6 +3777,28 @@ export function InventoryScreen({
               disabled={editLocked}
               showRates={canSeePurchasePrices}
             />
+          )}
+          {purchaseOnly && !purchaseEditOf && !purchaseLocked && (
+            <label class="quick-total">
+              <small>⚡ Quick bill — total only</small>
+              <input
+                aria-label="Quick bill total ₹"
+                inputMode="decimal"
+                autocomplete="off"
+                placeholder="Enter bill total, skip items"
+                value={quickTotal}
+                disabled={editLocked}
+                onInput={(e) => {
+                  setQuickTotal(e.currentTarget.value);
+                  setDraftTouched(true);
+                }}
+              />
+              <small class="muted">
+                {quickTotal.trim() && purchaseBill.lines.length
+                  ? 'Items are entered, so this total is ignored: the bill posts its items.'
+                  : 'Records the amount against the supplier now. Add item details later from the Bills tab.'}
+              </small>
+            </label>
           )}
           <fieldset disabled={editLocked} class="plain">
             <PurchaseBillCards
@@ -4023,7 +4122,9 @@ export function InventoryScreen({
                 (!online && (purchaseLocked || !draftPrefix)) ||
                 !shopId ||
                 !businessDate ||
-                (!purchaseBill.lines.length && !purchaseLocked)
+                (!purchaseBill.lines.length &&
+                  !purchaseLocked &&
+                  !(quickTotal.trim() && !purchaseEditOf))
               }
             >
               {purchaseBusy

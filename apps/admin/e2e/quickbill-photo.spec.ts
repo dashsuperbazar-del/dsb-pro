@@ -1,32 +1,46 @@
 import { test, expect } from '@playwright/test';
-import { openBillDetails } from './design-helpers';
+import { addItemForm, fillBillItem } from './design-helpers';
 
-// Quick bill with a bill photo: the bytes are kept on the device first, the saved draft lists the photo,
-// the photo survives a reload before any upload, and opening the draft uploads it once (same path as the
-// full bill card).
-test('quick bill photo is kept, survives reload before upload, and uploads from the opened draft', async ({
+// Quick bill (mig 0094, owner 6 Dec): the total goes to the supplier's ledger now with its photo; the bill shows as
+// "⚡ Items pending"; adding items later is a bill edit that must keep the total (ledger total wins).
+test('quick bill posts its total to the ledger, then items are added keeping the total', async ({
   page,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/signup');
-  await page.getByLabel('Email').fill(`quickbill-photo-${Date.now()}@example.com`);
+  await page.getByLabel('Email').fill(`quickbill-${Date.now()}@example.com`);
   await page.getByLabel('Password', { exact: true }).fill('TestOnly-2026!pw');
   await page.getByLabel('Confirm password').fill('TestOnly-2026!pw');
   await page.getByRole('button', { name: 'Sign up', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
   await page.goto('/');
-  await page.getByLabel('Shop name').fill('Quick bill photo shop');
+  await page.getByLabel('Shop name').fill('Quick bill shop');
   await page.getByRole('button', { name: 'Create your shop' }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.goto('/inventory');
+  await addItemForm(page);
+  await page.getByPlaceholder('Item name').fill('Quick Oil');
+  await page.getByPlaceholder('Big unit (e.g. case)').fill('tin');
+  await page.getByRole('button', { name: 'Create item' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Created Quick Oil' }).first(),
+  ).toBeVisible();
+
   await page.goto('/purchases?new=1');
+  const post = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Post purchase', exact: true }) })
+    .last();
+  await expect(post.locator('input[name="date"]')).not.toHaveValue('');
   await page.getByText('Add a supplier', { exact: true }).click();
   const supplier = page
     .getByRole('button', { name: 'Create & select supplier' })
     .locator('xpath=..');
-  await supplier.getByPlaceholder('New supplier name').fill('Photo Supplier');
+  await supplier.getByPlaceholder('New supplier name').fill('Sunil Jain');
   await supplier.getByRole('button', { name: 'Create & select supplier' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Created supplier' })).toBeVisible();
+  await expect(post.locator('select[name="partyId"]')).toHaveValue(/.+/);
+  await post.locator('input[name="billNo"]').fill('QB-1');
 
   const image = await page.evaluate(() => {
     const c = document.createElement('canvas');
@@ -40,46 +54,50 @@ test('quick bill photo is kept, survives reload before upload, and uploads from 
     ctx.fillText('SYNTHETIC PAPER BILL', 40, 80);
     return c.toDataURL('image/png').split(',')[1];
   });
-  let uploads = 0;
-  await page.route('**/storage/v1/object/bill-documents/**', (route) => {
-    if (route.request().method() === 'POST') uploads++;
-    return route.continue();
-  });
-
-  const quick = page.getByLabel('Quick bill', { exact: true });
-  await quick.locator('summary').first().click();
-  await quick.getByLabel('Quick bill supplier').selectOption({ label: 'Photo Supplier' });
-  await quick.getByLabel('Quick bill number').fill('QB-1');
-  await quick.getByLabel('Quick bill total').fill('250');
-  await quick.getByLabel('Choose bill image (quick bill)', { exact: true }).setInputFiles({
+  await post.getByLabel('Choose bill image', { exact: true }).setInputFiles({
     name: 'paper.png',
     mimeType: 'image/png',
     buffer: Buffer.from(image, 'base64'),
   });
-  await expect(quick.getByTestId('bill-photo-1-quick')).toContainText('Kept on this device');
-  await quick.getByRole('button', { name: 'Save quick bill' }).click();
-  await expect(quick.getByRole('status')).toContainText('Quick bill saved as a draft');
-  expect(uploads).toBe(0);
-
-  // Before any upload: reload, the draft still lists the photo.
-  await page.reload();
-  await page.getByText('Saved purchase drafts', { exact: true }).click();
-  const row = page.locator('.context-actions').filter({ hasText: 'Quick bill QB-1' });
-  await expect(row).toContainText('1 photo');
-
-  // Opening the draft shows the photo and uploads it once through the bill card path.
-  await row.getByRole('button', { name: 'Resume draft', exact: true }).click();
-  const purchase = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Post purchase', exact: true }) })
-    .last();
-  await openBillDetails(purchase);
-  const card = purchase.getByLabel('Bill attachment', { exact: true });
-  await expect(card).toContainText('paper.png');
-  await expect(card).toContainText('Upload confirmed');
-  expect(uploads).toBe(1);
-  await card.locator('.bill-photo-inline').first().click();
+  await expect(post.getByLabel('Bill attachment')).toContainText('Upload confirmed');
+  await post.getByLabel('Quick bill total ₹').fill('480');
+  await post.getByRole('button', { name: 'Post purchase', exact: true }).click();
   await expect(
-    page.getByRole('dialog', { name: 'Bill document viewer' }).getByRole('img'),
+    page
+      .getByRole('status')
+      .filter({ hasText: "Quick bill posted: ₹480.00 to Sunil Jain's ledger" })
+      .first(),
+  ).toBeVisible();
+
+  // Listed under ⚡ Items pending, with its photo.
+  await page.goto('/purchases');
+  await page.getByRole('tab', { name: '⚡ Items pending' }).click();
+  const row = page.getByRole('button', { name: /Sunil Jain.*QB-1/ });
+  await expect(row).toContainText('Items pending');
+  await row.click();
+  const detail = page.getByLabel('Purchase detail');
+  await expect(detail.locator('.bill-photo-inline').first()).toBeVisible();
+
+  // Add items: a different total is refused; the same total saves and moves stock.
+  await detail.getByTestId('edit-bill').click();
+  const edit = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Edit bill', exact: true }) })
+    .last();
+  await expect(edit.getByLabel('Extra charge 1 name', { exact: true })).toHaveCount(0);
+  page.on('dialog', (d) => void d.accept());
+  await fillBillItem(edit, 1, 'Quick Oil', '5', '95');
+  await edit.getByRole('button', { name: 'Save corrected bill', exact: true }).click();
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: /keeps its total/ })
+      .first(),
+  ).toBeVisible();
+  await edit.getByLabel('Item 1 quantity', { exact: true }).fill('4');
+  await edit.getByLabel('Item 1 rate ₹', { exact: true }).fill('120');
+  await edit.getByRole('button', { name: 'Save corrected bill', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Bill corrected (1 item)' }).first(),
   ).toBeVisible();
 });
