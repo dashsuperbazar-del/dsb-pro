@@ -8,7 +8,10 @@ export function VoiceEntryButton({
   disabled,
   name,
   compact,
+  lang = 'en-IN',
 }: {
+  /** Recognition language, e.g. 'hi-IN' for Hindi. */
+  lang?: string;
   /** An icon button (bill item rows); the accessible name is `name` (or "Speak"). */
   compact?: boolean;
   onText: (text: string) => void;
@@ -29,7 +32,7 @@ export function VoiceEntryButton({
     }
     setError('');
     const r = new Ctor!();
-    r.lang = 'en-IN';
+    r.lang = lang;
     r.continuous = false;
     r.interimResults = false;
     r.onresult = (e) => {

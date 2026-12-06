@@ -64,3 +64,12 @@ export function speechRecognitionCtor(): (new () => Recognition) | null {
   };
   return g.SpeechRecognition ?? g.webkitSpeechRecognition ?? null;
 }
+
+// K9: spoken text → Quick add text. Devanagari digits become 0-9; "aur"/"और"/"and" separate items.
+export function voiceToEntry(text: string): string {
+  return text
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    .replace(/\s+(?:and|aur|और)\s+/gi, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

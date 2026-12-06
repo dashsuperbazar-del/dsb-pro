@@ -41,3 +41,12 @@ describe('unitLevelFor', () => {
     expect(unitLevelFor(item('a', 'x'), null)).toBeNull();
   });
 });
+
+import { voiceToEntry as v2e } from './voiceEntry';
+describe('voiceToEntry (K9)', () => {
+  it('converts Devanagari digits and splits on aur/और/and', () => {
+    expect(v2e('चीनी २ kg और दाल १')).toBe('चीनी 2 kg, दाल 1');
+    expect(v2e('sugar 2 kg aur  maggi 5')).toBe('sugar 2 kg, maggi 5');
+    expect(v2e('kurkure 12 and lays 3')).toBe('kurkure 12, lays 3');
+  });
+});
