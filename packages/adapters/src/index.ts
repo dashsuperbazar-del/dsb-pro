@@ -72,6 +72,8 @@ export {
   addItemBarcode,
   findItemByBarcode,
   listStock,
+  getItemStock,
+  setItemPackSize,
   listBelowZeroStock,
   getShopBusinessDate,
   postPurchase,

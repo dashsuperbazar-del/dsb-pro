@@ -45,7 +45,10 @@ import {
   type SaleInvoice,
   type SaleReceipt,
   priceCheck,
+  getItemStock,
+  listItemPurchasePrices,
 } from '@dsb-pro/adapters';
+import { bigSize, packBreakdown } from '../lib/packSizes';
 import {
   isDefinitiveFinancialRejectionMessage,
   resolveHeldCart,
@@ -764,6 +767,67 @@ export function PosScreen() {
     return true;
   }
   /** U6: sell this line in another unit of the item (pcs ↔ pack ↔ box). Same qty, that unit's list price. */
+  // U7: older pack sizes still in stock per item (e.g. box of 18 while the item now says 24).
+  const [oldPacks, setOldPacks] = useState<Record<string, number[]>>({});
+  useEffect(() => {
+    for (const l of cart) {
+      const it = l.item;
+      if (l.freeText || !it.unit2 || it.id in oldPacks || !shopId) continue;
+      setOldPacks((m) => ({ ...m, [it.id]: [] }));
+      void Promise.resolve()
+        .then(() =>
+          Promise.all([getItemStock(shopId, it.id), listItemPurchasePrices(shopId, it.id, 50)]),
+        )
+        .then(([onHand, buys]) => {
+          const now = bigSize(it, it);
+          const sizes = packBreakdown(it, onHand, buys)
+            .filter((g) => g.packs > 0 && g.size !== now)
+            .map((g) => g.size);
+          setOldPacks((m) => ({ ...m, [it.id]: sizes }));
+        })
+        .catch(() => undefined); // offline: no old-pack choice
+    }
+  }, [cart, shopId]);
+  /** U7: sell one older-size pack as its pieces (18 pcs at the pcs price); stock is counted in pcs anyway. */
+  async function sellOldPack(n: number, size: number) {
+    const l = cart[n];
+    if (!l || l.freeText) return;
+    if (l.discountPaise > 0 || l.priceSource !== undefined) {
+      setError(`${l.item.name} has a discount or typed price. Remove the line and add it again.`);
+      return;
+    }
+    const small = (l.item.unit3 ? 3 : 2) as 2 | 3;
+    setError('');
+    try {
+      const kind = pickKindRef.current;
+      const prices = await currentPrices(l.item.id);
+      const chosen = pickPrice(prices, shopId, kind, small);
+      if (!chosen) {
+        setError(
+          `${l.item.name} / ${unitName(l.item, small)} has no ${kind} price. Set it in Price Desk.`,
+        );
+        return;
+      }
+      setCart((v) =>
+        v.map((x) =>
+          x === l
+            ? {
+                ...x,
+                unitLevel: small,
+                qty: canonicalQuantity(size),
+                priceKind: kind,
+                kindMissing: undefined,
+                unitPricePaise: chosen.price_paise,
+                listPricePaise: chosen.price_paise,
+                mrpPaise: pickPrice(prices, shopId, 'mrp', small)?.price_paise ?? null,
+              }
+            : x,
+        ),
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   async function switchUnit(n: number, level: 1 | 2 | 3) {
     const l = cart[n];
     if (!l || l.freeText || l.unitLevel === level) return;
@@ -1999,6 +2063,15 @@ export function PosScreen() {
                                   {unitName(l.item, lv)}
                                 </button>
                               ))}
+                            {(oldPacks[l.item.id] ?? []).map((size) => (
+                              <button
+                                type="button"
+                                class="chip"
+                                onClick={() => void sellOldPack(n, size)}
+                              >
+                                old {unitName(l.item, 1)} of {size}
+                              </button>
+                            ))}
                           </span>
                         )}
                         {l.kindMissing && (

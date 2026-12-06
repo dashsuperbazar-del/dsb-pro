@@ -224,6 +224,32 @@ export async function createParty(input: {
     .single();
   return must(data, error) as Party;
 }
+/** U7 (mig 0093): change the pack size (owner/manager). Ends current prices of the changed unit levels;
+ * returns how many price rows were ended. */
+export async function setItemPackSize(
+  itemId: string,
+  conv1: number,
+  conv2: number | null,
+): Promise<number> {
+  const { data, error } = await getSupabaseClient().rpc('set_item_pack_size', {
+    p_item_id: itemId,
+    p_conv1: conv1,
+    p_conv2: conv2 as number,
+  });
+  if (error) throw new Error(friendly(error));
+  return Number(data ?? 0);
+}
+/** U7: on-hand of one item (smallest unit); 0 when it has no stock row. */
+export async function getItemStock(shopId: string, itemId: string): Promise<number> {
+  const { data, error } = await getSupabaseClient()
+    .from('stock_current')
+    .select('qty_base')
+    .eq('shop_id', shopId)
+    .eq('item_id', itemId)
+    .maybeSingle();
+  if (error) throw new Error(friendly(error));
+  return data ? Number(data.qty_base) : 0;
+}
 export async function listStock(shopId: string): Promise<StockRow[]> {
   const { data, error } = await getSupabaseClient()
     .from('stock_current')

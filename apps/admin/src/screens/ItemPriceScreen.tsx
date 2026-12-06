@@ -9,6 +9,8 @@ import {
   listItemBarcodes,
   listItemPriceHistory,
   listItemPurchasePrices,
+  getItemStock,
+  setItemPackSize,
   listItems,
   listParties,
   replaceItemImage,
@@ -20,6 +22,7 @@ import {
 } from '@dsb-pro/adapters';
 import { paiseForTier, type UnitTier } from '@dsb-pro/core';
 import { costChangeSuggestion } from '../lib/billSalePrices';
+import { packBreakdown, packText } from '../lib/packSizes';
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { DemandChart } from '../components/DemandChart';
@@ -28,7 +31,11 @@ import { PriceHistory } from '../components/PriceHistory';
 import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
 import { rupees } from '../lib/money';
-import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
+import {
+  getOfflineRuntimeIdentity,
+  listOfflineSales,
+  waitForOfflineRuntime,
+} from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
 import {
   deskRows,
@@ -64,6 +71,16 @@ export function ItemPriceScreen() {
   const [code, setCode] = useState('');
   const [codeLevel, setCodeLevel] = useState<Level>(1);
   const [busy, setBusy] = useState(false);
+  const [packBuys, setPackBuys] = useState<{
+    onHand: number;
+    buys: Array<{
+      baseQty: number;
+      createdAt: string;
+      lineNo: number;
+      conv1?: number | null;
+      conv2?: number | null;
+    }>;
+  } | null>(null);
   const [buyPair, setBuyPair] = useState<{
     at: string;
     date: string;
@@ -74,12 +91,58 @@ export function ItemPriceScreen() {
     [],
   );
 
+  async function changePackSize(f: FormData) {
+    if (!item || !ident) return;
+    const c1 = Number(String(f.get('conv1') ?? '').trim());
+    const c2raw = String(f.get('conv2') ?? '').trim();
+    const c2 = item.unit3 ? Number(c2raw) : null;
+    if (
+      !Number.isInteger(c1) ||
+      c1 < 1 ||
+      (item.unit3 && (!Number.isInteger(c2) || (c2 ?? 0) < 1))
+    ) {
+      setMsg('Enter whole numbers, 1 or more.');
+      return;
+    }
+    // A sale queued offline is converted to pieces with the size at sync time: sync first.
+    const queued = (await listOfflineSales().catch(() => [])).filter((x) => x.status === 'QUEUED');
+    if (queued.length) {
+      setMsg(
+        `Sync the ${queued.length} unsent sale(s) first (Sync screen), then change the pack size.`,
+      );
+      return;
+    }
+    if (
+      !window.confirm(
+        `Change to 1 ${item.unit1} = ${c1} ${item.unit2}? The ${item.unit1} sale price is cleared until you set it again. Other phones should sync first.`,
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      const ended = await setItemPackSize(item.id, c1, c2);
+      setItem({ ...item, conv1: c1, conv2: item.unit3 ? c2 : item.conv2 });
+      setMsg(
+        `Pack size saved. ${ended} old price(s) cleared — set the new ${item.unit1} price below.`,
+      );
+      await loadPrices(ident.shopId);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function loadPrices(shop: string) {
     const [cur, hist, buys] = await Promise.all([
       listCurrentPrices(itemId),
       listItemPriceHistory(itemId),
       listItemPurchasePrices(shop, itemId, 200),
     ]);
+    // U7: stock left per pack size (display only; failures just hide the line).
+    void getItemStock(shop, itemId)
+      .then((onHand) => setPackBuys({ onHand, buys }))
+      .catch(() => setPackBuys(null));
     // Same "last" as the desk: newest entered line (then highest line number).
     const last = [...buys].sort(
       (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
@@ -336,6 +399,63 @@ export function ItemPriceScreen() {
               )
               .join(' · ')}
           </p>
+          {item.unit2 && (ident?.role === 'owner' || ident?.role === 'manager') && (
+            <details class="pack-size-edit">
+              <summary>Change pack size</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void changePackSize(new FormData(e.currentTarget as HTMLFormElement));
+                }}
+              >
+                <label>
+                  1 {item.unit1} ={' '}
+                  <input
+                    name="conv1"
+                    inputMode="numeric"
+                    required
+                    defaultValue={String(item.conv1 ?? '')}
+                    aria-label={`${item.unit2} per ${item.unit1}`}
+                  />{' '}
+                  {item.unit2}
+                </label>
+                {item.unit3 && (
+                  <label>
+                    1 {item.unit2} ={' '}
+                    <input
+                      name="conv2"
+                      inputMode="numeric"
+                      required
+                      defaultValue={String(item.conv2 ?? '')}
+                      aria-label={`${item.unit3} per ${item.unit2}`}
+                    />{' '}
+                    {item.unit3}
+                  </label>
+                )}
+                <p class="hint">
+                  Old stock is kept and shown by its old size. The current {item.unit1} price is
+                  cleared and must be set again, so a new-size {item.unit1} never sells at the old
+                  price.
+                </p>
+                <button type="submit" disabled={busy}>
+                  Save pack size
+                </button>
+              </form>
+            </details>
+          )}
+          {(() => {
+            if (!packBuys || !item.unit2) return null;
+            const newest = [...packBuys.buys].sort(
+              (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
+            );
+            const g = packBreakdown(item, packBuys.onHand, newest);
+            if (!g.length) return null;
+            return (
+              <p class="alert" data-testid="pack-sizes">
+                Pack size changed. Stock: {packText(g, item.unit1, item.unit3 ?? item.unit2)}
+              </p>
+            );
+          })()}
           <label>
             Change photo{' '}
             <input type="file" accept="image/*" onChange={(e) => void changePhoto(e)} />

@@ -5528,6 +5528,10 @@ export type Database = {
         Args: { p_id: string; p_label: string }
         Returns: undefined
       }
+      set_item_pack_size: {
+        Args: { p_conv1: number; p_conv2: number; p_item_id: string }
+        Returns: number
+      }
       set_item_price: {
         Args: {
           p_client_id: string

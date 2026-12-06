@@ -14,6 +14,9 @@ export type ItemPurchasePrice = {
   baseQty: number;
   unitPricePaise: number;
   lineTotalPaise: number;
+  /** Unit conversion on that bill (U7: pack size may change between purchases). */
+  conv1?: number | null;
+  conv2?: number | null;
 };
 
 const fail = () => new Error('The server sent an unexpected price history. Nothing is shown.');
@@ -32,7 +35,7 @@ export async function listItemPurchasePrices(
   const lines = await client
     .from('purchase_bill_items')
     .select(
-      'purchase_bill_id,line_no,unit_level,unit_name_snapshot,qty,base_qty,unit_price_paise,line_total_paise,created_at',
+      'purchase_bill_id,line_no,unit_level,unit_name_snapshot,qty,base_qty,unit_price_paise,line_total_paise,created_at,conv1_snapshot,conv2_snapshot',
     )
     .eq('shop_id', shopId)
     .eq('item_id', itemId)
@@ -70,6 +73,8 @@ export async function listItemPurchasePrices(
       baseQty: num(l.base_qty),
       unitPricePaise: num(l.unit_price_paise),
       lineTotalPaise: num(l.line_total_paise),
+      conv1: l.conv1_snapshot == null ? null : num(l.conv1_snapshot),
+      conv2: l.conv2_snapshot == null ? null : num(l.conv2_snapshot),
     });
     if (out.length >= limit) break;
   }

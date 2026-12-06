@@ -84,6 +84,7 @@ const GROUP_ORDER = [
   'dpdperase',
   'expiry',
   'gstr1',
+  'packsize',
 ];
 
 /**

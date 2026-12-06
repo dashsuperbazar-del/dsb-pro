@@ -62,3 +62,4 @@
 0090 dpdperase supabase/migrations/0090_dpdp_customer_erasure.sql
 0091 expiry supabase/migrations/0091_purchase_expiry.sql
 0092 gstr1 supabase/migrations/0092_gstr1.sql
+0093 packsize supabase/migrations/0093_item_pack_size.sql
