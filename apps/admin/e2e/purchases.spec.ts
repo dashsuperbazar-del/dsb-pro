@@ -336,9 +336,8 @@ test('batch entry saves several single-line bills as drafts; nothing posts until
   ).toBeVisible();
   await createItem(page, 'Batch Item A');
   await createItem(page, 'Batch Item B');
-  await page.goto('/purchases?new=1');
-
-  await page.getByText('Batch entry (save several bills as drafts)').click();
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: '⚡ Batch' }).click();
   const batch = page.getByLabel('Batch bill entry');
   await batch.getByLabel('Batch supplier 1').selectOption({ label: 'Batch Supplier' });
   await batch.getByLabel('Batch bill number 1').fill('BATCH-1');
@@ -403,10 +402,11 @@ test('a cash bill with item discount/GST and a named charge posts with its round
   await purchase.locator('input[name="billNo"]').fill('CASH-1');
   // 3 x 33.53 = 100.59, 2% off = 98.5782, +5% GST = 103.50711 -> ₹103.51 (core = server line total).
   await fillBillItem(purchase, 1, 'Cash Oil', '3', '33.53');
-  // Old-DSB rows: discount and GST are open from the start; Bill details (charges, notes) start closed.
-  await expect(purchase.getByLabel('Item 1 discount %', { exact: true })).toBeVisible();
+  // Old-DSB rows are item · qty · rate: discount and GST wait behind one tap; Bill details start closed.
+  await expect(purchase.getByLabel('Item 1 discount %', { exact: true })).toBeHidden();
   await expect(purchase.locator('textarea[name="notes"]')).toBeHidden();
   await openItemMore(purchase, 1);
+  await purchase.getByRole('button', { name: '+ Discount / GST' }).click();
   await purchase.getByLabel('Item 1 discount %', { exact: true }).fill('2');
   await expect(purchase.getByTestId('item-1-gst-hint')).toHaveText(
     'GST blank: the rate already includes GST. Nothing is added.',

@@ -3000,3 +3000,22 @@ label {
   max-height: 70vh;
   object-fit: contain;
 }
+
+/* Simple New Bill (old DSB look): "Add a supplier" is a small link, not a card. */
+.purchase-add-supplier:not([open]) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0 0 4px;
+  text-align: right;
+}
+.purchase-add-supplier:not([open]) > summary {
+  display: inline-block;
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+.bill-figures-add {
+  align-self: flex-start;
+  font-size: 0.85rem;
+}

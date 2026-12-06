@@ -257,6 +257,7 @@ export function InventoryScreen({
   purchaseSupplierId = '',
   purchaseRepeatId = '',
   purchaseEditId = '',
+  purchaseBatch: batchProp = false,
   onPurchasePosted,
 }: {
   purchaseOnly?: boolean;
@@ -265,8 +266,18 @@ export function InventoryScreen({
   purchaseRepeatId?: string;
   /** 0066: open this posted bill in the entry card; saving corrects it (edit_purchase_bill). */
   purchaseEditId?: string;
+  /** ⚡ Batch on the bill list: open batch entry straight away (old DSB had its own batch screen). */
+  purchaseBatch?: boolean;
   onPurchasePosted?: () => void;
 } = {}) {
+  // Batch screen until a saved draft is resumed (it then opens in the normal bill form).
+  const [batchLeft, setBatchLeft] = useState(false);
+  useEffect(() => setBatchLeft(false), [batchProp]);
+  useEffect(() => {
+    const open = () => setBatchLeft(false);
+    window.addEventListener('dsb-batch-open', open);
+    return () => window.removeEventListener('dsb-batch-open', open);
+  }, []);
   type View = 'items' | 'purchase' | 'suppliers' | 'advanced';
   const initial = new URLSearchParams(window.location.search).get('view');
   const [view, setView] = useState<View>(
@@ -465,6 +476,8 @@ export function InventoryScreen({
   // stored bill if it was committed (and refuses a changed payload).
   const [purchaseLocked, setPurchaseLocked] = useState(false);
   const purchaseLockedRef = useRef(purchaseLocked);
+  // A purchase waiting for confirmation needs the normal form (its Retry button): batch steps aside.
+  const purchaseBatch = batchProp && !batchLeft && !purchaseLocked;
   purchaseLockedRef.current = purchaseLocked;
   useEffect(() => {
     if (purchaseLocked) setView('purchase');
@@ -1515,6 +1528,12 @@ export function InventoryScreen({
       setDraftTouched(true);
       setView('purchase');
       setError('');
+      setBatchLeft(true);
+      const u = new URL(window.location.href);
+      if (u.searchParams.has('batch')) {
+        u.searchParams.delete('batch');
+        window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
+      }
       setMessage('Saved purchase draft restored. Review it before posting.');
     } catch (e) {
       setError(errorText(e));
@@ -3263,7 +3282,7 @@ export function InventoryScreen({
           <button disabled={!tenantId}>Create supplier</button>
         </form>
       </section>
-      {purchaseOnly && (
+      {purchaseOnly && !purchaseBatch && (
         <details class="card purchase-add-supplier">
           <summary>Add a supplier</summary>
           <form onSubmit={addParty}>
@@ -3396,7 +3415,7 @@ export function InventoryScreen({
             ))}
           </div>
         )}
-        {purchaseOnly && purchaseContextActive && shopToday && (
+        {purchaseOnly && purchaseContextActive && shopToday && !purchaseBatch && (
           <QuickBillEntry
             parties={parties}
             today={shopToday}
@@ -3413,8 +3432,9 @@ export function InventoryScreen({
             onSaved={refreshDrafts}
           />
         )}
-        {purchaseOnly && purchaseContextActive && shopToday && (
+        {purchaseOnly && purchaseContextActive && shopToday && purchaseBatch && (
           <BatchPurchaseEntry
+            open={purchaseBatch}
             items={items}
             parties={parties}
             today={shopToday}
@@ -3518,7 +3538,12 @@ export function InventoryScreen({
               ))}
           </details>
         )}
-        <form ref={purchaseForm} onSubmit={addPurchase} onKeyDown={purchaseFormKeyDown}>
+        <form
+          ref={purchaseForm}
+          hidden={purchaseBatch}
+          onSubmit={addPurchase}
+          onKeyDown={purchaseFormKeyDown}
+        >
           <p class="muted shortcut-hint no-print">
             <kbd>Enter</kbd> next field · <kbd>↓</kbd> <kbd>↑</kbd> pick a match · <kbd>F2</kbd> add
             item · <kbd>F4</kbd> go to Post (then <kbd>Enter</kbd>)

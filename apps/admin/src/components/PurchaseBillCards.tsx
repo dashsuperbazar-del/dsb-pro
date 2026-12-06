@@ -122,6 +122,8 @@ export function PurchaseBillCards(props: {
   const [pricesOpen, setPricesOpen] = useState<string[]>([]);
   // Old DSB shows GST, discount and sale prices in every row: rows start open; a tap folds one.
   const [moreClosed, setMoreClosed] = useState<string[]>([]);
+  // Old DSB rows are item · qty · rate: discount and GST stay behind one tap until used.
+  const [figuresOpen, setFiguresOpen] = useState<string[]>([]);
   useEffect(() => {
     if (props.focusCard) setFocusKey(props.focusCard);
   }, [props.focusCard]);
@@ -485,6 +487,11 @@ export function PurchaseBillCards(props: {
           (result.kind === 'problem' && /discount|GST/.test(result.message)) ||
           (card.costMode === 'total' && !!card.gst?.trim());
         const open = forced || !moreClosed.includes(card.key);
+        const figuresShown =
+          forced ||
+          figuresOpen.includes(card.key) ||
+          !!card.gst?.trim() ||
+          !!(card.discount?.trim() && Number(card.discount) !== 0);
         const conv = item ? conversionLines(item) : [];
         const hasMore = !!item || badges.length > 0;
         const suggested =
@@ -876,45 +883,57 @@ export function PurchaseBillCards(props: {
                   {conv.join(' · ')}
                 </small>
               )}
-              <div class="bill-card-figures">
-                <label>
-                  <small>Discount %</small>
-                  <input
-                    aria-label={`Item ${n} discount %`}
-                    data-field="discount"
-                    type="text"
-                    inputMode="decimal"
-                    autocomplete="off"
-                    placeholder="0"
-                    value={card.discount ?? ''}
-                    disabled={disabled}
-                    onInput={(e) => {
-                      const discount = e.currentTarget.value;
-                      patch(card.key, (c) => ({ ...c, discount }));
-                    }}
-                  />
-                </label>
-                <label>
-                  <small>GST %</small>
-                  <input
-                    aria-label={`Item ${n} GST %`}
-                    data-field="gst"
-                    type="text"
-                    inputMode="decimal"
-                    autocomplete="off"
-                    placeholder="Included"
-                    value={card.gst ?? ''}
-                    disabled={disabled}
-                    onInput={(e) => {
-                      const gst = e.currentTarget.value;
-                      patch(card.key, (c) => ({ ...c, gst }));
-                    }}
-                  />
-                </label>
+              {!figuresShown && (
+                <button
+                  type="button"
+                  class="link bill-figures-add"
+                  disabled={disabled}
+                  onClick={() => setFiguresOpen((o) => [...o, card.key])}
+                >
+                  + Discount / GST
+                </button>
+              )}
+              <div class="bill-card-figures-wrap" hidden={!figuresShown}>
+                <div class="bill-card-figures">
+                  <label>
+                    <small>Discount %</small>
+                    <input
+                      aria-label={`Item ${n} discount %`}
+                      data-field="discount"
+                      type="text"
+                      inputMode="decimal"
+                      autocomplete="off"
+                      placeholder="0"
+                      value={card.discount ?? ''}
+                      disabled={disabled}
+                      onInput={(e) => {
+                        const discount = e.currentTarget.value;
+                        patch(card.key, (c) => ({ ...c, discount }));
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <small>GST %</small>
+                    <input
+                      aria-label={`Item ${n} GST %`}
+                      data-field="gst"
+                      type="text"
+                      inputMode="decimal"
+                      autocomplete="off"
+                      placeholder="Included"
+                      value={card.gst ?? ''}
+                      disabled={disabled}
+                      onInput={(e) => {
+                        const gst = e.currentTarget.value;
+                        patch(card.key, (c) => ({ ...c, gst }));
+                      }}
+                    />
+                  </label>
+                </div>
+                <small class="muted bill-card-gst-hint" data-testid={`item-${n}-gst-hint`}>
+                  {gstHint(card.gst ?? '')}
+                </small>
               </div>
-              <small class="muted bill-card-gst-hint" data-testid={`item-${n}-gst-hint`}>
-                {gstHint(card.gst ?? '')}
-              </small>
               {card.costMode === 'total' && !!card.gst?.trim() && (
                 <small
                   class="bill-card-total-warning"
