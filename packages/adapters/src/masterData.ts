@@ -224,13 +224,19 @@ export async function createParty(input: {
     .single();
   return must(data, error) as Party;
 }
+// Paginated: a plain select is cut at the server row cap, silently reading missing stock as 0 (K10 review).
 export async function listStock(shopId: string): Promise<StockRow[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('stock_current')
-    .select('tenant_id,shop_id,item_id,qty_base')
-    .eq('shop_id', shopId);
-  if (error) throw new Error(friendly(error));
-  return (data ?? []) as StockRow[];
+  const client = getSupabaseClient();
+  return collectPaginatedRows<StockRow>(async (from, to) => {
+    const { data, error } = await client
+      .from('stock_current')
+      .select('tenant_id,shop_id,item_id,qty_base')
+      .eq('shop_id', shopId)
+      .order('item_id')
+      .range(from, to);
+    if (error) throw new Error(friendly(error));
+    return (data ?? []) as StockRow[];
+  });
 }
 // N1: only below-zero rows, filtered by the server (no row cap issue on large catalogs).
 export async function listBelowZeroStock(shopId: string): Promise<StockRow[]> {
