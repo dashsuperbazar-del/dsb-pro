@@ -134,7 +134,7 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
     'discount ₹5 · 1 charge ₹5.00 · 1 photo',
   );
   await openBillDetails(purchase);
-  await purchase.getByRole('button', { name: 'View bill document', exact: true }).click();
+  await purchase.locator('.bill-photo-inline').first().click();
   const photo = page.getByRole('dialog', { name: 'Bill document viewer' });
   await expect(photo.getByRole('img', { name: 'Attached supplier bill' })).toBeVisible();
   await photo.getByRole('button', { name: 'Zoom in' }).click();
@@ -155,7 +155,7 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
   const detail = page.getByLabel('Purchase detail');
   await expect(detail).toContainText('Daily oil');
   await expect(detail).toContainText('Due ₹240.00');
-  await detail.getByRole('button', { name: 'View bill document' }).click();
+  await detail.locator('.bill-photo-inline').first().click();
   await expect(
     page.getByRole('dialog', { name: 'Bill document viewer' }).getByRole('img'),
   ).toBeVisible();

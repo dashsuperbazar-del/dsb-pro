@@ -70,3 +70,43 @@ export function applyPreset(p: UnitPreset): { unit1: string; unit2: string; conv
 export function hasPieceValues(f: UnitText): boolean {
   return !!(t(f.unit3) || t(f.conv2));
 }
+
+/** #3: unit pairs this shop already uses (from its items), most used first, as extra quick setups. The
+ * ratio is the most common one for that pair; built-in presets and single-unit items are skipped. */
+export function learnedPresets(
+  items: { unit1: string; unit2?: string | null; conv1?: number | null }[],
+  max = 6,
+): UnitPreset[] {
+  const key = (a: string, b: string) => `${a.trim().toLowerCase()}/${b.trim().toLowerCase()}`;
+  const builtIn = new Set(UNIT_PRESETS.map((p) => key(p.unit1, p.unit2)));
+  const pairs = new Map<
+    string,
+    { unit1: string; unit2: string; n: number; convs: Map<number, number> }
+  >();
+  for (const i of items) {
+    if (!i.unit2?.trim() || !i.unit1.trim()) continue;
+    const k = key(i.unit1, i.unit2);
+    if (builtIn.has(k)) continue;
+    const p = pairs.get(k) ?? {
+      unit1: i.unit1.trim(),
+      unit2: i.unit2.trim(),
+      n: 0,
+      convs: new Map(),
+    };
+    p.n++;
+    if (i.conv1) p.convs.set(i.conv1, (p.convs.get(i.conv1) ?? 0) + 1);
+    pairs.set(k, p);
+  }
+  return [...pairs.values()]
+    .sort((a, b) => b.n - a.n || a.unit1.localeCompare(b.unit1))
+    .slice(0, max)
+    .map((p) => {
+      const top = [...p.convs.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      return {
+        label: `${p.unit1} / ${p.unit2}`,
+        unit1: p.unit1,
+        unit2: p.unit2,
+        conv1: top ? String(top[0]) : '',
+      };
+    });
+}

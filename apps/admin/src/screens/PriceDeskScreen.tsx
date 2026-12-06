@@ -149,7 +149,7 @@ export function PriceDeskScreen() {
 
   if (ready && role !== 'owner' && role !== 'manager')
     return (
-      <FullScreenPage title="Price Desk" fallback={appRoute.home}>
+      <FullScreenPage title="Items Price Desk" fallback={appRoute.home}>
         <p>Only the owner or a manager can open the Price Desk.</p>
       </FullScreenPage>
     );
@@ -267,7 +267,7 @@ export function PriceDeskScreen() {
 
   return (
     <FullScreenPage
-      title="Price Desk"
+      title="Items Price Desk"
       fallback={appRoute.home}
       dirty={edits.length > 0 || bad.length > 0}
       class="price-desk"

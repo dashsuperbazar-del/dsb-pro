@@ -10,7 +10,7 @@ test('price desk: margin on last cost, save a wholesale price, item page shows b
   test.setTimeout(180000);
   await setupPosShop(page, 'pricedesk');
   await page.goto('/prices');
-  await expect(page.getByRole('heading', { name: 'Price Desk' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Items Price Desk' })).toBeVisible();
   await page.getByRole('button', { name: /^All \(/ }).click();
   const row = page.locator('.pd-row').filter({ hasText: NAME });
   await expect(row).toContainText('cost ₹950.00');

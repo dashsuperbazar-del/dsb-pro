@@ -41,6 +41,31 @@ export function BillDocumentPreview({
   const [viewport, setViewport] = useState({ width: innerWidth, height: innerHeight });
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  // #4: a bill photo shows straight away (tap it for the full viewer). PDFs keep the button only.
+  const isPdf = blob ? blob.type === 'application/pdf' : !!path?.toLowerCase().endsWith('.pdf');
+  const [thumb, setThumb] = useState('');
+  const [thumbError, setThumbError] = useState('');
+  useEffect(() => {
+    if (isPdf) return;
+    let active = true;
+    let objectUrl = '';
+    setThumb('');
+    setThumbError('');
+    void (async () => {
+      try {
+        const file = blob ?? (path ? await readBillDocument(path) : null);
+        if (!file || !active) return;
+        objectUrl = URL.createObjectURL(file);
+        setThumb(objectUrl);
+      } catch (e) {
+        if (active) setThumbError(errorText(e));
+      }
+    })();
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [blob, path, isPdf]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -104,9 +129,22 @@ export function BillDocumentPreview({
   }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
-        View bill document
-      </button>
+      {thumb && (
+        <button
+          type="button"
+          class="bill-photo-inline"
+          aria-label={`Open ${name || 'bill document'}`}
+          onClick={() => setOpen(true)}
+        >
+          <img src={thumb} alt="Attached supplier bill" loading="lazy" />
+        </button>
+      )}
+      {thumbError && <p class="muted">{thumbError}</p>}
+      {!thumb && (
+        <button type="button" onClick={() => setOpen(true)}>
+          View bill document
+        </button>
+      )}
       {open && (
         <div
           class="bill-photo-panel"

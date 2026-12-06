@@ -208,20 +208,23 @@ test('a bill card shows the unit conversion and sets a retail price that POS the
     'aria-pressed',
     'true',
   );
-  await expect(sale.getByLabel('Item 1 retail ₹')).toHaveValue('');
-  await sale.getByLabel('Item 1 retail ₹').fill('10');
+  await expect(sale.getByLabel('Item 1 retail ₹', { exact: true })).toHaveValue('');
+  await sale.getByLabel('Item 1 retail ₹', { exact: true }).fill('10');
   // ₹100 for 12 pcs is not whole paise per pcs: refused, nothing posted.
   await sale.getByLabel('Item 1 wholesale qty').fill('12');
-  await sale.getByLabel('Item 1 wholesale price ₹').fill('100');
+  await sale.getByLabel('Item 1 wholesale price ₹', { exact: true }).fill('100');
   await expect(sale).toContainText('is not a whole number of paise per pcs');
   await purchase.getByRole('button', { name: 'Post purchase' }).click();
   await expect(purchase.locator('.bill-bar')).toContainText('Item 1: ₹100.00 for 12 pcs');
-  await sale.getByLabel('Item 1 wholesale price ₹').fill('108');
+  await sale.getByLabel('Item 1 wholesale price ₹', { exact: true }).fill('108');
   await expect(sale).toContainText('Wholesale ₹9.00 per pcs');
+  // #2: the ctn has no price yet, so it is filled from the pcs prices × 12 (shown, editable).
+  await expect(sale.getByLabel('Item 1 retail ₹ per ctn')).toHaveValue('120.00');
+  await expect(sale.getByLabel('Item 1 wholesale ₹ per ctn')).toHaveValue('108.00');
   await purchase.locator('input[name="billNo"]').fill('PRICE-1');
   await purchase.getByRole('button', { name: 'Post purchase' }).click();
   await expect(page.getByRole('status')).toContainText(
-    'Purchase posted (1 item) and stock updated. Sale prices updated: 2.',
+    'Purchase posted (1 item) and stock updated. Sale prices updated: 4.',
   );
 
   // The next bill for the same item opens with the new prices.
@@ -231,8 +234,8 @@ test('a bill card shows the unit conversion and sets a retail price that POS the
     .getByRole('button', { name: 'Card Biscuit', exact: true })
     .click();
   await openItemMore(purchase, 1);
-  await expect(sale.getByLabel('Item 1 retail ₹')).toHaveValue('10.00');
-  await expect(sale.getByLabel('Item 1 wholesale price ₹')).toHaveValue('');
+  await expect(sale.getByLabel('Item 1 retail ₹', { exact: true })).toHaveValue('10.00');
+  await expect(sale.getByLabel('Item 1 wholesale price ₹', { exact: true })).toHaveValue('');
   await expect(sale).toContainText('Current wholesale ₹9.00 per pcs');
 
   // Leaving the started second bill: accept the unsaved-entry prompt (its draft is kept).

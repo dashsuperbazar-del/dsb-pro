@@ -41,8 +41,11 @@ export function UnitFields({
   suggestions,
   initial,
   controlled,
+  learned = [],
 }: {
   suggestions?: string[];
+  /** Extra quick setups learned from this shop's items (#3). */
+  learned?: UnitPreset[];
   initial?: UnitText;
   controlled?: UnitFieldsControl;
 }) {
@@ -150,7 +153,7 @@ export function UnitFields({
     <div class="unit-fields" ref={root} onInput={sync}>
       <div class="unit-presets" role="group" aria-label="Quick unit setups">
         <span class="muted">Quick setup:</span>
-        {UNIT_PRESETS.map((p) => (
+        {[...UNIT_PRESETS, ...learned].map((p) => (
           <button
             type="button"
             class="chip"
