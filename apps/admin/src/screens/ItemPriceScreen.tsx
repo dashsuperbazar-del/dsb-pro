@@ -30,6 +30,7 @@ import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
+import { RepackForm } from '../components/RepackForm';
 import { appRoute } from '../lib/paths';
 import {
   deskRows,
@@ -53,6 +54,7 @@ export function ItemPriceScreen() {
     null,
   );
   const [item, setItem] = useState<Item | null>(null);
+  const [allItems, setAllItems] = useState<Item[]>([]);
   const [prices, setPrices] = useState<DeskPrice[]>([]);
   const [history, setHistory] = useState<ItemPrice[]>([]);
   const [barcodes, setBarcodes] = useState<ItemBarcode[]>([]);
@@ -196,6 +198,7 @@ export function ItemPriceScreen() {
         ]);
         if (!alive) return;
         setItem(items.find((i) => i.id === itemId) ?? null);
+        setAllItems(items);
         setBarcodes(bc);
         setParties(ps);
         setToday(day);
@@ -399,6 +402,9 @@ export function ItemPriceScreen() {
               )
               .join(' · ')}
           </p>
+          {ident && (ident.role === 'owner' || ident.role === 'manager') && (
+            <RepackForm bulk={item} items={allItems} shopId={ident.shopId} />
+          )}
           {item.unit2 && (ident?.role === 'owner' || ident?.role === 'manager') && (
             <details class="pack-size-edit">
               <summary>Pack size changed?</summary>

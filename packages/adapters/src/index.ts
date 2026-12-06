@@ -413,3 +413,4 @@ export { listExpiryMarks, setPurchaseLineExpiry, getNearExpiry } from './expiry'
 export type { NearExpiryRow } from './expiry';
 export { getGstr1Lines, getGstr1Filings, markGstr1Filed } from './gstr1';
 export type { Gstr1Line, Gstr1Filing } from './gstr1';
+export { postRepack } from './repack';
