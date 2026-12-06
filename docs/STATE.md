@@ -2,7 +2,6 @@
 
 Process: `docs/SINGLE_BUILDER_PLAN.md` v2.0. Design/invariants: `docs/COMPLETE_REMAINING_BUILD_PLAN.md` v1.1.
 Never trust a SHA written here: check `git log origin/main -1`. Keep this file under 120 lines; put detail in PRs.
-
 ## Live (6 Dec 2026)
 
 - Database: migrations through **0093** live (repack applied 6 Dec, user-approved; post-preflight shows nothing pending).
