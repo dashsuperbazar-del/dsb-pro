@@ -522,7 +522,11 @@ export function PurchasesScreen({ url }: { url?: string }) {
       </div>
       <nav class="context-actions" aria-label="Purchase actions">
         {canPost && (
-          <a class="button-link bills-batch" href={appRoute.purchases + '?new=1&batch=1'}>
+          <a
+            class="button-link bills-batch"
+            href={appRoute.purchases + '?new=1&batch=1'}
+            onClick={() => window.dispatchEvent(new Event('dsb-batch-open'))}
+          >
             ⚡ Batch
           </a>
         )}
