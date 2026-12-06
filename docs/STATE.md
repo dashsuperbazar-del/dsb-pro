@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (5 Dec 2026)
 
-- Database: all migrations through **0092** (`gstr1`) live (0091 wrongly reported live earlier; both applied 5 Dec).
+- Database: migrations through **0092** live. **0093 `repack` merged (#241) but NOT applied live — awaiting user approval.**
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -115,6 +115,6 @@ Q9 accepted risks: staff can probe cost via price_check; GST basis not normalise
 
 Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225,
 K6 DPDP erase #227 (MIG 0090), K7 expiry #229 (MIG 0091), U3 #228, U2 #230, U1 #231.
-K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236.
-Next: U7 pack-size change (18→24 box; MIG; money risk) → K9 voice/Hindi → K10 reorder/PO → K11 repack. K8 gaps: no B2CL/exports/JSON; extra charges untaxed (warned). Bundle 380 KiB total; initial 99% of 220.
+K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236. U7 new pack item #238, K9 voice EN/हि #239, K10 reorder #240, K11 repack #241 (MIG 0093).
+Next: live-apply 0093 (needs approval; preflight must show only `repack`). Risks: repack cost = newest net purchase cost, not FIFO of bulk consumed; K9 Hindi item names need aliases; K10 no supplier grouping/min_stock; e2e timing flakes (legacy-import, settings) seen on #240.
 (typed-name Title Case broke exact-name sync matching). New export table → add to scripts/export-tables.json.
