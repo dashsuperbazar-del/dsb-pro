@@ -310,7 +310,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
                 Calculator
               </a>
               <a class="quiet-link" href={appRoute.priceDesk}>
-                Price Desk
+                Items Price Desk
               </a>
             </>
           )}

@@ -38,8 +38,10 @@ import {
   type PriceLoad,
   costChangeSuggestion,
   currentPricePaise,
+  autoBigPrice,
 } from '../lib/billSalePrices';
 import { CameraScanner } from './CameraScanner';
+import { learnedPresets } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
@@ -111,6 +113,7 @@ export function PurchaseBillCards(props: {
   /** Current sale prices per item id. Absent = the user's role cannot set prices: no sale price box. */
   saleLoads?: Record<string, PriceLoad>;
 }) {
+  const learnedUnitPresets = useMemo(() => learnedPresets(props.items), [props.items]);
   const { cards, items, disabled } = props;
   const latest = useRef(props);
   latest.current = props;
@@ -683,6 +686,7 @@ export function PurchaseBillCards(props: {
                   />
                 </label>
                 <UnitFields
+                  learned={learnedUnitPresets}
                   controlled={{
                     values: newForm,
                     onField: (key, value) => updateForm(card.key, { [key]: value }),
@@ -855,6 +859,8 @@ export function PurchaseBillCards(props: {
             {typedTotal && (
               <CostDerivation
                 derived={deriveUnitCostFromTotal(card.qty, card.price)}
+                unit={item ? unitName(item, card.unitLevel) : undefined}
+                small={item ? smallOf(item, card.unitLevel) : undefined}
                 onUse={(unitPaise) =>
                   patch(card.key, (c) => ({
                     ...c,
@@ -1010,8 +1016,53 @@ function SalePriceBox(props: {
   const f = saleFields(card, load, props.shopId);
   const unit = unitName(item, f.level);
   const result = cardSaleResult(card, load, props.shopId);
-  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) =>
-    props.onSale({ ...(card.sale ?? {}), level: f.level, [field]: value });
+  const others = unitChoices(item).filter((u) => u.level !== f.level);
+  const nowAt = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3) =>
+    load?.state === 'ok' ? currentPricePaise(load.prices, props.shopId, kind, level) : undefined;
+  // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
+  // editable). An existing price there, or a box the owner typed in, is never overwritten.
+  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) => {
+    const next: CardSale = { ...(card.sale ?? {}), level: f.level, [field]: value };
+    const more = { ...(next.more ?? {}) };
+    const qty = Number((field === 'wsQty' ? value : (next.wsQty ?? '')).trim() || '1');
+    const mainPaise = (kind: 'retail' | 'wholesale') => {
+      const text = (kind === 'retail' ? next.retail : next.wsPrice)?.trim() ?? '';
+      if (!/^\d{1,9}(\.\d{0,2})?$/.test(text)) return null;
+      const p = Math.round(Number(text) * 100);
+      return kind === 'wholesale'
+        ? Number.isInteger(qty) && qty >= 1 && p % qty === 0
+          ? p / qty
+          : null
+        : p;
+    };
+    for (const u of others) {
+      for (const kind of ['retail', 'wholesale'] as const) {
+        if (kind === 'retail' ? field !== 'retail' : field === 'retail') continue;
+        const row = { ...(more[u.level] ?? {}) };
+        const key = kind === 'retail' ? 'retail' : 'wsPrice';
+        const auto = kind === 'retail' ? 'autoRetail' : 'autoWs';
+        if (nowAt(kind, u.level) !== null || (row[key]?.trim() && !row[auto])) continue;
+        // Only a NEW main price fills: retyping the current price writes nothing, as before.
+        const m0 = mainPaise(kind);
+        const m = m0 !== null && m0 !== nowAt(kind, f.level) ? m0 : null;
+        const big = m === null ? null : autoBigPrice(item, m, f.level, u.level);
+        row[key] = big === null ? '' : paiseToDecimal(big);
+        row[auto] = big !== null;
+        more[u.level] = row;
+      }
+    }
+    props.onSale(Object.keys(more).length ? { ...next, more } : next);
+  };
+  const typeMore = (level: 1 | 2 | 3, key: 'retail' | 'wsPrice', value: string) => {
+    const row = { ...(card.sale?.more?.[level] ?? {}), [key]: value };
+    if (key === 'retail') row.autoRetail = false;
+    else row.autoWs = false;
+    props.onSale({
+      ...(card.sale ?? {}),
+      level: f.level,
+      more: { ...(card.sale?.more ?? {}), [level]: row },
+    });
+  };
   // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
   const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>(null);
   useEffect(() => {
@@ -1143,6 +1194,48 @@ function SalePriceBox(props: {
           />
         </label>
       </div>
+      {others.map((u) => {
+        const row = card.sale?.more?.[u.level] ?? {};
+        const r = nowAt('retail', u.level);
+        const w = nowAt('wholesale', u.level);
+        return (
+          <div
+            key={u.level}
+            class="bill-card-figures"
+            role="group"
+            aria-label={`Item ${n} prices per ${u.name}`}
+          >
+            <label>
+              Retail ₹ per {u.name}
+              {row.autoRetail && <small class="muted"> auto</small>}
+              <input
+                aria-label={`Item ${n} retail ₹ per ${u.name}`}
+                type="text"
+                inputMode="decimal"
+                autocomplete="off"
+                placeholder={r == null ? 'Sale price' : paiseToDecimal(r)}
+                value={row.retail ?? ''}
+                disabled={props.disabled}
+                onInput={(e) => typeMore(u.level, 'retail', e.currentTarget.value)}
+              />
+            </label>
+            <label>
+              Wholesale ₹ per {u.name}
+              {row.autoWs && <small class="muted"> auto</small>}
+              <input
+                aria-label={`Item ${n} wholesale ₹ per ${u.name}`}
+                type="text"
+                inputMode="decimal"
+                autocomplete="off"
+                placeholder={w == null ? 'Wholesale ₹' : paiseToDecimal(w)}
+                value={row.wsPrice ?? ''}
+                disabled={props.disabled}
+                onInput={(e) => typeMore(u.level, 'wsPrice', e.currentTarget.value)}
+              />
+            </label>
+          </div>
+        );
+      })}
       {f.wsNowPaise !== null && (
         <small class="muted">
           Current wholesale {rupees(f.wsNowPaise)} per {unit}
@@ -1168,4 +1261,12 @@ function SalePriceBox(props: {
       )}
     </div>
   );
+}
+
+// Smallest unit of an item and how many of it one unit at `level` holds (1 pack = 90 pcs → {pcs, 90}).
+function smallOf(item: Item, level: 1 | 2 | 3) {
+  const c1 = item.conv1 ?? 1;
+  const c2 = item.unit3 ? (item.conv2 ?? 1) : 1;
+  const per = level === 1 ? c1 * c2 : level === 2 ? c2 : 1;
+  return { name: item.unit3 || item.unit2 || item.unit1, per };
 }

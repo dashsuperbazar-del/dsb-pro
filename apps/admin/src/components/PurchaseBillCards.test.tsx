@@ -142,7 +142,7 @@ test('per unit and total: the amount updates live; an inexact total is shown, ne
   expect(q('[data-testid="cost-derivation"]').textContent).toContain('cannot be stored exactly');
   expect(q('[data-testid="item-1-amount"]').textContent).toBe('');
   expect(billFromCards(current).lines).toEqual([]);
-  await click(button('Use ₹33.33 per unit'));
+  await click(button('Use ₹33.33 per piece'));
   expect(byLabel('Item 1 rate ₹').value).toBe('33.33');
   expect(q('[data-testid="item-1-amount"]').textContent).toBe('Amount ₹99.99');
   expect(billFromCards(current)).toMatchObject({
@@ -788,4 +788,16 @@ test('without a create handler the card offers no create', async () => {
   await mount();
   await type('Item 1 name', 'Unknown thing');
   expect(host.textContent).not.toContain('+ Create');
+});
+
+test('typed total names the unit and the small-unit cost (1 box = 12 pack)', async () => {
+  await mount();
+  await type('Item 1 name', 'Item C');
+  await click(button('Item C', byLabel<HTMLElement>('Matches for item 1')));
+  await type('Item 1 quantity', '2');
+  await click(button('Total'));
+  await type('Item 1 total ₹', '780');
+  expect(q('[data-testid="cost-derivation"]').textContent).toContain(
+    '₹390.00 per box · ₹32.50 per pack',
+  );
 });

@@ -30,6 +30,8 @@ export type PurchaseHistoryLine = {
   conv2_snapshot: number | null;
   unit_level: 1 | 2 | 3;
   qty: string;
+  /** Quantity in the item's smallest unit (absent in older cached reads). */
+  base_qty?: string;
   unit_price_paise: string;
   line_total_paise: string;
 };
@@ -88,7 +90,7 @@ export async function getPurchaseDetail(
     client
       .from('purchase_bill_items')
       .select(
-        'id,item_id,line_no,item_name_snapshot,unit_name_snapshot,conv1_snapshot,conv2_snapshot,unit_level,qty::text,unit_price_paise::text,line_total_paise::text',
+        'id,item_id,line_no,item_name_snapshot,unit_name_snapshot,conv1_snapshot,conv2_snapshot,unit_level,qty::text,base_qty::text,unit_price_paise::text,line_total_paise::text',
       )
       .eq('shop_id', shopId)
       .eq('purchase_bill_id', id)
