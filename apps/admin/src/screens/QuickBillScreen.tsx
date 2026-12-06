@@ -16,6 +16,8 @@ import type { HeldCartLine, HeldCartRecord } from '@dsb-pro/sync';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { route } from 'preact-router';
 import { haptic } from '../lib/haptics';
+import { VoiceEntryButton } from '../components/VoiceEntryButton';
+import { speechRecognitionCtor, voiceToEntry } from '../lib/voiceEntry';
 import { CameraScanner } from '../components/CameraScanner';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { appRoute } from '../lib/paths';
@@ -95,6 +97,8 @@ export function QuickBillScreen() {
     why: string;
     options: Array<{ label: string; text: string }>;
   } | null>(null);
+  // K9: speech fills the Quick add box only; the owner checks it and taps Add (never auto-added).
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
   const [quick, setQuick] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -692,6 +696,22 @@ export function QuickBillScreen() {
           Add
         </button>
         <CameraScanner compact onCode={(code) => void scanCode(code)} />
+        <VoiceEntryButton
+          compact
+          name={voiceLang === 'hi-IN' ? 'Speak in Hindi' : 'Speak'}
+          lang={voiceLang}
+          onText={(t) => setQuick((q) => (q.trim() ? `${q.trim()}, ` : '') + voiceToEntry(t))}
+        />
+        {speechRecognitionCtor() && (
+          <button
+            type="button"
+            class="qb-lang"
+            aria-label={voiceLang === 'hi-IN' ? 'Voice language: Hindi' : 'Voice language: English'}
+            onClick={() => setVoiceLang((l) => (l === 'hi-IN' ? 'en-IN' : 'hi-IN'))}
+          >
+            {voiceLang === 'hi-IN' ? 'हि' : 'EN'}
+          </button>
+        )}
       </form>
       {choices && (
         <div class="card qb-choose" role="group" aria-label="Choose">
