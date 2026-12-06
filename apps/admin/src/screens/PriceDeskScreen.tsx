@@ -1,6 +1,6 @@
 import '../quickBill.css';
 // Price Desk list (owner/manager only — shows cost). Owner decisions 4 Dec 2026: last buy cost, retail, wholesale and
-// margin per unit; "Missing sale price (n)" first; type prices inline and Save all. Each save is a new dated
+// margin per unit; "Missing sale price (n)" first; each price links to the item price page (✎ when unset). Each save is a new dated
 // item_prices row through set_item_price (history kept; a second device's save is kept too, newest wins).
 import { listAllCurrentPrices, listItems, listLastPurchaseCosts } from '@dsb-pro/adapters';
 import { useEffect, useMemo, useState } from 'preact/hooks';
