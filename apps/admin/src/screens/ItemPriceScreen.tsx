@@ -13,6 +13,7 @@ import {
   listParties,
   replaceItemImage,
   setItemPrice,
+  createItem,
   type Item,
   type ItemBarcode,
   type ItemPrice,
@@ -73,6 +74,68 @@ export function ItemPriceScreen() {
   const [buyPoints, setBuyPoints] = useState<Array<{ date: string; level: number; paise: number }>>(
     [],
   );
+
+  // U7: a pack size change (box was 18, now 24) makes a NEW item, so old stock stays at its old size and no
+  // sale queued offline on any phone is ever converted with the wrong size. Pieces price is copied.
+  async function newPackVersion(f: FormData) {
+    if (!item || !ident || !item.unit2) return;
+    const c1 = Number(String(f.get('conv1') ?? '').trim());
+    const c2 = item.unit3 ? Number(String(f.get('conv2') ?? '').trim()) : undefined;
+    if (
+      !Number.isInteger(c1) ||
+      c1 < 1 ||
+      (item.unit3 && (!Number.isInteger(c2) || (c2 ?? 0) < 1))
+    ) {
+      setMsg('Enter whole numbers, 1 or more.');
+      return;
+    }
+    if (c1 === item.conv1 && (!item.unit3 || c2 === item.conv2)) {
+      setMsg('That is the current pack size.');
+      return;
+    }
+    const size = item.unit3 ? `${c1}×${c2}` : String(c1);
+    const name = `${item.name} · ${item.unit1} ${size}`;
+    if (
+      !window.confirm(`Create "${name}" for the new pack size? Old stock stays on "${item.name}".`)
+    )
+      return;
+    setBusy(true);
+    try {
+      const created = await createItem({
+        tenantId: ident.tenantId,
+        name,
+        unit1: item.unit1,
+        unit2: item.unit2,
+        unit3: item.unit3 ?? undefined,
+        conv1: c1,
+        conv2: item.unit3 ? c2 : undefined,
+        taxRateBp: item.tax_rate_bp ?? 0,
+        clientId: crypto.randomUUID(),
+      });
+      const small = (item.unit3 ? 3 : 2) as 2 | 3;
+      let copied = true;
+      for (const kind of ['retail', 'wholesale'] as const) {
+        const p = prices.find((x) => x.kind === kind && x.unit_level === small);
+        if (p)
+          await setItemPrice({
+            itemId: created.id,
+            shopId: ident.shopId,
+            kind,
+            unitLevel: small,
+            pricePaise: p.price_paise,
+            clientId: crypto.randomUUID(),
+          }).catch(() => {
+            copied = false;
+          });
+      }
+      if (!copied)
+        window.alert('New item created, but its price was not copied. Set it on the next page.');
+      window.location.assign(`${appRoute.itemPrice}?id=${encodeURIComponent(created.id)}`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
 
   async function loadPrices(shop: string) {
     const [cur, hist, buys] = await Promise.all([
@@ -336,6 +399,47 @@ export function ItemPriceScreen() {
               )
               .join(' · ')}
           </p>
+          {item.unit2 && (ident?.role === 'owner' || ident?.role === 'manager') && (
+            <details class="pack-size-edit">
+              <summary>Pack size changed?</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void newPackVersion(new FormData(e.currentTarget as HTMLFormElement));
+                }}
+              >
+                <label>
+                  New: 1 {item.unit1} ={' '}
+                  <input
+                    name="conv1"
+                    inputMode="numeric"
+                    required
+                    aria-label={`New ${item.unit2} per ${item.unit1}`}
+                  />{' '}
+                  {item.unit2}
+                </label>
+                {item.unit3 && (
+                  <label>
+                    1 {item.unit2} ={' '}
+                    <input
+                      name="conv2"
+                      inputMode="numeric"
+                      required
+                      aria-label={`New ${item.unit3} per ${item.unit2}`}
+                    />{' '}
+                    {item.unit3}
+                  </label>
+                )}
+                <p class="hint">
+                  Creates a new item for the new size. Old stock keeps selling as this item; buy the
+                  new size into the new one. Archive this item when its stock is 0.
+                </p>
+                <button type="submit" disabled={busy}>
+                  Create new pack size item
+                </button>
+              </form>
+            </details>
+          )}
           <label>
             Change photo{' '}
             <input type="file" accept="image/*" onChange={(e) => void changePhoto(e)} />
