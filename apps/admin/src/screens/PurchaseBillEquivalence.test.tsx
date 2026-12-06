@@ -420,5 +420,6 @@ test('sale prices typed on the cards leave the posted payload identical', async 
   expect(isRetry).toBe(false);
   expect(Object.keys(request)).toEqual(GOLDEN_KEYS);
   expect(request).toStrictEqual({ ...GOLDEN, clientId: expect.any(String) });
-  await vi.waitFor(() => expect(host.textContent).toContain('Sale prices updated: 2.'));
+  // #2: Item C has no box price, so the new pack wholesale also fills the box wholesale (₹20 × 12).
+  await vi.waitFor(() => expect(host.textContent).toContain('Sale prices updated: 3.'));
 });

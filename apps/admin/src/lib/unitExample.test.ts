@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { newItemProblem } from './newItem';
 import { UNIT_PRESETS, applyPreset, hasPieceValues, unitExample } from './unitExample';
 
@@ -53,4 +53,23 @@ test('hasPieceValues sees any piece text', () => {
   expect(hasPieceValues({ unit3: ' ' })).toBe(false);
   expect(hasPieceValues({ unit3: 'pcs' })).toBe(true);
   expect(hasPieceValues({ conv2: '2' })).toBe(true);
+});
+
+import { learnedPresets as lp } from './unitExample';
+describe('learnedPresets (#3)', () => {
+  it('offers this shop’s unit pairs, most used first, with the commonest ratio; skips built-ins', () => {
+    const items = [
+      { unit1: 'Box', unit2: 'pcs', conv1: 10 },
+      { unit1: 'box', unit2: 'PCS', conv1: 10 },
+      { unit1: 'Box', unit2: 'pcs', conv1: 20 },
+      { unit1: 'pack', unit2: 'pcs', conv1: 90 },
+      { unit1: 'Kg', unit2: 'Gms', conv1: 1000 },
+      { unit1: 'Ctn', unit2: 'pack', conv1: 12 },
+      { unit1: 'Loose', unit2: null, conv1: null },
+    ];
+    expect(lp(items)).toEqual([
+      { label: 'Box / pcs', unit1: 'Box', unit2: 'pcs', conv1: '10' },
+      { label: 'Ctn / pack', unit1: 'Ctn', unit2: 'pack', conv1: '12' },
+    ]);
+  });
 });

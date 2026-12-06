@@ -88,7 +88,13 @@ export function saleFields(card: BillCardDraft, load: PriceLoad | undefined, sho
 /** True when the box holds anything typed (counts as unsaved entry). */
 export function hasTypedSale(card: BillCardDraft): boolean {
   const s = card.sale;
-  return !!s && (s.retail !== undefined || s.wsQty !== undefined || s.wsPrice !== undefined);
+  return (
+    !!s &&
+    (s.retail !== undefined ||
+      s.wsQty !== undefined ||
+      s.wsPrice !== undefined ||
+      Object.values(s.more ?? {}).some((m) => !!m?.retail?.trim() || !!m?.wsPrice?.trim()))
+  );
 }
 
 const RUPEES = /^\d{1,11}(\.\d{0,2})?$/;
@@ -100,16 +106,76 @@ function rupeesToPaise(text: string): number | null {
 }
 
 /** The prices one card would write (changed and non-blank only), or the first problem. */
-export function cardSaleResult(
-  card: BillCardDraft,
-  load: PriceLoad | undefined,
-  shopId: string,
-): {
+type SaleResult = {
   writes: PriceWrite[];
   problem?: string;
   /** Typed wholesale for more than 1 unit, per unit. */
   wsPerUnitPaise?: number;
-} {
+};
+
+/** How many of the smallest unit one unit at `level` holds (conv2 counts only with a third unit). */
+export function smallPer(item: Item, level: 1 | 2 | 3): number {
+  const c1 = item.conv1 ?? 1;
+  const c2 = item.unit3 ? (item.conv2 ?? 1) : 1;
+  return level === 1 ? c1 * c2 : level === 2 ? c2 : 1;
+}
+
+/** Auto price for a BIGGER unit from a per-unit price at `from` (exact: a whole multiple). */
+export function autoBigPrice(
+  item: Item,
+  paise: number,
+  from: 1 | 2 | 3,
+  to: 1 | 2 | 3,
+): number | null {
+  if (to >= from) return null;
+  const ratio = smallPer(item, to) / smallPer(item, from);
+  return Number.isInteger(ratio) && ratio >= 1 ? paise * ratio : null;
+}
+
+/** The prices one card would write (changed and non-blank only), or the first problem: the main unit, then
+ * any price typed for the item's other units (the box pre-fills bigger units from the main price; see UI). */
+export function cardSaleResult(
+  card: BillCardDraft,
+  load: PriceLoad | undefined,
+  shopId: string,
+): SaleResult {
+  const main = mainSaleResult(card, load, shopId);
+  const item = card.item;
+  if (main.problem || !item || !hasTypedSale(card)) return main;
+  const level = saleFields(card, load, shopId).level;
+  const writes = [...main.writes];
+  for (const u of unitChoices(item)) {
+    if (u.level === level) continue;
+    const unit = unitName(item, u.level);
+    const base = { itemId: item.id, itemName: item.name, unitLevel: u.level, unitName: unit };
+    for (const kind of ['retail', 'wholesale'] as const) {
+      const typed = (
+        kind === 'retail' ? card.sale?.more?.[u.level]?.retail : card.sale?.more?.[u.level]?.wsPrice
+      )?.trim();
+      const old = current(load, shopId, kind, u.level);
+      const row = card.sale?.more?.[u.level];
+      // An auto-filled box only stands while that unit still has no price: never replace a real one.
+      if (old !== null && (kind === 'retail' ? row?.autoRetail : row?.autoWs)) continue;
+      if (typed) {
+        const p = rupeesToPaise(typed);
+        if (p === null || p === 0)
+          return {
+            writes: [],
+            problem: `Enter the ${kind} price per ${unit} in rupees (more than ₹0), or leave it blank.`,
+          };
+        if (p !== old) writes.push({ ...base, kind, pricePaise: p, oldPaise: old });
+        continue;
+      }
+    }
+  }
+  return { ...main, writes };
+}
+
+function mainSaleResult(
+  card: BillCardDraft,
+  load: PriceLoad | undefined,
+  shopId: string,
+): SaleResult {
   const item = card.item;
   if (!item || !hasTypedSale(card)) return { writes: [] };
   const f = saleFields(card, load, shopId);

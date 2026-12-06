@@ -332,7 +332,9 @@ export function QuickBillScreen() {
     const level = defaultSellLevel(item);
     const p = prices.get(item.id) ?? [];
     if (!pickPrice(p, shopId, draft.kind, level)) {
-      setErr(`${item.name} has no ${draft.kind} price. Set it in Price Desk or Inventory first.`);
+      setErr(
+        `${item.name} has no ${draft.kind} price. Set it in Items Price Desk or Inventory first.`,
+      );
       return;
     }
     const last = readJson<Record<string, string>>(lastQtyKey(shopId), {})[item.id];
@@ -428,7 +430,7 @@ export function QuickBillScreen() {
     const level = (hit.unit_level ?? 1) as 1 | 2 | 3;
     if (!pickPrice(prices.get(item.id) ?? [], shopId, draft.kind, level))
       return setErr(
-        `${item.name} has no ${draft.kind} price. Set it in Price Desk or Inventory first.`,
+        `${item.name} has no ${draft.kind} price. Set it in Items Price Desk or Inventory first.`,
       );
     addLine({
       itemId: item.id,
@@ -527,7 +529,7 @@ export function QuickBillScreen() {
     }
     if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level)) {
       setErr(
-        `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Price Desk.`,
+        `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Items Price Desk.`,
       );
       return;
     }

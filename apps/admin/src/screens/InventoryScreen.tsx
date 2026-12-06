@@ -7,6 +7,7 @@ import { PriceHistory } from '../components/PriceHistory';
 import { UnitFields } from '../components/UnitFields';
 import { DemandChart } from '../components/DemandChart';
 import { learnedUnits } from '../lib/unitLearning';
+import { learnedPresets } from '../lib/unitExample';
 import {
   ITEM_FIELD_LABELS,
   ITEM_UNITS_HINT,
@@ -1520,6 +1521,7 @@ export function InventoryScreen({
     }
   }
   const unitSuggestions = useMemo(() => learnedUnits(items), [items]);
+  const learnedUnitPresets = useMemo(() => learnedPresets(items), [items]);
   const selectedItem = items.find((i) => i.id === selected);
   // A "Set price" whose answer an earlier visit never saw: settle it against the item's current prices.
   useEffect(() => {
@@ -3056,7 +3058,7 @@ export function InventoryScreen({
             <label>
               SKU <input name="sku" placeholder="SKU" />
             </label>{' '}
-            <UnitFields suggestions={unitSuggestions} />{' '}
+            <UnitFields suggestions={unitSuggestions} learned={learnedUnitPresets} />{' '}
             <label>
               GST %{' '}
               <input name="gstPercent" inputMode="decimal" placeholder="0" aria-label="GST %" />

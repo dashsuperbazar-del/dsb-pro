@@ -42,7 +42,17 @@ export type BillCardDraft = {
   suggested?: { date: string; price: string };
 };
 /** Typed sale price box fields; a field left undefined shows the item's current price. */
-export type CardSale = { level: 1 | 2 | 3; retail?: string; wsQty?: string; wsPrice?: string };
+export type CardSale = {
+  level: 1 | 2 | 3;
+  retail?: string;
+  wsQty?: string;
+  wsPrice?: string;
+  /** Prices per 1 of the item's OTHER units (e.g. per pack while the main entry is per pcs). */
+  /** auto* = filled from the main price (no price at that unit yet); a typed edit clears it. */
+  more?: Partial<
+    Record<1 | 2 | 3, { retail?: string; wsPrice?: string; autoRetail?: boolean; autoWs?: boolean }>
+  >;
+};
 export type BillCard = BillCardDraft & { key: string };
 
 export type CardResult =

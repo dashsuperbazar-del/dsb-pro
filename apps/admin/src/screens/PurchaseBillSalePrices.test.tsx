@@ -111,7 +111,15 @@ beforeEach(() => {
   api.listItems.mockResolvedValue([biscuit, soap]);
   api.listCurrentPrices.mockImplementation(async (id: string) =>
     id === 'bis'
-      ? [price('retail', 3, 1000), price('wholesale', 3, 900), price('retail', 2, 9500, null)]
+      ? [
+          price('retail', 3, 1000),
+          price('wholesale', 3, 900),
+          price('retail', 2, 9500, null),
+          // Bigger units already priced, so typed pcs prices never auto-fill them in these tests (#2).
+          price('wholesale', 2, 8500),
+          price('retail', 1, 110000),
+          price('wholesale', 1, 100000),
+        ]
       : [],
   );
   api.setItemPrice.mockResolvedValue('price-id');
@@ -624,4 +632,28 @@ test('a bill confirmed after a reload does not write a price changed since; it a
   await vi.waitFor(() => expect(host.textContent).toContain('Sale price updated for Biscuit.'));
   expect(ask.mock.calls[0]![0]).toContain('Now ₹11.00. Replace with ₹12.50?');
   expect(api.setItemPrice).toHaveBeenCalledTimes(1);
+});
+
+test('#2: a pcs price fills each bigger unit with no price (editable, written after posting)', async () => {
+  api.listCurrentPrices.mockResolvedValue([price('retail', 3, 1000)]);
+  await mountEditor();
+  await fillCard(1, 'Biscuit');
+  await vi.waitFor(() => expect(input('Item 1 retail ₹').value).toBe('10.00'));
+  await setField(label('Item 1 retail ₹'), '5');
+  expect(input('Item 1 retail ₹ per pkt').value).toBe('50.00');
+  expect(input('Item 1 retail ₹ per ctn').value).toBe('600.00');
+  // An owner-typed box is kept when the main price changes again.
+  await setField(label('Item 1 retail ₹ per ctn'), '580');
+  await setField(label('Item 1 retail ₹'), '6');
+  expect(input('Item 1 retail ₹ per pkt').value).toBe('60.00');
+  expect(input('Item 1 retail ₹ per ctn').value).toBe('580');
+  api.postPurchaseV2Outcome.mockResolvedValue({ kind: 'committed', value: COMMITTED_CREDIT });
+  await post();
+  await vi.waitFor(() => expect(api.setItemPrice).toHaveBeenCalledTimes(3));
+  const calls = api.setItemPrice.mock.calls.map((c) => [c[0].unitLevel, c[0].pricePaise]);
+  expect(calls).toEqual([
+    [3, 600],
+    [1, 58000],
+    [2, 6000],
+  ]);
 });

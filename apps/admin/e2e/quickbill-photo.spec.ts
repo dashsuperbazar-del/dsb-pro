@@ -78,7 +78,7 @@ test('quick bill photo is kept, survives reload before upload, and uploads from 
   await expect(card).toContainText('paper.png');
   await expect(card).toContainText('Upload confirmed');
   expect(uploads).toBe(1);
-  await card.getByRole('button', { name: 'View bill document', exact: true }).click();
+  await card.locator('.bill-photo-inline').first().click();
   await expect(
     page.getByRole('dialog', { name: 'Bill document viewer' }).getByRole('img'),
   ).toBeVisible();

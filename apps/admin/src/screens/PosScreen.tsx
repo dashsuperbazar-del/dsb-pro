@@ -780,7 +780,7 @@ export function PosScreen() {
       const chosen = pickPrice(prices, shopId, kind, level);
       if (!chosen) {
         setError(
-          `${l.item.name} / ${unitName(l.item, level)} has no ${kind} price. Set it in Price Desk.`,
+          `${l.item.name} / ${unitName(l.item, level)} has no ${kind} price. Set it in Items Price Desk.`,
         );
         return;
       }

@@ -18,6 +18,7 @@ import {
   type PurchaseSettlement,
   type PurchaseExtras,
   type PurchaseRecord,
+  listItems,
 } from '@dsb-pro/adapters';
 import { BillDocumentPreview } from '../components/BillDocumentPreview';
 import { lazyScreen } from '../lib/lazyScreen';
@@ -90,6 +91,10 @@ export function PurchasesScreen({ url }: { url?: string }) {
   const entering = query.get('new') === '1';
   const [shop, setShop] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
+  // #5: smallest unit name per item, for the per-pcs cost on bill lines (read once, on first bill open).
+  const [smallUnits, setSmallUnits] = useState<Map<string, string> | null>(null);
+  const smallUnitOf = (id: string) => smallUnits?.get(id) ?? null;
+  const smallUnitsAsked = useRef(false);
   const [rows, setRows] = useState<PurchaseRecord[]>([]);
   const [queryText, setQueryText] = useState('');
   const [supplier, setSupplier] = useState('');
@@ -282,6 +287,15 @@ export function PurchasesScreen({ url }: { url?: string }) {
   }, []);
   function applyOpen(o: OpenBill) {
     setDetail(o.detail);
+    if (!smallUnitsAsked.current) {
+      smallUnitsAsked.current = true;
+      void Promise.resolve()
+        .then(() => listItems())
+        .then((items) =>
+          setSmallUnits(new Map(items.map((i) => [i.id, i.unit3 || i.unit2 || i.unit1]))),
+        )
+        .catch(() => undefined);
+    }
     if (o.extras.ok) {
       setExtras(o.extras.v);
       setExtrasError('');
@@ -980,6 +994,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
                       <small>
                         {formatQuantity(l.qty)} {l.unit_name_snapshot} ×{' '}
                         {rupees(l.unit_price_paise)}
+                        {smallUnitPrice(l, smallUnitOf(l.item_id))}
                         {x?.discountBp ? ` − ${percentText(x.discountBp)}% discount` : ''}
                         {x && x.gstBp !== null ? ` + ${percentText(x.gstBp)}% GST` : ''}
                       </small>
@@ -1111,4 +1126,16 @@ export function PurchasesScreen({ url }: { url?: string }) {
       </div>
     </main>
   );
+}
+
+// #5: "10 Box × ₹87.00 · ₹8.70 per pcs" — cost per smallest unit from the posted line (display only).
+function smallUnitPrice(
+  l: { qty: string; base_qty?: string; unit_price_paise: string; unit_name_snapshot: string },
+  small: string | null,
+): string {
+  const qty = Number(l.qty);
+  const base = Number(l.base_qty);
+  if (!small || !(qty > 0) || !(base > qty) || small === l.unit_name_snapshot) return '';
+  const per = (Number(l.unit_price_paise) * qty) / base;
+  return ` · ${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${small} (before discount/GST)`;
 }
