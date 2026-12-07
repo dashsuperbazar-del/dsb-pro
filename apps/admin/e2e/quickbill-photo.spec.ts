@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { addItemForm, fillBillItem } from './design-helpers';
 
 // Quick bill (mig 0094, owner 6 Dec): the total goes to the supplier's ledger now with its photo; the bill shows as
-// "⚡ Items pending"; adding items later is a bill edit that must keep the total (ledger total wins).
+// "⚡ Items pending"; adding items later is a bill edit; the itemized total becomes the bill total (0095).
 test('quick bill posts its total to the ledger, then items are added keeping the total', async ({
   page,
 }) => {

@@ -1053,7 +1053,7 @@ export function InventoryScreen({
           if (!active) return;
           if (extras.charges.length) charges = chargeRowsFromPaise(extras.charges);
           // A quick bill (mig 0094) has no items yet: its 'Items pending' charge is not a real charge. Adding
-          // items must make up its total (the server keeps the total: "ledger total wins").
+          // items sets the real total (mig 0095); the old total is only a paper-total warning.
           const quick =
             !d.lines.length && extras.charges.some((c) => c.label === QUICK_BILL_CHARGE);
           if (quick) {

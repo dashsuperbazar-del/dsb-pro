@@ -1941,7 +1941,7 @@ do $$ begin
 end $$;
 select (select present from _quickedit_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_proc where proname='dsb_quick_bill_total_lock' and prosrc not like '%DSB_QUICK_BILL_TOTAL_LOCKED%'))
+   (exists(select 1 from pg_proc where proname='dsb_quick_bill_total_lock' and regexp_replace(prosrc,'\s','','g')='beginreturnnew;end'))
  ) p(ok) where ok);
 SQL
 )
