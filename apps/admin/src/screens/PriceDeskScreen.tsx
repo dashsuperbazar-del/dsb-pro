@@ -10,6 +10,7 @@ import {
 } from '@dsb-pro/adapters';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { FullScreenPage } from '../components/FullScreenPage';
+import { ItemThumb } from '../components/ItemThumb';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
@@ -137,6 +138,7 @@ export function PriceDeskScreen() {
           {shown.map((r) => (
             <li key={r.item.id} class={r.missing ? 'card pd-row missing' : 'card pd-row'}>
               <div class="pd-head">
+                <ItemThumb path={r.item.image_path} name={r.item.name} />
                 <a href={`${appRoute.itemPrice}?id=${encodeURIComponent(r.item.id)}`}>
                   <strong>{r.item.name}</strong>
                 </a>
