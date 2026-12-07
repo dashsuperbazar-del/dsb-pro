@@ -118,7 +118,7 @@ describe('price desk', () => {
 
 describe('last purchase cost', () => {
   it('replaces a hand-set cost row only for bought items', async () => {
-    const { withPurchaseCosts } = await import('./priceDeskCard');
+    const { withPurchaseCosts } = await import('./priceDesk');
     const out = withPurchaseCosts(
       [
         { item_id: 'a', kind: 'cost_last', unit_level: 1, price_paise: 100 },
