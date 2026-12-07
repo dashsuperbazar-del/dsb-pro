@@ -18,12 +18,11 @@ import {
   deskRows,
   unitLine,
   pct,
-  profitAt,
-  stockText,
   withPurchaseCosts,
   type DeskItem,
   type DeskPrice,
 } from '../lib/priceDesk';
+import { profitAt, stockText } from '../lib/priceDeskCard';
 
 type Filter = 'all' | 'missing' | 'below';
 
