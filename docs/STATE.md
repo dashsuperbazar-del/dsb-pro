@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (6 Dec 2026)
 
-- Database: migrations through **0094** live (quickbill applied 6 Dec, user-approved; post-preflight shows nothing pending).
+- Database: migrations through **0095** live (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -116,5 +116,5 @@ Q9 accepted risks: staff can probe cost via price_check; GST basis not normalise
 Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225,
 K6 DPDP erase #227 (MIG 0090), K7 expiry #229 (MIG 0091), U3 #228, U2 #230, U1 #231.
 K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236. U7 new pack item #238, K9 voice EN/हि #239, K10 reorder #240, K11 repack #241 (MIG 0093).
-UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; trigger locks total ('ledger total wins'); online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
+UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; #250 (MIG 0095) owner reversal: itemized total becomes the bill total (paper-total prompt warns); #251 Price Desk card: ✎ header, photo, stock, retail/wholesale profit. RISK: first-load bundle 219.8/220 KB — trim before next feature; online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
 (typed-name Title Case broke exact-name sync matching). New export table → add to scripts/export-tables.json.
