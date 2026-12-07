@@ -2,7 +2,7 @@
 -- edit, and the edit must keep the total ("ledger total wins").
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(15);
 insert into auth.users(id) values ('e9400000-0000-0000-0000-000000000001');
 create function pg_temp.id(p_key text) returns uuid language sql as $$ select current_setting('qb.'||p_key)::uuid $$;
 create function pg_temp.bal() returns numeric language sql as $$
@@ -40,17 +40,13 @@ select is((select count(*)::int from purchase_bills where tenant_id=current_tena
 select set_config('qb.b2',pg_temp.q('e9400000-0000-0000-0000-0000000000a2','cash',10000)->>'billId',false);
 select is(pg_temp.bal(),480000::numeric,'cash quick bill is paid: balance unchanged');
 
--- Items later: an edit that changes the total is refused; one that keeps it posts and moves stock.
-select throws_like($$select edit_purchase_bill(current_setting('qb.b1')::uuid,'e9400000-0000-0000-0000-0000000000e1',
-  jsonb_build_object('party_id',current_setting('qb.s'),'payment_type','credit','total_paise',475000,'round_off_paise',0,
-  'lines',jsonb_build_array(jsonb_build_object('item_id',current_setting('qb.a'),'qty','5','unit_price_paise',95000,
-  'discount_bp',0,'gst_bp',null,'line_total_paise',475000))))$$,'%DSB_QUICK_BILL_TOTAL_LOCKED%','edit changing the total refused');
-select is(pg_temp.bal(),480000::numeric,'refused edit leaves the ledger');
+-- Items later (0095): the itemized total becomes the bill total; the ledger moves by the difference.
 select set_config('qb.e2',edit_purchase_bill(pg_temp.id('b1'),'e9400000-0000-0000-0000-0000000000e2',
-  jsonb_build_object('party_id',pg_temp.id('s'),'payment_type','credit','total_paise',480000,'round_off_paise',0,
-  'lines',jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('a'),'qty','4','unit_price_paise',120000,
-  'discount_bp',0,'gst_bp',null,'line_total_paise',480000))))->>'billId',false);
-select is(pg_temp.bal(),480000::numeric,'itemized: ledger total unchanged');
-select is((select on_hand from stock_current where item_id=pg_temp.id('a')),4::numeric,'itemized: stock arrives');
+  jsonb_build_object('party_id',pg_temp.id('s'),'payment_type','credit','total_paise',475000,'round_off_paise',0,
+  'lines',jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('a'),'qty','5','unit_price_paise',95000,
+  'discount_bp',0,'gst_bp',null,'line_total_paise',475000))))->>'billId',false);
+select is(pg_temp.bal(),475000::numeric,'itemized at a corrected total: ledger follows the items');
+select is((select status from purchase_bills where id=pg_temp.id('b1')),'VOID','quick version voided by the edit');
+select is((select on_hand from stock_current where item_id=pg_temp.id('a')),5::numeric,'itemized: stock arrives');
 select is((select count(*)::int from purchase_bill_items where purchase_bill_id=pg_temp.id('e2')),1,'itemized bill has its line');
 select * from finish();
