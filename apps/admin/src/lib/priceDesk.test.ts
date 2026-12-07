@@ -187,6 +187,8 @@ it('stockText splits smallest-unit stock into the item units', async () => {
   expect(stockText({ ...jar, unit2: null, conv1: null }, 5)).toBe('5 Jar');
   const box = { ...jar, unit1: 'Box', unit2: 'Strip', unit3: 'Tab', conv1: 10, conv2: 15 };
   expect(stockText(box, 165)).toBe('1 Box 1 Strip');
+  expect(stockText({ ...box, conv2: null }, 120)).toBe('120 Tab');
+  expect(stockText(jar, 143.9999999)).toBe('3 Jar');
   expect(profitAt(1000, 875)).toEqual({ paise: 125, marginBp: 1250 });
   expect(profitAt(null, 875)).toBeNull();
 });

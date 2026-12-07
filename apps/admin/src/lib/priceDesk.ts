@@ -237,18 +237,18 @@ export function stockText(i: DeskItem, qtyBase: number): string {
       { unit: i.unit2!, per: c2 },
       { unit: i.unit3, per: 1 },
     );
-  } else if (i.unit2 && c1 > 0) {
+  } else if (i.unit2 && !i.unit3 && c1 > 0) {
     levels.push({ unit: i.unit1, per: c1 }, { unit: i.unit2, per: 1 });
   } else {
     const u = i.unit3 ?? i.unit2 ?? i.unit1;
     return `${fmtQ(qtyBase)} ${u}`;
   }
   if (qtyBase <= 0) return `${fmtQ(qtyBase)} ${levels[levels.length - 1]!.unit}`;
-  let left = qtyBase;
+  let left = Math.round(qtyBase * 1000) / 1000;
   const parts: string[] = [];
   levels.forEach((l, k) => {
-    const n = k === levels.length - 1 ? left : Math.floor(left / l.per);
-    left -= k === levels.length - 1 ? left : n * l.per;
+    const n = k === levels.length - 1 ? left : Math.floor(left / l.per + 1e-9);
+    left = k === levels.length - 1 ? 0 : Math.round((left - n * l.per) * 1000) / 1000;
     if (n > 0) parts.push(`${fmtQ(n)} ${l.unit}`);
   });
   return parts.join(' ') || `0 ${levels[levels.length - 1]!.unit}`;
