@@ -2,7 +2,12 @@ import '../quickBill.css';
 // Price Desk list (owner/manager only — shows cost). Owner decisions 4 Dec 2026: last buy cost, retail, wholesale and
 // margin per unit; "Missing sale price (n)" first; each price links to the item price page (✎ when unset). Each save is a new dated
 // item_prices row through set_item_price (history kept; a second device's save is kept too, newest wins).
-import { listAllCurrentPrices, listItems, listLastPurchaseCosts } from '@dsb-pro/adapters';
+import {
+  listAllCurrentPrices,
+  listItems,
+  listLastPurchaseCosts,
+  listStock,
+} from '@dsb-pro/adapters';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
@@ -12,6 +17,8 @@ import {
   deskRows,
   unitLine,
   pct,
+  profitAt,
+  stockText,
   withPurchaseCosts,
   type DeskItem,
   type DeskPrice,
@@ -25,6 +32,7 @@ export function PriceDeskScreen() {
   const [shopId, setShopId] = useState('');
   const [items, setItems] = useState<DeskItem[] | null>(null);
   const [prices, setPrices] = useState<DeskPrice[]>([]);
+  const [stock, setStock] = useState<Map<string, number> | null>(null);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('missing');
@@ -39,6 +47,10 @@ export function PriceDeskScreen() {
       ]);
       setItems(it);
       setPrices(withPurchaseCosts(pr, buys));
+      // Stock is extra detail: a failed read leaves the prices usable.
+      listStock(shop)
+        .then((rows) => setStock(new Map(rows.map((r) => [r.item_id, Number(r.qty_base)]))))
+        .catch(() => setStock(null));
     } catch (e) {
       setErr(
         navigator.onLine
@@ -124,36 +136,68 @@ export function PriceDeskScreen() {
         <ul class="pd-list">
           {shown.map((r) => (
             <li key={r.item.id} class={r.missing ? 'card pd-row missing' : 'card pd-row'}>
-              <a href={`${appRoute.itemPrice}?id=${encodeURIComponent(r.item.id)}`}>
-                <strong>{r.item.name}</strong>
-              </a>
+              <div class="pd-head">
+                <a href={`${appRoute.itemPrice}?id=${encodeURIComponent(r.item.id)}`}>
+                  <strong>{r.item.name}</strong>
+                </a>
+                <a
+                  class="pd-edit"
+                  href={`${appRoute.itemPrice}?id=${encodeURIComponent(r.item.id)}`}
+                  aria-label={`Edit prices for ${r.item.name}`}
+                >
+                  ✎
+                </a>
+              </div>
               {r.missing && <span class="pd-tag">No sale price</span>}
-              <p class="muted pd-units">{unitLine(r.item)}</p>
-              {r.cells.map((c) => (
-                <div key={c.level} class="pd-cell">
-                  <span>
-                    per <strong>{c.unit}</strong> · cost{' '}
-                    {c.costPaise == null ? '—' : rupees(c.costPaise)} · margin {pct(c.marginBp)}
-                    {c.belowCost.length > 0 && (
-                      <span class="alert"> · below cost ({c.belowCost.join(', ')})</span>
-                    )}
-                  </span>
+              <p class="muted pd-units">
+                {unitLine(r.item)}
+                {stock && (
+                  <>
+                    {' · '}
+                    <span class="pd-stock">
+                      Stock {stockText(r.item, stock.get(r.item.id) ?? 0)}
+                    </span>
+                  </>
+                )}
+              </p>
+              {r.cells.map((c) => {
+                const rp = profitAt(c.retail, c.costPaise);
+                const wp = profitAt(c.wholesale, c.costPaise);
+                return (
                   <a
-                    class="pd-price"
+                    key={c.level}
+                    class="pd-cell pd-price"
                     href={`${appRoute.itemPrice}?id=${encodeURIComponent(r.item.id)}`}
                     aria-label={`Prices per ${c.unit} for ${r.item.name}`}
                   >
-                    {c.retail == null && c.wholesale == null ? (
-                      <span aria-hidden="true">✎</span>
-                    ) : (
-                      <>
-                        {c.retail == null ? '✎' : rupees(c.retail)}
-                        {c.wholesale != null && <small> W {rupees(c.wholesale)}</small>}
-                      </>
+                    <span class="pd-unit">
+                      Per <strong>{c.unit}</strong> · Buy cost{' '}
+                      {c.costPaise == null ? '—' : rupees(c.costPaise)}
+                    </span>
+                    <span class="pd-line">
+                      Retail <b>{c.retail == null ? 'not set' : rupees(c.retail)}</b>
+                      {rp && (
+                        <small class={rp.paise < 0 ? 'alert' : ''}>
+                          {' '}
+                          profit {rupees(rp.paise)} · {pct(rp.marginBp)} margin
+                        </small>
+                      )}
+                    </span>
+                    <span class="pd-line">
+                      Wholesale <b>{c.wholesale == null ? 'not set' : rupees(c.wholesale)}</b>
+                      {wp && (
+                        <small class={wp.paise < 0 ? 'alert' : ''}>
+                          {' '}
+                          profit {rupees(wp.paise)} · {pct(wp.marginBp)} margin
+                        </small>
+                      )}
+                    </span>
+                    {c.belowCost.length > 0 && (
+                      <span class="alert">Below cost: {c.belowCost.join(', ')}</span>
                     )}
                   </a>
-                </div>
-              ))}
+                );
+              })}
             </li>
           ))}
         </ul>

@@ -3035,3 +3035,39 @@ label {
   color: #9a6400;
   text-transform: uppercase;
 }
+/* Items Price Desk card v2: edit ✎ in the header, stock line, retail/wholesale with profit per unit. */
+.pd-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pd-edit {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.pd-stock {
+  color: var(--text, inherit);
+  font-weight: 600;
+}
+a.pd-cell.pd-price {
+  display: grid;
+  justify-content: stretch;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border, #e5e7eb);
+  color: inherit;
+  font-weight: 400;
+  white-space: normal;
+}
+.pd-cell .pd-line b {
+  color: var(--link);
+  font-weight: 700;
+}
+.pd-cell .pd-line small {
+  color: var(--muted, #667);
+}

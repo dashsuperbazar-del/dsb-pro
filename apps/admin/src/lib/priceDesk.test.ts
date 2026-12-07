@@ -168,3 +168,25 @@ describe('U4 unit line and derived prices', () => {
     expect(derivePrices(kg, 1, 15500)).toEqual([{ level: 2, paise: 16, approx: true }]);
   });
 });
+
+it('stockText splits smallest-unit stock into the item units', async () => {
+  const { stockText, profitAt } = await import('./priceDesk');
+  const jar = {
+    id: 'j',
+    name: 'B',
+    sku: null,
+    unit1: 'Jar',
+    unit2: 'Pcs',
+    unit3: null,
+    conv1: 48,
+    conv2: null,
+  };
+  expect(stockText(jar, 106)).toBe('2 Jar 10 Pcs');
+  expect(stockText(jar, 0)).toBe('0 Pcs');
+  expect(stockText(jar, -3)).toBe('-3 Pcs');
+  expect(stockText({ ...jar, unit2: null, conv1: null }, 5)).toBe('5 Jar');
+  const box = { ...jar, unit1: 'Box', unit2: 'Strip', unit3: 'Tab', conv1: 10, conv2: 15 };
+  expect(stockText(box, 165)).toBe('1 Box 1 Strip');
+  expect(profitAt(1000, 875)).toEqual({ paise: 125, marginBp: 1250 });
+  expect(profitAt(null, 875)).toBeNull();
+});

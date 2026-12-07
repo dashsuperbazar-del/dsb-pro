@@ -14,7 +14,7 @@ test('price desk: margin on last cost, price link opens item page, set wholesale
   await page.getByRole('button', { name: /^All \(/ }).click();
   const row = page.locator('.pd-row').filter({ hasText: NAME });
   await expect(row).toContainText('cost ₹950.00');
-  await expect(row).toContainText('margin 20.8%');
+  await expect(row).toContainText('profit ₹250.00 · 20.8% margin');
 
   // #7: the price is a link straight to the item's price page; prices are set there.
   await row.getByRole('link', { name: `Prices per piece for ${NAME}` }).click();
