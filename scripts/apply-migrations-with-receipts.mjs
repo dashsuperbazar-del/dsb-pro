@@ -86,6 +86,7 @@ const GROUP_ORDER = [
   'gstr1',
   'repack',
   'quickbill',
+  'quickedit',
 ];
 
 /**

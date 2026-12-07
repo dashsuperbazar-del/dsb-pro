@@ -78,26 +78,22 @@ test('quick bill posts its total to the ledger, then items are added keeping the
   const detail = page.getByLabel('Purchase detail');
   await expect(detail.locator('.bill-photo-inline').first()).toBeVisible();
 
-  // Add items: a different total is refused; the same total saves and moves stock.
+  // Add items at a corrected total (0095): the paper-total prompt warns, accepting saves the new total.
   await detail.getByTestId('edit-bill').click();
   const edit = page
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Edit bill', exact: true }) })
     .last();
   await expect(edit.getByLabel('Extra charge 1 name', { exact: true })).toHaveCount(0);
-  page.on('dialog', (d) => void d.accept());
+  const prompts: string[] = [];
+  page.on('dialog', (d) => {
+    prompts.push(d.message());
+    void d.accept();
+  });
   await fillBillItem(edit, 1, 'Quick Oil', '5', '95');
-  await edit.getByRole('button', { name: 'Save corrected bill', exact: true }).click();
-  await expect(
-    page
-      .getByRole('alert')
-      .filter({ hasText: /keeps its total/ })
-      .first(),
-  ).toBeVisible();
-  await edit.getByLabel('Item 1 quantity', { exact: true }).fill('4');
-  await edit.getByLabel('Item 1 rate ₹', { exact: true }).fill('120');
   await edit.getByRole('button', { name: 'Save corrected bill', exact: true }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Bill corrected (1 item)' }).first(),
   ).toBeVisible();
+  expect(prompts.some((m) => /paper bill total/.test(m))).toBe(true);
 });
