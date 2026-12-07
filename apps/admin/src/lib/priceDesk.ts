@@ -22,6 +22,7 @@ export type DeskItem = {
   unit3: string | null;
   conv1: number | null;
   conv2: number | null;
+  image_path?: string | null;
 };
 export type DeskPrice = {
   item_id: string;
