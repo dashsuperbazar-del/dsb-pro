@@ -277,6 +277,7 @@ export function QuickBillScreen() {
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const priceOf = (l: HeldCartLine) => {
     if (l.freeText) return l.freeText.unitPricePaise;
+    if (l.typedPricePaise !== undefined) return l.typedPricePaise;
     const p = prices.get(l.itemId);
     return p ? (pickPrice(p, shopId, l.priceKind, l.unitLevel)?.price_paise ?? null) : null;
   };
@@ -298,6 +299,8 @@ export function QuickBillScreen() {
         (l) =>
           !l.freeText &&
           !line.freeText &&
+          l.typedPricePaise === undefined && // a typed price never merges into a list-price line
+          line.typedPricePaise === undefined &&
           line.discountPaise === 0 &&
           l.itemId === line.itemId &&
           l.unitLevel === line.unitLevel &&
@@ -396,6 +399,7 @@ export function QuickBillScreen() {
         shopId,
         kind: draft.kind,
         defaultLevel: defaultSellLevel,
+        allowTyped: canUse, // owner/manager (the screen is theirs only; kept explicit)
       });
       if (!res.ok) return setErr(res.reason);
       lines.push(res.line);
@@ -515,6 +519,13 @@ export function QuickBillScreen() {
       setDrafts((d) => ({ ...d })); // redraw the old value
       return;
     }
+    if ((draft.lines[i]?.discountPaise ?? 0) > 0) {
+      setErr(
+        'This line has a discount or a set total: remove it and add it again to change the quantity.',
+      );
+      setDrafts((d) => ({ ...d }));
+      return;
+    }
     setErr('');
     update(slot, (d) => ({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, qty } : l)) }));
   }
@@ -523,8 +534,10 @@ export function QuickBillScreen() {
     const l = draft.lines[i];
     const item = l ? itemById.get(l.itemId) : undefined;
     if (!l || !item || l.freeText || l.unitLevel === level) return;
-    if (l.discountPaise > 0) {
-      setErr(`${item.name} has a discount. Remove the line and add it in the other unit.`);
+    if (l.discountPaise > 0 || l.typedPricePaise !== undefined) {
+      setErr(
+        `${item.name} has a discount or a typed price. Remove the line and add it in the other unit.`,
+      );
       return;
     }
     if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level)) {
@@ -583,7 +596,12 @@ export function QuickBillScreen() {
       return setErr('Could not open the bill. Try again.');
     writeJson(
       pendingLastKey(shopId, slot),
-      draft.lines.filter((l) => !l.freeText),
+      // the last basket repeats at list prices: a typed price or a set total is this sale's only
+      draft.lines
+        .filter((l) => !l.freeText)
+        .map(({ typedPricePaise, ...l }) =>
+          typedPricePaise === undefined ? l : { ...l, discountPaise: 0 },
+        ),
     );
     const t0 = startedAt.current[slot];
     if (t0) {
@@ -850,6 +868,7 @@ export function QuickBillScreen() {
                   />{' '}
                   {unit} × {price == null ? '—' : toRupeeString(price)}
                   {l.priceKind === 'wholesale' && !l.freeText ? ' · wholesale' : ''}
+                  {l.typedPricePaise !== undefined ? ' · typed price' : ''}
                 </small>
                 {item && !l.freeText && item.unit2 && (
                   <span class="unit-toggle" role="group" aria-label={`Bill unit for ${name}`}>

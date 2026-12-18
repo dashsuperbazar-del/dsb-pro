@@ -24,6 +24,8 @@ export type ResolvedHeldCartLine<T extends HeldCartResolvableItem> = {
   priceKind: 'retail' | 'wholesale';
   unitPricePaise: number;
   discountPaise: number;
+  /** a typed price (owner/manager): unitPricePaise is the typed one; the list price, if any, for the audit */
+  typed?: { listPricePaise: number | null };
 };
 export type ResolvedFreeTextLine = {
   freeText: { name: string; taxRateBp: number };
@@ -286,6 +288,15 @@ export async function resolveHeldCart<T extends HeldCartResolvableItem>(
       throw new Error(`Price kind is invalid for ${item.name}.`);
     if (!Number.isSafeInteger(line.discountPaise) || line.discountPaise < 0)
       throw new Error(`Line discount is invalid for ${item.name}.`);
+    const typed = line.typedPricePaise;
+    if (typed !== undefined) {
+      if (!input.allowFreeText)
+        throw new Error(
+          `${item.name} has a typed price. Ask the owner or a manager to resume this cart.`,
+        );
+      if (!Number.isSafeInteger(typed) || typed <= 0)
+        throw new Error(`Typed price is invalid for ${item.name}.`);
+    }
     const prices = await input.loadPrices(item.id);
     const matching = prices.filter(
       (price) => price.kind === line.priceKind && price.unit_level === line.unitLevel,
@@ -293,18 +304,24 @@ export async function resolveHeldCart<T extends HeldCartResolvableItem>(
     const chosen =
       matching.find((price) => price.shop_id === input.shopId) ??
       matching.find((price) => price.shop_id === null);
-    if (!chosen || !Number.isSafeInteger(chosen.price_paise) || chosen.price_paise < 0)
+    const list =
+      chosen && Number.isSafeInteger(chosen.price_paise) && chosen.price_paise >= 0
+        ? chosen.price_paise
+        : null;
+    if (list === null && typed === undefined)
       throw new Error(`No active ${line.priceKind} price for ${item.name}.`);
+    const unitPricePaise = typed ?? list!;
     if (!(Number(qty) > 0)) throw new Error(`Quantity is invalid for ${item.name}.`);
-    if (line.discountPaise > quantityTimesPaise(qty, chosen.price_paise))
+    if (line.discountPaise > quantityTimesPaise(qty, unitPricePaise))
       throw new Error(`Line discount is larger than the line for ${item.name}.`);
     lines.push({
       item,
       unitLevel: line.unitLevel,
       qty,
       priceKind: line.priceKind,
-      unitPricePaise: chosen.price_paise,
+      unitPricePaise,
       discountPaise: line.discountPaise,
+      ...(typed !== undefined ? { typed: { listPricePaise: list } } : {}),
     });
   }
   return {

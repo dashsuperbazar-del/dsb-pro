@@ -19,6 +19,8 @@ export type SmartEntry<T extends SmartItem> = {
   qty?: string;
   unit?: string;
   amountPaise?: number;
+  /** a typed LINE TOTAL said with a quantity ("cheeni 4 kg 500 total 265", "4 kg 500 265 ka") */
+  totalPaise?: number;
   /** a typed rate ("@58", "58/kg") in paise per rateUnit (or per the item's unit) */
   ratePaise?: number;
   rateUnit?: string;
@@ -31,6 +33,8 @@ export type SmartResult<T extends SmartItem> =
   | { kind: 'choose'; why: string; options: Array<{ label: string; text: string }> }
   | { kind: 'unknown'; name: string; suggestions: T[] }
   | { kind: 'error'; message: string };
+/** owner rule 18 Dec 2026: "59 kilo/per kg/@59" = rate, "total 59"/"59 ka" after a quantity = line total, a bare
+ * "59" after a quantity = ask. Typed prices are owner/manager only; the caller (quickSale) enforces that. */
 
 export const SMART_UNITS: Record<string, string> = {
   kg: 'kg',
@@ -255,6 +259,8 @@ const HINDI: Record<string, string> = {
   सरसों: 'sarson',
 };
 const SAADE = new Set(['saade', 'sade', 'sadhe', 'saadhe']);
+const TOTAL = new Set(['total', 'kul', '=']);
+const PER = new Set(['per', 'prati', 'pr']);
 /** "59 ka" = rupees' worth (owner rule, Dec 2026). */
 const WORTH = new Set(['ka', 'ke']);
 const GRAM_OF: Record<string, string> = { kg: 'g', l: 'ml' };
@@ -274,7 +280,7 @@ function tokenize(text: string): Tok[] {
     );
   const out: Tok[] = [];
   for (const m of s.matchAll(
-    /\d*\.\d+|\d+(?:\.\d+)?|₹|@|%|\/-|\/|-|,|;|\+|&|rs\.|[\p{L}\p{M}]+/gu,
+    /\d*\.\d+|\d+(?:\.\d+)?|₹|@|%|=|\/-|\/|-|,|;|\+|&|rs\.|[\p{L}\p{M}]+/gu,
   )) {
     const raw = m[0];
     if (/^\.?\d/.test(raw)) out.push({ raw, t: raw, num: Number(raw) });
@@ -384,6 +390,9 @@ type Qty = {
   rate?: number;
   rateUnit?: string;
   disc?: { kind: 'pct' | 'amt'; value: number };
+  total?: number;
+  /** a bare number after a full quantity: rate or line total? (token index) */
+  ask?: { n: number; at: number; end: number };
   any: boolean;
 };
 
@@ -429,15 +438,35 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
     }
     return null;
   };
+  /** "kilo" / "per kg" / "/kg" right after a price: the rate's unit */
+  const perUnit = (j: number): { unit: string; end: number } | null => {
+    const u = SMART_UNITS[at(j)?.t ?? ''];
+    if (u !== undefined) return { unit: u, end: j + 1 };
+    const v = SMART_UNITS[at(j + 1)?.t ?? ''];
+    if (v !== undefined && (PER.has(at(j)?.t ?? '') || at(j)?.t === '/'))
+      return { unit: v, end: j + 2 };
+    return null;
+  };
+  const priced = () => q.amount !== undefined || q.total !== undefined || q.rate !== undefined;
   for (;;) {
     const t = at(i);
     if (!t) break;
-    if (MONEY.has(t.t)) {
+    if (MONEY.has(t.t) || TOTAL.has(t.t)) {
+      // "₹59", "rs 59 kilo", "total 59", "kul 59"
       const n = numAt(i + 1);
-      if (n === null || q.amount !== undefined || q.num !== undefined) break; // a quantity AND rupees: not both
-      q.amount = n.v;
+      if (n === null || priced()) break;
+      const per = TOTAL.has(t.t) ? null : perUnit(n.end);
+      if (per) {
+        q.rate = n.v;
+        q.rateUnit = per.unit;
+        i = per.end;
+      } else {
+        if (q.num !== undefined)
+          q.total = n.v; // rupees WITH a quantity = that line's total
+        else q.amount = n.v; // rupees alone = that much worth
+        i = n.end;
+      }
       q.any = true;
-      i = n.end;
       continue;
     }
     if (t.t === '@') {
@@ -468,9 +497,28 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
     if (n !== null) {
       const nx = at(n.end);
       const worth = !!nx && WORTH.has(nx.t) && SMART_UNITS[at(n.end + 1)?.t ?? ''] === undefined;
-      if (nx && (MONEY.has(nx.t) || nx.t === '/-' || worth)) {
-        if (q.amount !== undefined || q.num !== undefined) break;
-        q.amount = n.v;
+      // "59 rupaye kilo", "59 per kg", "59 ka kilo": a rate
+      const per =
+        nx && (MONEY.has(nx.t) || PER.has(nx.t)) // not "5 ka packet": that is the ₹5 pack
+          ? PER.has(nx.t)
+            ? perUnit(n.end)
+            : perUnit(n.end + 1)
+          : null;
+      if (per && !priced()) {
+        q.rate = n.v;
+        q.rateUnit = per.unit;
+        q.any = true;
+        i = per.end;
+        continue;
+      }
+      // "265 total" (not "3 total 157": there 3 is the quantity and "total 157" the price)
+      const totalAfter = !!nx && TOTAL.has(nx.t) && numAt(n.end + 1) === null;
+      if (nx && (MONEY.has(nx.t) || nx.t === '/-' || worth || totalAfter)) {
+        if (priced()) break;
+        if (q.num !== undefined) q.total = n.v;
+        else if (TOTAL.has(nx.t))
+          break; // "59 total" with no quantity: not a worth amount
+        else q.amount = n.v;
         q.any = true;
         i = n.end + 1;
         continue;
@@ -480,6 +528,19 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
         q.rateUnit = SMART_UNITS[at(n.end + 1)!.t];
         q.any = true;
         i = n.end + 2;
+        continue;
+      }
+      if (
+        q.num !== undefined &&
+        q.unit !== undefined &&
+        !priced() &&
+        !q.ask &&
+        (nx === undefined || SEPARATORS.has(nx.t))
+      ) {
+        // "cheeni 4 kg 500 59": ₹59 a kg, or ₹59 for the line? ask
+        q.ask = { n: n.v, at: i, end: n.end };
+        q.any = true;
+        i = n.end;
         continue;
       }
       if (q.num !== undefined || q.amount !== undefined) break; // a second quantity belongs to the next item
@@ -503,7 +564,16 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
           if (su === small) {
             q.num += m.v / 1000;
             i = m.end + 1;
-          } else if (m.v >= 50 && (after === undefined || SEPARATORS.has(after.t))) {
+          } else if (
+            m.v >= 50 &&
+            m.v % 50 === 0 &&
+            (after === undefined ||
+              SEPARATORS.has(after.t) ||
+              after.num !== undefined ||
+              MONEY.has(after.t) ||
+              TOTAL.has(after.t) ||
+              after.t === '@')
+          ) {
             // a bare "500" only at the end of an item: "2 kg 5 maggi" stays 5 maggi
             q.num += m.v / 1000;
             i = m.end;
@@ -590,9 +660,11 @@ export function parseSmartEntry<T extends SmartItem>(
       const cur = segs[segs.length - 1];
       const clash = (x: Qty | null | undefined) =>
         !!x &&
-        ((x.disc && startsQty.q.disc) || (x.rate !== undefined && startsQty.q.rate !== undefined));
+        ((x.disc && startsQty.q.disc) ||
+          ((x.rate !== undefined || x.total !== undefined || x.ask !== undefined) &&
+            (startsQty.q.rate !== undefined || startsQty.q.total !== undefined)));
       if (clash(pending) || (pending === null && clash(cur?.q)))
-        return { kind: 'error', message: 'Two discounts (or two rates) for one item: keep one.' };
+        return { kind: 'error', message: 'Two discounts (or two prices) for one item: keep one.' };
       if (pending === null && cur && !cur.q.any) cur.q = merge(cur.q, startsQty.q);
       else if (
         pending === null &&
@@ -944,6 +1016,32 @@ export function parseSmartEntry<T extends SmartItem>(
       }
       e.qty = qty;
       if (q.unit !== undefined) e.unit = q.unit;
+    }
+    if (q.ask) {
+      // "cheeni 4 kg 500 59": never guess between a rate and a line total
+      const u = e.unit ?? it.unit;
+      const head = joinRaw(toks.slice(0, q.ask.at));
+      const tail = joinRaw(toks.slice(q.ask.end));
+      const opt = (label: string, said: string) => ({
+        label,
+        text: [head, said, tail].filter((x) => x !== '').join(' '),
+      });
+      return {
+        kind: 'choose',
+        why: `₹${q.ask.n}: per ${u}, or the total for ${it.name}?`,
+        options: [
+          opt(`₹${q.ask.n} per ${u}`, `@${q.ask.n}/${u}`),
+          opt(`₹${q.ask.n} total`, `total ${q.ask.n}`),
+        ],
+      };
+    }
+    if (q.total !== undefined) {
+      const tp = toPaise(q.total);
+      if (tp === null || !(tp > 0))
+        return { kind: 'error', message: 'Rupees must be more than 0.' };
+      if (q.disc || q.rate !== undefined)
+        return { kind: 'error', message: `${it.name}: a total with a rate or discount: keep one.` };
+      e.totalPaise = tp;
     }
     if (q.rate !== undefined) {
       const rp = toPaise(q.rate);

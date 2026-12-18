@@ -30,6 +30,7 @@ function show(r: SmartResult<SmartItem>): string {
         ...(l.ratePaise !== undefined
           ? [`@${l.ratePaise / 100}${l.rateUnit ? '/' + l.rateUnit : ''}`]
           : []),
+        ...(l.totalPaise !== undefined ? [`=${l.totalPaise / 100}`] : []),
         ...(l.disc ? [l.disc.kind === 'pct' ? `-${l.disc.value}%` : `-${l.disc.paise / 100}`] : []),
       ].join('|'),
     )
@@ -300,5 +301,53 @@ describe('unsure: list every related item to pick (owner rule 18 Dec 2026)', () 
       'Fortune Mustard Oil 1 L + Fortune Mustard Oil 250 ml',
       'Fortune Mustard Oil 1 L|1|pc;Fortune Mustard Oil 250 ml|1|pc',
     ]);
+  });
+});
+
+describe('₹ price rule (18 Dec 2026): "59 kilo" = rate, "total 59" / "59 ka" = line total, bare 59 = ask', () => {
+  const read = (t: string) => show(parseSmartEntry(t, items));
+  it.each([
+    ['cheeni 4 kilo 500 59 rupaye kilo', 'Sugar|4.5|kg|@59/kg'],
+    ['cheeni 4 kg 500 ₹59 kilo', 'Sugar|4.5|kg|@59/kg'],
+    ['cheeni 4 kg 500 59 per kg', 'Sugar|4.5|kg|@59/kg'],
+    ['cheeni 4 kg 500 rs 59/kg', 'Sugar|4.5|kg|@59/kg'],
+    ['cheeni 4 kg 500 @59', 'Sugar|4.5|kg|@59'],
+    ['cheeni 4 kg 500 total 265', 'Sugar|4.5|kg|=265'],
+    ['cheeni 4 kg 500 kul 265', 'Sugar|4.5|kg|=265'],
+    ['cheeni 4 kg 500 = 265', 'Sugar|4.5|kg|=265'],
+    ['cheeni 4 kg 500 265 ka', 'Sugar|4.5|kg|=265'],
+    ['cheeni 4 kg 500 265 rupaye', 'Sugar|4.5|kg|=265'],
+    ['sugar 2kg 58rs', 'Sugar|2|kg|=58'],
+    ['चीनी 4 क 500 59 रुपये किलो', 'Sugar|4.5|kg|@59/kg'],
+    ['cheeni 4 kg 500 total 265, maggi 2', 'Sugar|4.5|kg|=265;Maggi|2|pc'],
+    ['sugar 20 ka', 'Sugar|₹20'],
+    ['sugar ₹20', 'Sugar|₹20'],
+    ['cheeni 4 kg 500 265 total', 'Sugar|4.5|kg|=265'],
+    ['kurkure 12 3 total 157', 'Kurkure 12|3|dz|=157'],
+  ])('%s → %s', (input, want) => expect(read(input)).toBe(want));
+  it.each([
+    ['cheeni 4 kg 500 total 265 total 300'],
+    ['cheeni 4 kg 500 total 265 @59'],
+    ['cheeni 4 kg 500 total 265 -10'],
+    ['sugar 59 total'],
+    ['maggi 5 ka packet'],
+  ])('%s is refused, never a wrong line', (input) => expect(read(input)).toBe('x'));
+  it('a bare number after a full quantity asks rate or total; each option reads back', () => {
+    for (const t of [
+      'cheeni 4 kg 500 59',
+      'sugar 2 kg 5',
+      'cheeni ek kilo do',
+      'cheeni 4 kg 500 59, maggi 2',
+    ]) {
+      const r = parseSmartEntry(t, items);
+      if (r.kind !== 'choose') throw new Error(`${t}: ${r.kind}`);
+      const back = r.options.map((o) => read(o.text));
+      expect(back[0]).toMatch(/\|@\d+\/kg/);
+      expect(back[1]).toMatch(/\|=\d+/);
+    }
+  });
+  it('old forms are unchanged', () => {
+    expect(read('Kurkure 12, 5dz')).toBe(show(parseSmartEntry('Kurkure 12, 5dz', items)));
+    expect(read('sugar 2 kg 5 maggi')).toBe('Sugar|2|kg;Maggi|5|pc');
   });
 });

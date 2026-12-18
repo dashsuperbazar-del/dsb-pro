@@ -188,8 +188,8 @@ export const CASES: Array<[string, string]> = [
 ];
 
 export const REVIEW_CASES: Array<[string, string]> = [
-  // were WRONG lines (typed-rate size checks are the caller's: Quick Bill refuses every typed rate)
-  ['sugar 2kg 58rs', 'x'],
+  // were WRONG lines (typed price checks are the caller's: quickSale, owner/manager only)
+  ['sugar 2kg 58rs', 'Sugar|2|kg|=58'],
   ['sugar 10rs 2kg', 'x'],
   ['2 3 sugar', 'x'],
   ['sugar .5', 'Sugar|0.5|kg'],

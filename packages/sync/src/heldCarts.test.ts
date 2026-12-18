@@ -228,6 +228,30 @@ describe('Quick Bill held carts (4 Dec 2026)', () => {
     ).rejects.toThrow(/GST/);
     await expect(resolveHeldCart(record([{ ...ft, qty: 'x' }]), ctx)).rejects.toThrow(/Quantity/);
   });
+  it('a typed catalog price (price rule): owner/manager only, list price kept for the audit', async () => {
+    const typed = { ...input.lines[0]!, typedPricePaise: 5900, discountPaise: 1 };
+    await expect(resolveHeldCart(record([typed]), context)).rejects.toThrow(
+      /typed price.*owner or a manager/,
+    );
+    const ctx = { ...context, allowFreeText: true };
+    await expect(resolveHeldCart(record([typed]), ctx)).resolves.toMatchObject({
+      lines: [{ item, unitPricePaise: 5900, discountPaise: 1, typed: { listPricePaise: 1000 } }],
+    });
+    // no list price: still resolves at the typed price
+    await expect(
+      resolveHeldCart(record([typed]), { ...ctx, loadPrices: async () => [] }),
+    ).resolves.toMatchObject({
+      lines: [{ unitPricePaise: 5900, typed: { listPricePaise: null } }],
+    });
+    for (const bad of [0, -5, 1.5])
+      await expect(
+        resolveHeldCart(record([{ ...typed, typedPricePaise: bad }]), ctx),
+      ).rejects.toThrow(/Typed price is invalid/);
+    // a plain line without a list price is still refused
+    await expect(resolveHeldCart(record(), { ...ctx, loadPrices: async () => [] })).rejects.toThrow(
+      /No active/,
+    );
+  });
   it('quick carts are listed only for Quick Bill', async () => {
     const value = db();
     await value.open();

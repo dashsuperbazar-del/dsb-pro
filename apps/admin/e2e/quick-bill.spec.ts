@@ -105,3 +105,31 @@ test('K2: one-tap "Paid UPI" posts the quick bill for its exact total and clears
   await expect(page.getByRole('tab', { name: 'Bill 1', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Charge ₹2,400.00/ })).toHaveCount(0);
 });
+
+test('price rule: "3 total 3500" makes the line exactly ₹3,500 and the POS posts it as a typed price', async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  page.on('dialog', (d) => void d.accept()); // a below-cost typed price asks "Sell anyway?"
+  await setupPosShop(page, 'quickprice');
+  await openQuick(page);
+  await page.getByLabel('Quick add').fill(`${NAME} 3 total 3500`);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('3');
+  await expect(page.locator('.qb-lines')).toContainText('typed price');
+  await expect(page.getByTestId('qb-total')).toHaveText('₹3,500.00');
+  // a bare price after a quantity asks rate or total, and adds nothing until picked
+  await page.getByLabel('Quick add').fill(`${NAME} 2 pc 1100`);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Choose' })).toBeVisible();
+  await expect(page.getByTestId('qb-total')).toHaveText('₹3,500.00');
+  await page.getByLabel('Quick add').fill('');
+  await page.getByRole('button', { name: /Charge ₹3,500.00/ }).click();
+  await expect(page.locator('#pos-cart tbody tr')).toContainText('₹3,500.00');
+  await toPayment(page);
+  await page.getByRole('button', { name: 'Paid UPI ₹3,500.00' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Sale finalized' }).first(),
+  ).toBeVisible();
+  await expect(page.locator('.sale-done-facts')).toContainText('Paid₹3,500.00');
+});
