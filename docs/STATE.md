@@ -94,8 +94,7 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 - Open the shop: Online shop settings → publish items → tick open; set UPI ID; shop page details.
 - Real-phone checks: speed of first open, offline sale/purchase, camera/photo upload, printer, an online order
-  end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link on another phone.
-- Settings: shop name still "Dsb"; check Settings → Backup.
+  end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link; shop name "Dsb"; Backup.
 
 ## Not built (by choice)
 
@@ -105,6 +104,7 @@ deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the 
 ## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
 
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
+
 | Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
 | ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
 | done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
