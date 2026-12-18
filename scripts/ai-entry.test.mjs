@@ -26,3 +26,23 @@ test('an {error} answer fails the command', async () => {
   const ok = async () => new Response('[{"id":"1"}]', { status: 200 });
   assert.deepEqual(await run(['suppliers', 'b'], {}, ok), [{ id: '1' }]);
 });
+
+test('photo: base64 body to ai_draft_photo with the type from the file name', () => {
+  const r = buildRequest('photo', 'd1', {}, undefined, 'Bill.JPG', () =>
+    Buffer.from([255, 216, 255]),
+  );
+  assert.match(r.url, /ai_draft_photo$/);
+  assert.deepEqual(JSON.parse(r.init.body), {
+    p_draft_id: 'd1',
+    p_mime: 'image/jpeg',
+    p_base64: '/9j/',
+  });
+  assert.throws(
+    () => buildRequest('photo', 'd1', {}, undefined, 'bill.pdf', () => Buffer.from([1])),
+    /\.jpg/,
+  );
+  assert.throws(
+    () => buildRequest('photo', 'd1', {}, undefined, 'b.png', () => Buffer.alloc(4_000_001)),
+    /over 4 MB/,
+  );
+});

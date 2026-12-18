@@ -2611,6 +2611,63 @@ export type Database = {
           },
         ]
       }
+      purchase_draft_photos: {
+        Row: {
+          bytes: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          draft_id: string
+          id: string
+          mime: string
+          sha256: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          bytes: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          draft_id: string
+          id?: string
+          mime: string
+          sha256: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          bytes?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          draft_id?: string
+          id?: string
+          mime?: string
+          sha256?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_draft_photos_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_draft_photos_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       purchase_drafts: {
         Row: {
           ai_key_id: string
@@ -4925,6 +4982,10 @@ export type Database = {
         Returns: Json
       }
       ai_catalog: { Args: { p_q: string }; Returns: Json }
+      ai_draft_photo: {
+        Args: { p_base64: string; p_draft_id: string; p_mime: string }
+        Returns: Json
+      }
       ai_draft_upsert: { Args: { p_draft: Json }; Returns: Json }
       ai_drafts_mine: { Args: { p_status: string }; Returns: Json }
       ai_suppliers: { Args: { p_q: string }; Returns: Json }
@@ -5948,6 +6009,7 @@ export type Database = {
         Returns: Json
       }
       public_storefront: { Args: { p_slug: string }; Returns: Json }
+      purchase_draft_photo: { Args: { p_draft_id: string }; Returns: Json }
       purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
       r0_sync_post_sale: {

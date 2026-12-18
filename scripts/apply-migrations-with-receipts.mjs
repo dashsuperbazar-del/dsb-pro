@@ -89,6 +89,7 @@ const GROUP_ORDER = [
   'quickedit',
   'itemalias',
   'aientries',
+  'aiphoto',
 ];
 
 /**
