@@ -11,6 +11,8 @@ export type SmartItem = {
   name: string;
   uses?: number;
   /** canonical unit it is sold in */ unit: string;
+  /** 0096: the owner's saved spoken names for this item ("cheeni"), matched only as a whole phrase */
+  aliases?: readonly string[];
 };
 export type SmartDisc = { kind: 'pct'; value: string } | { kind: 'amt'; paise: number };
 export type SmartEntry<T extends SmartItem> = {
@@ -19,6 +21,8 @@ export type SmartEntry<T extends SmartItem> = {
   qty?: string;
   unit?: string;
   amountPaise?: number;
+  /** the item was found by this saved name (shown on the line note) */
+  savedName?: string;
   /** a typed LINE TOTAL said with a quantity ("cheeni 4 kg 500 total 265", "4 kg 500 265 ka") */
   totalPaise?: number;
   /** a typed rate ("@58", "58/kg") in paise per rateUnit (or per the item's unit) */
@@ -30,7 +34,12 @@ export type SmartResult<T extends SmartItem> =
   | { kind: 'empty' }
   | { kind: 'undo' }
   | { kind: 'lines'; lines: SmartEntry<T>[] }
-  | { kind: 'choose'; why: string; options: Array<{ label: string; text: string }> }
+  | {
+      kind: 'choose';
+      why: string;
+      /** learn: picking this option may save the unknown word as the item's name (0096, owner/manager) */
+      options: Array<{ label: string; text: string; learn?: { name: string; itemId: string } }>;
+    }
   | { kind: 'unknown'; name: string; suggestions: T[] }
   | { kind: 'error'; message: string };
 /** owner rule 18 Dec 2026: "59 kilo/per kg/@59" = rate, "total 59"/"59 ka" after a quantity = line total, a bare
@@ -307,19 +316,27 @@ export function skeleton(w: string): string {
   return s.slice(0, 1) + s.slice(1).replace(/[aeiou]/g, '');
 }
 
-type Indexed<T> = { item: T; toks: string[]; alpha: number };
+type Indexed<T> = { item: T; toks: string[]; alpha: number; saved?: string };
 type Index<T> = { idx: Indexed<T>[]; byTok: Map<string, Indexed<T>[]> };
 const indexCache = new WeakMap<readonly SmartItem[], Index<SmartItem>>();
 
 function indexFor<T extends SmartItem>(items: readonly T[]): Index<T> {
   const c = indexCache.get(items);
   if (c) return c as unknown as Index<T>;
-  const idx = items.map((item) => {
-    const toks = tokenize(item.name)
+  const toksOf = (name: string) =>
+    tokenize(name)
       .filter((t) => !['/-', '/', '-', ',', ';', '+', '&', '@', '%', '₹', '='].includes(t.t))
       .map((t) => (t.num !== undefined ? String(t.num) : singular(t.t)));
-    return { item, toks, alpha: toks.filter((x) => !/^\d/.test(x)).length };
-  });
+  const idx: Indexed<T>[] = [];
+  for (const item of items) {
+    const toks = toksOf(item.name);
+    idx.push({ item, toks, alpha: toks.filter((x) => !/^\d/.test(x)).length });
+    for (const a of item.aliases ?? []) {
+      const at = toksOf(a);
+      if (at.some((x) => !/^\d/.test(x)))
+        idx.push({ item, toks: at, alpha: at.filter((x) => !/^\d/.test(x)).length, saved: a });
+    }
+  }
   const byTok = new Map<string, Indexed<T>[]>();
   for (const it of idx)
     for (const tk of new Set(it.toks)) byTok.set(tk, [...(byTok.get(tk) ?? []), it]);
@@ -347,7 +364,7 @@ function same(input: Tok, nameTok: string): boolean {
   return variants(input.t).has(nameTok);
 }
 
-type Match<T> = { end: number; items: T[] };
+type Match<T> = { end: number; items: T[]; saved?: string };
 
 /** The longest item name (or contiguous part of one) starting at token i. */
 function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): Match<T> | null {
@@ -376,6 +393,9 @@ function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): 
       const droppedAlpha = dropped.filter((x) => !/^\d/.test(x)).length;
       const partialWord = alphaInSpan === 1 && droppedAlpha > 0;
       const full = dropped.length === 0;
+      if (it.saved !== undefined && !full) continue; // a saved name counts only when said whole
+      // a saved name scores like a full name: a tie with a real item's name (made or renamed
+      // later, or a plural/synonym form) shows a pick list, never a silent wrong item
       const score = k + (full ? 0.5 : 0) - (partialWord ? 0.25 : 0);
       if (score > bestK) {
         bestK = score;
@@ -384,7 +404,10 @@ function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): 
     }
   }
   if (best.length === 0) return null;
-  return { end: i + best[0]!.k, items: [...new Set(best.map((b) => b.it.item))] };
+  const found = [...new Set(best.map((b) => b.it.item))];
+  const saved =
+    found.length === 1 ? best.find((b) => b.it.saved !== undefined)?.it.saved : undefined;
+  return { end: i + best[0]!.k, items: found, ...(saved !== undefined ? { saved } : {}) };
 }
 
 type Qty = {
@@ -634,6 +657,7 @@ type Seg<T> = {
   pre?: boolean;
   /** where that earlier quantity started */
   preFrom?: number;
+  saved?: string;
 };
 
 const merge = (a: Qty, b: Qty): Qty => ({
@@ -735,6 +759,7 @@ export function parseSmartEntry<T extends SmartItem>(
         q: pending ?? { any: false },
         pre: pending !== null,
         preFrom: pending !== null ? pendingFrom : p,
+        ...(m.saved !== undefined ? { saved: m.saved } : {}),
       });
       pending = null;
       p = end;
@@ -792,6 +817,7 @@ export function parseSmartEntry<T extends SmartItem>(
     const shorter = idx.find(
       (x) =>
         x !== it &&
+        x.saved === undefined &&
         x.toks.length === s.to - s.from - 1 &&
         x.toks.every((tk, j) => same(toks[s.from + j]!, tk)),
     );
@@ -818,6 +844,7 @@ export function parseSmartEntry<T extends SmartItem>(
     const head = span.slice(0, firstNum);
     const loose = idx.find(
       (x) =>
+        x.saved === undefined &&
         !s.choices.includes(x.item) &&
         x.toks.length === head.length &&
         x.toks.every((tk, j) => same(head[j]!, tk)),
@@ -833,7 +860,7 @@ export function parseSmartEntry<T extends SmartItem>(
     });
     // owner rule (18 Dec 2026): when unsure, list every item named like it and let the owner pick
     const related = idx
-      .filter((x) => head.every((h) => x.toks.some((tk) => same(h, tk))))
+      .filter((x) => x.saved === undefined && head.every((h) => x.toks.some((tk) => same(h, tk))))
       .sort((a, b) => (b.item.uses ?? 0) - (a.item.uses ?? 0))
       .map((x) => x.item);
     if (s.q.num !== undefined) {
@@ -956,7 +983,7 @@ export function parseSmartEntry<T extends SmartItem>(
   for (let j = 1; j < segs.length; j++) {
     const s = segs[j]!;
     const it = idx.find((x) => x.item === s.item);
-    if (!it) continue;
+    if (!it || s.saved !== undefined) continue; // said by its saved name: whole by definition
     const typedAlpha = toks
       .slice(s.from, s.to)
       .filter((x) => x.num === undefined && x.t !== '/-').length;
@@ -977,7 +1004,12 @@ export function parseSmartEntry<T extends SmartItem>(
     const it = idx.find((x) => x.item === s.item);
     const typed = toks.slice(s.from, s.to).filter((x) => x.num === undefined).length;
     const partial =
-      s.item !== null && s.choices.length === 1 && !!it && typed === 1 && it.alpha > 1;
+      s.saved === undefined &&
+      s.item !== null &&
+      s.choices.length === 1 &&
+      !!it &&
+      typed === 1 &&
+      it.alpha > 1;
     if (s.choices.length > 1 || partial) {
       const before = joinRaw(toks.slice(0, s.from));
       const after = joinRaw(toks.slice(s.to));
@@ -1007,6 +1039,7 @@ export function parseSmartEntry<T extends SmartItem>(
         options: near.map((c) => ({
           label: c.name,
           text: [c.name, after].filter((x) => x !== '').join(' '),
+          learn: { name: unknown.name, itemId: c.id },
         })),
       };
     }
@@ -1021,7 +1054,7 @@ export function parseSmartEntry<T extends SmartItem>(
       return { kind: 'error', message: `Type a quantity for ${it.name}.` };
     if ((q.total !== undefined || q.rate !== undefined) && q.num === undefined)
       return { kind: 'error', message: `${it.name}: say how much, then the price.` };
-    const e: SmartEntry<T> = { item: it };
+    const e: SmartEntry<T> = { item: it, ...(s.saved !== undefined ? { savedName: s.saved } : {}) };
     if (q.amount !== undefined) {
       const paise = toPaise(q.amount);
       if (paise === null || !(paise > 0))

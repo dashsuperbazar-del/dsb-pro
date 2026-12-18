@@ -133,3 +133,29 @@ test('price rule: "3 total 3500" makes the line exactly ₹3,500 and the POS pos
   ).toBeVisible();
   await expect(page.locator('.sale-done-facts')).toContainText('Paid₹3,500.00');
 });
+
+test('saved names (0096): pick the suggestion once, "Remember", then the word adds the item directly', async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await setupPosShop(page, 'quickalias');
+  await openQuick(page);
+  await page.getByLabel('Quick add').fill('basmti 2');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const choose = page.getByRole('group', { name: 'Choose' });
+  await expect(choose).toContainText('is not in your items');
+  await choose.getByRole('button', { name: NAME }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
+  await page.getByRole('button', { name: `Remember "basmti" = ${NAME}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved: "basmti"' })).toBeVisible();
+  await page.getByLabel('Quick add').fill('basmti 3');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
+  await expect(page.locator('.qb-note')).toContainText('"basmti" = Basmati rice 1kg (saved name)');
+  // kept after a reload (stored on the server, not this phone only)
+  await openQuick(page);
+  await page.getByLabel('Quick add').fill('basmti 1');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Choose' })).toHaveCount(0);
+  await expect(page.locator('.qb-note')).toContainText('"basmti" = Basmati rice 1kg (saved name)');
+});

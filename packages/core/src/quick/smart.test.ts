@@ -367,3 +367,39 @@ describe('₹ price rule (18 Dec 2026): "59 kilo" = rate, "total 59" / "59 ka" =
     expect(read('sugar 2 kg 5 maggi')).toBe('Sugar|2|kg;Maggi|5|pc');
   });
 });
+
+describe("saved names (0096): the owner's own word for an item", () => {
+  const withNames = items.map((i) =>
+    i.name === 'Sugar'
+      ? { ...i, aliases: ['khand', 'meetha powder'] }
+      : i.name === 'Maggi'
+        ? { ...i, aliases: ['noodles'] }
+        : i,
+  );
+  const read = (t: string) => show(parseSmartEntry(t, withNames));
+  it('a saved name finds its item, with quantities and prices as usual', () => {
+    expect(read('khand 2 kg')).toBe('Sugar|2|kg');
+    expect(read('meetha powder 500 g')).toBe('Sugar|500|g');
+    expect(read('noodles 3, khand 1 kg total 60')).toBe('Maggi|3|pc;Sugar|1|kg|=60');
+    const r = parseSmartEntry('khand 2 kg', withNames);
+    if (r.kind !== 'lines') throw new Error(r.kind);
+    expect(r.lines[0]!.savedName).toBe('khand');
+  });
+  it('only a whole saved name counts; without names nothing changes', () => {
+    expect(read('meetha 2 kg')).not.toBe('Sugar|2|kg');
+    expect(show(parseSmartEntry('khand 2 kg', items))).not.toBe('Sugar|2|kg');
+    expect(read('sugar 2 kg')).toBe('Sugar|2|kg');
+    const plain = parseSmartEntry('sugar 2 kg', withNames);
+    if (plain.kind !== 'lines') throw new Error(plain.kind);
+    expect(plain.lines[0]!.savedName).toBeUndefined();
+  });
+  it('a saved name that equals a real item name asks instead of picking silently', () => {
+    const both = [...withNames, ...mk([['Noodles', 10, 'pc']])];
+    expect(show(parseSmartEntry('noodles 2', both))).toBe('?');
+    const bis = [
+      ...items.map((i) => (i.name === 'Maggi' ? { ...i, aliases: ['biscuits'] } : i)),
+      ...mk([['Biscuit', 10, 'pc']]),
+    ];
+    expect(show(parseSmartEntry('biscuit 2', bis))).toBe('?');
+  });
+});
