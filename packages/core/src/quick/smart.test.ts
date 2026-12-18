@@ -252,3 +252,36 @@ describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () =
     ]);
   });
 });
+
+describe('unsure: list every related item to pick (owner rule 18 Dec 2026)', () => {
+  const noLoose = mk([
+    ['Rice', 50, 'kg'],
+    ['Fortune Mustard Oil 1 L', 180, 'pc'],
+    ['Fortune Mustard Oil 250 ml', 50, 'pc'],
+    ['Engine Mustard Oil 500 ml', 95, 'pc'],
+    ['Sugar', 60, 'kg'],
+    ['Madhur Sugar 1kg', 62, 'pc'],
+  ]);
+  const back = (t: string) => {
+    const r = parseSmartEntry(t, noLoose);
+    if (r.kind !== 'choose') throw new Error(`${t}: ${r.kind}`);
+    return r.options.map((o) => [o.label, show(parseSmartEntry(o.text, noLoose))]);
+  };
+  it('no loose oil: 1 L + 250 ml bottles, or any mustard oil', () => {
+    expect(back('mustard oil 1 litre 250 ml')).toEqual([
+      [
+        'Fortune Mustard Oil 1 L + Fortune Mustard Oil 250 ml',
+        'Fortune Mustard Oil 1 L|1|pc;Fortune Mustard Oil 250 ml|1|pc',
+      ],
+      ['Fortune Mustard Oil 1 L', 'Fortune Mustard Oil 1 L|1|pc'],
+      ['Fortune Mustard Oil 250 ml', 'Fortune Mustard Oil 250 ml|1|pc'],
+      ['Engine Mustard Oil 500 ml', 'Engine Mustard Oil 500 ml|1|pc'],
+    ]);
+  });
+  it('a weight before a pack lists the sugar items, the weight kept for the loose one', () => {
+    expect(back('rice 2kg, saade chaar kilo cheeni 1kg')).toEqual([
+      ['Sugar 4.5 kg', 'Sugar|4.5|kg;Rice|2|kg'],
+      ['Madhur Sugar 1kg', 'Madhur Sugar 1kg|1|pc;Rice|2|kg'],
+    ]);
+  });
+});
