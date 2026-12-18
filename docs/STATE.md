@@ -105,12 +105,11 @@ deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the 
 ## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
 
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
-
 | Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
 | ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
 | done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
 
-Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price sale may be refused at sync.
+Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price refused at sync.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
 
