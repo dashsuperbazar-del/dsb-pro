@@ -534,6 +534,8 @@ type Seg<T> = {
   to: number;
   q: Qty;
   pre?: boolean;
+  /** where that earlier quantity started */
+  preFrom?: number;
 };
 
 const merge = (a: Qty, b: Qty): Qty => ({
@@ -571,6 +573,7 @@ export function parseSmartEntry<T extends SmartItem>(
   const idx = index.idx;
   const segs: Seg<T>[] = [];
   let pending: Qty | null = null;
+  let pendingFrom = 0;
   let p = 0;
   while (p < toks.length) {
     const t = toks[p]!;
@@ -607,6 +610,7 @@ export function parseSmartEntry<T extends SmartItem>(
         ) {
           return { kind: 'error', message: 'Two quantities for one item: keep one.' };
         }
+        if (pending === null) pendingFrom = p;
         pending = pending === null ? startsQty.q : merge(pending, startsQty.q);
       }
       p = startsQty.end;
@@ -623,6 +627,7 @@ export function parseSmartEntry<T extends SmartItem>(
         to: end,
         q: pending ?? { any: false },
         pre: pending !== null,
+        preFrom: pending !== null ? pendingFrom : p,
       });
       pending = null;
       p = end;
@@ -694,26 +699,6 @@ export function parseSmartEntry<T extends SmartItem>(
       };
     }
   }
-  // a later part that only names some of an item's words ("rice 2 bran oil"): ask
-  for (let j = 1; j < segs.length; j++) {
-    const s = segs[j]!;
-    const it = idx.find((x) => x.item === s.item);
-    if (!it) continue;
-    const typedAlpha = toks
-      .slice(s.from, s.to)
-      .filter((x) => x.num === undefined && x.t !== '/-').length;
-    if (typedAlpha < it.alpha) {
-      const before = joinRaw(toks.slice(0, s.from));
-      const rest = joinRaw(toks.slice(s.to));
-      return {
-        kind: 'choose',
-        why: `Is "${joinRaw(toks.slice(s.from, s.to))}" ${it.item.name}? Type the full name to add it.`,
-        options: [
-          { label: it.item.name, text: `${before}, ${it.item.name}${rest ? ' ' + rest : ''}` },
-        ],
-      };
-    }
-  }
   // "atta 1kg": the packs named "... Atta 1kg", and the loose item when one is sold too (never a silent pick).
   // "mustard oil 1 litre 250 ml": a pack cannot be sold as 250 ml, so the loose item gets 1.25 l.
   for (const s of segs) {
@@ -739,17 +724,74 @@ export function parseSmartEntry<T extends SmartItem>(
       label,
       text: [`${text}${after ? ' ' + after : ''}`, before].filter((x) => x !== '').join(', '),
     });
+    // owner rule (18 Dec 2026): when unsure, list every item named like it and let the owner pick
+    const related = idx
+      .filter((x) => head.every((h) => x.toks.some((tk) => same(h, tk))))
+      .sort((a, b) => (b.item.uses ?? 0) - (a.item.uses ?? 0))
+      .map((x) => x.item);
     if (s.q.num !== undefined) {
       const small = sizeUnit && rest.length === 2 ? GRAM_OF[sizeUnit] : undefined;
       if (s.pre) {
-        if (small && s.q.unit !== undefined && ['kg', 'g', 'l', 'ml'].includes(s.q.unit))
+        if (small && s.q.unit !== undefined && ['kg', 'g', 'l', 'ml'].includes(s.q.unit)) {
+          const said = `${s.q.num} ${s.q.unit}`;
+          // the pick list only when this is the whole entry: never rebuild other items around it
+          if (
+            segs.length !== 1 ||
+            s.q.disc ||
+            s.q.rate !== undefined ||
+            s.to !== toks.length ||
+            (s.preFrom ?? 0) !== 0
+          )
+            return {
+              kind: 'error',
+              message: `Say "${joinRaw(toks.slice(s.preFrom ?? s.from, s.to))}" on its own line to pick the item.`,
+            };
+          const pick = (text: string) => text;
           return {
-            kind: 'error',
-            message: `"${joinRaw(toks.slice(s.from, s.to))}" is a pack: say how many packs, or the loose item.`,
+            kind: 'choose',
+            why: `"${joinRaw(toks.slice(s.preFrom ?? s.from, s.to))}": pick the item`,
+            options: related
+              .slice(0, 8)
+              .map((c) =>
+                GRAM_OF[c.unit] !== undefined || c.unit === 'g' || c.unit === 'ml'
+                  ? { label: `${c.name} ${said}`, text: pick(`${c.name} ${said}`) }
+                  : { label: c.name, text: pick(c.name) },
+              ),
           };
+        }
         continue;
       }
       if (!small) continue;
+      if (!loose && s.q.unit === small) {
+        // no loose item: "mustard oil 1 litre 250 ml" may be a 1 L bottle + a 250 ml bottle; list them
+        let from = s.to;
+        while (from < toks.length && SEPARATORS.has(toks[from]!.t)) from++;
+        const said = readQty(toks, from);
+        // the pick list only when this is the whole entry: never rebuild other items around it
+        if (segs.length !== 1 || s.q.disc || s.q.rate !== undefined || said.end !== toks.length)
+          return {
+            kind: 'error',
+            message: `Say "${joinRaw(toks.slice(s.from, said.end))}" on its own line to pick the bottle(s).`,
+          };
+        const pick = (label: string, text: string) => ({ label, text });
+        const smallPacks = related.filter((x) => {
+          const it = idx.find((y) => y.item === x)!;
+          return (
+            it.toks.some((tk) => Number(tk) === s.q.num) &&
+            it.toks.some((tk) => SMART_UNITS[tk] === small)
+          );
+        });
+        return {
+          kind: 'choose',
+          why: `"${joinRaw(toks.slice(s.from, said.end))}": pick the item(s)`,
+          options: [
+            ...s.choices.flatMap((p) =>
+              smallPacks.map((q) => pick(`${p.name} + ${q.name}`, `${p.name}, ${q.name}`)),
+            ),
+            ...related.map((c) => pick(c.name, c.name)),
+          ].slice(0, 8),
+        };
+      }
       if (loose && s.q.unit === small) {
         // "mustard oil 1 litre 250 ml": a pack is never sold as 250 ml
         s.item = loose.item;
@@ -802,6 +844,26 @@ export function parseSmartEntry<T extends SmartItem>(
         ...(loose ? [opt(`${loose.item.name} (loose) ${size}`, `${size} ${loose.item.name}`)] : []),
       ],
     };
+  }
+  // a later part that only names some of an item's words ("rice 2 bran oil"): ask
+  for (let j = 1; j < segs.length; j++) {
+    const s = segs[j]!;
+    const it = idx.find((x) => x.item === s.item);
+    if (!it) continue;
+    const typedAlpha = toks
+      .slice(s.from, s.to)
+      .filter((x) => x.num === undefined && x.t !== '/-').length;
+    if (typedAlpha < it.alpha) {
+      const before = joinRaw(toks.slice(0, s.from));
+      const rest = joinRaw(toks.slice(s.to));
+      return {
+        kind: 'choose',
+        why: `Is "${joinRaw(toks.slice(s.from, s.to))}" ${it.item.name}? Type the full name to add it.`,
+        options: [
+          { label: it.item.name, text: `${before}, ${it.item.name}${rest ? ' ' + rest : ''}` },
+        ],
+      };
+    }
   }
   // choices before anything else: never guess between items
   for (const s of segs) {
