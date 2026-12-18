@@ -112,3 +112,143 @@ describe('review 2 regressions (Q13)', () => {
     expect(r.kind === 'lines' && r.lines[0]?.amountPaise).toBe(4499);
   });
 });
+
+describe('Hindi mic and spoken amounts (owner test 18 Dec 2026)', () => {
+  const packs = mk([
+    ...ITEMS,
+    ['Aashirvaad Atta 1kg', 60, 'pc'],
+    ['Pillsbury Atta 1kg', 58, 'pc'],
+    ['Aashirvaad Atta 5kg', 280, 'pc'],
+    ['Fortune Mustard Oil 1 L', 180, 'pc'],
+  ]);
+  const read = (t: string) => show(parseSmartEntry(t, packs));
+  const opts = (t: string) => {
+    const r = parseSmartEntry(t, packs);
+    return r.kind === 'choose' ? r.options.map((o) => o.label) : [];
+  };
+  it.each([
+    ['चीनी 4 क 500', 'Sugar|4.5|kg'],
+    ['cheeni 4 kg 500', 'Sugar|4.5|kg'],
+    ['sugar 4kg500gm', 'Sugar|4.5|kg'],
+    ['sugar 4 kilo 500 gram', 'Sugar|4.5|kg'],
+    ['चीनी चार किलो', 'Sugar|4|kg'],
+    ['चीनी ४ किलो', 'Sugar|4|kg'],
+    ['cheeni saade chaar kilo', 'Sugar|4.5|kg'],
+    ['चीनी साढ़े चार किलो', 'Sugar|4.5|kg'],
+    ['cheeni paanch sau gram', 'Sugar|500|g'],
+    ['cheeni bees kilo', 'Sugar|20|kg'],
+    ['cheeni 59 ka', 'Sugar|₹59'],
+    ['चीनी 59 का', 'Sugar|₹59'],
+    ['mustard oil 1 litre 250 ml', 'Mustard oil|1.25|l'],
+    ['cheeni 4 kg 500, rice 2kg', 'Sugar|4.5|kg;Rice|2|kg'],
+    ['cheeni 2 kg 500, rice 1 kg', 'Sugar|2.5|kg;Rice|1|kg'],
+  ])('%s => %s', (input, want) => {
+    if (want === 'x') return;
+    expect(read(input)).toBe(want);
+  });
+  it('"atta 1kg" lists every 1 kg pack and the loose atta', () => {
+    expect(opts('atta 1kg')).toEqual([
+      'Aashirvaad Atta 1kg',
+      'Pillsbury Atta 1kg',
+      'Atta (loose) 1 kg',
+    ]);
+    expect(opts('आटा 1 किलो')).toEqual(opts('atta 1kg'));
+  });
+  it('"atta 5kg": the one bag or loose, asked', () => {
+    expect(opts('atta 5 kg')).toEqual(['Aashirvaad Atta 5kg', 'Atta (loose) 5 kg']);
+  });
+  it('a count after the pack size means packs', () => {
+    expect(opts('atta 1kg 2')).toEqual(['Aashirvaad Atta 1kg', 'Pillsbury Atta 1kg']);
+    expect(read('aashirvaad atta 1kg 2')).toBe('Aashirvaad Atta 1kg|2|pc');
+  });
+  it('a plain loose quantity is unchanged', () => {
+    expect(read('atta 10')).toBe('Atta|10|kg');
+    expect(read('atta 3 kg')).toBe('Atta|3|kg');
+  });
+});
+
+describe('pack choice texts read back to one line', () => {
+  const packs = mk([...ITEMS, ['Aashirvaad Atta 1kg', 60, 'pc'], ['Pillsbury Atta 1kg', 58, 'pc']]);
+  it('every option of "atta 1kg" re-reads as exactly one line', () => {
+    const r = parseSmartEntry('atta 1kg', packs);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, packs)))).toEqual([
+      'Aashirvaad Atta 1kg|1|pc',
+      'Pillsbury Atta 1kg|1|pc',
+      'Atta|1|kg',
+    ]);
+  });
+});
+
+describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () => {
+  const shop = mk([
+    ...ITEMS,
+    ['Aashirvaad Atta 1kg', 60, 'pc'],
+    ['Pillsbury Atta 1kg', 58, 'pc'],
+    ['Madhur Sugar 1kg', 62, 'pc'],
+    ['Fortune Mustard Oil 1 L', 180, 'pc'],
+  ]);
+  const read = (t: string) => show(parseSmartEntry(t, shop));
+  it.each([
+    ['sugar 2 kg 5 maggi', 'Sugar|2|kg;Maggi|5|pc'],
+    ['rice 1 kg 10 parle g', 'Rice|1|kg;10 parle G|1|pkt'],
+    ['cheeni sawa sau gram', 'Sugar|125|g'],
+    ['cheeni paune sau gram', 'Sugar|75|g'],
+    ['cheeni saade teen sau gram', 'Sugar|350|g'],
+    ['sugar saade paanch sau rupaye', 'Sugar|₹550'],
+    ['sugar 2 ka', 'Sugar|₹2'],
+    ['cheeni sawa 100 gram', 'Sugar|125|g'],
+    ['चीनी साढ़े 300 ग्राम', 'Sugar|350|g'],
+    ['cheeni paune 200 gram', 'Sugar|175|g'],
+  ])('%s => %s', (input, want) => expect(read(input)).toBe(want));
+  it.each([
+    'sugar 2 kg 5',
+    'sugar 1 kg 999 egg',
+    'cheeni 2 kg 500 rice 1 kg',
+    'cheeni ek kilo do',
+    'चीनी दो किलो दो',
+    'atta 1 kilo 500',
+    'आटा 1 किलो 500',
+    'cheeni 1 kilo 500',
+    'चीनी 1 क 500',
+    'mustard oil 1 litre 250',
+    '200 g atta 1kg',
+    'maggi 5 ka packet',
+    'sugar 2 ki',
+    '200 g cheeni 1kg',
+    '2 kg atta 1kg',
+    'cheeni sawa 150 gram',
+  ])('%s is asked or refused, never a wrong line', (input) => {
+    const got = read(input);
+    expect(['?', 'x'].includes(got) || got.startsWith('unknown:')).toBe(true);
+  });
+  it('"cheeni 1 kilo 500" offers packs and loose 1.5 kg, each reading back to one line', () => {
+    const r = parseSmartEntry('cheeni 1 kilo 500', shop);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+      'Madhur Sugar 1kg|500|pc',
+      'Sugar|1.5|kg',
+    ]);
+  });
+  it('pick texts after an earlier item read back to their labels', () => {
+    for (const input of ['rice atta 1 kilo 500', 'sugar atta 1 kg 500']) {
+      const r = parseSmartEntry(input, shop);
+      if (r.kind !== 'choose') throw new Error(input + ' ' + r.kind);
+      const first = input.split(' ')[0] === 'rice' ? 'Rice|1|kg' : 'Sugar|1|kg';
+      expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+        `Aashirvaad Atta 1kg|500|pc;${first}`,
+        `Pillsbury Atta 1kg|500|pc;${first}`,
+        `Atta|1.5|kg;${first}`,
+      ]);
+    }
+  });
+  it('"rice atta 1kg": every option re-reads to its label plus rice', () => {
+    const r = parseSmartEntry('rice atta 1kg', shop);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+      'Aashirvaad Atta 1kg|1|pc;Rice|1|kg',
+      'Pillsbury Atta 1kg|1|pc;Rice|1|kg',
+      'Atta|1|kg;Rice|1|kg',
+    ]);
+  });
+});
