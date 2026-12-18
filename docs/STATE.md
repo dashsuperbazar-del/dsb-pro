@@ -102,8 +102,8 @@ Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distanc
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
 ## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
-Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
 
+Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
 Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price refused at sync.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
