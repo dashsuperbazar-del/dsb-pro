@@ -77,6 +77,13 @@
     { "key": "gstr1Filings", "table": "gstr1_filings", "scope": "shop", "optional": true },
     { "key": "repacks", "table": "repacks", "scope": "shop", "optional": true },
     { "key": "itemAliases", "table": "item_aliases", "scope": "tenant", "optional": true },
+    { "key": "purchaseDrafts", "table": "purchase_drafts", "scope": "shop", "optional": true },
+    {
+      "key": "purchaseDraftLines",
+      "table": "purchase_draft_lines",
+      "scope": "tenant",
+      "optional": true
+    },
     { "key": "financialRequests", "table": "financial_requests", "scope": "shop" },
     { "key": "shopFinancialHistory", "table": "shop_financial_history", "scope": "shop" },
     { "key": "syncIdempotencyKeys", "table": "sync_idempotency_keys", "scope": "tenant" },

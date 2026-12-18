@@ -1,0 +1,91 @@
+# AI Entries — design (draft v0.1, 18 Dec 2026, not built)
+
+Goal: Claude reads supplier bill photos and leaves **purchase drafts** in the app. Only a human (owner/manager)
+can turn a draft into a real purchase via the existing `post_purchase`. Claude can never post, pay, void or read money.
+
+## 1. Rule zero
+
+Claude's write power ends at the `purchase_drafts` table. Everything financial stays behind `has_perm('POST_PURCHASES')`,
+which the AI identity never holds. Approval re-validates server-side; nothing the AI wrote is trusted.
+
+## 2. How Claude connects (no human login, no service role)
+
+- Owner taps **Settings → AI Entries → Create key**: 32 random bytes, shown once, stored only as sha256,
+  tenant + shop bound, expiry 90 days, revocable, `last_used_at` visible. Max 1 active key per shop.
+- Key is saved as a **network secret** of the Claude environment (header `x-dsb-ai-key`) — the proxy injects it;
+  Claude never sees the value; it never appears in chat or the repo.
+- Claude calls only Supabase REST `rpc/ai_*` with the public anon key + that header. Each `ai_*` function is
+  `security definer`, granted to `anon` only, first line verifies the key hash/expiry/revocation and derives
+  tenant/shop from the key (never from parameters).
+- Rate limit in DB: e.g. 60 calls/min, 200 drafts/day per key; over limit = refused + audit row.
+
+## 3. What the AI key can do (whole surface)
+
+| RPC                                                                                           | Returns / does                                                                          |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `ai_catalog(q)`                                                                               | item id, name, aliases, unit, pack sizes, last cost, MRP — **no stock value, no sales** |
+| `ai_suppliers(q)`                                                                             | supplier id + name only — **no balances, no phone/GST of others**                       |
+| `ai_draft_upsert(draft)`                                                                      | create/edit own draft while status = `ai_draft`                                         |
+| `ai_draft_photo_url(draft_id)`                                                                | signed upload URL, path `tenant/drafts/<draft_id>/…`, image only, ≤ 5 MB                |
+| `ai_drafts_mine(status)`                                                                      | its own drafts + reviewer notes (so it learns corrections)                              |
+| Nothing else. No customers, sales, payments, ledgers, reports, settings, team, other tenants. |
+
+## 4. Data model (one migration, own upgrade group)
+
+`purchase_drafts`: standard columns; tenant_id, shop_id, source ('ai'), supplier_id | proposed_supplier_name,
+bill_no, bill_date, printed_total_paise, paid_cash_marked bool, photo_path, status
+(`ai_draft` → `in_review` → `posted` | `rejected`), version int, purchase_bill_id, reviewer_id, review_note.
+`purchase_draft_lines`: item_id | proposed_item_name, qty, unit, pack_size, cost_incl_gst_paise, line_total_paise,
+source_text (raw bill line), confidence, flags[].
+RLS: tenant-scoped read for owner/manager; **no client insert/update/delete** — writes only via RPCs. pgTAP for both.
+
+## 5. Approval path (changed by owner 18 Dec, built in AI1 / MIG 0097)
+
+Owner taps Record → the draft opens **in the normal New Bill screen, pre-filled** (AI2), so every New Bill feature
+applies: new item with retail + wholesale price, units/packs, items pending, received less than billed, total check.
+The bill posts through `post_purchase` with `client_id = draft id` (a retry can never post twice), then
+`link_purchase_draft(draft, version, bill)` (owner only, draft must be `in_review`, version must match, bill must
+carry that client_id) freezes the draft as `posted`. The AI may suggest per line `received_qty` and `proposed_item`
+(new-item prices/units, ≤2 KB json) — suggestions only, the owner's New Bill form decides.
+Reject = status `rejected` + note (kept forever, no delete).
+
+## 5a. Supplier-error checks (owner 18 Dec: bills are hand-made, find and flag, never silently fix)
+
+Each draft keeps BOTH printed and computed values; every mismatch becomes a red `discrepancy` with a plain note:
+
+- line qty × rate − disc ≠ printed amount; Σ lines + tax + round-off ≠ printed total;
+- tax table ≠ line tax; total in words ≠ total in figures; item GST rate odd for its HSN;
+- cost vs last purchase cost of same item (> 15% up/down = "price changed?"); duplicate bill no.
+  Owner picks per discrepancy: use printed / use computed / edit, with optional note (audited). The New Bill form (AI2) shows
+  these before Record. Total tolerance ₹1 (round-off).
+
+## 6. Threats → controls
+
+| Threat                              | Control                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Key stolen                          | Can only create drafts + read names/costs; revoke in one tap; expiry; rate limit; audit shows every call           |
+| Escalation to post/pay              | AI identity has no membership/role; pgTAP loops every `security definer` fn and proves anon+key is refused         |
+| Cross-tenant                        | Tenant derived from key only; RLS; pgTAP with two tenants                                                          |
+| AI edits after owner reviewed       | `version` check on approve                                                                                         |
+| Double posting                      | `client_id = draft:<id>`; duplicate warning if same supplier+bill_no already posted or drafted                     |
+| Prompt injection in bill text/photo | Draft fields are data: length caps, enum units, numeric checks, escaped at render; AI output never executed        |
+| Wrong price / wrong item            | Flags: cost change > 15% vs last, cost > MRP, new item, pack-size unknown, low confidence — shown red; total check |
+| Bad photo upload                    | Signed URL, MIME/size check, private bucket, tenant path                                                           |
+| Silent stock/ledger error           | Drafts touch no ledger; only `post_purchase` does (existing golden tests unchanged)                                |
+
+## 7. Silent data-corruption risks (before crashes)
+
+1. Wrong item with same price passes the total check — mitigated only by human review + item flags.
+2. "Bag" unit with wrong pack size → stock ×N wrong. Approve refuses lines with unknown pack size for bag/case units.
+3. GST-inclusive cost (owner policy 18 Dec: no GST tracking) — draft stores incl-GST cost; post with GST 0.
+4. Round-off: printed total vs Σ lines may differ by paise; difference posted as explicit round-off, never hidden.
+
+## 8. Packets
+
+- AI1 (migration): tables, key table, `ai_*` RPCs, approve/reject RPCs, rate limit, audit, pgTAP. Live needs approval.
+- AI2 (UI): AI Entries inbox, photo beside lines, flags, edit, Record purchase / Reject, key management.
+- AI3 (ops): owner creates key, saves as network secret; Claude workflow: read photo → match → draft → owner approves.
+
+## 9. Owner decisions (18 Dec)
+
+Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key expiry 90 days.
