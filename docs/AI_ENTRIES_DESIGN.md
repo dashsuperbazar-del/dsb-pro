@@ -9,7 +9,7 @@ which the AI identity never holds. Approval re-validates server-side; nothing th
 
 ## 2. How Claude connects (no human login, no service role)
 - Owner taps **Settings → AI Entries → Create key**: 32 random bytes, shown once, stored only as sha256,
-  tenant + shop bound, expiry ≤ 90 days, revocable, `last_used_at` visible. Max 1 active key per shop.
+  tenant + shop bound, expiry 90 days, revocable, `last_used_at` visible. Max 1 active key per shop.
 - Key is saved as a **network secret** of the Claude environment (header `x-dsb-ai-key`) — the proxy injects it;
   Claude never sees the value; it never appears in chat or the repo.
 - Claude calls only Supabase REST `rpc/ai_*` with the public anon key + that header. Each `ai_*` function is
@@ -36,7 +36,7 @@ source_text (raw bill line), confidence, flags[].
 RLS: tenant-scoped read for owner/manager; **no client insert/update/delete** — writes only via RPCs. pgTAP for both.
 
 ## 5. Approval path (`approve_purchase_draft(draft_id, expected_version, overrides)`)
-1. `has_perm('POST_PURCHASES')` and role ∈ owner/manager (cashier never).
+1. `has_perm('POST_PURCHASES')` and role = **owner only** (owner decision 18 Dec).
 2. Lock draft `for update`; status must be `ai_draft|in_review`; `version = expected_version` (else refuse: the AI
    changed it after you looked).
 3. Recompute every line in integer paise server-side; Σ lines must equal `printed_total_paise` ± rounding (≤ ₹1),
@@ -46,6 +46,14 @@ RLS: tenant-scoped read for owner/manager; **no client insert/update/delete** �
    double-tap or retry can never double-post. Mark draft `posted` + `purchase_bill_id`; row frozen after.
 6. If "Cash" marked and human ticks **Paid cash**, call the existing supplier payment RPC in the same transaction.
 Reject = status `rejected` + note (kept forever, no delete).
+
+## 5a. Supplier-error checks (owner 18 Dec: bills are hand-made, find and flag, never silently fix)
+Each draft keeps BOTH printed and computed values; every mismatch becomes a red `discrepancy` with a plain note:
+- line qty × rate − disc ≠ printed amount;  Σ lines + tax + round-off ≠ printed total;
+- tax table ≠ line tax;  total in words ≠ total in figures;  item GST rate odd for its HSN;
+- cost vs last purchase cost of same item (> 15% up/down = "price changed?");  duplicate bill no.
+Owner picks per discrepancy: use printed / use computed / edit, with optional note (audited). Approve refuses
+while any discrepancy is unresolved. Total tolerance ₹1 (round-off).
 
 ## 6. Threats → controls
 | Threat | Control |
@@ -71,5 +79,5 @@ Reject = status `rejected` + note (kept forever, no delete).
 - AI2 (UI): AI Entries inbox, photo beside lines, flags, edit, Record purchase / Reject, key management.
 - AI3 (ops): owner creates key, saves as network secret; Claude workflow: read photo → match → draft → owner approves.
 
-## 9. Open questions for owner
-1. Should managers approve, or owner only?  2. Allowed total mismatch: ₹1?  3. Key expiry: 30 or 90 days?
+## 9. Owner decisions (18 Dec)
+Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key expiry 90 days.
