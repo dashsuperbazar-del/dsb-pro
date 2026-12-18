@@ -50,7 +50,10 @@ export function AiKeyPanel({ shopId }: { shopId: string }) {
       )}
       {fresh && (
         <p role="status">
-          Copy this key now, it is not shown again: <code class="ai-key">{fresh}</code>
+          Copy this key now, it is not shown again: <code class="ai-key">{fresh}</code>{' '}
+          <button type="button" onClick={() => setFresh('')}>
+            Done
+          </button>
         </p>
       )}
       <button

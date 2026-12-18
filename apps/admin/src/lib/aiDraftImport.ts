@@ -37,17 +37,22 @@ export function aiDraftToPurchaseDraft(
     if (received != null)
       notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
     if (!item) notes.push(`${name}: new item, pick or create it`);
+    else if (!unitOk)
+      notes.push(
+        `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}, enter qty and rate`,
+      );
     if (l.flags.length) notes.push(`${name}: ${l.flags.join(', ')}`);
     const p = l.proposed_item ?? {};
-    const retail = text(p.retail_paise ?? p.retailPaise);
-    const ws = text(p.wholesale_paise ?? p.wholesalePaise);
+    const retail = unitOk || !item ? text(p.retail_paise ?? p.retailPaise) : '';
+    const ws = unitOk || !item ? text(p.wholesale_paise ?? p.wholesalePaise) : '';
     const level = (unitOk ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
       search: unitOk ? '' : name,
       unitLevel: level,
-      qty: qtyText(received ?? l.qty),
-      price: paiseText(l.unit_price_paise),
+      // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).
+      qty: unitOk ? qtyText(received ?? l.qty) : '',
+      price: unitOk ? paiseText(l.unit_price_paise) : '',
       costMode: 'unit',
       ...(retail || ws
         ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }

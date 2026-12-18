@@ -40,11 +40,11 @@ export function AiDraftsPanel(props: {
     let live = true;
     (async () => {
       try {
-        const list = await listAiDrafts(props.shopId, ['ai_draft', 'in_review']);
+        const list = await listAiDrafts(props.shopId, ['ai_draft', 'in_review', 'rejected']);
         // Link any draft already recorded as a bill (owner only; the server re-checks everything).
         const open: AiDraft[] = [];
         for (const d of list) {
-          if (d.status === 'in_review' && props.isOwner) {
+          if (d.status !== 'ai_draft' && props.isOwner) {
             try {
               const bill = await findBillForDraft(d.id);
               if (bill) {
@@ -55,7 +55,7 @@ export function AiDraftsPanel(props: {
               // Linking is retried on the next load; the draft stays listed meanwhile.
             }
           }
-          open.push(d);
+          if (d.status !== 'rejected') open.push(d);
         }
         if (live) {
           setDrafts(open);
@@ -63,7 +63,11 @@ export function AiDraftsPanel(props: {
         }
       } catch {
         // Offline or not reachable: the inbox simply stays hidden until the next load.
-        if (live) setDrafts([]);
+        if (live) {
+          setDrafts([]);
+          if (typeof navigator === 'undefined' || navigator.onLine !== false)
+            setError('AI drafts could not be loaded. Reopen this page to try again.');
+        }
       }
     })();
     return () => {
@@ -71,10 +75,13 @@ export function AiDraftsPanel(props: {
     };
   }, [props.shopId, props.isOwner, tick]);
 
-  if (!drafts.length) return null;
+  if (!drafts.length && !error) return null;
 
   async function open(d: AiDraft) {
-    const mine = props.existing.find((s) => s.draft.clientId === d.id);
+    // The newest copy holds the owner's latest edits (the screen saves its own copy as they type).
+    const mine = props.existing
+      .filter((s) => s.draft.clientId === d.id)
+      .sort((a, b) => b.draft.savedAt - a.draft.savedAt)[0];
     if (mine) {
       props.onOpen(mine);
       return;

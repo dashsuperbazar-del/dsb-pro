@@ -81,3 +81,10 @@ describe('aiDraftToPurchaseDraft', () => {
     expect(paiseText(null)).toBe('');
   });
 });
+describe('unit the item lacks', () => {
+  it('leaves qty and rate blank instead of guessing', () => {
+    const d = aiDraftToPurchaseDraft(draft, [line({ unit_level: 3 })], [item], [party], 't', 1);
+    expect(d.cards?.[0]).toMatchObject({ item: null, qty: '', price: '' });
+    expect(d.notes).toContain('enter qty and rate');
+  });
+});
