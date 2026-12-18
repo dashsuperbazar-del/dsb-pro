@@ -88,6 +88,7 @@ const GROUP_ORDER = [
   'quickbill',
   'quickedit',
   'itemalias',
+  'aientries',
 ];
 
 /**

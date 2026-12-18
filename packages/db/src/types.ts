@@ -123,6 +123,117 @@ export type Database = {
           },
         ]
       }
+      ai_calls: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          fn: string
+          id: string
+          key_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          fn: string
+          id?: string
+          key_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          fn?: string
+          id?: string
+          key_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_calls_key_id_fkey"
+            columns: ["key_id"]
+            isOneToOne: false
+            referencedRelation: "ai_keys"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_calls_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_keys: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          expires_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          revoked_at: string | null
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          expires_at: string
+          id?: string
+          key_hash: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          expires_at?: string
+          id?: string
+          key_hash?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_keys_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_keys_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_migration_receipts: {
         Row: {
           applied_at: string
@@ -2406,6 +2517,217 @@ export type Database = {
           },
         ]
       }
+      purchase_draft_lines: {
+        Row: {
+          client_id: string | null
+          confidence: number | null
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          draft_id: string
+          draft_version: number
+          flags: string[]
+          id: string
+          item_id: string | null
+          line_no: number
+          printed_line_total_paise: number | null
+          proposed_item: Json | null
+          proposed_item_name: string | null
+          qty: number
+          received_qty: number | null
+          source_text: string | null
+          tenant_id: string
+          unit_level: number
+          unit_price_paise: number
+          updated_at: number
+        }
+        Insert: {
+          client_id?: string | null
+          confidence?: number | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          draft_id: string
+          draft_version: number
+          flags?: string[]
+          id?: string
+          item_id?: string | null
+          line_no: number
+          printed_line_total_paise?: number | null
+          proposed_item?: Json | null
+          proposed_item_name?: string | null
+          qty: number
+          received_qty?: number | null
+          source_text?: string | null
+          tenant_id: string
+          unit_level?: number
+          unit_price_paise: number
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string | null
+          confidence?: number | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          draft_id?: string
+          draft_version?: number
+          flags?: string[]
+          id?: string
+          item_id?: string | null
+          line_no?: number
+          printed_line_total_paise?: number | null
+          proposed_item?: Json | null
+          proposed_item_name?: string | null
+          qty?: number
+          received_qty?: number | null
+          source_text?: string | null
+          tenant_id?: string
+          unit_level?: number
+          unit_price_paise?: number
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_draft_lines_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_draft_lines_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_draft_lines_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      purchase_drafts: {
+        Row: {
+          ai_key_id: string
+          ai_note: string | null
+          bill_date: string | null
+          bill_no: string | null
+          client_id: string
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          id: string
+          paid_cash_marked: boolean
+          photo_path: string | null
+          printed_total_paise: number | null
+          proposed_supplier_name: string | null
+          purchase_bill_id: string | null
+          review: Json | null
+          review_note: string | null
+          reviewer_id: string | null
+          shop_id: string
+          source: string
+          status: string
+          supplier_id: string | null
+          tenant_id: string
+          updated_at: number
+          version: number
+        }
+        Insert: {
+          ai_key_id: string
+          ai_note?: string | null
+          bill_date?: string | null
+          bill_no?: string | null
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          paid_cash_marked?: boolean
+          photo_path?: string | null
+          printed_total_paise?: number | null
+          proposed_supplier_name?: string | null
+          purchase_bill_id?: string | null
+          review?: Json | null
+          review_note?: string | null
+          reviewer_id?: string | null
+          shop_id: string
+          source?: string
+          status?: string
+          supplier_id?: string | null
+          tenant_id: string
+          updated_at?: number
+          version?: number
+        }
+        Update: {
+          ai_key_id?: string
+          ai_note?: string | null
+          bill_date?: string | null
+          bill_no?: string | null
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          paid_cash_marked?: boolean
+          photo_path?: string | null
+          printed_total_paise?: number | null
+          proposed_supplier_name?: string | null
+          purchase_bill_id?: string | null
+          review?: Json | null
+          review_note?: string | null
+          reviewer_id?: string | null
+          shop_id?: string
+          source?: string
+          status?: string
+          supplier_id?: string | null
+          tenant_id?: string
+          updated_at?: number
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_drafts_purchase_bill_id_fkey"
+            columns: ["purchase_bill_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_bill_outstanding"
+            referencedColumns: ["purchase_bill_id"]
+          },
+          {
+            foreignKeyName: "purchase_drafts_purchase_bill_id_fkey"
+            columns: ["purchase_bill_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_bills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_drafts_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_drafts_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "parties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_drafts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       purchase_return_items: {
         Row: {
           amount_paise: number
@@ -4602,6 +4924,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ai_catalog: { Args: { p_q: string }; Returns: Json }
+      ai_draft_upsert: { Args: { p_draft: Json }; Returns: Json }
+      ai_drafts_mine: { Args: { p_status: string }; Returns: Json }
+      ai_suppliers: { Args: { p_q: string }; Returns: Json }
       allocate_customer_payment_v2: {
         Args: { p_allocations: Json; p_client_id: string; p_payment_id: string }
         Returns: Json
@@ -4738,6 +5064,7 @@ export type Database = {
         Returns: Json
       }
       check_invariants: { Args: never; Returns: Json }
+      create_ai_key: { Args: { p_shop_id: string }; Returns: Json }
       create_invite: {
         Args: { p_role: string; p_shop_ids: string[] }
         Returns: {
@@ -4820,6 +5147,29 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "document_remarks"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      dsb_ai_auth: {
+        Args: { p_fn: string }
+        Returns: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          expires_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          revoked_at: string | null
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ai_keys"
           isOneToOne: true
           isSetofReturn: false
         }
@@ -5154,6 +5504,14 @@ export type Database = {
       k8_gstr1_fingerprint: {
         Args: { p_period: string; p_shop_id: string }
         Returns: Record<string, unknown>
+      }
+      link_purchase_draft: {
+        Args: {
+          p_draft_id: string
+          p_expected_version: number
+          p_purchase_bill_id: string
+        }
+        Returns: undefined
       }
       list_document_remarks: {
         Args: { p_doc_id: string; p_doc_kind: string }
@@ -5663,6 +6021,10 @@ export type Database = {
         Args: { p_app_version: string; p_device_id: string }
         Returns: string
       }
+      reject_purchase_draft: {
+        Args: { p_draft_id: string; p_note: string }
+        Returns: undefined
+      }
       release_supplier_allocation: {
         Args: { p_allocation_id: string; p_client_id: string; p_reason: string }
         Returns: string
@@ -5683,6 +6045,7 @@ export type Database = {
         Args: { p_client_id: string; p_confirm: string; p_reset_id: string }
         Returns: Json
       }
+      revoke_ai_key: { Args: { p_key_id: string }; Returns: undefined }
       revoke_device: { Args: { p_id: string }; Returns: undefined }
       revoke_invite: { Args: { p_id: string }; Returns: undefined }
       save_item_alias: {
@@ -5821,6 +6184,10 @@ export type Database = {
           p_shop_id: string
         }
         Returns: Json
+      }
+      start_purchase_draft_review: {
+        Args: { p_draft_id: string }
+        Returns: number
       }
       storefront_public_shop: {
         Args: { p_slug: string }
