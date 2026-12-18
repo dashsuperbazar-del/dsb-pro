@@ -718,7 +718,10 @@ export function parseSmartEntry<T extends SmartItem>(
     }
     if (pending && (pending.rate !== undefined || pending.total !== undefined || pending.ask)) {
       // "dal 1 kg 150 total 2 maggi": never move a price onto the next item
-      return { kind: 'error', message: 'Say the price after the item, e.g. "cheeni 4 kg total 265".' };
+      return {
+        kind: 'error',
+        message: 'Say the price after the item, e.g. "cheeni 4 kg total 265".',
+      };
     }
     if (m !== null) {
       // "44/-" inside a name: the "/-" after the name's number is part of the name, not rupees
