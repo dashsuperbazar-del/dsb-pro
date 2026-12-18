@@ -982,6 +982,28 @@ export async function getSyncedOfflineCatalog(input: { notBefore?: number } = {}
   const { tenantId, userId, shopId, deviceId } = rt.identity;
   return { key: `${tenantId}:${userId}:${shopId}:${deviceId}`, tenantId, userId, items };
 }
+/**
+ * Items and this shop's current prices from the device copy, or null until a sync cycle completed (so a
+ * fresh phone never reports a half-synced catalog). Never a network download: the Overview "No sale price"
+ * panel used to fetch the whole catalog on every start and slowed a fresh phone's first sync 3-4x.
+ */
+export async function getSyncedPriceCatalog(): Promise<{
+  items: SyncedItem[];
+  prices: SyncedPrice[];
+} | null> {
+  const rt = runtime;
+  if (!rt || !rt.syncedOnce) return null;
+  const shopId = rt.identity.shopId;
+  const [items, all] = await Promise.all([getCachedItems(rt.db), rt.db.prices.toArray()]);
+  if (rt !== runtime) return null;
+  const prices = all.filter(
+    (p) =>
+      p.deleted_at === null &&
+      p.effective_to === null &&
+      (p.shop_id === shopId || p.shop_id === null),
+  );
+  return { items, prices };
+}
 export async function getOfflineItemCount(): Promise<number> {
   return requireRuntime().db.items.count();
 }
