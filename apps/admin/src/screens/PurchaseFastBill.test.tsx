@@ -186,13 +186,15 @@ const line = (
   gst_bp: more.gst ?? null,
 });
 
-test('a typical 5-item credit bill: remembered supplier, keyboard entry, one tap to post; optional parts open and empty', async () => {
+test('a typical 5-item credit bill: supplier picked once, keyboard entry, one tap to post; optional parts open and empty', async () => {
   localStorage.setItem(LAST, 'p1');
   await mountEditor();
-  // The last supplier is already chosen; its usual items list is offered (empty here).
+  // Owner, 18 Dec: a new bill never starts with the last supplier; it is picked by hand.
   await vi.waitFor(() =>
-    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('p1'),
+    expect(host.querySelector('select[name="partyId"] option[value="p1"]')).not.toBeNull(),
   );
+  expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('');
+  await setField('select[name="partyId"]', 'p1', 'change');
   // Optional parts are closed by default: per-row extras hidden, bill details closed.
   expect(host.querySelector('.bill-details-toggle')!.getAttribute('aria-expanded')).toBe('false');
   expect(host.querySelector('#bill-details-body')!.hasAttribute('hidden')).toBe(true);
@@ -486,84 +488,13 @@ test('usual items: a unit renamed or recounted since the last bill gets neither 
   ).toBe('true');
 });
 
-test('the remembered supplier never lands on a resumed draft or a repeat, nor comes back once cleared', async () => {
+test('a new bill never starts with the last supplier (owner, 18 Dec)', async () => {
   localStorage.setItem(LAST, 'p1');
   await mountEditor();
   await vi.waitFor(() =>
-    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('p1'),
+    expect(host.querySelector('select[name="partyId"] option[value="p1"]')).not.toBeNull(),
   );
-  // Cleared by hand: stays cleared while the bill is entered.
-  await setField('select[name="partyId"]', '', 'change');
-  await setField('input[name="billNo"]', 'NOSUP-1');
-  await setField(label('Item 1 name'), 'Oil 1L');
-  await enterIn('Item 1 name');
-  await vi.waitFor(() => expect(host.textContent).toContain('Draft saved on this device'));
   expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('');
-  // Reopened: a fresh bill gets the supplier, but resuming the draft (no supplier) keeps none.
-  await act(async () => render(null, host));
-  await mountEditor();
-  await vi.waitFor(() =>
-    expect(
-      [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume draft')?.disabled,
-    ).toBe(false),
-  );
-  await tap(button('Resume draft'));
-  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('NOSUP-1');
-  // No timing wait: the remembered-supplier effect runs synchronously inside act() once the shop context
-  // and the supplier list are loaded, so once the draft is restored AND p1 is a selectable option, it has
-  // already had its chance to (wrongly) choose p1.
-  await vi.waitFor(() => {
-    expect(host.textContent).toContain('Saved purchase draft restored');
-    expect(host.querySelector('select[name="partyId"] option[value="p1"]')).not.toBeNull();
-  });
-  expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('');
-  // A repeat of a bill of another supplier keeps that supplier.
-  await act(async () => render(null, host));
-  localStorage.clear();
-  localStorage.setItem(LAST, 'p1');
-  api.getPurchaseDetail.mockResolvedValue({
-    bill: {
-      id: 'old',
-      status: 'POSTED',
-      party_id: 'p2',
-      bill_no: 'R',
-      business_date: '2026-10-10',
-      discount_paise: '0',
-      extra_charges_paise: '0',
-    },
-    lines: [
-      {
-        line_no: 1,
-        item_id: 'd',
-        item_name_snapshot: 'Oil 1L',
-        unit_level: 1,
-        unit_name_snapshot: 'piece',
-        conv1_snapshot: null,
-        conv2_snapshot: null,
-        qty: '2',
-        unit_price_paise: '5000',
-      },
-    ],
-    balance: null,
-  });
-  api.getPurchaseExtras.mockResolvedValue({
-    paymentType: 'credit',
-    notes: null,
-    lines: [],
-    charges: [],
-    images: [],
-    settlement: { status: 'unpaid' },
-  });
-  await act(async () => {
-    render(<InventoryScreen purchaseOnly purchaseRepeatId="old" />, host);
-  });
-  await vi.waitFor(() => expect(host.textContent).toContain('Draft repeated from R'));
-  // A <select> shows a value only once that option exists: wait for the supplier list (both options)
-  // rather than a fixed delay, then the repeated bill's supplier must be the one chosen.
-  await vi.waitFor(() => {
-    expect(host.querySelector('select[name="partyId"] option[value="p1"]')).not.toBeNull();
-    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('p2');
-  });
 });
 
 test('bill details: a problem opens them again after they were closed by hand', async () => {

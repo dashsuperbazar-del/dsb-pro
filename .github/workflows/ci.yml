@@ -85,6 +85,8 @@ jobs:
         run: node --test scripts/shop-purge-storage.test.mjs
       - name: SP0 measurement integrity and disposable-target guards
         run: node --test scripts/navigation-baseline.test.mjs
+      - name: AI entries client (header-only key, ai_* RPCs only)
+        run: node --test scripts/ai-entry.test.mjs
 
   pgtap:
     runs-on: ubuntu-latest

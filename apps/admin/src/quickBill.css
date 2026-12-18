@@ -170,6 +170,35 @@
 .qb-note {
   margin: 0;
 }
+.qb-saved {
+  margin: 8px 0 calc(var(--bottom-clear, 0px) + 12px);
+}
+.quick-bill:has(.qb-saved) .qb-charge {
+  margin-bottom: 12px; /* the list below keeps the bottom-nav clearance */
+}
+.qb-saved summary,
+.qb-saved button {
+  min-height: var(--touch, 44px);
+}
+.qb-saved summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.qb-saved ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.qb-saved li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border, #ddd);
+  overflow-wrap: anywhere;
+}
 /* Calculator */
 .calc-expr {
   min-height: 1.4em;

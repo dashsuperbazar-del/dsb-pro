@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
+import { aiDraftToPurchaseDraft, paiseText } from './aiDraftImport';
+
+const item = { id: 'i1', name: 'Sugar', unit1: 'KG', unit2: 'BAG', conv1: 50 } as unknown as Item;
+const party = { id: 'p1', name: 'Banti' } as unknown as Party;
+const draft: AiDraft = {
+  id: '11111111-1111-4111-8111-111111111111',
+  shop_id: 's',
+  supplier_id: 'p1',
+  proposed_supplier_name: null,
+  bill_no: 'B7',
+  bill_date: '2026-12-17',
+  printed_total_paise: 125050,
+  paid_cash_marked: true,
+  ai_note: null,
+  status: 'in_review',
+  version: 2,
+  purchase_bill_id: null,
+  review_note: null,
+  created_at: '',
+};
+const line = (o: Partial<AiDraftLine>): AiDraftLine => ({
+  id: 'l',
+  draft_id: draft.id,
+  draft_version: 2,
+  line_no: 1,
+  item_id: 'i1',
+  proposed_item_name: null,
+  unit_level: 2,
+  qty: 3,
+  unit_price_paise: 200000,
+  printed_line_total_paise: null,
+  source_text: null,
+  confidence: 90,
+  flags: [],
+  received_qty: null,
+  proposed_item: null,
+  ...o,
+});
+
+describe('aiDraftToPurchaseDraft', () => {
+  it('keeps the draft id as posting identity and never chooses cash payment', () => {
+    const d = aiDraftToPurchaseDraft(draft, [line({})], [item], [party], '2026-12-18', 1);
+    expect(d.clientId).toBe(draft.id);
+    expect(d.paymentType).toBe('credit');
+    expect(d.notes).toContain('paid in cash');
+    expect(d.supplier).toBe('p1');
+    expect(d.cards?.[0]).toMatchObject({ qty: '3', price: '2000', unitLevel: 2 });
+    expect(d.notes).toContain('₹1250.5');
+  });
+  it('enters the received quantity on a short delivery and says so', () => {
+    const d = aiDraftToPurchaseDraft(draft, [line({ received_qty: 2 })], [item], [party], 't', 1);
+    expect(d.cards?.[0].qty).toBe('2');
+    expect(d.notes).toContain('billed 3, received 2');
+  });
+  it('leaves unknown items unpicked with the bill wording and suggested prices', () => {
+    const d = aiDraftToPurchaseDraft(
+      { ...draft, supplier_id: null, proposed_supplier_name: 'X Traders' },
+      [
+        line({
+          item_id: null,
+          proposed_item_name: 'Haldi 250g',
+          unit_level: 1,
+          proposed_item: { retail_paise: 3000, wholesale_paise: 2800 },
+        }),
+      ],
+      [item],
+      [party],
+      't',
+      1,
+    );
+    expect(d.supplier).toBe('');
+    expect(d.cards?.[0]).toMatchObject({ item: null, search: 'Haldi 250g' });
+    expect(d.cards?.[0].sale).toMatchObject({ retail: '30', wsPrice: '28' });
+    expect(d.cart).toHaveLength(0);
+    expect(d.notes).toContain('X Traders');
+  });
+  it('formats paise', () => {
+    expect(paiseText(12345)).toBe('123.45');
+    expect(paiseText(null)).toBe('');
+  });
+});
+describe('unit the item lacks', () => {
+  it('leaves qty and rate blank instead of guessing', () => {
+    const d = aiDraftToPurchaseDraft(draft, [line({ unit_level: 3 })], [item], [party], 't', 1);
+    expect(d.cards?.[0]).toMatchObject({ item: null, qty: '', price: '' });
+    expect(d.notes).toContain('enter qty and rate');
+  });
+});
