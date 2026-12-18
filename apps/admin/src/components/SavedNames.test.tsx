@@ -22,14 +22,18 @@ afterEach(() => {
 });
 
 test('lists saved names A-Z with their item, and Forget removes one after a confirm', async () => {
-  const onChanged = vi.fn(async () => undefined);
+  const onRemoved = vi.fn();
+  const onRefresh = vi.fn(async () => {
+    throw new Error('offline'); // a failed re-read does not undo the forget
+  });
   api.removeItemAlias.mockResolvedValue(undefined);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(
     <SavedNames
       aliases={[row('2', 'khand', 's'), row('1', 'basmti', 'r')] as never}
       itemName={(id) => names[id] ?? '?'}
-      onChanged={onChanged}
+      onRemoved={onRemoved}
+      onRefresh={onRefresh}
     />,
     host,
   );
@@ -41,18 +45,22 @@ test('lists saved names A-Z with their item, and Forget removes one after a conf
   });
   expect(confirm).toHaveBeenCalledWith('Forget "khand"? It will stop meaning Sugar.');
   expect(api.removeItemAlias).toHaveBeenCalledWith('2');
-  expect(onChanged).toHaveBeenCalled();
+  expect(onRemoved).toHaveBeenCalledWith('2');
+  expect(onRefresh).toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 test('cancel keeps the name; a server error is shown; nothing renders without names', async () => {
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   api.removeItemAlias.mockRejectedValue(new Error('not permitted'));
-  const onChanged = vi.fn(async () => undefined);
+  const onRemoved = vi.fn();
+  const onRefresh = vi.fn(async () => undefined);
   render(
     <SavedNames
       aliases={[row('1', 'basmti', 'r')] as never}
       itemName={(id) => names[id] ?? '?'}
-      onChanged={onChanged}
+      onRemoved={onRemoved}
+      onRefresh={onRefresh}
     />,
     host,
   );
@@ -61,7 +69,30 @@ test('cancel keeps the name; a server error is shown; nothing renders without na
   expect(api.removeItemAlias).not.toHaveBeenCalled();
   await act(async () => btn().click());
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('not permitted');
-  expect(onChanged).not.toHaveBeenCalled();
-  render(<SavedNames aliases={[]} itemName={() => ''} onChanged={onChanged} />, host);
+  expect(onRemoved).not.toHaveBeenCalled();
+  render(
+    <SavedNames aliases={[]} itemName={() => ''} onRemoved={onRemoved} onRefresh={onRefresh} />,
+    host,
+  );
   expect(host.innerHTML).toBe('');
+});
+
+test('a name already forgotten elsewhere is dropped, not shown as an error', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  api.removeItemAlias.mockRejectedValue(new Error('saved name not found'));
+  const onRemoved = vi.fn();
+  render(
+    <SavedNames
+      aliases={[row('1', 'basmti', 'r')] as never}
+      itemName={(id) => names[id] ?? '?'}
+      onRemoved={onRemoved}
+      onRefresh={async () => undefined}
+    />,
+    host,
+  );
+  await act(async () =>
+    (host.querySelector('[aria-label="Forget basmti"]') as HTMLButtonElement).click(),
+  );
+  expect(onRemoved).toHaveBeenCalledWith('1');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });

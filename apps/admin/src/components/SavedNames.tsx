@@ -6,11 +6,15 @@ import { removeItemAlias, type ItemAlias } from '@dsb-pro/adapters';
 export function SavedNames({
   aliases,
   itemName,
-  onChanged,
+  onRemoved,
+  onRefresh,
 }: {
   aliases: readonly ItemAlias[];
   itemName: (itemId: string) => string;
-  onChanged: () => Promise<void>;
+  /** drop the name from the screen (and the smart bar) at once */
+  onRemoved: (id: string) => void;
+  /** re-read the list; best effort, a failure here does not undo the forget */
+  onRefresh: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -23,10 +27,14 @@ export function SavedNames({
     setErr('');
     try {
       await removeItemAlias(a.id);
-      await onChanged();
+      onRemoved(a.id);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      const m = e instanceof Error ? e.message : String(e);
+      // already forgotten (e.g. on another phone): same result for this list
+      if (/not found/i.test(m)) onRemoved(a.id);
+      else setErr(m);
     } finally {
+      void onRefresh().catch(() => undefined);
       setBusy('');
     }
   }

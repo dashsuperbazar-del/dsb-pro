@@ -173,6 +173,18 @@
 .qb-saved {
   margin: 8px 0 calc(var(--bottom-clear, 0px) + 12px);
 }
+.quick-bill:has(.qb-saved) .qb-charge {
+  margin-bottom: 12px; /* the list below keeps the bottom-nav clearance */
+}
+.qb-saved summary,
+.qb-saved button {
+  min-height: var(--touch, 44px);
+}
+.qb-saved summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
 .qb-saved ul {
   list-style: none;
   margin: 8px 0 0;

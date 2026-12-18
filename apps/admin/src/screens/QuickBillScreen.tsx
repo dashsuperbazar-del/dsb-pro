@@ -1019,8 +1019,9 @@ export function QuickBillScreen() {
       {canUse && (
         <SavedNames
           aliases={aliases}
-          itemName={(id) => items.find((i) => i.id === id)?.name ?? 'an archived item'}
-          onChanged={async () => setAliases(await listItemAliases())}
+          itemName={(id) => items.find((i) => i.id === id)?.name ?? 'an item not on this phone'}
+          onRemoved={(id) => setAliases((p) => p.filter((x) => x.id !== id))}
+          onRefresh={async () => setAliases(await listItemAliases())}
         />
       )}
     </FullScreenPage>
