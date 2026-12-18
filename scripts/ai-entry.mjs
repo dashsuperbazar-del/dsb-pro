@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the four ai_* RPCs of MIG 0097.
+// The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
+// injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
+// public (it ships in the app). Nothing here can post a bill, pay, or read stock.
+//
+//   node scripts/ai-entry.mjs catalog "sugar"        items: names, units, packs, last cost
+//   node scripts/ai-entry.mjs suppliers "banti"      supplier names
+//   node scripts/ai-entry.mjs draft bill.json        create (client_id) or edit (id) a draft
+//   node scripts/ai-entry.mjs mine ai_draft          this key's drafts by status
+import { readFileSync, realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export const DEFAULT_URL = 'https://zmtvvdgsbdwhowrzkcwr.supabase.co';
+export const DEFAULT_ANON =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InptdHZ2ZGdzYmR3aG93cnprY3dyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg1MTY2NjgsImV4cCI6MjEwNDA5MjY2OH0.I6O33AReqJBkKwgtzejlS31Djwmdrp5pVF6Mxj4gnig';
+// Same format as a real key; the proxy swaps in the saved secret.
+export const PLACEHOLDER_KEY = 'dsbai_' + '0'.repeat(64);
+
+const CALLS = {
+  catalog: (a) => ['ai_catalog', { p_q: a ?? '' }],
+  suppliers: (a) => ['ai_suppliers', { p_q: a ?? '' }],
+  draft: (a, read) => {
+    if (!a) throw new Error('draft needs a JSON file');
+    return ['ai_draft_upsert', { p_draft: JSON.parse(read(a)) }];
+  },
+  mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],
+};
+
+export function buildRequest(cmd, arg, env = process.env, read = (f) => readFileSync(f, 'utf8')) {
+  const make = CALLS[cmd];
+  if (!make) throw new Error(`unknown command "${cmd}" (catalog | suppliers | draft | mine)`);
+  const [fn, body] = make(arg, read);
+  const url = (env.DSB_SUPABASE_URL || DEFAULT_URL).replace(/\/$/, '');
+  const anon = env.DSB_SUPABASE_ANON_KEY || DEFAULT_ANON;
+  return {
+    url: `${url}/rest/v1/rpc/${fn}`,
+    init: {
+      method: 'POST',
+      headers: {
+        apikey: anon,
+        authorization: `Bearer ${anon}`,
+        'content-type': 'application/json',
+        'x-dsb-ai-key': env.DSB_AI_KEY || PLACEHOLDER_KEY,
+      },
+      body: JSON.stringify(body),
+    },
+  };
+}
+
+export async function run(argv, env = process.env, fetchImpl = fetch) {
+  const [cmd, arg] = argv;
+  const { url, init } = buildRequest(cmd, arg, env);
+  const res = await fetchImpl(url, init);
+  const text = await res.text();
+  let out;
+  try {
+    out = JSON.parse(text);
+  } catch {
+    out = text;
+  }
+  if (!res.ok)
+    throw new Error(`HTTP ${res.status}: ${typeof out === 'string' ? out : JSON.stringify(out)}`);
+  // The ai_* functions return {error} instead of raising, so the call is still counted.
+  if (out && typeof out === 'object' && !Array.isArray(out) && out.error)
+    throw new Error(String(out.error));
+  return out;
+}
+
+const entry = (() => {
+  try {
+    return pathToFileURL(realpathSync(process.argv[1] ?? '')).href;
+  } catch {
+    return '';
+  }
+})();
+if (import.meta.url === entry) {
+  run(process.argv.slice(2))
+    .then((r) => console.log(JSON.stringify(r, null, 2)))
+    .catch((e) => {
+      console.error(e.message);
+      process.exit(1);
+    });
+}
