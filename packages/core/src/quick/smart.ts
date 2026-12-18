@@ -256,7 +256,7 @@ const HINDI: Record<string, string> = {
 };
 const SAADE = new Set(['saade', 'sade', 'sadhe', 'saadhe']);
 /** "59 ka" = rupees' worth (owner rule, Dec 2026). */
-const WORTH = new Set(['ka', 'ke', 'ki']);
+const WORTH = new Set(['ka', 'ke']);
 const GRAM_OF: Record<string, string> = { kg: 'g', l: 'ml' };
 
 type Tok = { raw: string; t: string; num?: number };
@@ -402,17 +402,24 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
           ? { v: v * 1000, end: end + 1 }
           : { v, end };
     };
+    // a plain number with no multiplier, so "sawa sau" is 1.25 × 100, never 100 + 0.25
+    const plain = (k: number): { v: number; end: number } | null => {
+      const x = at(k);
+      if (x?.num !== undefined) return { v: x.num, end: k + 1 };
+      if (x && NUM_WORDS[x.t] !== undefined) return { v: NUM_WORDS[x.t]!, end: k + 1 };
+      return null;
+    };
     if (t.num !== undefined) return times(t.num, j + 1);
     if (NUM_WORDS[t.t] !== undefined) return times(NUM_WORDS[t.t]!, j + 1);
     if (t.t === 'sau') return times(100, j + 1);
     if (SAADE.has(t.t)) {
-      const base = numAt(j + 1); // "saade chaar kilo" = 4.5; "saade" alone is not a number
-      return base === null ? null : { v: base.v + 0.5, end: base.end };
+      const base = plain(j + 1); // "saade chaar kilo" = 4.5; "saade" alone is not a number
+      return base === null ? null : times(base.v + 0.5, base.end);
     }
     if (FIXED[t.t] !== undefined) return { v: FIXED[t.t]!, end: j + 1 };
     if (t.t === 'sawa' || t.t === 'paune') {
-      const base = numAt(j + 1) ?? { v: 1, end: j + 1 }; // "sawa kilo" = 1.25, "paune" = 0.75
-      return { v: base.v + (t.t === 'sawa' ? 0.25 : -0.25), end: base.end };
+      const base = plain(j + 1) ?? { v: 1, end: j + 1 }; // "sawa kilo" = 1.25, "paune sau" = 75
+      return times(base.v + (t.t === 'sawa' ? 0.25 : -0.25), base.end);
     }
     return null;
   };
@@ -454,7 +461,8 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
     const n = numAt(i);
     if (n !== null) {
       const nx = at(n.end);
-      if (nx && (MONEY.has(nx.t) || nx.t === '/-' || WORTH.has(nx.t))) {
+      const worth = !!nx && WORTH.has(nx.t) && SMART_UNITS[at(n.end + 1)?.t ?? ''] === undefined;
+      if (nx && (MONEY.has(nx.t) || nx.t === '/-' || worth)) {
         if (q.amount !== undefined || q.num !== undefined) break;
         q.amount = n.v;
         q.any = true;
@@ -489,13 +497,8 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
           if (su === small) {
             q.num += m.v / 1000;
             i = m.end + 1;
-          } else if (
-            su === undefined &&
-            !(
-              after &&
-              (MONEY.has(after.t) || WORTH.has(after.t) || ['/-', '/', '@', '%'].includes(after.t))
-            )
-          ) {
+          } else if (m.v >= 50 && (after === undefined || SEPARATORS.has(after.t))) {
+            // a bare "500" only at the end of an item: "2 kg 5 maggi" stays 5 maggi
             q.num += m.v / 1000;
             i = m.end;
           }
@@ -516,7 +519,16 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
   return { q, end: i };
 }
 
-type Seg<T> = { item: T | null; choices: T[]; name: string; from: number; to: number; q: Qty };
+/** pre: the quantity was said before the name ("200 g atta 1kg"), never joined to a pack size. */
+type Seg<T> = {
+  item: T | null;
+  choices: T[];
+  name: string;
+  from: number;
+  to: number;
+  q: Qty;
+  pre?: boolean;
+};
 
 const merge = (a: Qty, b: Qty): Qty => ({
   ...a,
@@ -604,6 +616,7 @@ export function parseSmartEntry<T extends SmartItem>(
         from: p,
         to: end,
         q: pending ?? { any: false },
+        pre: pending !== null,
       });
       pending = null;
       p = end;
@@ -713,22 +726,58 @@ export function parseSmartEntry<T extends SmartItem>(
     );
     const sizeNum = rest[0]!.num!;
     const sizeUnit = rest.length === 2 ? SMART_UNITS[rest[1]!.t] : undefined;
-    if (s.q.num !== undefined) {
-      if (loose && sizeUnit && s.q.unit === GRAM_OF[sizeUnit] && rest.length === 2) {
-        s.item = loose.item;
-        s.choices = [loose.item];
-        s.q = { ...s.q, num: sizeNum + s.q.num / 1000, unit: sizeUnit };
-      }
-      continue;
-    }
-    if (!loose && s.choices.length === 1) continue;
-    const size = `${sizeNum}${sizeUnit ? ' ' + sizeUnit : ''}`;
     const before = joinRaw(toks.slice(0, s.from));
     const after = joinRaw(toks.slice(s.to));
     const opt = (label: string, text: string) => ({
       label,
       text: [before, text, after].filter((x) => x !== '').join(' '),
     });
+    if (s.q.num !== undefined) {
+      const small = sizeUnit && rest.length === 2 ? GRAM_OF[sizeUnit] : undefined;
+      if (s.pre || !small) continue;
+      if (loose && s.q.unit === small) {
+        // "mustard oil 1 litre 250 ml": a pack is never sold as 250 ml
+        s.item = loose.item;
+        s.choices = [loose.item];
+        s.q = { ...s.q, num: sizeNum + s.q.num / 1000, unit: sizeUnit };
+      } else if (s.q.unit === undefined && s.q.num >= 50) {
+        // "atta 1 kilo 500": 500 packs, or 1.5 kg loose? ask
+        const n = s.q.num;
+        const said = readQty(toks, s.to);
+        const tail = joinRaw(toks.slice(said.end));
+        const only = said.q.num === n && !said.q.disc && said.q.rate === undefined;
+        if (!only)
+          return {
+            kind: 'error',
+            message: `Say ${n} as packs or in ${sizeUnit}, on its own line.`,
+          };
+        const opt2 = (label: string, text: string) => ({
+          label,
+          text: [before, text, tail].filter((x) => x !== '').join(' '),
+        });
+        const big = sizeNum + n / 1000;
+        return {
+          kind: 'choose',
+          why: `"${joinRaw(toks.slice(s.from, said.end))}": ${n} packs, or ${big} ${sizeUnit}?`,
+          options: [
+            ...s.choices
+              .slice(0, 8)
+              .map((c) => opt2(`${n} × ${c.name}`, `${n} ${c.unit} ${c.name}`)),
+            ...(loose
+              ? [
+                  opt2(
+                    `${loose.item.name} (loose) ${big} ${sizeUnit}`,
+                    `${big} ${sizeUnit} ${loose.item.name}`,
+                  ),
+                ]
+              : []),
+          ],
+        };
+      }
+      continue;
+    }
+    if (!loose && s.choices.length === 1) continue;
+    const size = `${sizeNum}${sizeUnit ? ' ' + sizeUnit : ''}`;
     return {
       kind: 'choose',
       why: `Which "${joinRaw(span)}"?`,

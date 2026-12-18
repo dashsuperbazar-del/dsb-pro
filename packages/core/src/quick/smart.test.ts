@@ -141,7 +141,7 @@ describe('Hindi mic and spoken amounts (owner test 18 Dec 2026)', () => {
     ['चीनी 59 का', 'Sugar|₹59'],
     ['mustard oil 1 litre 250 ml', 'Mustard oil|1.25|l'],
     ['cheeni 4 kg 500, rice 2kg', 'Sugar|4.5|kg;Rice|2|kg'],
-    ['cheeni 2 kg 500 rice 1 kg', 'Sugar|2.5|kg;Rice|1|kg'],
+    ['cheeni 2 kg 500, rice 1 kg', 'Sugar|2.5|kg;Rice|1|kg'],
   ])('%s => %s', (input, want) => {
     if (want === 'x') return;
     expect(read(input)).toBe(want);
@@ -176,6 +176,52 @@ describe('pack choice texts read back to one line', () => {
       'Aashirvaad Atta 1kg|1|pc',
       'Pillsbury Atta 1kg|1|pc',
       'Atta|1|kg',
+    ]);
+  });
+});
+
+describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () => {
+  const shop = mk([
+    ...ITEMS,
+    ['Aashirvaad Atta 1kg', 60, 'pc'],
+    ['Pillsbury Atta 1kg', 58, 'pc'],
+    ['Madhur Sugar 1kg', 62, 'pc'],
+    ['Fortune Mustard Oil 1 L', 180, 'pc'],
+  ]);
+  const read = (t: string) => show(parseSmartEntry(t, shop));
+  it.each([
+    ['sugar 2 kg 5 maggi', 'Sugar|2|kg;Maggi|5|pc'],
+    ['rice 1 kg 10 parle g', 'Rice|1|kg;10 parle G|1|pkt'],
+    ['cheeni sawa sau gram', 'Sugar|125|g'],
+    ['cheeni paune sau gram', 'Sugar|75|g'],
+    ['cheeni saade teen sau gram', 'Sugar|350|g'],
+    ['sugar saade paanch sau rupaye', 'Sugar|₹550'],
+    ['sugar 2 ka', 'Sugar|₹2'],
+  ])('%s => %s', (input, want) => expect(read(input)).toBe(want));
+  it.each([
+    'sugar 2 kg 5',
+    'sugar 1 kg 999 egg',
+    'cheeni 2 kg 500 rice 1 kg',
+    'cheeni ek kilo do',
+    'चीनी दो किलो दो',
+    'atta 1 kilo 500',
+    'आटा 1 किलो 500',
+    'cheeni 1 kilo 500',
+    'चीनी 1 क 500',
+    'mustard oil 1 litre 250',
+    '200 g atta 1kg',
+    'maggi 5 ka packet',
+    'sugar 2 ki',
+  ])('%s is asked or refused, never a wrong line', (input) => {
+    const got = read(input);
+    expect(['?', 'x'].includes(got) || got.startsWith('unknown:')).toBe(true);
+  });
+  it('"cheeni 1 kilo 500" offers packs and loose 1.5 kg, each reading back to one line', () => {
+    const r = parseSmartEntry('cheeni 1 kilo 500', shop);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+      'Madhur Sugar 1kg|500|pc',
+      'Sugar|1.5|kg',
     ]);
   });
 });
