@@ -433,4 +433,5 @@ export {
   listAiKeys,
   createAiKey,
   revokeAiKey,
+  getAiDraftPhoto,
 } from './aiEntries';

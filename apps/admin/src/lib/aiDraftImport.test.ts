@@ -6,6 +6,7 @@ const item = { id: 'i1', name: 'Sugar', unit1: 'KG', unit2: 'BAG', conv1: 50 } a
 const party = { id: 'p1', name: 'Banti' } as unknown as Party;
 const draft: AiDraft = {
   id: '11111111-1111-4111-8111-111111111111',
+  tenant_id: 't',
   shop_id: 's',
   supplier_id: 'p1',
   proposed_supplier_name: null,

@@ -9,7 +9,9 @@ import {
   type AiDraft,
   type Item,
   type Party,
+  getAiDraftPhoto,
 } from '@dsb-pro/adapters';
+import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
 import { savePurchaseDraft, type SavedPurchaseDraft } from '../lib/purchaseDraft';
 
@@ -98,7 +100,25 @@ export function AiDraftsPanel(props: {
         props.today,
         Date.now(),
       );
+      // The AI's bill photo comes along as a normal New Bill photo. A photo problem never blocks the draft.
+      let photoNote = '';
+      try {
+        const photo = await getAiDraftPhoto(d.id);
+        if (photo) {
+          const doc = await aiPhotoToBillDocument(photo, {
+            tenantId: d.tenant_id,
+            shopId: d.shop_id,
+            clientId: d.id,
+            scope: props.draftPrefix,
+          });
+          draft.documents = [doc];
+          draft.document = doc;
+        }
+      } catch (e) {
+        photoNote = `The bill photo could not be attached (${(e as Error).message}); add it by hand.`;
+      }
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
+      if (photoNote) setError(photoNote);
       props.onOpen({ key, draft });
       setTick((t) => t + 1);
     } catch (e) {

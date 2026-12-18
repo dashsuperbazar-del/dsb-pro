@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the four ai_* RPCs of MIG 0097.
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097/0098.
 // The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
 // injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
 // public (it ships in the app). Nothing here can post a bill, pay, or read stock.
@@ -8,6 +8,7 @@
 //   node scripts/ai-entry.mjs suppliers "banti"      supplier names
 //   node scripts/ai-entry.mjs draft bill.json        create (client_id) or edit (id) a draft
 //   node scripts/ai-entry.mjs mine ai_draft          this key's drafts by status
+//   node scripts/ai-entry.mjs photo <draft-id> bill.jpg   attach the bill photo (jpeg/png/webp, ≤4 MB; MIG 0098)
 import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -25,12 +26,31 @@ const CALLS = {
     return ['ai_draft_upsert', { p_draft: JSON.parse(read(a)) }];
   },
   mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],
+  photo: (a, read, file, readBin) => {
+    if (!a || !file) throw new Error('photo needs a draft id and an image file');
+    const ext = file.toLowerCase().split('.').pop();
+    const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[
+      ext
+    ];
+    if (!mime) throw new Error('photo must be .jpg, .png or .webp');
+    const bytes = readBin(file);
+    if (bytes.length > 4_000_000) throw new Error('photo is over 4 MB: shrink it first');
+    return ['ai_draft_photo', { p_draft_id: a, p_mime: mime, p_base64: bytes.toString('base64') }];
+  },
 };
 
-export function buildRequest(cmd, arg, env = process.env, read = (f) => readFileSync(f, 'utf8')) {
+export function buildRequest(
+  cmd,
+  arg,
+  env = process.env,
+  read = (f) => readFileSync(f, 'utf8'),
+  arg2 = undefined,
+  readBin = (f) => readFileSync(f),
+) {
   const make = CALLS[cmd];
-  if (!make) throw new Error(`unknown command "${cmd}" (catalog | suppliers | draft | mine)`);
-  const [fn, body] = make(arg, read);
+  if (!make)
+    throw new Error(`unknown command "${cmd}" (catalog | suppliers | draft | mine | photo)`);
+  const [fn, body] = make(arg, read, arg2, readBin);
   const url = (env.DSB_SUPABASE_URL || DEFAULT_URL).replace(/\/$/, '');
   const anon = env.DSB_SUPABASE_ANON_KEY || DEFAULT_ANON;
   return {
@@ -49,8 +69,8 @@ export function buildRequest(cmd, arg, env = process.env, read = (f) => readFile
 }
 
 export async function run(argv, env = process.env, fetchImpl = fetch) {
-  const [cmd, arg] = argv;
-  const { url, init } = buildRequest(cmd, arg, env);
+  const [cmd, arg, arg2] = argv;
+  const { url, init } = buildRequest(cmd, arg, env, undefined, arg2);
   const res = await fetchImpl(url, init);
   const text = await res.text();
   let out;

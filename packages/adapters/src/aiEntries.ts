@@ -5,6 +5,7 @@ import { classifyError, errorMessage } from './errors';
 export type AiDraftStatus = 'ai_draft' | 'in_review' | 'posted' | 'rejected';
 export type AiDraft = {
   id: string;
+  tenant_id: string;
   shop_id: string;
   supplier_id: string | null;
   proposed_supplier_name: string | null;
@@ -54,7 +55,7 @@ const friendly = (e: unknown) => {
 };
 
 const DRAFT_COLS =
-  'id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at';
+  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at';
 
 export async function listAiDrafts(shopId: string, statuses: AiDraftStatus[]): Promise<AiDraft[]> {
   const { data, error } = await getSupabaseClient()
@@ -150,4 +151,21 @@ export async function createAiKey(
 export async function revokeAiKey(keyId: string): Promise<void> {
   const { error } = await getSupabaseClient().rpc('revoke_ai_key', { p_key_id: keyId });
   if (error) throw new Error(friendly(error));
+}
+
+/** 0098: the newest bill photo the AI attached to a draft (base64), or null. Owner/manager only. */
+export async function getAiDraftPhoto(
+  draftId: string,
+): Promise<{ id: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string } | null> {
+  const { data, error } = await getSupabaseClient().rpc('purchase_draft_photo', {
+    p_draft_id: draftId,
+  });
+  if (error) throw new Error(friendly(error));
+  return (
+    (data as {
+      id: string;
+      mime: 'image/jpeg' | 'image/png' | 'image/webp';
+      data: string;
+    } | null) ?? null
+  );
 }
