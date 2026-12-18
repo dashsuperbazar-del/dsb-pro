@@ -10,7 +10,11 @@ const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ').slice(0,
 function read(shopId: string): Miss[] {
   try {
     const v = JSON.parse(localStorage.getItem(key(shopId)) ?? '[]') as unknown;
-    return Array.isArray(v) ? (v as Miss[]).filter((m) => typeof m?.text === 'string') : [];
+    return Array.isArray(v)
+      ? (v as Miss[]).filter(
+          (m) => typeof m?.text === 'string' && Number.isFinite(m.n) && Number.isFinite(m.at),
+        )
+      : [];
   } catch {
     return [];
   }
