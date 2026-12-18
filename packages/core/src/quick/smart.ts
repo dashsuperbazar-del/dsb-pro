@@ -122,6 +122,21 @@ const NUM_WORDS: Record<string, number> = {
   ath: 8,
   nau: 9,
   das: 10,
+  gyarah: 11,
+  barah: 12,
+  terah: 13,
+  chaudah: 14,
+  pandrah: 15,
+  solah: 16,
+  satrah: 17,
+  atharah: 18,
+  unnis: 19,
+  bees: 20,
+  pachees: 25,
+  pachchis: 25,
+  tees: 30,
+  chalis: 40,
+  pachas: 50,
   one: 1,
   two: 2,
   three: 3,
@@ -159,13 +174,97 @@ export const SMART_ALIASES: string[][] = [
   ['tea', 'chai', 'chaay'],
   ['milk', 'doodh', 'dudh'],
   ['flour', 'atta', 'aata'],
+  ['oil', 'tel'],
+  ['dal', 'daal'],
+  ['semolina', 'suji', 'sooji', 'rava'],
+  ['soap', 'sabun'],
+  ['mustard', 'sarson'],
 ];
+/** Hindi-script words the phone's Hindi mic writes, read as their Roman shop words (Dec 2026 owner test:
+ * "cheeni 4 kg 500" came back as "चीनी 4 क 500"). A lone "क" right after a number is kg. */
+const HINDI: Record<string, string> = {
+  किलो: 'kilo',
+  किलोग्राम: 'kilogram',
+  केजी: 'kg',
+  ग्राम: 'gram',
+  लीटर: 'litre',
+  लिटर: 'litre',
+  मिली: 'ml',
+  एमएल: 'ml',
+  पीस: 'piece',
+  पैकेट: 'packet',
+  पाकेट: 'packet',
+  दर्जन: 'darjan',
+  डिब्बा: 'box',
+  बोरी: 'bori',
+  एक: 'ek',
+  दो: 'do',
+  तीन: 'teen',
+  चार: 'chaar',
+  पांच: 'paanch',
+  पाँच: 'paanch',
+  छह: 'chhe',
+  छः: 'chhe',
+  छे: 'chhe',
+  सात: 'saat',
+  आठ: 'aath',
+  नौ: 'nau',
+  दस: 'das',
+  बीस: 'bees',
+  सौ: 'sau',
+  हजार: 'hazar',
+  हज़ार: 'hazar',
+  आधा: 'aadha',
+  पाव: 'paav',
+  सवा: 'sawa',
+  पौने: 'paune',
+  डेढ़: 'dedh',
+  डेढ: 'dedh',
+  ढाई: 'dhai',
+  साढ़े: 'saade',
+  साढे: 'saade',
+  रुपये: 'rupaye',
+  रुपए: 'rupaye',
+  रुपया: 'rupaye',
+  रूपये: 'rupaye',
+  का: 'ka',
+  के: 'ke',
+  की: 'ki',
+  और: 'aur',
+  चीनी: 'cheeni',
+  शक्कर: 'shakkar',
+  चावल: 'chawal',
+  नमक: 'namak',
+  गुड़: 'gud',
+  गुड: 'gud',
+  अंडा: 'anda',
+  अंडे: 'ande',
+  चाय: 'chai',
+  दूध: 'doodh',
+  आटा: 'atta',
+  तेल: 'tel',
+  दाल: 'dal',
+  घी: 'ghee',
+  मैदा: 'maida',
+  सूजी: 'suji',
+  बेसन: 'besan',
+  मैगी: 'maggi',
+  कुरकुरे: 'kurkure',
+  बिस्कुट: 'biscuit',
+  साबुन: 'sabun',
+  सरसों: 'sarson',
+};
+const SAADE = new Set(['saade', 'sade', 'sadhe', 'saadhe']);
+/** "59 ka" = rupees' worth (owner rule, Dec 2026). */
+const WORTH = new Set(['ka', 'ke', 'ki']);
+const GRAM_OF: Record<string, string> = { kg: 'g', l: 'ml' };
 
 type Tok = { raw: string; t: string; num?: number };
 
 function tokenize(text: string): Tok[] {
   const s = text
     .toLowerCase()
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
     .replace(/½/g, ' 0.5 ')
     .replace(/¼/g, ' 0.25 ')
     .replace(/¾/g, ' 0.75 ')
@@ -178,7 +277,9 @@ function tokenize(text: string): Tok[] {
     /\d*\.\d+|\d+(?:\.\d+)?|₹|@|%|\/-|\/|-|,|;|\+|&|rs\.|[\p{L}\p{M}]+/gu,
   )) {
     const raw = m[0];
-    out.push(/^\.?\d/.test(raw) ? { raw, t: raw, num: Number(raw) } : { raw, t: raw });
+    if (/^\.?\d/.test(raw)) out.push({ raw, t: raw, num: Number(raw) });
+    else if (raw === 'क' && out[out.length - 1]?.num !== undefined) out.push({ raw, t: 'kg' });
+    else out.push({ raw, t: HINDI[raw] ?? raw });
   }
   return out;
 }
@@ -231,6 +332,8 @@ function variants(w: string): Set<string> {
 function same(input: Tok, nameTok: string): boolean {
   if (input.num !== undefined) return /^\d/.test(nameTok) && Number(nameTok) === input.num;
   if (/^\d/.test(nameTok)) return input.t === 'half' && Number(nameTok) === 0.5;
+  const u = SMART_UNITS[input.t];
+  if (u !== undefined && u === SMART_UNITS[nameTok]) return true; // "kilo" = "kg" in a name
   return variants(input.t).has(nameTok);
 }
 
@@ -291,8 +394,21 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
   const numAt = (j: number): { v: number; end: number } | null => {
     const t = at(j);
     if (!t) return null;
-    if (t.num !== undefined) return { v: t.num, end: j + 1 };
-    if (NUM_WORDS[t.t] !== undefined) return { v: NUM_WORDS[t.t]!, end: j + 1 };
+    const times = (v: number, end: number) => {
+      const m = at(end)?.t;
+      return m === 'sau'
+        ? { v: v * 100, end: end + 1 }
+        : m === 'hazar' || m === 'hazaar'
+          ? { v: v * 1000, end: end + 1 }
+          : { v, end };
+    };
+    if (t.num !== undefined) return times(t.num, j + 1);
+    if (NUM_WORDS[t.t] !== undefined) return times(NUM_WORDS[t.t]!, j + 1);
+    if (t.t === 'sau') return times(100, j + 1);
+    if (SAADE.has(t.t)) {
+      const base = numAt(j + 1); // "saade chaar kilo" = 4.5; "saade" alone is not a number
+      return base === null ? null : { v: base.v + 0.5, end: base.end };
+    }
     if (FIXED[t.t] !== undefined) return { v: FIXED[t.t]!, end: j + 1 };
     if (t.t === 'sawa' || t.t === 'paune') {
       const base = numAt(j + 1) ?? { v: 1, end: j + 1 }; // "sawa kilo" = 1.25, "paune" = 0.75
@@ -338,7 +454,7 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
     const n = numAt(i);
     if (n !== null) {
       const nx = at(n.end);
-      if (nx && (MONEY.has(nx.t) || nx.t === '/-')) {
+      if (nx && (MONEY.has(nx.t) || nx.t === '/-' || WORTH.has(nx.t))) {
         if (q.amount !== undefined || q.num !== undefined) break;
         q.amount = n.v;
         q.any = true;
@@ -364,6 +480,26 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
       if (u !== undefined) {
         q.unit = u;
         i++;
+        // "4 kg 500", "4kg500gm", "1 litre 250 ml": the small part joins the big one
+        const small = GRAM_OF[u];
+        const m = small ? numAt(i) : null;
+        if (small && m && Number.isInteger(m.v) && m.v > 0 && m.v < 1000) {
+          const after = at(m.end);
+          const su = SMART_UNITS[after?.t ?? ''];
+          if (su === small) {
+            q.num += m.v / 1000;
+            i = m.end + 1;
+          } else if (
+            su === undefined &&
+            !(
+              after &&
+              (MONEY.has(after.t) || WORTH.has(after.t) || ['/-', '/', '@', '%'].includes(after.t))
+            )
+          ) {
+            q.num += m.v / 1000;
+            i = m.end;
+          }
+        }
       }
       continue;
     }
@@ -558,6 +694,50 @@ export function parseSmartEntry<T extends SmartItem>(
         ],
       };
     }
+  }
+  // "atta 1kg": the packs named "... Atta 1kg", and the loose item when one is sold too (never a silent pick).
+  // "mustard oil 1 litre 250 ml": a pack cannot be sold as 250 ml, so the loose item gets 1.25 l.
+  for (const s of segs) {
+    if (s.choices.length === 0 || s.q.amount !== undefined) continue;
+    const span = toks.slice(s.from, s.to);
+    const firstNum = span.findIndex((x) => x.num !== undefined);
+    if (firstNum < 1) continue;
+    const rest = span.slice(firstNum);
+    if (!rest.every((x) => x.num !== undefined || SMART_UNITS[x.t] !== undefined)) continue;
+    const head = span.slice(0, firstNum);
+    const loose = idx.find(
+      (x) =>
+        !s.choices.includes(x.item) &&
+        x.toks.length === head.length &&
+        x.toks.every((tk, j) => same(head[j]!, tk)),
+    );
+    const sizeNum = rest[0]!.num!;
+    const sizeUnit = rest.length === 2 ? SMART_UNITS[rest[1]!.t] : undefined;
+    if (s.q.num !== undefined) {
+      if (loose && sizeUnit && s.q.unit === GRAM_OF[sizeUnit] && rest.length === 2) {
+        s.item = loose.item;
+        s.choices = [loose.item];
+        s.q = { ...s.q, num: sizeNum + s.q.num / 1000, unit: sizeUnit };
+      }
+      continue;
+    }
+    if (!loose && s.choices.length === 1) continue;
+    const size = `${sizeNum}${sizeUnit ? ' ' + sizeUnit : ''}`;
+    const before = joinRaw(toks.slice(0, s.from));
+    const after = joinRaw(toks.slice(s.to));
+    const opt = (label: string, text: string) => ({
+      label,
+      text: [before, text, after].filter((x) => x !== '').join(' '),
+    });
+    return {
+      kind: 'choose',
+      why: `Which "${joinRaw(span)}"?`,
+      options: [
+        ...s.choices.slice(0, 8).map((c) => opt(c.name, c.name)),
+        // quantity first, so reading the chosen text again finds the loose item, not the packs
+        ...(loose ? [opt(`${loose.item.name} (loose) ${size}`, `${size} ${loose.item.name}`)] : []),
+      ],
+    };
   }
   // choices before anything else: never guess between items
   for (const s of segs) {

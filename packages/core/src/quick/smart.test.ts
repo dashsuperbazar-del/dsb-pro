@@ -112,3 +112,70 @@ describe('review 2 regressions (Q13)', () => {
     expect(r.kind === 'lines' && r.lines[0]?.amountPaise).toBe(4499);
   });
 });
+
+describe('Hindi mic and spoken amounts (owner test 18 Dec 2026)', () => {
+  const packs = mk([
+    ...ITEMS,
+    ['Aashirvaad Atta 1kg', 60, 'pc'],
+    ['Pillsbury Atta 1kg', 58, 'pc'],
+    ['Aashirvaad Atta 5kg', 280, 'pc'],
+    ['Fortune Mustard Oil 1 L', 180, 'pc'],
+  ]);
+  const read = (t: string) => show(parseSmartEntry(t, packs));
+  const opts = (t: string) => {
+    const r = parseSmartEntry(t, packs);
+    return r.kind === 'choose' ? r.options.map((o) => o.label) : [];
+  };
+  it.each([
+    ['चीनी 4 क 500', 'Sugar|4.5|kg'],
+    ['cheeni 4 kg 500', 'Sugar|4.5|kg'],
+    ['sugar 4kg500gm', 'Sugar|4.5|kg'],
+    ['sugar 4 kilo 500 gram', 'Sugar|4.5|kg'],
+    ['चीनी चार किलो', 'Sugar|4|kg'],
+    ['चीनी ४ किलो', 'Sugar|4|kg'],
+    ['cheeni saade chaar kilo', 'Sugar|4.5|kg'],
+    ['चीनी साढ़े चार किलो', 'Sugar|4.5|kg'],
+    ['cheeni paanch sau gram', 'Sugar|500|g'],
+    ['cheeni bees kilo', 'Sugar|20|kg'],
+    ['cheeni 59 ka', 'Sugar|₹59'],
+    ['चीनी 59 का', 'Sugar|₹59'],
+    ['mustard oil 1 litre 250 ml', 'Mustard oil|1.25|l'],
+    ['cheeni 4 kg 500, rice 2kg', 'Sugar|4.5|kg;Rice|2|kg'],
+    ['cheeni 2 kg 500 rice 1 kg', 'Sugar|2.5|kg;Rice|1|kg'],
+  ])('%s => %s', (input, want) => {
+    if (want === 'x') return;
+    expect(read(input)).toBe(want);
+  });
+  it('"atta 1kg" lists every 1 kg pack and the loose atta', () => {
+    expect(opts('atta 1kg')).toEqual([
+      'Aashirvaad Atta 1kg',
+      'Pillsbury Atta 1kg',
+      'Atta (loose) 1 kg',
+    ]);
+    expect(opts('आटा 1 किलो')).toEqual(opts('atta 1kg'));
+  });
+  it('"atta 5kg": the one bag or loose, asked', () => {
+    expect(opts('atta 5 kg')).toEqual(['Aashirvaad Atta 5kg', 'Atta (loose) 5 kg']);
+  });
+  it('a count after the pack size means packs', () => {
+    expect(opts('atta 1kg 2')).toEqual(['Aashirvaad Atta 1kg', 'Pillsbury Atta 1kg']);
+    expect(read('aashirvaad atta 1kg 2')).toBe('Aashirvaad Atta 1kg|2|pc');
+  });
+  it('a plain loose quantity is unchanged', () => {
+    expect(read('atta 10')).toBe('Atta|10|kg');
+    expect(read('atta 3 kg')).toBe('Atta|3|kg');
+  });
+});
+
+describe('pack choice texts read back to one line', () => {
+  const packs = mk([...ITEMS, ['Aashirvaad Atta 1kg', 60, 'pc'], ['Pillsbury Atta 1kg', 58, 'pc']]);
+  it('every option of "atta 1kg" re-reads as exactly one line', () => {
+    const r = parseSmartEntry('atta 1kg', packs);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, packs)))).toEqual([
+      'Aashirvaad Atta 1kg|1|pc',
+      'Pillsbury Atta 1kg|1|pc',
+      'Atta|1|kg',
+    ]);
+  });
+});
