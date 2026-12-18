@@ -734,10 +734,19 @@ export function parseSmartEntry<T extends SmartItem>(
       if (s.pre) {
         if (small && s.q.unit !== undefined && ['kg', 'g', 'l', 'ml'].includes(s.q.unit)) {
           const said = `${s.q.num} ${s.q.unit}`;
-          const tail = joinRaw(toks.slice(s.to));
-          const before0 = joinRaw(toks.slice(0, s.preFrom ?? s.from));
-          const pick = (text: string) =>
-            [`${text}${tail ? ' ' + tail : ''}`, before0].filter((x) => x !== '').join(', ');
+          // the pick list only when this is the whole entry: never rebuild other items around it
+          if (
+            segs.length !== 1 ||
+            s.q.disc ||
+            s.q.rate !== undefined ||
+            s.to !== toks.length ||
+            (s.preFrom ?? 0) !== 0
+          )
+            return {
+              kind: 'error',
+              message: `Say "${joinRaw(toks.slice(s.preFrom ?? s.from, s.to))}" on its own line to pick the item.`,
+            };
+          const pick = (text: string) => text;
           return {
             kind: 'choose',
             why: `"${joinRaw(toks.slice(s.preFrom ?? s.from, s.to))}": pick the item`,
@@ -755,12 +764,16 @@ export function parseSmartEntry<T extends SmartItem>(
       if (!small) continue;
       if (!loose && s.q.unit === small) {
         // no loose item: "mustard oil 1 litre 250 ml" may be a 1 L bottle + a 250 ml bottle; list them
-        const said = readQty(toks, s.to);
-        const tail = joinRaw(toks.slice(said.end));
-        const pick = (label: string, text: string) => ({
-          label,
-          text: [`${text}${tail ? ' ' + tail : ''}`, before].filter((x) => x !== '').join(', '),
-        });
+        let from = s.to;
+        while (from < toks.length && SEPARATORS.has(toks[from]!.t)) from++;
+        const said = readQty(toks, from);
+        // the pick list only when this is the whole entry: never rebuild other items around it
+        if (segs.length !== 1 || s.q.disc || s.q.rate !== undefined || said.end !== toks.length)
+          return {
+            kind: 'error',
+            message: `Say "${joinRaw(toks.slice(s.from, said.end))}" on its own line to pick the bottle(s).`,
+          };
+        const pick = (label: string, text: string) => ({ label, text });
         const smallPacks = related.filter((x) => {
           const it = idx.find((y) => y.item === x)!;
           return (
