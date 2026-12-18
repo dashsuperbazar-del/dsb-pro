@@ -89,3 +89,16 @@ Each draft keeps BOTH printed and computed values; every mismatch becomes a red 
 ## 9. Owner decisions (18 Dec)
 
 Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key expiry 90 days.
+
+## 10. AI3 workflow (built)
+
+1. Owner: Settings → AI entries key → Create key, copy it (shown once).
+2. Claude cloud session: save it as a network secret for host `zmtvvdgsbdwhowrzkcwr.supabase.co`, header
+   `x-dsb-ai-key`, no prefix. The proxy adds it; the key never enters chat, repo or logs.
+3. Per bill photo: `node scripts/ai-entry.mjs suppliers "<name>"`, `catalog "<item>"` for each line, then write
+   the draft JSON (client_id = photo name, supplier_id or proposed_supplier_name, bill_no, bill_date,
+   printed_total_paise, lines with item_id or proposed_item_name, unit_level, qty, unit_price_paise,
+   printed_line_total_paise, source_text, confidence, flags, received_qty, proposed_item {retail_paise,
+   wholesale_paise}) and `node scripts/ai-entry.mjs draft bill.json`. Re-sending the same client_id is a no-op.
+4. Owner: New Bill → AI drafts → Open in New Bill → check → Post. The next visit links the draft to the bill.
+   Revoke: Settings → Turn off key (stops at once).

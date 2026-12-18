@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildRequest, run, PLACEHOLDER_KEY } from './ai-entry.mjs';
+
+test('sends only to the ai_* RPCs with the key in the header, never the body', () => {
+  const { url, init } = buildRequest('catalog', 'sugar', {});
+  assert.match(url, /\/rest\/v1\/rpc\/ai_catalog$/);
+  assert.equal(init.headers['x-dsb-ai-key'], PLACEHOLDER_KEY);
+  assert.match(PLACEHOLDER_KEY, /^dsbai_[0-9a-f]{64}$/);
+  assert.deepEqual(JSON.parse(init.body), { p_q: 'sugar' });
+  const d = buildRequest(
+    'draft',
+    'x.json',
+    { DSB_AI_KEY: 'k' },
+    () => '{"client_id":"c","lines":[]}',
+  );
+  assert.match(d.url, /ai_draft_upsert$/);
+  assert.equal(d.init.headers['x-dsb-ai-key'], 'k');
+  assert.ok(!d.init.body.includes('"k"'));
+  assert.throws(() => buildRequest('post', '', {}), /unknown command/);
+});
+
+test('an {error} answer fails the command', async () => {
+  const f = async () => new Response('{"error":"DSB_AI_INVALID: 1 to 200 lines"}', { status: 200 });
+  await assert.rejects(run(['mine', 'ai_draft'], {}, f), /1 to 200 lines/);
+  const ok = async () => new Response('[{"id":"1"}]', { status: 200 });
+  assert.deepEqual(await run(['suppliers', 'b'], {}, ok), [{ id: '1' }]);
+});
