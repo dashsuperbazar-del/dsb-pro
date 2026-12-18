@@ -1257,3 +1257,12 @@ section[aria-label='Stock items'] .record-list > button {
   font-weight: 600;
   text-decoration: none;
 }
+/* Owner, 18 Dec: drafts (AI and saved) sit at the top of New Bill, where they cannot be missed. */
+.purchase-entry > .drafts-space {
+  order: -1;
+  border-color: var(--accent, var(--border-strong));
+}
+.ai-key {
+  word-break: break-all;
+  user-select: all;
+}

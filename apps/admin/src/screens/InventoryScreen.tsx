@@ -117,6 +117,7 @@ import {
 import { repeatPurchase, rankedPurchaseParties } from '../lib/purchaseWorkflow';
 import { readCatalogForScreen, markCatalogDirty, catalogDirtySince } from '../lib/catalogRead';
 import { boundedItemOptions } from '../lib/itemOptions';
+import { AiDraftsPanel } from '../components/AiDraftsPanel';
 import { BatchPurchaseEntry } from '../components/BatchPurchaseEntry';
 import { paperTotalCheck } from '../lib/quickBill';
 import { shopContext } from '../lib/shopContext';
@@ -327,6 +328,7 @@ export function InventoryScreen({
   const [canReadSaleReturns, setCanReadSaleReturns] = useState(false);
   // Bill card "Sale prices" box: only roles that set_item_price accepts (MANAGE_MASTER_DATA).
   const [canSetSalePrices, setCanSetSalePrices] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   // Party chips mark suppliers with money owed (old DSB red dot). Display only; failures leave no dots.
   const [owedParties, setOwedParties] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -609,6 +611,7 @@ export function InventoryScreen({
     // Roles granted POST_SALES or VIEW_REPORTS (sale_returns RLS).
     setCanReadSaleReturns(['owner', 'manager', 'accountant', 'cashier'].includes(membership.role));
     setCanSetSalePrices(['owner', 'manager'].includes(membership.role));
+    setIsOwner(membership.role === 'owner');
     setSaleUser(session.user.id);
     if (['owner', 'manager'].includes(membership.role)) {
       draftUser.current = session.user.id;
@@ -667,6 +670,7 @@ export function InventoryScreen({
     setCanSeePurchasePrices(['owner', 'manager', 'accountant'].includes(identity.role));
     setCanReadSaleReturns(['owner', 'manager', 'accountant', 'cashier'].includes(identity.role));
     setCanSetSalePrices(['owner', 'manager'].includes(identity.role));
+    setIsOwner(identity.role === 'owner');
     setSaleUser(identity.userId);
     if (['owner', 'manager'].includes(identity.role)) {
       draftUser.current = identity.userId;
@@ -924,60 +928,8 @@ export function InventoryScreen({
     setDraftTouched(true);
     setFocusCard(`${card.key}|name`);
   }
-  // The supplier of the last bill this user posted in this shop on this device starts a new, untouched
-  // bill (shown at the top, changeable). Applied once per bill, never over anything entered (items,
-  // bill no., discount, charges, notes, photos, paper total, any typing) or a resumed draft; clearing
-  // it by hand is respected.
-  const lastSupplierKey = shopId && saleUser ? lastSupplierStorageKey(saleUser, shopId) : '';
-  const rememberedFor = useRef('');
-  useEffect(() => {
-    if (
-      !purchaseOnly ||
-      !lastSupplierKey ||
-      !purchaseContextReady ||
-      contextBusy ||
-      purchaseLocked ||
-      purchaseSupplierId ||
-      purchaseRepeatId ||
-      purchaseEditId ||
-      purchaseEditOf ||
-      rememberedFor.current === purchaseClientId
-    )
-      return;
-    if (
-      purchaseSupplier ||
-      draftTouched ||
-      !purchaseCards.every((c) => isBlankCard(c)) ||
-      purchaseBillNo ||
-      purchaseDiscount ||
-      purchaseCharges.length ||
-      purchaseNotes.trim() ||
-      billDocuments.length ||
-      purchaseExpectedTotal ||
-      purchasePaymentType !== 'credit' ||
-      savedDrafts.some((d) => d.draft.clientId === purchaseClientId)
-    ) {
-      rememberedFor.current = purchaseClientId;
-      return;
-    }
-    let last = '';
-    try {
-      last = localStorage.getItem(lastSupplierKey) ?? '';
-    } catch {
-      last = '';
-    }
-    if (!last || !parties.length) return;
-    rememberedFor.current = purchaseClientId;
-    if (parties.some((p) => p.id === last)) setPurchaseSupplier(last);
-  }, [
-    purchaseOnly,
-    lastSupplierKey,
-    purchaseContextReady,
-    contextBusy,
-    purchaseLocked,
-    purchaseClientId,
-    parties,
-  ]);
+  // Owner, 18 Dec: a new bill starts with no supplier (the last one was auto-filled and got posted to the
+  // wrong party). The supplier chips stay one tap away.
   useEffect(() => {
     const intent = purchaseSupplierId + ':' + purchaseRepeatId + ':' + purchaseEditId;
     if (
@@ -3526,9 +3478,35 @@ export function InventoryScreen({
             onSaved={refreshDrafts}
           />
         )}
+        {purchaseOnly && shopId && shopToday && canSetSalePrices && (
+          <AiDraftsPanel
+            shopId={shopId}
+            items={items}
+            parties={parties}
+            today={shopToday}
+            draftPrefix={draftPrefix}
+            isOwner={isOwner}
+            existing={savedDrafts}
+            disabled={
+              purchaseLocked ||
+              purchaseBusy ||
+              contextBusy ||
+              !purchaseContextReady ||
+              accountChanged ||
+              !catalogLoaded
+            }
+            onOpen={(saved) => {
+              refreshDrafts();
+              resumeDraft(saved);
+            }}
+          />
+        )}
         {savedDrafts.some((s) => s.draft.clientId !== purchaseClientId) && (
-          <details class="card" aria-label="Saved purchase drafts">
-            <summary>Saved purchase drafts</summary>
+          <details class="card drafts-space" aria-label="Saved purchase drafts" open>
+            <summary>
+              Saved purchase drafts (
+              {savedDrafts.filter((s) => s.draft.clientId !== purchaseClientId).length})
+            </summary>
             <p class="hint">
               Unposted work on this device, for your account and this shop. Resume to review;
               nothing posts automatically.
