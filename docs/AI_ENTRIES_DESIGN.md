@@ -97,8 +97,8 @@ Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key 
    `x-dsb-ai-key`, no prefix. The proxy adds it; the key never enters chat, repo or logs.
 3. Per bill photo: `node scripts/ai-entry.mjs suppliers "<name>"`, `catalog "<item>"` for each line, then write
    the draft JSON (client_id = photo name, supplier_id or proposed_supplier_name, bill_no, bill_date,
-   printed_total_paise, lines with item_id or proposed_item_name, unit_level, qty, unit_price_paise,
+   printed_total_paise, paid_cash_marked, ai_note, lines with item_id or proposed_item_name, unit_level, qty, unit_price_paise,
    printed_line_total_paise, source_text, confidence, flags, received_qty, proposed_item {retail_paise,
-   wholesale_paise}) and `node scripts/ai-entry.mjs draft bill.json`. Re-sending the same client_id is a no-op.
+   wholesale_paise}) and `node scripts/ai-entry.mjs draft bill.json`. Re-sending the same client_id returns the first draft UNCHANGED: to correct a draft send `"id"` (from the first reply or `mine`) instead of client_id; only drafts not yet opened by the owner can be changed.
 4. Owner: New Bill → AI drafts → Open in New Bill → check → Post. The next visit links the draft to the bill.
    Revoke: Settings → Turn off key (stops at once).

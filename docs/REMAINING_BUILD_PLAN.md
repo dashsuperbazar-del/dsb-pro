@@ -51,15 +51,15 @@ Draft PR → independent review of the exact head → **two** green CI runs on t
 
 ## 1. Remaining scope at a glance
 
-| Order | Batch | Work packets | Migrations | Nature |
-|---|---|---|---|---|
-| P0 | Pre-flight | P0.1–P0.3 | none | Merge #35, fix stale docs |
-| 1 | C — Supplier payments | C1–C4 | 0044 | New feature, money-out |
-| 2 | D — Reports, settings, export, health | D1–D5 | 0045, 0046 | Correctness fixes + wiring |
-| 3 | E — Shell + automated dry run | E1–E6 | none | UI only |
-| — | Human gates H1–H4 | — | — | Real shop evidence |
-| 4 | F — Phase 7 cutover | F1–F5 | 0047, 0048 | Numbering, importer, cutover |
-| 5 | G — Phase 8 | outline only | re-plan | Storefront, after cutover |
+| Order | Batch                                 | Work packets | Migrations | Nature                       |
+| ----- | ------------------------------------- | ------------ | ---------- | ---------------------------- |
+| P0    | Pre-flight                            | P0.1–P0.3    | none       | Merge #35, fix stale docs    |
+| 1     | C — Supplier payments                 | C1–C4        | 0044       | New feature, money-out       |
+| 2     | D — Reports, settings, export, health | D1–D5        | 0045, 0046 | Correctness fixes + wiring   |
+| 3     | E — Shell + automated dry run         | E1–E6        | none       | UI only                      |
+| —     | Human gates H1–H4                     | —            | —          | Real shop evidence           |
+| 4     | F — Phase 7 cutover                   | F1–F5        | 0047, 0048 | Numbering, importer, cutover |
+| 5     | G — Phase 8                           | outline only | re-plan    | Storefront, after cutover    |
 
 Estimated engineering sessions (floor, not forecast — Batch A ran 3× its estimate): C 2–3, D 3–4, E 3–4, F 4–6. Human gates add calendar time that cannot be compressed.
 
@@ -69,63 +69,63 @@ Estimated engineering sessions (floor, not forecast — Batch A ran 3× its esti
 
 ### 2.1 Database objects the remaining work builds on
 
-| Object | Location of latest definition | Relevant facts |
-|---|---|---|
-| `payments` | 0023 + 0036 | `kind in ('customer','party','walkin')`; `direction in ('in','out')` default `'in'` (0036); identity check: `kind='party'` ⇒ `party_id not null, customer_id null`; `status in ('POSTED','VOID')`; `unique(tenant_id,client_id)` |
-| `payment_allocations` | 0023 | `doc_type in ('SALE','PURCHASE')`; `purchase_bill_id` FK exists; `unique(tenant_id,client_id)`; insert trigger `allocation_validate` → `phase4_validate_allocation()` |
-| `phase4_validate_allocation()` | **0036** | **Rejects any payment whose `direction<>'in'`** — supplier payments are `'out'` → blocked today (trap §3.1) |
-| `check_invariants()` | **0039** | `paymentDirectionViolations` counts every POSTED allocation whose payment `direction<>'in'` → supplier allocations would fail health (trap §3.2). `bad_refunds` is keyed on `sale_returns` only (safe) |
-| `void_payment(uuid)` | 0023 | Requires `VOID_SALES` (owner only). Voids allocations then payment |
-| `phase65_refund_payment_void_guard` | 0037 | Only acts on `source_sale_return_id` rows or `direction='in'`; supplier payments pass through (safe) |
-| `phase4_payment_guard` | 0036 | Payments immutable except POSTED→VOID with identical fields |
-| `payments_read` policy | 0023 | `tenant_id=current_tenant_id()` only — **cashiers can read supplier payments** (trap §3.3) |
-| `purchase_bills_read` policy | 0034 | Requires `POST_PURCHASES` or `VIEW_REPORTS` |
-| `purchase_bills` | 0017 | `party_id` **nullable**; `bill_no` is the supplier's number (no own doc_no); `status in ('POSTED','VOID')` |
-| `purchase_returns` | 0036 | `status in ('DRAFT','POSTED','VOID')`, `total_paise`, `purchase_bill_id`, `party_id` |
-| `get_party_ledger` | 0036 | Balance = Σ(debit−credit): PURCHASE debit, PURCHASE_RETURN credit, PAYMENT `out` credit / `in` debit. **Already correct for supplier payments** |
-| `get_day_book` | 0036 | `payments_paise` = Σ party payments `out` minus `in`. **Already correct** |
-| `customer_invoice_outstanding` view | 0036 | Current-state only (not as-of) |
-| `get_customer_aging_report` | 0040 | Uses the current-state view → wrong for historical as-of dates (trap §3.5) |
-| `get_item_sales_report` | 0040 | Sold side uses `line_total_paise` (pre header-discount), return side uses allocated `amount_paise` (trap §3.6) |
-| `phase65_sale_line_cap(line_id)` | 0036 | Allocated net merchandise value of a sale line (header discount distributed). **Reuse it** |
-| `update_shop_settings` (9 args) | 0039 | Owner **or manager** may change everything incl. `allow_negative_stock`; timezone only checked non-empty (trap §3.7) |
-| `next_doc_no(shop, series)` | 0022 | Per `(tenant,shop,series)` counter; sale doc_no uses `coalesce(invoice_prefix,'INV')` |
-| `sync_idempotency_keys` | 0029 | `(tenant_id, operation, op_client_id, payload jsonb)` unique on first three — **reuse for supplier-payment idempotency** |
-| Permissions | 0017/0022/0030 | `POST_PURCHASES` (owner, manager); `VIEW_REPORTS` (owner, manager, accountant); `VOID_SALES` (owner); `EXPORT_DATA` (owner, manager, accountant); `POST_SALES` (owner, manager, cashier) |
-| Legacy importer | 0027 + `packages/core/src/legacyDsbImport.ts` | Masters, parties, customers, opening stock only. No purchases/payments/opening balances |
+| Object                              | Location of latest definition                 | Relevant facts                                                                                                                                                                                                                   |
+| ----------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payments`                          | 0023 + 0036                                   | `kind in ('customer','party','walkin')`; `direction in ('in','out')` default `'in'` (0036); identity check: `kind='party'` ⇒ `party_id not null, customer_id null`; `status in ('POSTED','VOID')`; `unique(tenant_id,client_id)` |
+| `payment_allocations`               | 0023                                          | `doc_type in ('SALE','PURCHASE')`; `purchase_bill_id` FK exists; `unique(tenant_id,client_id)`; insert trigger `allocation_validate` → `phase4_validate_allocation()`                                                            |
+| `phase4_validate_allocation()`      | **0036**                                      | **Rejects any payment whose `direction<>'in'`** — supplier payments are `'out'` → blocked today (trap §3.1)                                                                                                                      |
+| `check_invariants()`                | **0039**                                      | `paymentDirectionViolations` counts every POSTED allocation whose payment `direction<>'in'` → supplier allocations would fail health (trap §3.2). `bad_refunds` is keyed on `sale_returns` only (safe)                           |
+| `void_payment(uuid)`                | 0023                                          | Requires `VOID_SALES` (owner only). Voids allocations then payment                                                                                                                                                               |
+| `phase65_refund_payment_void_guard` | 0037                                          | Only acts on `source_sale_return_id` rows or `direction='in'`; supplier payments pass through (safe)                                                                                                                             |
+| `phase4_payment_guard`              | 0036                                          | Payments immutable except POSTED→VOID with identical fields                                                                                                                                                                      |
+| `payments_read` policy              | 0023                                          | `tenant_id=current_tenant_id()` only — **cashiers can read supplier payments** (trap §3.3)                                                                                                                                       |
+| `purchase_bills_read` policy        | 0034                                          | Requires `POST_PURCHASES` or `VIEW_REPORTS`                                                                                                                                                                                      |
+| `purchase_bills`                    | 0017                                          | `party_id` **nullable**; `bill_no` is the supplier's number (no own doc_no); `status in ('POSTED','VOID')`                                                                                                                       |
+| `purchase_returns`                  | 0036                                          | `status in ('DRAFT','POSTED','VOID')`, `total_paise`, `purchase_bill_id`, `party_id`                                                                                                                                             |
+| `get_party_ledger`                  | 0036                                          | Balance = Σ(debit−credit): PURCHASE debit, PURCHASE_RETURN credit, PAYMENT `out` credit / `in` debit. **Already correct for supplier payments**                                                                                  |
+| `get_day_book`                      | 0036                                          | `payments_paise` = Σ party payments `out` minus `in`. **Already correct**                                                                                                                                                        |
+| `customer_invoice_outstanding` view | 0036                                          | Current-state only (not as-of)                                                                                                                                                                                                   |
+| `get_customer_aging_report`         | 0040                                          | Uses the current-state view → wrong for historical as-of dates (trap §3.5)                                                                                                                                                       |
+| `get_item_sales_report`             | 0040                                          | Sold side uses `line_total_paise` (pre header-discount), return side uses allocated `amount_paise` (trap §3.6)                                                                                                                   |
+| `phase65_sale_line_cap(line_id)`    | 0036                                          | Allocated net merchandise value of a sale line (header discount distributed). **Reuse it**                                                                                                                                       |
+| `update_shop_settings` (9 args)     | 0039                                          | Owner **or manager** may change everything incl. `allow_negative_stock`; timezone only checked non-empty (trap §3.7)                                                                                                             |
+| `next_doc_no(shop, series)`         | 0022                                          | Per `(tenant,shop,series)` counter; sale doc_no uses `coalesce(invoice_prefix,'INV')`                                                                                                                                            |
+| `sync_idempotency_keys`             | 0029                                          | `(tenant_id, operation, op_client_id, payload jsonb)` unique on first three — **reuse for supplier-payment idempotency**                                                                                                         |
+| Permissions                         | 0017/0022/0030                                | `POST_PURCHASES` (owner, manager); `VIEW_REPORTS` (owner, manager, accountant); `VOID_SALES` (owner); `EXPORT_DATA` (owner, manager, accountant); `POST_SALES` (owner, manager, cashier)                                         |
+| Legacy importer                     | 0027 + `packages/core/src/legacyDsbImport.ts` | Masters, parties, customers, opening stock only. No purchases/payments/opening balances                                                                                                                                          |
 
 ### 2.2 Application layer
 
-| Area | Fact |
-|---|---|
-| Routes | `apps/admin/src/App.tsx` — flat link list, no bottom nav; routes: signup, join, team, devices, inventory, pos, customers, salesHistory, sync, reports, returns, settings |
-| i18n | `apps/admin/src/lib/i18n.ts` — **9 keys total**; almost all UI text is hardcoded English |
-| Dark mode | `style.css` has `prefers-color-scheme: dark` tokens; no manual toggle; print styles not verified in dark |
-| Receipt | `PosScreen.tsx:~231` and `SalesHistoryScreen.tsx:~89` hardcode `<h1>DSB Store</h1>`; printer width not applied |
-| Health | `packages/adapters/src/reports.ts` `InvariantHealth` has 6 fields; SQL returns 12; `HealthPanel.tsx` renders the 6 |
-| Nightly export | `.github/workflows/phase6-json-export.yml` `schemaVersion: 3`; includes payments, allocations, expenses, stockCounts; **no sale/purchase returns** |
+| Area           | Fact                                                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Routes         | `apps/admin/src/App.tsx` — flat link list, no bottom nav; routes: signup, join, team, devices, inventory, pos, customers, salesHistory, sync, reports, returns, settings                                                            |
+| i18n           | `apps/admin/src/lib/i18n.ts` — **9 keys total**; almost all UI text is hardcoded English                                                                                                                                            |
+| Dark mode      | `style.css` has `prefers-color-scheme: dark` tokens; no manual toggle; print styles not verified in dark                                                                                                                            |
+| Receipt        | `PosScreen.tsx:~231` and `SalesHistoryScreen.tsx:~89` hardcode `<h1>DSB Store</h1>`; printer width not applied                                                                                                                      |
+| Health         | `packages/adapters/src/reports.ts` `InvariantHealth` has 6 fields; SQL returns 12; `HealthPanel.tsx` renders the 6                                                                                                                  |
+| Nightly export | `.github/workflows/phase6-json-export.yml` `schemaVersion: 3`; includes payments, allocations, expenses, stockCounts; **no sale/purchase returns**                                                                                  |
 | Migration gate | `supabase/phase6-upgrade-manifest.txt` groups: foundation, hardening, phase65, batcha, batchb; `scripts/inspect-phase6-upgrade-state.sh` fail-closed classifier; `scripts/apply-phase6-upgrade.sh <url> <group...>` atomic per call |
-| Tests | pgTAP last file `supabase/tests/0034_*`; E2E specs in `apps/admin/e2e/` |
-| Adapters | one module per domain in `packages/adapters/src/`, re-exported from `index.ts`; errors via `classifyError`/`errorMessage` |
+| Tests          | pgTAP last file `supabase/tests/0034_*`; E2E specs in `apps/admin/e2e/`                                                                                                                                                             |
+| Adapters       | one module per domain in `packages/adapters/src/`, re-exported from `index.ts`; errors via `classifyError`/`errorMessage`                                                                                                           |
 
 ---
 
 ## 3. Trap register (verified pitfalls — each has a mandatory test)
 
-| # | Trap | Consequence if missed | Mandatory handling |
-|---|---|---|---|
-| 3.1 | `phase4_validate_allocation` rejects `direction<>'in'` | Every supplier allocation raises `payment unavailable` | C1 rewrites the validator direction-aware |
-| 3.2 | `paymentDirectionViolations` counts any non-`in` allocation | Invariant health = FAIL after first supplier payment | C1 redefines the invariant: SALE⇔`in`+`customer`, PURCHASE⇔`out`+`party` |
-| 3.3 | `payments_read` is tenant-wide | Cashier can read supplier payment amounts (cost confidentiality leak, same class as A1) | C1 restricts `kind='party'` rows and PURCHASE allocations to `POST_PURCHASES`/`VIEW_REPORTS` |
-| 3.4 | Purchase return after full payment makes bill net negative | A naïve "allocated > net" invariant flags a legitimate supplier credit | Do **not** add such an invariant. Per-bill outstanding clamps at 0; the party ledger carries the credit |
-| 3.5 | Aging uses current-state outstanding | Historical aging includes future invoices and later payments | D1 adds an as-of outstanding function |
-| 3.6 | Item-sales sold side ignores header discount | Full return of a discounted invoice shows non-zero net sales | D1 uses `phase65_sale_line_cap` on the sold side |
-| 3.7 | Manager can toggle negative stock; any timezone text accepted | Policy violation; invalid timezone breaks `shop_business_date` and blocks posting | D2 enforces owner-only change and validates against `pg_timezone_names` |
-| 3.8 | Nightly export lacks returns | Portable restore loses return documents | D3 bumps to schema v4 and adds a coverage test that fails when any tenant table is missing |
-| 3.9 | Conditional JSX siblings without `key` | Preact positional reconciliation rebuilds later siblings → lost input (held-cart bug ×3) | Rule §0.1-6 + E-series review checklist item |
-| 3.10 | `purchase_bills.party_id` nullable | Allocation to a party-less bill | Outstanding view excludes party-less bills; allocation validator rejects |
-| 3.11 | Supplier and customer payments share `payments.client_id` namespace | Accidental cross-type idempotent replay | Supplier idempotency uses `sync_idempotency_keys.operation='record_supplier_payment'` with full-payload comparison |
-| 3.12 | Deadlock when two payments allocate the same bills in different orders | Intermittent 40P01 under concurrency | Insert allocations ordered by `purchase_bill_id` |
+| #    | Trap                                                                   | Consequence if missed                                                                    | Mandatory handling                                                                                                 |
+| ---- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 3.1  | `phase4_validate_allocation` rejects `direction<>'in'`                 | Every supplier allocation raises `payment unavailable`                                   | C1 rewrites the validator direction-aware                                                                          |
+| 3.2  | `paymentDirectionViolations` counts any non-`in` allocation            | Invariant health = FAIL after first supplier payment                                     | C1 redefines the invariant: SALE⇔`in`+`customer`, PURCHASE⇔`out`+`party`                                           |
+| 3.3  | `payments_read` is tenant-wide                                         | Cashier can read supplier payment amounts (cost confidentiality leak, same class as A1)  | C1 restricts `kind='party'` rows and PURCHASE allocations to `POST_PURCHASES`/`VIEW_REPORTS`                       |
+| 3.4  | Purchase return after full payment makes bill net negative             | A naïve "allocated > net" invariant flags a legitimate supplier credit                   | Do **not** add such an invariant. Per-bill outstanding clamps at 0; the party ledger carries the credit            |
+| 3.5  | Aging uses current-state outstanding                                   | Historical aging includes future invoices and later payments                             | D1 adds an as-of outstanding function                                                                              |
+| 3.6  | Item-sales sold side ignores header discount                           | Full return of a discounted invoice shows non-zero net sales                             | D1 uses `phase65_sale_line_cap` on the sold side                                                                   |
+| 3.7  | Manager can toggle negative stock; any timezone text accepted          | Policy violation; invalid timezone breaks `shop_business_date` and blocks posting        | D2 enforces owner-only change and validates against `pg_timezone_names`                                            |
+| 3.8  | Nightly export lacks returns                                           | Portable restore loses return documents                                                  | D3 bumps to schema v4 and adds a coverage test that fails when any tenant table is missing                         |
+| 3.9  | Conditional JSX siblings without `key`                                 | Preact positional reconciliation rebuilds later siblings → lost input (held-cart bug ×3) | Rule §0.1-6 + E-series review checklist item                                                                       |
+| 3.10 | `purchase_bills.party_id` nullable                                     | Allocation to a party-less bill                                                          | Outstanding view excludes party-less bills; allocation validator rejects                                           |
+| 3.11 | Supplier and customer payments share `payments.client_id` namespace    | Accidental cross-type idempotent replay                                                  | Supplier idempotency uses `sync_idempotency_keys.operation='record_supplier_payment'` with full-payload comparison |
+| 3.12 | Deadlock when two payments allocate the same bills in different orders | Intermittent 40P01 under concurrency                                                     | Insert allocations ordered by `purchase_bill_id`                                                                   |
 
 ---
 
@@ -620,15 +620,15 @@ UI only, no migrations. Order matters: E1 before others (they consume it).
 
 `components/ErrorNotice.tsx` + `lib/errorClass.ts`:
 
-| Class | Detected by (`classifyError` result / signal) | Message key | Action |
-|---|---|---|---|
-| `validation` | user input rejected (known validation messages) | `errors.validation` + server text | fix and retry |
-| `permission` | `not permitted` | `errors.permission` | none |
-| `offline` | `!navigator.onLine` or network failure | `errors.offline` ("Saved locally, will sync" for queued ops; "Needs connection" for online-only) | retry when online |
-| `authExpired` | JWT expired / 401 | `errors.authExpired` ("Sign in again; your draft is kept") | re-login preserving draft |
-| `conflict` | `client_id payload mismatch`, `price changed; review required`, `stock changed since count` | `errors.conflict` | review |
-| `invariant` | `check_invariants().ok=false` on posting screens | `errors.invariantStop` | contact owner |
-| `server` | anything else | `errors.server` ("Not saved; your draft is preserved") | retry |
+| Class         | Detected by (`classifyError` result / signal)                                               | Message key                                                                                      | Action                    |
+| ------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------- |
+| `validation`  | user input rejected (known validation messages)                                             | `errors.validation` + server text                                                                | fix and retry             |
+| `permission`  | `not permitted`                                                                             | `errors.permission`                                                                              | none                      |
+| `offline`     | `!navigator.onLine` or network failure                                                      | `errors.offline` ("Saved locally, will sync" for queued ops; "Needs connection" for online-only) | retry when online         |
+| `authExpired` | JWT expired / 401                                                                           | `errors.authExpired` ("Sign in again; your draft is kept")                                       | re-login preserving draft |
+| `conflict`    | `client_id payload mismatch`, `price changed; review required`, `stock changed since count` | `errors.conflict`                                                                                | review                    |
+| `invariant`   | `check_invariants().ok=false` on posting screens                                            | `errors.invariantStop`                                                                           | contact owner             |
+| `server`      | anything else                                                                               | `errors.server` ("Not saved; your draft is preserved")                                           | retry                     |
 
 Never render "Something went wrong". Replace every `setError(String(e))` with `setError(toUserError(e))`. Unit tests for the classifier with real server messages copied from migrations.
 
@@ -654,6 +654,7 @@ Never render "Something went wrong". Replace every `setError(String(e))` with `s
 ### WP E6 — Automated dry run spec + human dry-run checklist
 
 `apps/admin/e2e/dry-run.spec.ts` (runs in CI once, not in the ×10 stress):
+
 1. Create/import masters (5 items with 3 units, 2 parties, 2 customers).
 2. Multi-line supplier bill (5 lines).
 3. Partial supplier payment + advance.
@@ -672,12 +673,12 @@ Never render "Something went wrong". Replace every `setError(String(e))` with `s
 
 ## 8. Human gates (no code can satisfy these)
 
-| Gate | Evidence required | Owner |
-|---|---|---|
-| H1 | One week of real purchases entered while old DSB stays authoritative; physical stock count matches; supplier balances match | User |
-| H2 | One full real shop day in parallel; cash/UPI/card/bank, sales, returns, customer balances, purchases, supplier payments, expenses, closing stock reconciled (use `get_shop_day_reconciliation` + legacy comparison) | User |
-| H3 | Offline/restart/network-interruption exercise on the actual shop device | User |
-| H4 | Hosted backup restored into a clean target; Auth decrypted with the paper key; RPO/RTO measured; evidence sheet signed | User |
+| Gate | Evidence required                                                                                                                                                                                                   | Owner |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| H1   | One week of real purchases entered while old DSB stays authoritative; physical stock count matches; supplier balances match                                                                                         | User  |
+| H2   | One full real shop day in parallel; cash/UPI/card/bank, sales, returns, customer balances, purchases, supplier payments, expenses, closing stock reconciled (use `get_shop_day_reconciliation` + legacy comparison) | User  |
+| H3   | Offline/restart/network-interruption exercise on the actual shop device                                                                                                                                             | User  |
+| H4   | Hosted backup restored into a clean target; Auth decrypted with the paper key; RPO/RTO measured; evidence sheet signed                                                                                              | User  |
 
 Replacement for the 50-invoice parity gate (old DSB had no sales invoices): all available historical purchase bills + payments for an agreed sample period, plus synthetic golden sale cases, plus H2. Record this amendment in `DSB_PRO_BUILD_PLAN.md` §19.
 
@@ -762,20 +763,20 @@ Starts only after cutover evidence is accepted. Components: `public_catalog` vie
 
 ## 12. Decisions for the debate (defaults marked ★)
 
-| ID | Question | Options | Default |
-|---|---|---|---|
-| D-C1 | Who may post supplier payments? | ★ `POST_PURCHASES` (owner+manager) / new permission | ★ |
-| D-C2 | Who may void supplier payments? | ★ owner only (`VOID_SALES`) / also manager | ★ owner only — cash-out corrections are the highest-risk edit |
-| D-C3 | Offline supplier payments? | ★ online-only / offline queue | ★ online-only |
-| D-C4 | Unallocated advances? | ★ allowed + later allocation / always allocate | ★ allowed |
-| D-C5 | Idempotency storage | ★ reuse `sync_idempotency_keys` / add `request_fingerprint` column to `payments` | ★ reuse (no schema change to a hot table) |
-| D-D1 | As-of treatment of voids | ★ void = never valid / void effective from `voided_at` | ★ never valid |
-| D-D2 | Item-sales "gross" column | ★ keep pre-discount gross, fix net / change gross too | ★ |
-| D-E1 | Bottom nav 5th item | ★ Returns now, Orders in Phase 8 / Orders placeholder | ★ |
-| D-E2 | Add `@axe-core/playwright` | yes / ★ no (labels asserted manually) | ★ no |
-| D-E3 | Hindi strings | ★ machine draft + user review / user supplies | ★ |
-| D-F1 | Historical import | ★ opening balances only (+ sample-period bills for parity evidence) / full history | ★ |
-| D-F2 | FY doc_no format | ★ `INV/2026-27/000123` / keep `INV-123` with FY series | ★ |
+| ID   | Question                        | Options                                                                            | Default                                                       |
+| ---- | ------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| D-C1 | Who may post supplier payments? | ★ `POST_PURCHASES` (owner+manager) / new permission                                | ★                                                             |
+| D-C2 | Who may void supplier payments? | ★ owner only (`VOID_SALES`) / also manager                                         | ★ owner only — cash-out corrections are the highest-risk edit |
+| D-C3 | Offline supplier payments?      | ★ online-only / offline queue                                                      | ★ online-only                                                 |
+| D-C4 | Unallocated advances?           | ★ allowed + later allocation / always allocate                                     | ★ allowed                                                     |
+| D-C5 | Idempotency storage             | ★ reuse `sync_idempotency_keys` / add `request_fingerprint` column to `payments`   | ★ reuse (no schema change to a hot table)                     |
+| D-D1 | As-of treatment of voids        | ★ void = never valid / void effective from `voided_at`                             | ★ never valid                                                 |
+| D-D2 | Item-sales "gross" column       | ★ keep pre-discount gross, fix net / change gross too                              | ★                                                             |
+| D-E1 | Bottom nav 5th item             | ★ Returns now, Orders in Phase 8 / Orders placeholder                              | ★                                                             |
+| D-E2 | Add `@axe-core/playwright`      | yes / ★ no (labels asserted manually)                                              | ★ no                                                          |
+| D-E3 | Hindi strings                   | ★ machine draft + user review / user supplies                                      | ★                                                             |
+| D-F1 | Historical import               | ★ opening balances only (+ sample-period bills for parity evidence) / full history | ★                                                             |
+| D-F2 | FY doc_no format                | ★ `INV/2026-27/000123` / keep `INV-123` with FY series                             | ★                                                             |
 
 ---
 
@@ -806,6 +807,7 @@ G (separate plan)
 ```
 
 **P0 details:**
+
 - P0.1 Merge PR #35 under the exact-head guard.
 - P0.2 Verify the post-merge `push` run: all validation green, `deploy` and live jobs `skipped`.
 - P0.3 Update `CLAUDE.md` "Current phase" paragraph (stale since PR #17) and append the Batch A/B/#35 delta to `docs/HANDOVER.md`. Docs-only PR.

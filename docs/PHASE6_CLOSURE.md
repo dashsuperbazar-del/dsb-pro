@@ -22,12 +22,12 @@ The last pre-closure baseline, `4daf48ab9690a9753862bd98709d5ffb44e02984`, passe
 
 These steps require physical custody, a fresh hosted project, or actual shop operations. Automation must not mark them complete:
 
-| Evidence | Pass record required |
-|---|---|
-| Fresh hosted Supabase restore | Drill project reference, public/Auth restore logs, real login, RLS, invariants, financial parity, and preview E2E |
-| Paper-key recovery | Custodian, date, backup object, checksum, successful decrypt, and confirmation temporary key material was destroyed |
-| Measured recovery objectives | Backup timestamp, incident start, service-ready time, measured RPO (≤24h), measured RTO (≤2h) |
-| Shop data verification | Required Phase 3 purchase/stock physical checks and Phase 4 full-day POS reconciliation |
+| Evidence                      | Pass record required                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Fresh hosted Supabase restore | Drill project reference, public/Auth restore logs, real login, RLS, invariants, financial parity, and preview E2E   |
+| Paper-key recovery            | Custodian, date, backup object, checksum, successful decrypt, and confirmation temporary key material was destroyed |
+| Measured recovery objectives  | Backup timestamp, incident start, service-ready time, measured RPO (≤24h), measured RTO (≤2h)                       |
+| Shop data verification        | Required Phase 3 purchase/stock physical checks and Phase 4 full-day POS reconciliation                             |
 
 Phase 6 remains **NOT GO** until the closure commit is green and every applicable human evidence row is recorded as passed. Phase 7 migration/cut-over work must not begin before that decision.
 

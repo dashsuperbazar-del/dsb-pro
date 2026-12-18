@@ -8,7 +8,7 @@
 //   node scripts/ai-entry.mjs suppliers "banti"      supplier names
 //   node scripts/ai-entry.mjs draft bill.json        create (client_id) or edit (id) a draft
 //   node scripts/ai-entry.mjs mine ai_draft          this key's drafts by status
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_URL = 'https://zmtvvdgsbdwhowrzkcwr.supabase.co';
@@ -67,7 +67,14 @@ export async function run(argv, env = process.env, fetchImpl = fetch) {
   return out;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+const entry = (() => {
+  try {
+    return pathToFileURL(realpathSync(process.argv[1] ?? '')).href;
+  } catch {
+    return '';
+  }
+})();
+if (import.meta.url === entry) {
   run(process.argv.slice(2))
     .then((r) => console.log(JSON.stringify(r, null, 2)))
     .catch((e) => {

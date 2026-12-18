@@ -27,15 +27,18 @@
 ### Task 1: `devices.label` column + `set_device_label()` RPC
 
 **Files:**
+
 - Create: `supabase/migrations/0014_device_label.sql`
 - Create: `supabase/tests/0014_device_label.sql`
 
 **Interfaces:**
+
 - Produces: `devices.label text` (nullable) and RPC `set_device_label(p_id uuid, p_label text) returns void`, callable by `authenticated`, permission rule identical to `revoke_device` (self, or `has_perm('MANAGE_DEVICES')` for someone else's device). Consumed by Task 6's `renameDevice()`.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0014_device_label.sql`:
+
 ```sql
 -- Adds a human-readable label to devices, needed by the login/signup/invite/
 -- device UI spec (docs/superpowers/specs/2026-09-06-login-signup-invite-device-ui-design.md
@@ -80,11 +83,13 @@ grant execute on function set_device_label(uuid, text) to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0014_device_label.sql
 ```
+
 Expected: `ALTER TABLE`, `CREATE FUNCTION`, three revoke/grant lines, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0014_device_label.sql`:
+
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -151,6 +156,7 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0014_device_label.sql
 ```
+
 Expected: `plan(6)`, six `ok` lines, zero `not ok`, then `ROLLBACK`.
 
 - [ ] **Step 5: Commit**
@@ -165,6 +171,7 @@ git commit -m "feat: devices.label column + set_device_label() RPC"
 ### Task 2: `packages/core` — roles, slug, and password-strength utilities
 
 **Files:**
+
 - Create: `packages/core/src/roles.ts`
 - Create: `packages/core/src/roles.test.ts`
 - Create: `packages/core/src/slug.ts`
@@ -174,11 +181,13 @@ git commit -m "feat: devices.label column + set_device_label() RPC"
 - Modify: `packages/core/src/index.ts`
 
 **Interfaces:**
+
 - Produces: `type Role = 'owner' | 'manager' | 'cashier' | 'accountant'`; `type PermissionCode = 'MANAGE_TENANT_USERS' | 'MANAGE_INVITES' | 'MANAGE_DEVICES' | 'VIEW_AUDIT_LOG'`; `hasPerm(role: Role | null | undefined, code: PermissionCode): boolean`; `toSlug(input: string): string`; `makeTenantSlug(name: string): string`; `passwordStrength(password: string): { valid: boolean; message: string }`. Consumed by `packages/adapters` (Tasks 5–6) and every `apps/admin` screen from Task 8 onward.
 
 - [ ] **Step 1: Write the failing tests**
 
 `packages/core/src/roles.test.ts`:
+
 ```ts
 import { describe, expect, it } from 'vitest';
 import { hasPerm } from './roles';
@@ -209,6 +218,7 @@ describe('hasPerm', () => {
 ```
 
 `packages/core/src/slug.test.ts`:
+
 ```ts
 import { describe, expect, it } from 'vitest';
 import { toSlug, makeTenantSlug } from './slug';
@@ -238,6 +248,7 @@ describe('makeTenantSlug', () => {
 ```
 
 `packages/core/src/password.test.ts`:
+
 ```ts
 import { describe, expect, it } from 'vitest';
 import { passwordStrength } from './password';
@@ -268,11 +279,13 @@ describe('passwordStrength', () => {
 ```bash
 pnpm --filter @dsb-pro/core test
 ```
+
 Expected: FAIL — `Cannot find module './roles'` (and `./slug`, `./password`).
 
 - [ ] **Step 3: Write the implementations**
 
 `packages/core/src/roles.ts`:
+
 ```ts
 // Mirrors supabase/migrations/0003_permissions.sql's role_permissions seed
 // data exactly. This is a UI-gating convenience only — the RPCs themselves
@@ -283,10 +296,7 @@ Expected: FAIL — `Cannot find module './roles'` (and `./slug`, `./password`).
 export type Role = 'owner' | 'manager' | 'cashier' | 'accountant';
 
 export type PermissionCode =
-  | 'MANAGE_TENANT_USERS'
-  | 'MANAGE_INVITES'
-  | 'MANAGE_DEVICES'
-  | 'VIEW_AUDIT_LOG';
+  'MANAGE_TENANT_USERS' | 'MANAGE_INVITES' | 'MANAGE_DEVICES' | 'VIEW_AUDIT_LOG';
 
 const ROLE_PERMISSIONS: Record<Role, PermissionCode[]> = {
   owner: ['MANAGE_TENANT_USERS', 'MANAGE_INVITES', 'MANAGE_DEVICES', 'VIEW_AUDIT_LOG'],
@@ -302,6 +312,7 @@ export function hasPerm(role: Role | null | undefined, code: PermissionCode): bo
 ```
 
 `packages/core/src/slug.ts`:
+
 ```ts
 export function toSlug(input: string): string {
   const slug = input
@@ -330,6 +341,7 @@ export function makeTenantSlug(name: string): string {
 ```
 
 `packages/core/src/password.ts`:
+
 ```ts
 const MIN_LENGTH = 8;
 
@@ -350,6 +362,7 @@ export function passwordStrength(password: string): { valid: boolean; message: s
 ```
 
 `packages/core/src/index.ts` — add three lines to the existing barrel:
+
 ```ts
 export { toRupeeString } from './paise';
 export { hasPerm } from './roles';
@@ -363,6 +376,7 @@ export { passwordStrength } from './password';
 ```bash
 pnpm --filter @dsb-pro/core test
 ```
+
 Expected: PASS, 10 tests (4 + 3 + 3).
 
 - [ ] **Step 5: Commit**
@@ -377,6 +391,7 @@ git commit -m "feat(core): role permission lookup, tenant slug, password strengt
 ### Task 3: `packages/adapters` — package scaffold, Supabase client, error classifier
 
 **Files:**
+
 - Create: `packages/adapters/package.json`
 - Create: `packages/adapters/tsconfig.json`
 - Create: `packages/adapters/src/client.ts`
@@ -385,11 +400,13 @@ git commit -m "feat(core): role permission lookup, tenant slug, password strengt
 - Create: `packages/adapters/src/index.ts`
 
 **Interfaces:**
+
 - Produces: `getSupabaseClient(): SupabaseClient` (memoized singleton); `type ErrorClass = 'user' | 'offline' | 'auth-expired' | 'server'`; `classifyError(error: unknown): ErrorClass`; `errorMessage(errorClass: ErrorClass, error: unknown): string`. Consumed by Tasks 4–6 (all adapter calls) and every `apps/admin` screen from Task 8 onward.
 
 - [ ] **Step 1: Write the package scaffold**
 
 `packages/adapters/package.json`:
+
 ```json
 {
   "name": "@dsb-pro/adapters",
@@ -412,6 +429,7 @@ git commit -m "feat(core): role permission lookup, tenant slug, password strengt
 ```
 
 `packages/adapters/tsconfig.json`:
+
 ```json
 {
   "extends": "../../tsconfig.base.json",
@@ -424,6 +442,7 @@ git commit -m "feat(core): role permission lookup, tenant slug, password strengt
 ```
 
 `packages/adapters/src/client.ts`:
+
 ```ts
 // The only file in this package (and the only file in the whole repo outside
 // apps/admin's Phase 0 HealthPanel, which predates this package) allowed to
@@ -454,6 +473,7 @@ export function __setSupabaseClientForTest(mock: SupabaseClient): void {
 ```
 
 `packages/adapters/src/errors.ts`:
+
 ```ts
 // The four error classes are fixed by DSB_PRO_BUILD_PLAN.md §10: "one message
 // per class, never 'Something went wrong'": user error (fix and retry) ·
@@ -514,6 +534,7 @@ export function errorMessage(errorClass: ErrorClass, error: unknown): string {
 ```
 
 `packages/adapters/src/index.ts`:
+
 ```ts
 export { getSupabaseClient } from './client';
 export type { ErrorClass } from './errors';
@@ -523,6 +544,7 @@ export { classifyError, errorMessage } from './errors';
 - [ ] **Step 2: Write the failing test**
 
 `packages/adapters/src/errors.test.ts`:
+
 ```ts
 import { describe, expect, it, vi } from 'vitest';
 import { classifyError, errorMessage } from './errors';
@@ -565,6 +587,7 @@ describe('errorMessage', () => {
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: PASS, 6 tests (the implementation was written in Step 1 alongside the scaffold, since `client.ts` has no independent test — Step 2 is the first real red/green cycle in this package). If you prefer strict red-green, comment out `errors.ts`'s body before Step 2 and restore it here.
 
 - [ ] **Step 4: Commit**
@@ -579,17 +602,20 @@ git commit -m "feat(adapters): package scaffold, Supabase client singleton, erro
 ### Task 4: `packages/adapters` — `auth.ts` (AuthAdapter)
 
 **Files:**
+
 - Create: `packages/adapters/src/auth.ts`
 - Create: `packages/adapters/src/auth.test.ts`
 - Modify: `packages/adapters/src/index.ts`
 
 **Interfaces:**
+
 - Consumes: `getSupabaseClient()` (Task 3).
 - Produces: `signUp(email: string, password: string): Promise<void>`; `signIn(email: string, password: string): Promise<void>`; `signOut(scope?: 'global' | 'local' | 'others'): Promise<void>`; `getSession(): Promise<Session | null>`; `onAuthStateChange(cb: (session: Session | null) => void): () => void`; `isEmailVerified(session: Session): boolean`; `resendVerificationEmail(email: string): Promise<void>`; `resetPasswordForEmail(email: string): Promise<void>`. `Session` is re-exported from `@supabase/supabase-js`'s type. Consumed by Task 6 (self-revoke's `signOut({scope:'others'})`) and every `apps/admin` screen from Task 8 onward.
 
 - [ ] **Step 1: Write the failing test**
 
 `packages/adapters/src/auth.test.ts`:
+
 ```ts
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { __setSupabaseClientForTest } from './client';
@@ -626,7 +652,10 @@ describe('auth adapter', () => {
     const client = makeMockClient();
     __setSupabaseClientForTest(client as never);
     await signUp('a@example.com', 'shop2026');
-    expect(client.auth.signUp).toHaveBeenCalledWith({ email: 'a@example.com', password: 'shop2026' });
+    expect(client.auth.signUp).toHaveBeenCalledWith({
+      email: 'a@example.com',
+      password: 'shop2026',
+    });
   });
 
   it('signUp throws the underlying error on failure', async () => {
@@ -696,11 +725,13 @@ describe('auth adapter', () => {
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: FAIL — `Cannot find module './auth'`.
 
 - [ ] **Step 3: Write the implementation**
 
 `packages/adapters/src/auth.ts`:
+
 ```ts
 import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient } from './client';
@@ -754,6 +785,7 @@ export async function resetPasswordForEmail(email: string): Promise<void> {
 ```
 
 Update `packages/adapters/src/index.ts` to add:
+
 ```ts
 export {
   signUp,
@@ -773,6 +805,7 @@ export type { Session } from './auth';
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: PASS, all tests in the package (6 from Task 3 + 9 here = 15).
 
 - [ ] **Step 5: Commit**
@@ -787,18 +820,21 @@ git commit -m "feat(adapters): AuthAdapter (signUp/signIn/signOut/session/verify
 ### Task 5: `packages/adapters` — `tenancy.ts`
 
 **Files:**
+
 - Create: `packages/adapters/src/tenancy.ts`
 - Create: `packages/adapters/src/tenancy.test.ts`
 - Modify: `packages/adapters/src/index.ts`
 - Modify: `packages/adapters/package.json` (add `@dsb-pro/core` dependency)
 
 **Interfaces:**
+
 - Consumes: `getSupabaseClient()` (Task 3); `makeTenantSlug`, `Role` (Task 2, `@dsb-pro/core`).
 - Produces: `type Membership = { tenantId: string; role: Role; shopIds: string[] }`; `type Invite = { id: string; role: Role; shopIds: string[]; token: string; expiresAt: string; createdAt: string }`; `type TenantUser = { userId: string; role: Role; status: 'active' | 'disabled' }`; `createTenant(shopName: string): Promise<string>`; `getDefaultShopId(): Promise<string>`; `createInvite(role: Role): Promise<Invite>`; `revokeInvite(id: string): Promise<void>`; `acceptInvite(token: string): Promise<string>`; `setUserRole(userId: string, role: Role): Promise<void>`; `getCurrentMembership(): Promise<Membership | null>`; `listTenantUsers(): Promise<TenantUser[]>`; `listInvites(): Promise<Invite[]>`. Consumed by every `apps/admin` screen from Task 9 onward.
 
 - [ ] **Step 1: Write the failing test**
 
 `packages/adapters/src/tenancy.test.ts`:
+
 ```ts
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { __setSupabaseClientForTest } from './client';
@@ -814,13 +850,17 @@ import {
   listInvites,
 } from './tenancy';
 
-function makeMockClient(rpcResults: Record<string, unknown> = {}, fromResults: Record<string, unknown> = {}) {
+function makeMockClient(
+  rpcResults: Record<string, unknown> = {},
+  fromResults: Record<string, unknown> = {},
+) {
   return {
     rpc: vi.fn((fn: string) => Promise.resolve({ data: rpcResults[fn] ?? null, error: null })),
     from: vi.fn((table: string) => ({
       select: () => ({
         eq: () => ({
-          single: () => Promise.resolve({ data: (fromResults[table] as unknown[])?.[0] ?? null, error: null }),
+          single: () =>
+            Promise.resolve({ data: (fromResults[table] as unknown[])?.[0] ?? null, error: null }),
           then: (resolve: (r: unknown) => void) =>
             resolve({ data: fromResults[table] ?? [], error: null }),
         }),
@@ -885,7 +925,10 @@ describe('tenancy adapter', () => {
     const client = makeMockClient({ set_user_role: null });
     __setSupabaseClientForTest(client as never);
     await setUserRole('user-1', 'manager');
-    expect(client.rpc).toHaveBeenCalledWith('set_user_role', { p_user_id: 'user-1', p_role: 'manager' });
+    expect(client.rpc).toHaveBeenCalledWith('set_user_role', {
+      p_user_id: 'user-1',
+      p_role: 'manager',
+    });
   });
 
   it('getCurrentMembership maps the RPC row to camelCase, or null if empty', async () => {
@@ -893,7 +936,11 @@ describe('tenancy adapter', () => {
       current_membership: [{ tenant_id: 't1', role: 'owner', shop_ids: ['s1'] }],
     });
     __setSupabaseClientForTest(client as never);
-    await expect(getCurrentMembership()).resolves.toEqual({ tenantId: 't1', role: 'owner', shopIds: ['s1'] });
+    await expect(getCurrentMembership()).resolves.toEqual({
+      tenantId: 't1',
+      role: 'owner',
+      shopIds: ['s1'],
+    });
 
     const emptyClient = makeMockClient({ current_membership: [] });
     __setSupabaseClientForTest(emptyClient as never);
@@ -905,11 +952,22 @@ describe('tenancy adapter', () => {
       {},
       {
         tenant_users: [{ user_id: 'u1', role: 'cashier', status: 'active' }],
-        invites: [{ id: 'i1', role: 'manager', shop_ids: ['s1'], token: 't', expires_at: 'e', created_at: 'c' }],
+        invites: [
+          {
+            id: 'i1',
+            role: 'manager',
+            shop_ids: ['s1'],
+            token: 't',
+            expires_at: 'e',
+            created_at: 'c',
+          },
+        ],
       },
     );
     __setSupabaseClientForTest(client as never);
-    await expect(listTenantUsers()).resolves.toEqual([{ userId: 'u1', role: 'cashier', status: 'active' }]);
+    await expect(listTenantUsers()).resolves.toEqual([
+      { userId: 'u1', role: 'cashier', status: 'active' },
+    ]);
     await expect(listInvites()).resolves.toEqual([
       { id: 'i1', role: 'manager', shopIds: ['s1'], token: 't', expiresAt: 'e', createdAt: 'c' },
     ]);
@@ -922,11 +980,13 @@ describe('tenancy adapter', () => {
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: FAIL — `Cannot find module './tenancy'`.
 
 - [ ] **Step 3: Add the `@dsb-pro/core` dependency**
 
 `packages/adapters/package.json` — add to `dependencies`:
+
 ```json
     "@dsb-pro/core": "workspace:*",
 ```
@@ -934,6 +994,7 @@ Expected: FAIL — `Cannot find module './tenancy'`.
 - [ ] **Step 4: Write the implementation**
 
 `packages/adapters/src/tenancy.ts`:
+
 ```ts
 import { makeTenantSlug, type Role } from '@dsb-pro/core';
 import { getSupabaseClient } from './client';
@@ -1015,7 +1076,10 @@ export async function acceptInvite(token: string): Promise<string> {
 }
 
 export async function setUserRole(userId: string, role: Role): Promise<void> {
-  const { error } = await getSupabaseClient().rpc('set_user_role', { p_user_id: userId, p_role: role });
+  const { error } = await getSupabaseClient().rpc('set_user_role', {
+    p_user_id: userId,
+    p_role: role,
+  });
   if (error) throw error;
 }
 
@@ -1028,7 +1092,9 @@ export async function getCurrentMembership(): Promise<Membership | null> {
 }
 
 export async function listTenantUsers(): Promise<TenantUser[]> {
-  const { data, error } = await getSupabaseClient().from('tenant_users').select('user_id, role, status');
+  const { data, error } = await getSupabaseClient()
+    .from('tenant_users')
+    .select('user_id, role, status');
   if (error) throw error;
   return (data as { user_id: string; role: Role; status: 'active' | 'disabled' }[]).map((r) => ({
     userId: r.user_id,
@@ -1046,20 +1112,28 @@ export async function listInvites(): Promise<Invite[]> {
     .from('invites')
     .select('id, role, shop_ids, token, expires_at, created_at');
   if (error) throw error;
-  return (data as { id: string; role: Role; shop_ids: string[]; token: string; expires_at: string; created_at: string }[]).map(
-    (r) => ({
-      id: r.id,
-      role: r.role,
-      shopIds: r.shop_ids,
-      token: r.token,
-      expiresAt: r.expires_at,
-      createdAt: r.created_at,
-    }),
-  );
+  return (
+    data as {
+      id: string;
+      role: Role;
+      shop_ids: string[];
+      token: string;
+      expires_at: string;
+      created_at: string;
+    }[]
+  ).map((r) => ({
+    id: r.id,
+    role: r.role,
+    shopIds: r.shop_ids,
+    token: r.token,
+    expiresAt: r.expires_at,
+    createdAt: r.created_at,
+  }));
 }
 ```
 
 Update `packages/adapters/src/index.ts` to add:
+
 ```ts
 export type { Membership, Invite, TenantUser } from './tenancy';
 export {
@@ -1080,6 +1154,7 @@ export {
 ```bash
 pnpm install && pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: PASS, all tests (15 from Tasks 3–4 + 8 here = 23).
 
 - [ ] **Step 6: Commit**
@@ -1094,17 +1169,20 @@ git commit -m "feat(adapters): tenancy RPCs (create_tenant/invites/accept/set_us
 ### Task 6: `packages/adapters` — `devices.ts`
 
 **Files:**
+
 - Create: `packages/adapters/src/devices.ts`
 - Create: `packages/adapters/src/devices.test.ts`
 - Modify: `packages/adapters/src/index.ts`
 
 **Interfaces:**
+
 - Consumes: `getSupabaseClient()` (Task 3); `signOut()` (Task 4).
 - Produces: `type Device = { id: string; userId: string; deviceId: string; label: string | null; lastSeen: string; appVersion: string | null; revokedAt: string | null }`; `getOrCreateDeviceId(): string`; `guessDeviceLabel(userAgent: string): string`; `registerCurrentDevice(): Promise<string>`; `listDevices(filter: { onlyUserId?: string }): Promise<Device[]>`; `renameDevice(id: string, label: string): Promise<void>`; `revokeDevice(id: string, opts: { isSelf: boolean }): Promise<void>`. Consumed by `apps/admin`'s DevicesScreen (Task 12) and the session bootstrap (Task 7, which calls `registerCurrentDevice()` once per app load).
 
 - [ ] **Step 1: Write the failing test**
 
 `packages/adapters/src/devices.test.ts`:
+
 ```ts
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { __setSupabaseClientForTest } from './client';
@@ -1142,7 +1220,9 @@ describe('getOrCreateDeviceId', () => {
 
 describe('guessDeviceLabel', () => {
   it('recognizes Chrome on Android', () => {
-    expect(guessDeviceLabel('Mozilla/5.0 (Linux; Android 14) Chrome/128 Mobile Safari')).toBe('Chrome on Android');
+    expect(guessDeviceLabel('Mozilla/5.0 (Linux; Android 14) Chrome/128 Mobile Safari')).toBe(
+      'Chrome on Android',
+    );
   });
 
   it('falls back to a generic label for an unrecognized UA', () => {
@@ -1159,20 +1239,42 @@ describe('registerCurrentDevice', () => {
     expect(id).toBe('device-row-1');
     expect(client.rpc).toHaveBeenCalledWith(
       'register_device',
-      expect.objectContaining({ p_device_id: expect.any(String), p_app_version: expect.any(String) }),
+      expect.objectContaining({
+        p_device_id: expect.any(String),
+        p_app_version: expect.any(String),
+      }),
     );
-    expect(client.rpc).toHaveBeenCalledWith('set_device_label', { p_id: 'device-row-1', p_label: expect.any(String) });
+    expect(client.rpc).toHaveBeenCalledWith('set_device_label', {
+      p_id: 'device-row-1',
+      p_label: expect.any(String),
+    });
   });
 });
 
 describe('listDevices', () => {
   it('maps rows to camelCase', async () => {
     const client = makeMockClient({}, [
-      { id: 'd1', user_id: 'u1', device_id: 'dev-1', label: 'My Phone', last_seen: 'ls', app_version: '1.0', revoked_at: null },
+      {
+        id: 'd1',
+        user_id: 'u1',
+        device_id: 'dev-1',
+        label: 'My Phone',
+        last_seen: 'ls',
+        app_version: '1.0',
+        revoked_at: null,
+      },
     ]);
     __setSupabaseClientForTest(client as never);
     await expect(listDevices({})).resolves.toEqual([
-      { id: 'd1', userId: 'u1', deviceId: 'dev-1', label: 'My Phone', lastSeen: 'ls', appVersion: '1.0', revokedAt: null },
+      {
+        id: 'd1',
+        userId: 'u1',
+        deviceId: 'dev-1',
+        label: 'My Phone',
+        lastSeen: 'ls',
+        appVersion: '1.0',
+        revokedAt: null,
+      },
     ]);
   });
 });
@@ -1182,12 +1284,15 @@ describe('renameDevice', () => {
     const client = makeMockClient({ set_device_label: null });
     __setSupabaseClientForTest(client as never);
     await renameDevice('d1', 'Counter tablet');
-    expect(client.rpc).toHaveBeenCalledWith('set_device_label', { p_id: 'd1', p_label: 'Counter tablet' });
+    expect(client.rpc).toHaveBeenCalledWith('set_device_label', {
+      p_id: 'd1',
+      p_label: 'Counter tablet',
+    });
   });
 });
 
 describe('revokeDevice', () => {
-  it('calls revoke_device only, when revoking someone else\'s device', async () => {
+  it("calls revoke_device only, when revoking someone else's device", async () => {
     const client = makeMockClient({ revoke_device: null });
     __setSupabaseClientForTest(client as never);
     const signOutSpy = vi.spyOn(authModule, 'signOut').mockResolvedValue();
@@ -1214,11 +1319,13 @@ describe('revokeDevice', () => {
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: FAIL — `Cannot find module './devices'`.
 
 - [ ] **Step 3: Write the implementation**
 
 `packages/adapters/src/devices.ts`:
+
 ```ts
 import { getSupabaseClient } from './client';
 import { signOut } from './auth';
@@ -1348,6 +1455,7 @@ export async function revokeDevice(id: string, opts: { isSelf: boolean }): Promi
 ```
 
 Update `packages/adapters/src/index.ts` to add:
+
 ```ts
 export type { Device } from './devices';
 export {
@@ -1365,6 +1473,7 @@ export {
 ```bash
 pnpm --filter @dsb-pro/adapters test
 ```
+
 Expected: PASS, all tests (23 from Tasks 3–5 + 9 here = 32).
 
 - [ ] **Step 5: Commit**
@@ -1379,6 +1488,7 @@ git commit -m "feat(adapters): device registration, listing, rename, revoke"
 ### Task 7: `apps/admin` — routing shell + `useSession` + AuthGate
 
 **Files:**
+
 - Modify: `apps/admin/package.json` (add `@dsb-pro/adapters`, `@dsb-pro/core`, `preact-router` dependencies)
 - Create: `apps/admin/src/lib/useSession.ts`
 - Create: `apps/admin/src/App.tsx`
@@ -1386,12 +1496,14 @@ git commit -m "feat(adapters): device registration, listing, rename, revoke"
 - Modify: `apps/admin/.env.example` (add `VITE_APP_VERSION=`)
 
 **Interfaces:**
+
 - Consumes: `getSession`, `onAuthStateChange`, `registerCurrentDevice`, `getCurrentMembership` (Tasks 4–6).
 - Produces: `type SessionState = { status: 'loading' } | { status: 'signed-out' } | { status: 'no-tenant'; session: Session } | { status: 'active'; session: Session; membership: Membership }`; `useSession(): SessionState`. Consumed by every screen from Task 8 onward — this is the hook that decides which screen renders.
 
 - [ ] **Step 1: Add dependencies**
 
 `apps/admin/package.json` — add to `dependencies`:
+
 ```json
     "@dsb-pro/adapters": "workspace:*",
     "@dsb-pro/core": "workspace:*",
@@ -1399,6 +1511,7 @@ git commit -m "feat(adapters): device registration, listing, rename, revoke"
 ```
 
 Run:
+
 ```bash
 pnpm install
 ```
@@ -1406,6 +1519,7 @@ pnpm install
 - [ ] **Step 2: Write `useSession`**
 
 `apps/admin/src/lib/useSession.ts`:
+
 ```ts
 import { useEffect, useState } from 'preact/hooks';
 import {
@@ -1450,9 +1564,7 @@ export function useSession(): SessionState {
       const membership = await getCurrentMembership();
       if (cancelled) return;
       setState(
-        membership
-          ? { status: 'active', session, membership }
-          : { status: 'no-tenant', session },
+        membership ? { status: 'active', session, membership } : { status: 'no-tenant', session },
       );
     }
 
@@ -1474,6 +1586,7 @@ export function useSession(): SessionState {
 - [ ] **Step 3: Write `App.tsx`**
 
 `apps/admin/src/App.tsx`:
+
 ```tsx
 import { Router, Route } from 'preact-router';
 import { useSession } from './lib/useSession';
@@ -1506,7 +1619,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
   return (
     <main>
       <h1>DSB Pro — Admin</h1>
-      <p>Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.</p>
+      <p>
+        Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.
+      </p>
       <HealthPanel />
     </main>
   );
@@ -1516,6 +1631,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
 - [ ] **Step 4: Wire `main.tsx`**
 
 `apps/admin/src/main.tsx`:
+
 ```tsx
 import { render } from 'preact';
 import * as Sentry from '@sentry/browser';
@@ -1533,6 +1649,7 @@ render(<App />, document.getElementById('app')!);
 - [ ] **Step 5: Add the new env var placeholder**
 
 `apps/admin/.env.example` — add one line:
+
 ```
 VITE_APP_VERSION=
 ```
@@ -1542,6 +1659,7 @@ VITE_APP_VERSION=
 ```bash
 pnpm --filter @dsb-pro/admin run build
 ```
+
 Expected: builds cleanly (`tsc -b && vite build`), no type errors. This task has no automated test of its own — `useSession`'s real behavior is exercised end-to-end by Task 8's first Playwright spec, once a real Login screen exists to observe the `signed-out` state through.
 
 - [ ] **Step 7: Commit**
@@ -1556,6 +1674,7 @@ git commit -m "feat(admin): routing shell, useSession hook, session-state placeh
 ### Task 8: `apps/admin` — Login/Signup screens, Playwright bootstrap, CI `e2e` job
 
 **Files:**
+
 - Create: `apps/admin/src/screens/LoginScreen.tsx`
 - Create: `apps/admin/src/screens/SignupScreen.tsx`
 - Modify: `apps/admin/src/App.tsx`
@@ -1565,21 +1684,26 @@ git commit -m "feat(admin): routing shell, useSession hook, session-state placeh
 - Modify: `.github/workflows/ci.yml` (add `e2e` job)
 
 **Interfaces:**
+
 - Consumes: `signUp`, `signIn`, `classifyError`, `errorMessage` (Tasks 3–4); `passwordStrength` (Task 2); `useSession` (Task 7).
 - Produces: routes `/` (login) and `/signup`, both reachable from `Home` when `session.status === 'signed-out'`.
 
 - [ ] **Step 1: Add Playwright**
 
 `apps/admin/package.json` — add to `devDependencies`:
+
 ```json
     "@playwright/test": "^1.48.0",
 ```
+
 and to `scripts`:
+
 ```json
     "e2e": "playwright test",
 ```
 
 Run:
+
 ```bash
 pnpm install
 pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
@@ -1588,6 +1712,7 @@ pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
 - [ ] **Step 2: Write the failing Playwright spec**
 
 `apps/admin/e2e/auth.spec.ts`:
+
 ```ts
 import { test, expect } from '@playwright/test';
 
@@ -1631,6 +1756,7 @@ test('signup rejects a weak password before calling the server', async ({ page }
 ```
 
 `apps/admin/playwright.config.ts`:
+
 ```ts
 import { defineConfig } from '@playwright/test';
 
@@ -1654,11 +1780,13 @@ export default defineConfig({
 pnpm --filter @dsb-pro/admin run build
 pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: FAIL — no `/signup` route, no Login/Signup form exists yet.
 
 - [ ] **Step 4: Write `LoginScreen.tsx` and `SignupScreen.tsx`**
 
 `apps/admin/src/screens/LoginScreen.tsx`:
+
 ```tsx
 import { useState } from 'preact/hooks';
 import { route } from 'preact-router';
@@ -1692,7 +1820,12 @@ export function LoginScreen() {
       <form onSubmit={onSubmit}>
         <label>
           Email
-          <input type="email" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} required />
+          <input
+            type="email"
+            value={email}
+            onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+            required
+          />
         </label>
         <label>
           Password
@@ -1717,6 +1850,7 @@ export function LoginScreen() {
 ```
 
 `apps/admin/src/screens/SignupScreen.tsx`:
+
 ```tsx
 import { useState } from 'preact/hooks';
 import { signUp } from '@dsb-pro/adapters';
@@ -1755,7 +1889,12 @@ export function SignupScreen() {
       <form onSubmit={onSubmit}>
         <label>
           Email
-          <input type="email" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} required />
+          <input
+            type="email"
+            value={email}
+            onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+            required
+          />
         </label>
         <label>
           Password
@@ -1814,7 +1953,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
   return (
     <main>
       <h1>DSB Pro — Admin</h1>
-      <p>Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.</p>
+      <p>
+        Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.
+      </p>
       <HealthPanel />
     </main>
   );
@@ -1830,6 +1971,7 @@ This machine has no Docker/WSL2 (same constraint the Phase 1 backend plan hit), 
 pnpm --filter @dsb-pro/admin run build
 pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: PASS, 3 tests. (CI's `e2e` job, added in Step 7, is the authoritative run against a disposable local Supabase instance — this step is real signal but creates real throwaway users in `dsb-pro-dev`, acceptable since Phase 6 is when a real-data cleanup policy starts to matter.)
 
 - [ ] **Step 7: Add the CI `e2e` job**
@@ -1837,39 +1979,42 @@ Expected: PASS, 3 tests. (CI's `e2e` job, added in Step 7, is the authoritative 
 Add to `.github/workflows/ci.yml`, as a new job alongside `pgtap`, and add it to `build`'s `needs`:
 
 ```yaml
-  e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
-      - run: supabase start
-      - name: Export local Supabase URL/anon key
-        run: |
-          API_URL=$(supabase status -o env | grep '^API_URL=' | cut -d= -f2- | tr -d '"')
-          ANON_KEY=$(supabase status -o env | grep '^ANON_KEY=' | cut -d= -f2- | tr -d '"')
-          echo "VITE_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
-          echo "VITE_SUPABASE_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
-      - run: supabase db reset
-      - run: pnpm --filter @dsb-pro/admin run build
-      - run: pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
-      - run: pnpm --filter @dsb-pro/admin run e2e
+e2e:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - uses: supabase/setup-cli@v1
+      with:
+        version: latest
+    - run: supabase start
+    - name: Export local Supabase URL/anon key
+      run: |
+        API_URL=$(supabase status -o env | grep '^API_URL=' | cut -d= -f2- | tr -d '"')
+        ANON_KEY=$(supabase status -o env | grep '^ANON_KEY=' | cut -d= -f2- | tr -d '"')
+        echo "VITE_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
+        echo "VITE_SUPABASE_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+    - run: supabase db reset
+    - run: pnpm --filter @dsb-pro/admin run build
+    - run: pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
+    - run: pnpm --filter @dsb-pro/admin run e2e
 ```
 
 And change `build`'s `needs` line from:
+
 ```yaml
-    needs: [lint, typecheck, test, pgtap]
+needs: [lint, typecheck, test, pgtap]
 ```
+
 to:
+
 ```yaml
-    needs: [lint, typecheck, test, pgtap, e2e]
+needs: [lint, typecheck, test, pgtap, e2e]
 ```
 
 - [ ] **Step 8: Commit**
@@ -1884,18 +2029,21 @@ git commit -m "feat(admin): Login/Signup screens, Playwright bootstrap, CI e2e j
 ### Task 9: `apps/admin` — No-tenant landing + join-invite deep link
 
 **Files:**
+
 - Create: `apps/admin/src/screens/NoTenantScreen.tsx`
 - Create: `apps/admin/src/screens/JoinInviteScreen.tsx`
 - Modify: `apps/admin/src/App.tsx`
 - Create: `apps/admin/e2e/invite-join.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `createTenant`, `acceptInvite` (Task 5); `classifyError`, `errorMessage` (Task 3); `useSession` (Task 7).
 - Produces: route `/join/:token?`; the `no-tenant` branch of `Home`.
 
 - [ ] **Step 1: Write the failing Playwright spec**
 
 `apps/admin/e2e/invite-join.spec.ts`:
+
 ```ts
 import { test, expect } from '@playwright/test';
 
@@ -1917,7 +2065,11 @@ test('create your shop takes an owner straight into the app', async ({ page }) =
   await expect(page.getByText(/role owner/i)).toBeVisible();
 });
 
-test('visiting a join link while signed out routes through signup first, then joins', async ({ page, request, context }) => {
+test('visiting a join link while signed out routes through signup first, then joins', async ({
+  page,
+  request,
+  context,
+}) => {
   // Seed a real invite by creating an owner account + tenant + invite via the UI first.
   const ownerEmail = uniqueEmail();
   await page.goto('/signup');
@@ -1945,11 +2097,13 @@ test('visiting a join link while signed out routes through signup first, then jo
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: FAIL — no "Shop name" field, no `/join/:token` route exists yet.
 
 - [ ] **Step 3: Write `NoTenantScreen.tsx`**
 
 `apps/admin/src/screens/NoTenantScreen.tsx`:
+
 ```tsx
 import { useState } from 'preact/hooks';
 import { createTenant, acceptInvite, classifyError, errorMessage } from '@dsb-pro/adapters';
@@ -2052,6 +2206,7 @@ function JoinCodeCard() {
 - [ ] **Step 4: Write `JoinInviteScreen.tsx`**
 
 `apps/admin/src/screens/JoinInviteScreen.tsx`:
+
 ```tsx
 import { useState } from 'preact/hooks';
 import { acceptInvite, classifyError, errorMessage } from '@dsb-pro/adapters';
@@ -2133,7 +2288,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
   return (
     <main>
       <h1>DSB Pro — Admin</h1>
-      <p>Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.</p>
+      <p>
+        Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.
+      </p>
       <HealthPanel />
     </main>
   );
@@ -2145,6 +2302,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: PASS, all specs (3 from Task 8 + 2 here = 5).
 
 - [ ] **Step 7: Commit**
@@ -2159,17 +2317,20 @@ git commit -m "feat(admin): no-tenant landing (create shop / join code), join-in
 ### Task 10: `apps/admin` — Verification banner
 
 **Files:**
+
 - Create: `apps/admin/src/components/VerificationBanner.tsx`
 - Modify: `apps/admin/src/App.tsx`
 - Create: `apps/admin/e2e/verification-banner.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `isEmailVerified`, `resendVerificationEmail`, `classifyError`, `errorMessage` (Task 4); the `active` and `no-tenant` branches' `session.session` (Task 7).
 - Produces: `<VerificationBanner session={Session} />`, rendered above both the no-tenant and active screens whenever the email is unverified.
 
 - [ ] **Step 1: Write the failing Playwright spec**
 
 `apps/admin/e2e/verification-banner.spec.ts`:
+
 ```ts
 import { test, expect } from '@playwright/test';
 
@@ -2201,15 +2362,22 @@ test('unverified email shows a dismissible reminder banner, not a block', async 
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: FAIL — no banner exists yet.
 
 - [ ] **Step 3: Write `VerificationBanner.tsx`**
 
 `apps/admin/src/components/VerificationBanner.tsx`:
+
 ```tsx
 import { useState } from 'preact/hooks';
 import type { Session } from '@dsb-pro/adapters';
-import { isEmailVerified, resendVerificationEmail, classifyError, errorMessage } from '@dsb-pro/adapters';
+import {
+  isEmailVerified,
+  resendVerificationEmail,
+  classifyError,
+  errorMessage,
+} from '@dsb-pro/adapters';
 
 // Soft gate only (spec §7): shown app-wide, dismissible per browser tab,
 // never blocks anything except the two actions that check
@@ -2272,13 +2440,16 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
       <VerificationBanner session={session.session} />
       <main>
         <h1>DSB Pro — Admin</h1>
-        <p>Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.</p>
+        <p>
+          Signed in as tenant {session.membership.tenantId}, role {session.membership.role}.
+        </p>
         <HealthPanel />
       </main>
     </>
   );
 }
 ```
+
 Add the import: `import { VerificationBanner } from './components/VerificationBanner';`.
 
 - [ ] **Step 5: Run to verify it passes**
@@ -2286,6 +2457,7 @@ Add the import: `import { VerificationBanner } from './components/VerificationBa
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: PASS, all specs (5 from Tasks 8–9 + 1 here = 6).
 
 - [ ] **Step 6: Commit**
@@ -2300,17 +2472,20 @@ git commit -m "feat(admin): email verification reminder banner (soft gate)"
 ### Task 11: `apps/admin` — Team screen
 
 **Files:**
+
 - Create: `apps/admin/src/screens/TeamScreen.tsx`
 - Modify: `apps/admin/src/App.tsx` (add `/team` route + a link to it from the active shell)
 - Create: `apps/admin/e2e/team.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `createInvite`, `revokeInvite`, `listInvites`, `listTenantUsers`, `setUserRole` (Task 5); `isEmailVerified` (Task 4); `hasPerm` (Task 2); `useSession` (Task 7).
 - Produces: route `/team`, gated to `hasPerm(role, 'MANAGE_INVITES')` for the invite half and rendered (read-only member list) for anyone who can reach it.
 
 - [ ] **Step 1: Write the failing Playwright spec**
 
 `apps/admin/e2e/team.spec.ts`:
+
 ```ts
 import { test, expect } from '@playwright/test';
 
@@ -2318,7 +2493,10 @@ function uniqueEmail() {
   return `test-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
-test('owner creates an invite, shares the link, and accepting it joins the right role', async ({ page, context }) => {
+test('owner creates an invite, shares the link, and accepting it joins the right role', async ({
+  page,
+  context,
+}) => {
   const ownerEmail = uniqueEmail();
   await page.goto('/signup');
   await page.getByLabel('Email').fill(ownerEmail);
@@ -2335,7 +2513,10 @@ test('owner creates an invite, shares the link, and accepting it joins the right
   expect(link).toMatch(/\/join\//);
 
   // Accept it in a fresh, signed-out browser context.
-  const joinPage = await context.browser()!.newContext().then((c) => c.newPage());
+  const joinPage = await context
+    .browser()!
+    .newContext()
+    .then((c) => c.newPage());
   await joinPage.goto(new URL(link!).pathname);
   await joinPage.getByLabel('Email').fill(uniqueEmail());
   await joinPage.getByLabel('Password').fill('shop2026pw');
@@ -2364,7 +2545,7 @@ test('owner revokes a pending invite', async ({ page }) => {
   await expect(page.getByTestId('pending-invites')).toContainText(/no pending invites/i);
 });
 
-test('owner changes a member\'s role, with the latency caveat shown', async ({ page, context }) => {
+test("owner changes a member's role, with the latency caveat shown", async ({ page, context }) => {
   const ownerEmail = uniqueEmail();
   await page.goto('/signup');
   await page.getByLabel('Email').fill(ownerEmail);
@@ -2378,7 +2559,10 @@ test('owner changes a member\'s role, with the latency caveat shown', async ({ p
   await page.getByRole('button', { name: 'Create invite' }).click();
   const link = await page.getByTestId('invite-link').textContent();
 
-  const joinPage = await context.browser()!.newContext().then((c) => c.newPage());
+  const joinPage = await context
+    .browser()!
+    .newContext()
+    .then((c) => c.newPage());
   await joinPage.goto(new URL(link!).pathname);
   await joinPage.getByLabel('Email').fill(uniqueEmail());
   await joinPage.getByLabel('Password').fill('shop2026pw');
@@ -2396,11 +2580,13 @@ test('owner changes a member\'s role, with the latency caveat shown', async ({ p
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: FAIL — no `/team` route exists yet.
 
 - [ ] **Step 3: Write `TeamScreen.tsx`**
 
 `apps/admin/src/screens/TeamScreen.tsx`:
+
 ```tsx
 import { useEffect, useState } from 'preact/hooks';
 import {
@@ -2461,7 +2647,10 @@ function InviteForm() {
       <form onSubmit={onSubmit}>
         <label>
           Role
-          <select value={role} onChange={(e) => setRole((e.target as HTMLSelectElement).value as Role)}>
+          <select
+            value={role}
+            onChange={(e) => setRole((e.target as HTMLSelectElement).value as Role)}
+          >
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {r}
@@ -2475,7 +2664,11 @@ function InviteForm() {
       {link && (
         <p>
           Share this link: <span data-testid="invite-link">{link}</span>{' '}
-          <a href={`https://wa.me/?text=${encodeURIComponent(link)}`} target="_blank" rel="noreferrer">
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(link)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
             Share on WhatsApp
           </a>
         </p>
@@ -2489,7 +2682,9 @@ function PendingInvites() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listInvites().then(setInvites).catch((err) => setError(errorMessage(classifyError(err), err)));
+    listInvites()
+      .then(setInvites)
+      .catch((err) => setError(errorMessage(classifyError(err), err)));
   }, []);
 
   async function onRevoke(id: string) {
@@ -2522,14 +2717,18 @@ function MembersList({ canManageMembers }: { canManageMembers: boolean }) {
   const [caveat, setCaveat] = useState(false);
 
   useEffect(() => {
-    listTenantUsers().then(setMembers).catch((err) => setError(errorMessage(classifyError(err), err)));
+    listTenantUsers()
+      .then(setMembers)
+      .catch((err) => setError(errorMessage(classifyError(err), err)));
   }, []);
 
   async function onRoleChange(userId: string, role: Role) {
     setError(null);
     try {
       await setUserRole(userId, role);
-      setMembers((prev) => (prev ? prev.map((m) => (m.userId === userId ? { ...m, role } : m)) : prev));
+      setMembers((prev) =>
+        prev ? prev.map((m) => (m.userId === userId ? { ...m, role } : m)) : prev,
+      );
       setCaveat(true);
     } catch (err) {
       setError(errorMessage(classifyError(err), err));
@@ -2541,7 +2740,10 @@ function MembersList({ canManageMembers }: { canManageMembers: boolean }) {
       <h2>Members</h2>
       {error && <p role="alert">{error}</p>}
       {caveat && (
-        <p>A role change takes effect on that person's next sign-in — or up to about an hour if they're already signed in.</p>
+        <p>
+          A role change takes effect on that person's next sign-in — or up to about an hour if
+          they're already signed in.
+        </p>
       )}
       <ul>
         {members?.map((member) => (
@@ -2550,7 +2752,9 @@ function MembersList({ canManageMembers }: { canManageMembers: boolean }) {
             {canManageMembers && member.role !== 'owner' ? (
               <select
                 value={member.role}
-                onChange={(e) => onRoleChange(member.userId, (e.target as HTMLSelectElement).value as Role)}
+                onChange={(e) =>
+                  onRoleChange(member.userId, (e.target as HTMLSelectElement).value as Role)
+                }
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -2578,6 +2782,7 @@ import { TeamScreen } from './screens/TeamScreen';
 // ... and inside the active branch's <main>, add:
         <p><a href="/team">Team</a> · <a href="/devices">Devices</a></p>
 ```
+
 (the `/devices` link is inert until Task 12 adds that route — clicking it 404s harmlessly under `preact-router`'s default not-found passthrough until then).
 
 - [ ] **Step 5: Run to verify it passes**
@@ -2585,6 +2790,7 @@ import { TeamScreen } from './screens/TeamScreen';
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: PASS, all specs (6 from Tasks 8–10 + 3 here = 9).
 
 - [ ] **Step 6: Commit**
@@ -2599,17 +2805,20 @@ git commit -m "feat(admin): Team screen (invite create/share/revoke, member role
 ### Task 12: `apps/admin` — Devices screen
 
 **Files:**
+
 - Create: `apps/admin/src/screens/DevicesScreen.tsx`
 - Modify: `apps/admin/src/App.tsx` (add `/devices` route)
 - Create: `apps/admin/e2e/devices.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `listDevices`, `renameDevice`, `revokeDevice` (Task 6); `hasPerm` (Task 2); `useSession` (Task 7).
 - Produces: route `/devices`.
 
 - [ ] **Step 1: Write the failing Playwright spec**
 
 `apps/admin/e2e/devices.spec.ts`:
+
 ```ts
 import { test, expect } from '@playwright/test';
 
@@ -2635,7 +2844,9 @@ test('an owner sees their own device, auto-labeled, and can rename it', async ({
   await expect(page.getByTestId('my-devices')).toContainText('My laptop');
 });
 
-test('revoking someone else\'s device is honest about not enforcing anything yet', async ({ page }) => {
+test("revoking someone else's device is honest about not enforcing anything yet", async ({
+  page,
+}) => {
   const email = uniqueEmail();
   await page.goto('/signup');
   await page.getByLabel('Email').fill(email);
@@ -2654,11 +2865,13 @@ test('revoking someone else\'s device is honest about not enforcing anything yet
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: FAIL — no `/devices` route exists yet.
 
 - [ ] **Step 3: Write `DevicesScreen.tsx`**
 
 `apps/admin/src/screens/DevicesScreen.tsx`:
+
 ```tsx
 import { useEffect, useState } from 'preact/hooks';
 import {
@@ -2730,23 +2943,23 @@ function DeviceRow({
   return (
     <li>
       {device.label ?? 'Unlabeled device'}
-      {isCurrentBrowser && ' (this device)'} — last seen {new Date(device.lastSeen).toLocaleString()}
+      {isCurrentBrowser && ' (this device)'} — last seen{' '}
+      {new Date(device.lastSeen).toLocaleString()}
       {renaming ? (
         <>
           <label>
             New name
-            <input value={newLabel} onInput={(e) => setNewLabel((e.target as HTMLInputElement).value)} />
+            <input
+              value={newLabel}
+              onInput={(e) => setNewLabel((e.target as HTMLInputElement).value)}
+            />
           </label>
           <button onClick={save}>Save</button>
         </>
       ) : (
         <button onClick={() => setRenaming(true)}>Rename</button>
       )}
-      {device.revokedAt ? (
-        <span> (revoked)</span>
-      ) : (
-        <button onClick={revoke}>Revoke</button>
-      )}
+      {device.revokedAt ? <span> (revoked)</span> : <button onClick={revoke}>Revoke</button>}
       {error && <p role="alert">{error}</p>}
     </li>
   );
@@ -2764,7 +2977,11 @@ function MyDevices({ userId }: { userId: string }) {
     setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, label } : d)) : prev));
   }
   function onRevoked(id: string) {
-    setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, revokedAt: new Date().toISOString() } : d)) : prev));
+    setDevices((prev) =>
+      prev
+        ? prev.map((d) => (d.id === id ? { ...d, revokedAt: new Date().toISOString() } : d))
+        : prev,
+    );
   }
 
   return (
@@ -2798,15 +3015,19 @@ function AllDevices({ selfUserId }: { selfUserId: string }) {
     setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, label } : d)) : prev));
   }
   function onRevoked(id: string) {
-    setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, revokedAt: new Date().toISOString() } : d)) : prev));
+    setDevices((prev) =>
+      prev
+        ? prev.map((d) => (d.id === id ? { ...d, revokedAt: new Date().toISOString() } : d))
+        : prev,
+    );
   }
 
   return (
     <section aria-label="All devices">
       <h2>All devices</h2>
       <p>
-        Revoking someone else's device removes it from this list. It does not yet block that device from
-        continuing to use the app — that protection is planned for a later update.
+        Revoking someone else's device removes it from this list. It does not yet block that device
+        from continuing to use the app — that protection is planned for a later update.
       </p>
       <ul>
         {devices?.map((d) => (
@@ -2830,7 +3051,7 @@ function AllDevices({ selfUserId }: { selfUserId: string }) {
 ```tsx
 import { DevicesScreen } from './screens/DevicesScreen';
 // ...
-      <Route path="/devices" component={DevicesScreen} />
+<Route path="/devices" component={DevicesScreen} />;
 ```
 
 - [ ] **Step 5: Run to verify it passes**
@@ -2838,6 +3059,7 @@ import { DevicesScreen } from './screens/DevicesScreen';
 ```bash
 pnpm --filter @dsb-pro/admin run build && pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: PASS, all specs (9 from Tasks 8–11 + 2 here = 11).
 
 - [ ] **Step 6: Commit**
@@ -2852,6 +3074,7 @@ git commit -m "feat(admin): Devices screen (my devices rename/revoke, all-device
 ### Task 13: Full-suite verification + `docs/HANDOVER.md` entry
 
 **Files:**
+
 - Modify: `docs/HANDOVER.md`
 
 **Interfaces:** None — this task only verifies and documents.
@@ -2865,6 +3088,7 @@ pnpm test
 pnpm --filter @dsb-pro/admin run build
 pnpm --filter @dsb-pro/admin run e2e
 ```
+
 Expected: all green. Paste the real output into the SDD report — per `CLAUDE.md`, never "✓" without it.
 
 - [ ] **Step 2: Apply migration 0014 to the dev project one more time, idempotently checked**
@@ -2872,6 +3096,7 @@ Expected: all green. Paste the real output into the SDD report — per `CLAUDE.m
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0014_device_label.sql
 ```
+
 Expected: same 5/5 `ok` result as Task 1 — confirms nothing later in this plan altered the migration's behavior.
 
 - [ ] **Step 3: Push and confirm CI green on the real branch**
@@ -2880,6 +3105,7 @@ Expected: same 5/5 `ok` result as Task 1 — confirms nothing later in this plan
 git push -u origin HEAD
 gh pr create --fill
 ```
+
 Then check the Actions run for this push completes with `lint`, `typecheck`, `test`, `pgtap`, `e2e`, and `build` all green (`deploy` skipped, correctly, since this isn't `main`).
 
 - [ ] **Step 4: Append the `docs/HANDOVER.md` entry**
@@ -2904,6 +3130,7 @@ Append a new section (following the existing file's format — see the "Phase 1 
   instance — never against `dsb-pro-dev`.
 
 **Known simplifications, carried forward honestly rather than silently assumed away:**
+
 - Device revocation (self or by an owner/manager) still has no real enforcement against an
   already-revoked device continuing to make requests — Phase 5's sync layer is still where
   that lands. The one exception: revoking your OWN other device also calls

@@ -39,14 +39,14 @@ against that day's actual business records. Record unexplained differences and a
 queue/UNKNOWN requests. UNKNOWN health is not a passing invariant check.
 
 | Day/date | Compare reconciliation | Invariant result | Pending/UNKNOWN | Evidence / discrepancy |
-| --- | --- | --- | --- | --- |
-| 1 | pending | pending | pending | |
-| 2 | pending | pending | pending | |
-| 3 | pending | pending | pending | |
-| 4 | pending | pending | pending | |
-| 5 | pending | pending | pending | |
-| 6 | pending | pending | pending | |
-| 7 | pending | pending | pending | |
+| -------- | ---------------------- | ---------------- | --------------- | ---------------------- |
+| 1        | pending                | pending          | pending         |                        |
+| 2        | pending                | pending          | pending         |                        |
+| 3        | pending                | pending          | pending         |                        |
+| 4        | pending                | pending          | pending         |                        |
+| 5        | pending                | pending          | pending         |                        |
+| 6        | pending                | pending          | pending         |                        |
+| 7        | pending                | pending          | pending         |                        |
 
 The verifier checks the dated evidence before closing M1. A code review or green CI cannot
 substitute for H3 or a clean shop week. Fiscal numbering, receipt snapshots, full D3 JSON restore,
