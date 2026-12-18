@@ -197,6 +197,9 @@ describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () =
     ['cheeni saade teen sau gram', 'Sugar|350|g'],
     ['sugar saade paanch sau rupaye', 'Sugar|₹550'],
     ['sugar 2 ka', 'Sugar|₹2'],
+    ['cheeni sawa 100 gram', 'Sugar|125|g'],
+    ['चीनी साढ़े 300 ग्राम', 'Sugar|350|g'],
+    ['cheeni paune 200 gram', 'Sugar|175|g'],
   ])('%s => %s', (input, want) => expect(read(input)).toBe(want));
   it.each([
     'sugar 2 kg 5',
@@ -212,6 +215,9 @@ describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () =
     '200 g atta 1kg',
     'maggi 5 ka packet',
     'sugar 2 ki',
+    '200 g cheeni 1kg',
+    '2 kg atta 1kg',
+    'cheeni sawa 150 gram',
   ])('%s is asked or refused, never a wrong line', (input) => {
     const got = read(input);
     expect(['?', 'x'].includes(got) || got.startsWith('unknown:')).toBe(true);
@@ -222,6 +228,27 @@ describe('review regressions, parser v2 (18 Dec 2026): never a wrong line', () =
     expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
       'Madhur Sugar 1kg|500|pc',
       'Sugar|1.5|kg',
+    ]);
+  });
+  it('pick texts after an earlier item read back to their labels', () => {
+    for (const input of ['rice atta 1 kilo 500', 'sugar atta 1 kg 500']) {
+      const r = parseSmartEntry(input, shop);
+      if (r.kind !== 'choose') throw new Error(input + ' ' + r.kind);
+      const first = input.split(' ')[0] === 'rice' ? 'Rice|1|kg' : 'Sugar|1|kg';
+      expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+        `Aashirvaad Atta 1kg|500|pc;${first}`,
+        `Pillsbury Atta 1kg|500|pc;${first}`,
+        `Atta|1.5|kg;${first}`,
+      ]);
+    }
+  });
+  it('"rice atta 1kg": every option re-reads to its label plus rice', () => {
+    const r = parseSmartEntry('rice atta 1kg', shop);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => show(parseSmartEntry(o.text, shop)))).toEqual([
+      'Aashirvaad Atta 1kg|1|pc;Rice|1|kg',
+      'Pillsbury Atta 1kg|1|pc;Rice|1|kg',
+      'Atta|1|kg;Rice|1|kg',
     ]);
   });
 });

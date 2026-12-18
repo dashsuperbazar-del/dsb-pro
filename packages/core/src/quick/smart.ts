@@ -403,6 +403,12 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
           : { v, end };
     };
     // a plain number with no multiplier, so "sawa sau" is 1.25 × 100, never 100 + 0.25
+    // "sawa 100" = 125, "saade 300" = 350, "saade 4" = 4.5; "sawa 150" is unclear, so not a number
+    const withFrac = (base: { v: number; end: number }, f: number) => {
+      if (base.v < 100) return times(base.v + f, base.end);
+      const place = base.v % 1000 === 0 ? 1000 : base.v % 100 === 0 ? 100 : 0;
+      return place === 0 ? null : { v: base.v + f * place, end: base.end };
+    };
     const plain = (k: number): { v: number; end: number } | null => {
       const x = at(k);
       if (x?.num !== undefined) return { v: x.num, end: k + 1 };
@@ -414,12 +420,12 @@ function readQty(toks: Tok[], p: number): { q: Qty; end: number } {
     if (t.t === 'sau') return times(100, j + 1);
     if (SAADE.has(t.t)) {
       const base = plain(j + 1); // "saade chaar kilo" = 4.5; "saade" alone is not a number
-      return base === null ? null : times(base.v + 0.5, base.end);
+      return base === null ? null : withFrac(base, 0.5);
     }
     if (FIXED[t.t] !== undefined) return { v: FIXED[t.t]!, end: j + 1 };
     if (t.t === 'sawa' || t.t === 'paune') {
       const base = plain(j + 1) ?? { v: 1, end: j + 1 }; // "sawa kilo" = 1.25, "paune sau" = 75
-      return times(base.v + (t.t === 'sawa' ? 0.25 : -0.25), base.end);
+      return withFrac(base, t.t === 'sawa' ? 0.25 : -0.25);
     }
     return null;
   };
@@ -728,13 +734,22 @@ export function parseSmartEntry<T extends SmartItem>(
     const sizeUnit = rest.length === 2 ? SMART_UNITS[rest[1]!.t] : undefined;
     const before = joinRaw(toks.slice(0, s.from));
     const after = joinRaw(toks.slice(s.to));
+    // the chosen line goes FIRST, earlier items after a comma: a quantity read after "rice" would join rice
     const opt = (label: string, text: string) => ({
       label,
-      text: [before, text, after].filter((x) => x !== '').join(' '),
+      text: [`${text}${after ? ' ' + after : ''}`, before].filter((x) => x !== '').join(', '),
     });
     if (s.q.num !== undefined) {
       const small = sizeUnit && rest.length === 2 ? GRAM_OF[sizeUnit] : undefined;
-      if (s.pre || !small) continue;
+      if (s.pre) {
+        if (small && s.q.unit !== undefined && ['kg', 'g', 'l', 'ml'].includes(s.q.unit))
+          return {
+            kind: 'error',
+            message: `"${joinRaw(toks.slice(s.from, s.to))}" is a pack: say how many packs, or the loose item.`,
+          };
+        continue;
+      }
+      if (!small) continue;
       if (loose && s.q.unit === small) {
         // "mustard oil 1 litre 250 ml": a pack is never sold as 250 ml
         s.item = loose.item;
@@ -753,7 +768,7 @@ export function parseSmartEntry<T extends SmartItem>(
           };
         const opt2 = (label: string, text: string) => ({
           label,
-          text: [before, text, tail].filter((x) => x !== '').join(' '),
+          text: [`${text}${tail ? ' ' + tail : ''}`, before].filter((x) => x !== '').join(', '),
         });
         const big = sizeNum + n / 1000;
         return {
@@ -762,7 +777,7 @@ export function parseSmartEntry<T extends SmartItem>(
           options: [
             ...s.choices
               .slice(0, 8)
-              .map((c) => opt2(`${n} × ${c.name}`, `${n} ${c.unit} ${c.name}`)),
+              .map((c) => opt2(`${n} × ${c.name}`, `${c.name} ${n} ${c.unit}`)),
             ...(loose
               ? [
                   opt2(
