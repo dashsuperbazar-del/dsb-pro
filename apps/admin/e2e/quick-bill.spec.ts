@@ -157,5 +157,13 @@ test('saved names (0096): pick the suggestion once, "Remember", then the word ad
   await page.getByLabel('Quick add').fill('basmti 1');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Choose' })).toHaveCount(0);
-  await expect(page.locator('.qb-note')).toContainText('"basmti" = Basmati rice 1kg (saved name)');
+  await expect(page.locator('.qb-note')).toContainText('"basmti" = Basmati rice 1kg (saved name)'); // the list shows it; Forget removes it and the word is unknown again
+  await page.getByText('Saved names (1)').click();
+  await expect(page.locator('.qb-saved li')).toHaveText(/"basmti" = Basmati rice 1kg/);
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Forget basmti' }).click();
+  await expect(page.locator('.qb-saved')).toHaveCount(0);
+  await page.getByLabel('Quick add').fill('basmti 1');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Choose' })).toContainText('is not in your items');
 });

@@ -20,6 +20,7 @@ import { VoiceEntryButton } from '../components/VoiceEntryButton';
 import { speechRecognitionCtor, voiceToEntry } from '../lib/voiceEntry';
 import { CameraScanner } from '../components/CameraScanner';
 import { FullScreenPage } from '../components/FullScreenPage';
+import { SavedNames } from '../components/SavedNames';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
 import {
@@ -1014,6 +1015,13 @@ export function QuickBillScreen() {
             Cancel checkout
           </button>
         </p>
+      )}
+      {canUse && (
+        <SavedNames
+          aliases={aliases}
+          itemName={(id) => items.find((i) => i.id === id)?.name ?? 'an archived item'}
+          onChanged={async () => setAliases(await listItemAliases())}
+        />
       )}
     </FullScreenPage>
   );

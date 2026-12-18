@@ -170,6 +170,23 @@
 .qb-note {
   margin: 0;
 }
+.qb-saved {
+  margin: 8px 0 calc(var(--bottom-clear, 0px) + 12px);
+}
+.qb-saved ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.qb-saved li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border, #ddd);
+  overflow-wrap: anywhere;
+}
 /* Calculator */
 .calc-expr {
   min-height: 1.4em;
