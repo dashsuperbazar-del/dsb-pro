@@ -170,27 +170,35 @@
 .qb-note {
   margin: 0;
 }
-.qb-saved {
+.qb-list {
   margin: 8px 0 calc(var(--bottom-clear, 0px) + 12px);
 }
-.quick-bill:has(.qb-saved) .qb-charge {
+.quick-bill:has(.qb-list) .qb-charge {
   margin-bottom: 12px; /* the list below keeps the bottom-nav clearance */
 }
-.qb-saved summary,
-.qb-saved button {
+.qb-list summary,
+.qb-list button {
   min-height: var(--touch, 44px);
 }
-.qb-saved summary {
+.qb-list summary {
   display: flex;
   align-items: center;
   cursor: pointer;
 }
-.qb-saved ul {
+.qb-list:has(+ .qb-list) {
+  margin-bottom: 8px; /* one bottom-nav clearance, under the last list */
+}
+.qb-missed-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.qb-list ul {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
 }
-.qb-saved li {
+.qb-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;

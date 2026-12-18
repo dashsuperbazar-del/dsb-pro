@@ -22,7 +22,13 @@ test('signup, sign out, then login with the same credentials', async ({ page }) 
   await page.goto('/signup');
   await fillSignup(page, email);
   await page.getByRole('button', { name: 'Sign up' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  // CI saw this step time out twice (18 Dec) with no clue why: wait longer for the first
+  // signup of the run, and fail with the on-screen message if signup reported one.
+  const welcome = page.getByRole('heading', { name: 'Welcome' });
+  const said = page.getByRole('alert').or(page.getByRole('status'));
+  await expect(welcome.or(said)).toBeVisible({ timeout: 15_000 });
+  if (!(await welcome.isVisible()))
+    throw new Error(`signup said: ${await said.first().innerText()}`);
 
   // Signup establishes a real session immediately; the no-tenant home therefore
   // exposes Sign out before the user creates their first shop.
