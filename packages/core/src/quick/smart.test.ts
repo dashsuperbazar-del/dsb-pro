@@ -393,4 +393,13 @@ describe("saved names (0096): the owner's own word for an item", () => {
     if (plain.kind !== 'lines') throw new Error(plain.kind);
     expect(plain.lines[0]!.savedName).toBeUndefined();
   });
+  it('a saved name that equals a real item name asks instead of picking silently', () => {
+    const both = [...withNames, ...mk([['Noodles', 10, 'pc']])];
+    expect(show(parseSmartEntry('noodles 2', both))).toBe('?');
+    const bis = [
+      ...items.map((i) => (i.name === 'Maggi' ? { ...i, aliases: ['biscuits'] } : i)),
+      ...mk([['Biscuit', 10, 'pc']]),
+    ];
+    expect(show(parseSmartEntry('biscuit 2', bis))).toBe('?');
+  });
 });

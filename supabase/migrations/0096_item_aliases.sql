@@ -32,7 +32,7 @@ begin
  if v_tenant is null then raise exception 'not permitted'; end if;
  if p_client_id is null or char_length(p_client_id) not between 1 and 100 then raise exception 'invalid client id'; end if;
  v_alias:=dsb_alias_norm(p_alias);
- if char_length(v_alias) not between 2 and 40 then raise exception 'DSB_ALIAS_INVALID: a saved name is 2 to 40 letters'; end if;
+ if char_length(v_alias) not between 2 and 40 or v_alias !~ '^[[:alpha:]]+( [[:alpha:]]+)*$' then raise exception 'DSB_ALIAS_INVALID: a saved name is 2 to 40 letters'; end if;
  select id,item_id into v_id,v_item from item_aliases where tenant_id=v_tenant and client_id=p_client_id;
  if found then
    if v_item<>p_item_id or (select alias from item_aliases where id=v_id)<>v_alias

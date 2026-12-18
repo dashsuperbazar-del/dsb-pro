@@ -394,9 +394,9 @@ function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): 
       const partialWord = alphaInSpan === 1 && droppedAlpha > 0;
       const full = dropped.length === 0;
       if (it.saved !== undefined && !full) continue; // a saved name counts only when said whole
-      // a saved name is the owner's own word: it wins over a built-in alias of the same length
-      const score =
-        k + (full ? 0.5 : 0) - (partialWord ? 0.25 : 0) + (it.saved !== undefined ? 0.1 : 0);
+      // a saved name scores like a full name: a tie with a real item's name (made or renamed
+      // later, or a plural/synonym form) shows a pick list, never a silent wrong item
+      const score = k + (full ? 0.5 : 0) - (partialWord ? 0.25 : 0);
       if (score > bestK) {
         bestK = score;
         best = [{ it, k }];

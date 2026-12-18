@@ -541,6 +541,7 @@ export function QuickBillScreen() {
   }
   function undoRemove() {
     if (!undo) return;
+    setLearn(null);
     update(undo.slot, (d) => {
       const lines = [...d.lines];
       lines.splice(Math.min(Math.max(undo.at, 0), lines.length), 0, undo.line);
