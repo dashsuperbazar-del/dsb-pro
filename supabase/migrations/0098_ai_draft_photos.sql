@@ -43,10 +43,18 @@ begin
       or (p_mime='image/png' and substring(v_bytes from 1 for 8)='\x89504e470d0a1a0a'::bytea)
       or (p_mime='image/webp' and substring(v_bytes from 1 for 4)='RIFF'::bytea and substring(v_bytes from 9 for 4)='WEBP'::bytea))
  then raise exception 'DSB_AI_INVALID: the file is not a % image',p_mime; end if;
- if (select count(*) from purchase_draft_photos where draft_id=v_d.id)>=10 then raise exception 'DSB_AI_INVALID: 10 photos per draft'; end if;
  v_sha:=encode(extensions.digest(v_bytes,'sha256'),'hex');
+ -- A resend of a stored photo is answered first, so a retry never trips the limits below.
  select id into v_id from purchase_draft_photos where draft_id=v_d.id and sha256=v_sha;
  if found then return jsonb_build_object('id',v_id); end if;
+ if (select count(*) from purchase_draft_photos where draft_id=v_d.id)>=10 then raise exception 'DSB_AI_INVALID: 10 photos per draft'; end if;
+ -- Storage caps (a leaked or runaway key cannot fill the database): 100 MB a day per key, 2 GB per shop in all.
+ if (select coalesce(sum(octet_length(p.bytes)),0) from purchase_draft_photos p join purchase_drafts d on d.id=p.draft_id
+     where d.ai_key_id=v_key.id and p.created_at>now()-interval '1 day')+octet_length(v_bytes)>100000000
+ then raise exception 'DSB_AI_RATE_LIMIT: 100 MB of photos a day'; end if;
+ if (select coalesce(sum(octet_length(p.bytes)),0) from purchase_draft_photos p join purchase_drafts d on d.id=p.draft_id
+     where d.shop_id=v_key.shop_id)+octet_length(v_bytes)>2000000000
+ then raise exception 'DSB_AI_RATE_LIMIT: the shop''s photo space (2 GB) is full'; end if;
  insert into purchase_draft_photos(tenant_id,draft_id,mime,bytes,sha256,client_id)
  values (v_key.tenant_id,v_d.id,p_mime,v_bytes,v_sha,'ai:'||v_key.id||':'||v_d.id||':'||v_sha)
  returning id into v_id;
@@ -56,6 +64,7 @@ begin
    return jsonb_build_object('error',left(SQLERRM,300));
  end;
 end $$;
+comment on column purchase_drafts.photo_path is 'db:<purchase_draft_photos.id> = photo kept in the database (0098), not a Storage path';
 revoke all on function ai_draft_photo(uuid,text,text) from public,authenticated;
 grant execute on function ai_draft_photo(uuid,text,text) to anon;
 
