@@ -1266,3 +1266,8 @@ section[aria-label='Stock items'] .record-list > button {
   word-break: break-all;
   user-select: all;
 }
+.purchase-entry > .drafts-space > summary[data-count]::after {
+  content: ' (' attr(data-count) ')';
+  margin-left: 0.25em;
+  font-weight: var(--weight-bold);
+}

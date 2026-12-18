@@ -3502,10 +3502,11 @@ export function InventoryScreen({
           />
         )}
         {savedDrafts.some((s) => s.draft.clientId !== purchaseClientId) && (
-          <details class="card drafts-space" aria-label="Saved purchase drafts" open>
-            <summary>
-              Saved purchase drafts (
-              {savedDrafts.filter((s) => s.draft.clientId !== purchaseClientId).length})
+          <details class="card drafts-space" aria-label="Saved purchase drafts">
+            <summary
+              data-count={savedDrafts.filter((s) => s.draft.clientId !== purchaseClientId).length}
+            >
+              Saved purchase drafts
             </summary>
             <p class="hint">
               Unposted work on this device, for your account and this shop. Resume to review;

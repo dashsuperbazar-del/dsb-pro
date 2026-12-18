@@ -188,7 +188,8 @@ test('a bill voided on another device no longer raises the duplicate warning', a
   // Same supplier and bill number again: no "Possible duplicate" question, the bill posts.
   await page.goto('/purchases?new=1');
   await expect(purchase.locator('input[name="date"]')).not.toHaveValue('');
-  await expect(purchase.locator('select[name="partyId"]')).toHaveValue(/.+/);
+  // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.
+  await purchase.locator('select[name="partyId"]').selectOption({ label: 'Dup Void Supplier' });
   await purchase.locator('input[name="billNo"]').fill('DV-1');
   await fillBillItem(purchase, 1, 'Dup Dal', '2', '10');
   let asked = '';
