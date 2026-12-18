@@ -626,9 +626,8 @@ test('fast bill: the supplier is remembered, its usual items are added in one go
 
   // A new bill: the usual items (read through PostgREST) list each item once, most bought first.
   await page.goto('/purchases?new=1');
-  await expect(purchase.locator('select[name="partyId"] option:checked')).toHaveText(
-    'Usual Traders',
-  );
+  // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.
+  await purchase.locator('select[name="partyId"]').selectOption({ label: 'Usual Traders' });
   const usual = purchase.getByRole('group', { name: 'Usual items', exact: true });
   await expect(usual.locator('.usual-name')).toHaveText(['Usual Sugar', 'Usual Salt', 'Usual Tea']);
   await expect(usual.locator('.usual-row').first()).toContainText('piece · ₹43.00');
@@ -682,7 +681,9 @@ test('voiding a credit bill needs a reason, reverses its stock and supplier bala
       await supplier.getByPlaceholder('New supplier name').fill('Void Supplier');
       await supplier.getByRole('button', { name: 'Create & select supplier' }).click();
     }
-    await expect(purchase.locator('select[name="partyId"]')).toHaveValue(/.+/);
+    if (no !== 'VOID-1')
+      // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.
+      await purchase.locator('select[name="partyId"]').selectOption({ label: 'Void Supplier' });
     await purchase.locator('input[name="billNo"]').fill(no);
     await fillBillItem(purchase, 1, 'Void Rice', qty, '10');
     await purchase.getByRole('button', { name: 'Post purchase', exact: true }).click();
@@ -775,7 +776,8 @@ test('a repeated supplier bill number asks before posting, and global search ope
   // Same supplier + same bill number: a confirm; Cancel posts nothing.
   await page.goto('/purchases?new=1');
   await expect(purchase.locator('input[name="date"]')).not.toHaveValue('');
-  await expect(purchase.locator('select[name="partyId"]')).toHaveValue(/.+/);
+  // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.
+  await purchase.locator('select[name="partyId"]').selectOption({ label: 'Dup Supplier' });
   await purchase.locator('input[name="billNo"]').fill('dup-7');
   await fillBillItem(purchase, 1, 'Dup Sugar', '1', '10');
   let message = '';

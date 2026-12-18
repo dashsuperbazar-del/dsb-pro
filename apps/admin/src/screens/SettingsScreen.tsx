@@ -1,3 +1,4 @@
+import { AiKeyPanel } from '../components/AiKeyPanel';
 import { ShopResetPanel } from '../components/ShopResetPanel';
 import { useEffect, useState } from 'preact/hooks';
 import {
@@ -345,6 +346,7 @@ export function SettingsScreen() {
         Cashier offline-finalization policy moved to <a href={appRoute.sync}>Sync & offline</a>,
         where it already lived.
       </p>
+      {isOwner && shopId && <AiKeyPanel shopId={shopId} />}
       {isOwner && <ShopResetPanel />}
       <section>
         <h2>About</h2>

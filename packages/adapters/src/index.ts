@@ -422,3 +422,15 @@ export {
 } from './quickPurchase';
 export type { ItemAlias } from './itemAliases';
 export { listItemAliases, saveItemAlias, removeItemAlias } from './itemAliases';
+export type { AiDraft, AiDraftLine, AiDraftStatus, AiKey } from './aiEntries';
+export {
+  listAiDrafts,
+  listAiDraftLines,
+  startAiDraftReview,
+  rejectAiDraft,
+  findBillForDraft,
+  linkAiDraft,
+  listAiKeys,
+  createAiKey,
+  revokeAiKey,
+} from './aiEntries';
