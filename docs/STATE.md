@@ -85,16 +85,16 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 - Infra flakes seen: busy Supabase ports, registry "Rate exceeded", GitHub 504 on action downloads.
   `scripts/supabase-start-retry.sh` (PR #176) retries start/pulls; re-run failed jobs once for a 504.
-- `phase6-performance.yml` (opt-in perf workflow, not a merge gate) failed on main since 4 Nov on a missing
-  Customers link; fixed by SF5 (More → Customers).
+- `phase6-performance.yml` (opt-in, not a merge gate; runs on lockfile PRs + weekly): RED on main since 9 Dec —
+  fresh-device sync reaches 6000/10000 items in the 60 s 3G window (6 pages of 1000). OPEN RISK: find the payload/
+  page-time regression (2–9 Dec). `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
 - Local `pnpm test db` reports "receipt for 0044" failing: CI-only bootstrap, not a defect.
 
 ## Open (owner)
 
 - Open the shop: Online shop settings → publish items → tick open; set UPI ID; shop page details.
 - Real-phone checks: speed of first open, offline sale/purchase, camera/photo upload, printer, an online order
-  end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link on another phone.
-- Settings: shop name still "Dsb"; check Settings → Backup.
+  end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link; shop name "Dsb"; Backup.
 
 ## Not built (by choice)
 
@@ -109,12 +109,12 @@ Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QU
 | ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
 | done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
 
-Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price sale may be refused at sync.
+Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price refused at sync.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
 
 Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225,
 K6 DPDP erase #227 (MIG 0090), K7 expiry #229 (MIG 0091), U3 #228, U2 #230, U1 #231.
 K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236. U7 new pack item #238, K9 voice EN/हि #239, K10 reorder #240, K11 repack #241 (MIG 0093).
-UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; #250 (MIG 0095) owner reversal: itemized total becomes the bill total (paper-total prompt warns); #251 Price Desk card: ✎ header, photo, stock, retail/wholesale profit. RISK: first-load bundle 219.8/220 KB — trim before next feature; online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
+UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; #250 (MIG 0095) owner reversal: itemized total becomes the bill total (paper-total prompt warns); #251 Price Desk card: ✎ header, photo, stock, retail/wholesale profit. #253 (18 Dec) Hindi mic words, "4 kg 500", pack-or-loose choice, startup trim to ~210/220 KB (TOTAL 370/380 KB = next limit); #254 unsure → pick list of every related item (1 L + 250 ml bottles). Price rule (owner 18 Dec): "59 rupaye kilo"/"@59/kg" = typed rate, "total/kul/= 265"/"265 ka" after a qty = exact line total (ceil price + paise discount), bare number at entry end = ask; owner/manager only; POS posts manual + list snapshot + below-cost confirm; "₹N" after a qty not used as a rate (refused); golden case 'sugar 2kg 58rs' now =₹58 by decision. Next: saved names/aliases (MIG 0096, needs live approval), missed-phrase log. Online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
 (typed-name Title Case broke exact-name sync matching). New export table → add to scripts/export-tables.json.

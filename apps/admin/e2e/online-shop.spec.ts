@@ -33,7 +33,9 @@ test('owner saves online shop settings with delivery and publishes an item', asy
   await page.goto('/online-shop');
   await expect(page.getByRole('heading', { name: 'Online shop' })).toBeVisible();
   await expect(page.getByLabel('Shop is open online')).not.toBeChecked();
-  await page.getByLabel('Shop name online').fill('Dash Super Bazar');
+  // the web address is unique across ALL shops: a fixed name collides on a re-run or with another test's shop
+  const tag = Date.now().toString(36);
+  await page.getByLabel('Shop name online').fill(`Dash Super Bazar ${tag}`);
   await page.getByLabel('We deliver').check();
   await page.getByLabel('Delivery fee ₹').fill('30');
   await page.getByLabel('Minimum order ₹').fill('200');
@@ -41,7 +43,7 @@ test('owner saves online shop settings with delivery and publishes an item', asy
   await page.getByRole('button', { name: 'Save online shop settings' }).click();
   await expect(page.getByText('Online shop settings saved.')).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Web address name')).toHaveValue('dash-super-bazar');
+  await expect(page.getByLabel('Web address name')).toHaveValue(`dash-super-bazar-${tag}`);
   await expect(page.getByLabel('Delivery fee ₹')).toHaveValue('30.00');
 
   const first = page.getByTestId('online-items').getByRole('checkbox').first();

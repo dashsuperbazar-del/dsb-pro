@@ -295,6 +295,13 @@ export type HeldCartLine = {
    * Optional, so every older record stays valid. Resumed only where typed prices are allowed.
    */
   freeText?: { name: string; taxRateBp: number; unitPricePaise: number };
+  /**
+   * Quick Bill price rule (18 Dec 2026): a catalog line with a spoken/typed price ("59 rupaye kilo", "total 265").
+   * Owner/manager only, like freeText; the POS posts it as price_source 'manual' with the list price snapshot.
+   */
+  typedPricePaise?: number;
+  /** the typed price came from a spoken line total: the quantity is fixed (Quick Bill blocks edits). */
+  typedTotal?: boolean;
 };
 export type HeldCartRecord = {
   id: string;

@@ -103,7 +103,13 @@ export type QbResolved =
 export function resolveQuick(
   parsed: QuickParse<QbItem>,
   prices: readonly QbPrice[],
-  ctx: { shopId: string; kind: Kind; defaultLevel: (item: QbItem) => Level },
+  ctx: {
+    shopId: string;
+    kind: Kind;
+    defaultLevel: (item: QbItem) => Level;
+    /** the caller sets a typed price: a list price is not required */
+    typed?: boolean;
+  },
 ): QbResolved {
   const item = parsed.item;
   if (!item) return { ok: false, reason: `"${parsed.name}" is not in your item list.` };
@@ -145,7 +151,7 @@ export function resolveQuick(
     level = m.level;
     qty = m.qty;
   }
-  if (!pickPrice(prices, ctx.shopId, ctx.kind, level))
+  if (!ctx.typed && !pickPrice(prices, ctx.shopId, ctx.kind, level))
     return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
   return {
     ok: true,
@@ -155,8 +161,10 @@ export function resolveQuick(
 
 /**
  * Smart entry bar (Q13): one parsed entry -> a cart line, with DSB's money rules. "₹X of" rounds the quantity DOWN
- * (resolveQuick/qtyForAmount); a typed rate ("@58") is refused here (Quick Bill lines carry server prices only; type a
- * price on the POS line); a discount becomes the line discount (a % is taken off the line, rounded down to paise).
+ * (resolveQuick/qtyForAmount); a discount becomes the line discount (a % is taken off the line, rounded down to paise).
+ * Price rule (18 Dec 2026, owner/manager only = `allowTyped`): "59 rupaye kilo" / "@59" is a typed unit price; "total
+ * 265" makes the line come to exactly ₹265 (unit price rounded UP to paise, the few paise over taken off as the line
+ * discount). The POS posts it as price_source 'manual' with the list price; the server audits it and flags below cost.
  */
 const MAX_QTY = 100_000;
 const MAX_AMOUNT_PAISE = 1_000_000_00; // ₹10,00,000 per line
@@ -164,15 +172,28 @@ const COUNTED = new Set(['pc', 'pkt', 'box', 'bag', 'case', 'ctn', 'bdl', 'tray'
 export function resolveSmart(
   e: SmartEntry<QbItem & { unit: string }>,
   prices: readonly QbPrice[],
-  ctx: { shopId: string; kind: Kind; defaultLevel: (item: QbItem) => Level },
+  ctx: {
+    shopId: string;
+    kind: Kind;
+    defaultLevel: (item: QbItem) => Level;
+    /** owner/manager: spoken/typed prices allowed */
+    allowTyped?: boolean;
+  },
 ): QbResolved {
   const item = e.item;
-  if (e.ratePaise !== undefined)
-    return {
-      ok: false,
-      reason: `${item.name}: a typed rate is not allowed in Quick Bill. Change the price on the POS line.`,
-      item,
-    };
+  const typed = e.ratePaise !== undefined || e.totalPaise !== undefined;
+  if (typed) {
+    if (!ctx.allowTyped)
+      return {
+        ok: false,
+        reason: `${item.name}: only the owner or a manager can type a price.`,
+        item,
+      };
+    if (e.amountPaise !== undefined)
+      return { ok: false, reason: `${item.name}: rupees and a price together: keep one.`, item };
+    if (e.disc)
+      return { ok: false, reason: `${item.name}: a typed price and a discount: keep one.`, item };
+  }
   const parsed: QuickParse<QbItem> =
     e.amountPaise !== undefined
       ? { kind: 'amount', name: item.name, amountPaise: e.amountPaise, item }
@@ -181,7 +202,7 @@ export function resolveSmart(
     return { ok: false, reason: `${item.name}: that amount is too large for one line.`, item };
   if (e.qty !== undefined && Number(e.qty) > MAX_QTY)
     return { ok: false, reason: `${item.name}: that quantity is too large for one line.`, item };
-  const r0 = resolveQuick(parsed, prices, ctx);
+  const r0 = resolveQuick(parsed, prices, { ...ctx, typed });
   if (!r0.ok) return r0;
   // counted units are whole pieces ("egg 0.5" / "lux soap 1 1/2" refused)
   const lvlName = levels(item).find((l) => l.level === r0.line.unitLevel)?.name ?? item.unit1;
@@ -192,6 +213,7 @@ export function resolveSmart(
       reason: `${item.name} is sold in whole ${lvlName}: type a whole number.`,
       item,
     };
+  if (typed) return typedLine(e, r0.line, lvlName, prices, ctx);
   const r = r0;
   if (!e.disc) return r;
   if (e.amountPaise !== undefined)
@@ -219,9 +241,72 @@ export function resolveSmart(
   return { ...r, line: { ...r.line, discountPaise: disc } };
 }
 
-/** Line amount exactly as the POS shows it (qty × price − discount); free-text lines use their typed price. */
+const rupees = (p: number) => `₹${(p / 100).toFixed(2)}`;
+/** Exact micro-units of a canonical decimal quantity ("4.5" → 4_500_000n). */
+function qtyMicro(qty: string): bigint {
+  const [w = '0', f = ''] = qty.split('.');
+  return BigInt(w) * 1_000_000n + BigInt((f + '000000').slice(0, 6));
+}
+function typedLine(
+  e: SmartEntry<QbItem & { unit: string }>,
+  line: HeldCartLine,
+  lvlName: string,
+  prices: readonly QbPrice[],
+  ctx: { shopId: string; kind: Kind },
+): QbResolved {
+  const item = e.item;
+  const qty = String(line.qty);
+  const unitOf = (w: string) => normalizeUnitWord(w) ?? w.toLowerCase();
+  let price: number;
+  let disc = 0;
+  let note: string;
+  if (e.ratePaise !== undefined) {
+    // "@59/kg" on a kg line only: never a per-gram rate silently read as per kg
+    const said = e.rateUnit ?? e.unit;
+    // a bare "@12" on an item sold in several units could be per piece or per box: say which
+    if (said === undefined ? item.unit2 != null : unitOf(said) !== unitOf(lvlName))
+      return {
+        ok: false,
+        reason: `${item.name}: say the price per ${lvlName}, e.g. @${(e.ratePaise / 100).toString()}/${lvlName}.`,
+        item,
+      };
+    price = e.ratePaise;
+    note = `typed ${rupees(price)}/${lvlName}`;
+  } else {
+    const total = e.totalPaise!;
+    const micro = qtyMicro(qty);
+    if (micro <= 0n) return { ok: false, reason: 'Quantity must be above zero.', item };
+    price = Number((BigInt(total) * 1_000_000n + micro - 1n) / micro); // rounded UP: qty × price ≥ total
+    note = `total ${rupees(total)} = ${rupees(price)}/${lvlName}`;
+  }
+  let gross: number;
+  try {
+    gross = quantityTimesPaise(qty, price);
+  } catch {
+    return { ok: false, reason: `${item.name}: that line is too large.`, item };
+  }
+  if (e.totalPaise !== undefined) disc = gross - e.totalPaise;
+  if (!Number.isSafeInteger(price) || price <= 0 || disc < 0 || gross - disc > MAX_AMOUNT_PAISE)
+    return { ok: false, reason: `${item.name}: that amount is too large for one line.`, item };
+  const list = pickPrice(prices, ctx.shopId, ctx.kind, line.unitLevel)?.price_paise ?? null;
+  note += list === null ? ' (no list price)' : ` (list ${rupees(list)})`;
+  return {
+    ok: true,
+    line: {
+      ...line,
+      typedPricePaise: price,
+      discountPaise: disc,
+      ...(e.totalPaise !== undefined ? { typedTotal: true } : {}),
+    },
+    note,
+  };
+}
+
+/** Line amount exactly as the POS shows it (qty × price − discount); free-text and typed lines use their typed price. */
 export function lineAmountPaise(line: HeldCartLine, unitPricePaise: number | null): number | null {
-  const price = line.freeText ? line.freeText.unitPricePaise : unitPricePaise;
+  const price = line.freeText
+    ? line.freeText.unitPricePaise
+    : (line.typedPricePaise ?? unitPricePaise);
   if (price == null) return null;
   try {
     return quantityTimesPaise(line.qty, price) - line.discountPaise;
@@ -257,6 +342,7 @@ export function switchKind(
   let kept = 0;
   const next = lines.map((l) => {
     if (l.freeText || l.priceKind === kind) return l;
+    if (l.typedPricePaise !== undefined) return { ...l, priceKind: kind }; // its typed price stays
     if (!has(l, kind)) {
       kept += 1;
       return l;

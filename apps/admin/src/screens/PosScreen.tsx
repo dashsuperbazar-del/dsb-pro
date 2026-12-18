@@ -49,6 +49,8 @@ import {
 import {
   isDefinitiveFinancialRejectionMessage,
   resolveHeldCart,
+  type ResolvedHeldCartLine,
+  type ResolvedFreeTextLine,
   isResolvedFreeText,
   type HeldCartRecord,
   type OfflineSaleRecord,
@@ -121,6 +123,13 @@ type CartLine = {
   /** Bill switched and this line kept its old price: no price of that type, or its discount exceeds the new price. */
   kindMissing?: 'retail' | 'wholesale' | 'discount';
 };
+/** A resolved held/quick catalog line → cart line; a typed price (owner/manager) stays 'manual' with its list price. */
+function heldCatalogLine(l: ResolvedHeldCartLine<Item>): CartLine {
+  const { typed, ...rest } = l;
+  return typed
+    ? { ...rest, priceSource: 'manual', listPricePaise: typed.listPricePaise }
+    : { ...rest, listPricePaise: l.unitPricePaise };
+}
 /** Common GST rates for a free-text item (basis points). */
 const FREE_TEXT_GST_BP = [0, 500, 1200, 1800, 2800, 300, 25, 4000];
 function freeTextItem(name: string, taxRateBp: number): Item {
@@ -852,6 +861,16 @@ export function PosScreen() {
     }
     return true;
   }
+  /** Quick Bill typed prices go through the same server check as a price typed here (below cost → confirm). */
+  async function checkTypedHeldPrices(
+    lines: ReadonlyArray<ResolvedHeldCartLine<Item> | ResolvedFreeTextLine>,
+  ) {
+    for (const l of lines) {
+      if (isResolvedFreeText(l) || !l.typed) continue;
+      if (!(await typedPriceAllowed(l.item, l.priceKind, l.unitLevel, l.unitPricePaise)))
+        throw new Error(`${l.item.name}: the typed price was not used. Nothing was loaded.`);
+    }
+  }
   async function confirmPendingPrice(ev: Event) {
     ev.preventDefault();
     if (!pendingPrice) return;
@@ -1010,6 +1029,7 @@ export function PosScreen() {
         loadPrices: currentPrices,
         allowFreeText: canTypePrice,
       });
+      await checkTypedHeldPrices(candidate.lines);
       setCustomerId(candidate.customerId);
       setGlobalDiscount(candidate.globalDiscount);
       setExtra(candidate.extra);
@@ -1027,7 +1047,7 @@ export function PosScreen() {
                 listPricePaise: null,
                 freeText: true,
               }
-            : { ...l, listPricePaise: l.unitPricePaise },
+            : heldCatalogLine(l),
         ),
       );
       setHeldCleanup({ id, token });
@@ -1065,6 +1085,7 @@ export function PosScreen() {
         loadPrices: currentPrices,
         allowFreeText: canTypePrice,
       });
+      await checkTypedHeldPrices(candidate.lines);
       setCart(
         candidate.lines.map((l): CartLine =>
           isResolvedFreeText(l)
@@ -1079,7 +1100,7 @@ export function PosScreen() {
                 listPricePaise: null,
                 freeText: true,
               }
-            : { ...l, listPricePaise: l.unitPricePaise },
+            : heldCatalogLine(l),
         ),
       );
       const kinds = candidate.lines.filter((l) => !isResolvedFreeText(l)).map((l) => l.priceKind);
