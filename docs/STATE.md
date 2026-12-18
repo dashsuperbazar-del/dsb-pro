@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (6 Dec 2026)
 
-- Database: migrations through **0095** live (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
+- Database: migrations through **0096** live (itemalias applied 18 Dec, #257; quickedit 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -102,12 +102,7 @@ Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distanc
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
 ## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
-
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
-
-| Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
-| ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
-| done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
 
 Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price refused at sync.
 
@@ -116,7 +111,7 @@ Q9 accepted risks: staff can probe cost via price_check; GST basis not normalise
 Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225,
 K6 DPDP erase #227 (MIG 0090), K7 expiry #229 (MIG 0091), U3 #228, U2 #230, U1 #231.
 K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236. U7 new pack item #238, K9 voice EN/हि #239, K10 reorder #240, K11 repack #241 (MIG 0093).
-UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; #250 (MIG 0095) owner reversal: itemized total becomes the bill total (paper-total prompt warns); #251 Price Desk card: ✎ header, photo, stock, retail/wholesale profit. #253 (18 Dec) Hindi mic words, "4 kg 500", pack-or-loose choice, startup trim to ~210/220 KB (TOTAL 370/380 KB = next limit); #254 unsure → pick list of every related item (1 L + 250 ml bottles). Price rule (owner 18 Dec): "59 rupaye kilo"/"@59/kg" = typed rate, "total/kul/= 265"/"265 ka" after a qty = exact line total (ceil price + paise discount), bare number at entry end = ask; owner/manager only; POS posts manual + list snapshot + below-cost confirm; "₹N" after a qty not used as a rate (refused); golden case 'sugar 2kg 58rs' now =₹58 by decision. Saved names (MIG 0096 itemalias, branch claude/item-aliases, NOT live until approved): item_aliases + save/remove RPCs (owner/manager), one item per name, never another item's name; Quick Bill "Remember" after a did-you-mean pick; whole-phrase match beats built-in words. Next: missed-phrase log. Online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
+UX batch 6 Dec: #243 cost per pack + per small unit, #244 all-unit sale prices/learned unit chips/inline bill photo/bill-line small-unit price/'Items Price Desk', #245 price desk = price links (✎ none) + legacy-import e2e fix (aborted stale request), #246 simple New Bill (⚡ Batch own screen; Discount/GST behind one tap, auto-shown when non-zero). #248 Quick bill (MIG 0094): total-only bill posts to supplier ledger now (no lines, charge 'Items pending'), items later via edit; #250 (MIG 0095) owner reversal: itemized total becomes the bill total (paper-total prompt warns); #251 Price Desk card: ✎ header, photo, stock, retail/wholesale profit. #253 (18 Dec) Hindi mic words, "4 kg 500", pack-or-loose choice, startup trim to ~210/220 KB (TOTAL 370/380 KB = next limit); #254 unsure → pick list of every related item (1 L + 250 ml bottles). Price rule (owner 18 Dec): "59 rupaye kilo"/"@59/kg" = typed rate, "total/kul/= 265"/"265 ka" after a qty = exact line total (ceil price + paise discount), bare number at entry end = ask; owner/manager only; POS posts manual + list snapshot + below-cost confirm; "₹N" after a qty not used as a rate (refused); golden case 'sugar 2kg 58rs' now =₹58 by decision. #256 perf fix (no-price panel reads device copy). #257 saved names (MIG 0096 itemalias, live 18 Dec): item_aliases + save/remove RPCs (owner/manager), one item per name, never another item's name; Quick Bill "Remember" after a did-you-mean pick; whole phrase only; ties with a real name → pick list; letters only. No list to remove a saved name yet (RPC exists). Next: saved-names list on item page, missed-phrase log. Online only; GST blind until itemized. Risks: repack cost = newest net cost, not FIFO; K9 Hindi names need aliases; K10 no supplier grouping/min_stock.
 (typed-name Title Case broke exact-name sync matching). New export table → add to scripts/export-tables.json. AI Entries (design `docs/AI_ENTRIES_DESIGN.md`): AI1 MIG 0097 `aientries` built (branch claude/sleepy-cannon-y0hn00, NOT live
 until approved): ai_keys (sha256, header x-dsb-ai-key, 90 d, 1/shop, owner create/revoke), ai_calls (60/min, failed calls logged by
 returning {error}), purchase_drafts/lines (versioned lines, AI may suggest received_qty + proposed_item prices). DECISION (owner
