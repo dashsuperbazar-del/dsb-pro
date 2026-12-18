@@ -85,9 +85,9 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 - Infra flakes seen: busy Supabase ports, registry "Rate exceeded", GitHub 504 on action downloads.
   `scripts/supabase-start-retry.sh` (PR #176) retries start/pulls; re-run failed jobs once for a 504.
-- `phase6-performance.yml` (opt-in, not a merge gate; runs on lockfile PRs + weekly): RED on main since 9 Dec —
-  fresh-device sync reaches 6000/10000 items in the 60 s 3G window (6 pages of 1000). OPEN RISK: find the payload/
-  page-time regression (2–9 Dec). `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
+- `phase6-performance.yml` (opt-in, not a merge gate; lockfile PRs + weekly): was red 9–18 Dec — bisected to #217's
+  Overview "No sale price" panel downloading the whole catalog during first sync; now reads the device copy after
+  sync (22.4 s again). `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
 - Local `pnpm test db` reports "receipt for 0044" failing: CI-only bootstrap, not a defect.
 
 ## Open (owner)
