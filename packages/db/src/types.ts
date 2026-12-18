@@ -862,6 +862,57 @@ export type Database = {
           },
         ]
       }
+      item_aliases: {
+        Row: {
+          alias: string
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          id: string
+          item_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          alias: string
+          client_id: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          alias?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "item_aliases_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "item_aliases_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       item_barcodes: {
         Row: {
           barcode: string
@@ -4773,6 +4824,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      dsb_alias_norm: { Args: { p: string }; Returns: string }
       dsb_assert_safe_paise: {
         Args: { p_signed?: boolean; p_value: number }
         Returns: undefined
@@ -5615,6 +5667,7 @@ export type Database = {
         Args: { p_allocation_id: string; p_client_id: string; p_reason: string }
         Returns: string
       }
+      remove_item_alias: { Args: { p_alias_id: string }; Returns: undefined }
       remove_supplier_payment_schedule: {
         Args: { p_schedule_id: string }
         Returns: string
@@ -5632,6 +5685,10 @@ export type Database = {
       }
       revoke_device: { Args: { p_id: string }; Returns: undefined }
       revoke_invite: { Args: { p_id: string }; Returns: undefined }
+      save_item_alias: {
+        Args: { p_alias: string; p_client_id: string; p_item_id: string }
+        Returns: string
+      }
       set_device_label: {
         Args: { p_id: string; p_label: string }
         Returns: undefined

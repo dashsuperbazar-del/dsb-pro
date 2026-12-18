@@ -34,7 +34,14 @@ import {
   type Slot,
   readIncoming,
 } from '../lib/quickSale';
-import { findItemByBarcode, listCurrentPrices, listItems } from '@dsb-pro/adapters';
+import {
+  findItemByBarcode,
+  listCurrentPrices,
+  listItemAliases,
+  listItems,
+  saveItemAlias,
+  type ItemAlias,
+} from '@dsb-pro/adapters';
 import {
   findOfflineBarcode,
   getOfflineItems,
@@ -95,8 +102,13 @@ export function QuickBillScreen() {
   } | null>(null);
   const [choices, setChoices] = useState<{
     why: string;
-    options: Array<{ label: string; text: string }>;
+    options: Array<{ label: string; text: string; learn?: { name: string; itemId: string } }>;
   } | null>(null);
+  // 0096 saved names: the owner's own words for items, matched whole by the smart bar
+  const [aliases, setAliases] = useState<ItemAlias[]>([]);
+  const [learn, setLearn] = useState<{ name: string; itemId: string; itemName: string } | null>(
+    null,
+  );
   // K9: speech fills the Quick add box only; the owner checks it and taps Add (never auto-added).
   const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
   const [quick, setQuick] = useState('');
@@ -132,6 +144,10 @@ export function QuickBillScreen() {
       const [cached, held] = await Promise.all([getOfflineItems(), listHeldCartsForShop('quick')]);
       if (!alive) return;
       setItems(cached as QbItem[]);
+      if (navigator.onLine && (id.role === 'owner' || id.role === 'manager'))
+        void listItemAliases()
+          .then((rows) => alive && setAliases(rows))
+          .catch(() => undefined); // offline or older server: the bar works without saved names
       // Same as the POS: the device cache first, then (online) the full list merged in.
       if (navigator.onLine)
         void listItems()
@@ -347,19 +363,38 @@ export function QuickBillScreen() {
   }
 
   // Smart entry bar (Q13, Calculator 0.0.111 port): several items per entry, never guesses (offers choices).
-  const smartItems = useMemo(
-    () =>
-      items.map((i) => {
-        const lvl = defaultSellLevel(i);
-        const u = unitOf(i, lvl);
-        return { ...i, uses: uses[i.id] ?? 0, unit: normalizeUnitWord(u) ?? u.toLowerCase() };
-      }),
-    [items, uses],
-  );
+  const smartItems = useMemo(() => {
+    const names = new Map<string, string[]>();
+    for (const a of aliases) names.set(a.item_id, [...(names.get(a.item_id) ?? []), a.alias]);
+    return items.map((i) => {
+      const lvl = defaultSellLevel(i);
+      const u = unitOf(i, lvl);
+      return {
+        ...i,
+        uses: uses[i.id] ?? 0,
+        unit: normalizeUnitWord(u) ?? u.toLowerCase(),
+        aliases: names.get(i.id) ?? [],
+      };
+    });
+  }, [items, uses, aliases]);
+  async function rememberName() {
+    const l = learn;
+    if (!l) return;
+    setLearn(null);
+    try {
+      await saveItemAlias({ itemId: l.itemId, alias: l.name, clientId: crypto.randomUUID() });
+      setAliases(await listItemAliases());
+      setErr('');
+      setMsg(`Saved: "${l.name}" now means ${l.itemName}.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
   function addQuick(ev?: Event, textIn?: string) {
     ev?.preventDefault();
     const text = textIn ?? quick;
     setChoices(null);
+    if (textIn === undefined) setLearn(null);
     if (/^\s*\d{8,14}\s*$/.test(text)) {
       void scanCode(text.trim());
       return;
@@ -403,6 +438,7 @@ export function QuickBillScreen() {
       });
       if (!res.ok) return setErr(res.reason);
       lines.push(res.line);
+      if (e.savedName) notes.push(`"${e.savedName}" = ${e.item.name} (saved name)`);
       if (res.note) notes.push(res.note);
     }
     lastAdd.current = { slot, before: draft.lines, after: null };
@@ -749,12 +785,32 @@ export function QuickBillScreen() {
               class="chip"
               onClick={() => {
                 setQuick(o.text);
+                setLearn(
+                  o.learn && canUse
+                    ? { name: o.learn.name, itemId: o.learn.itemId, itemName: o.label }
+                    : null,
+                );
                 addQuick(undefined, o.text);
               }}
             >
               {o.label}
             </button>
           ))}
+        </div>
+      )}
+      {learn && (
+        <div class="qb-learn" role="group" aria-label="Remember this name">
+          <button type="button" class="chip" onClick={() => void rememberName()}>
+            Remember "{learn.name}" = {learn.itemName}
+          </button>
+          <button
+            type="button"
+            class="chip"
+            aria-label="Do not remember"
+            onClick={() => setLearn(null)}
+          >
+            ×
+          </button>
         </div>
       )}
       {note && <p class="muted qb-note">{note}</p>}

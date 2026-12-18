@@ -83,6 +83,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'repack',
   'quickbill',
   'quickedit',
+  'itemalias',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -289,6 +290,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0093': ['repack', 'supabase/migrations/0093_repack.sql'],
   '0094': ['quickbill', 'supabase/migrations/0094_quick_purchase.sql'],
   '0095': ['quickedit', 'supabase/migrations/0095_quick_bill_total_editable.sql'],
+  '0096': ['itemalias', 'supabase/migrations/0096_item_aliases.sql'],
 });
 
 /**

@@ -87,6 +87,7 @@ const GROUP_ORDER = [
   'repack',
   'quickbill',
   'quickedit',
+  'itemalias',
 ];
 
 /**

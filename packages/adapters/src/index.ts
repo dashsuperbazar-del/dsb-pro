@@ -420,3 +420,5 @@ export {
   type QuickPurchaseRequest,
   type QuickPurchaseResult,
 } from './quickPurchase';
+export type { ItemAlias } from './itemAliases';
+export { listItemAliases, saveItemAlias, removeItemAlias } from './itemAliases';
