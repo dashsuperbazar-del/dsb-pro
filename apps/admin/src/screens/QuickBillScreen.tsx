@@ -450,8 +450,10 @@ export function QuickBillScreen() {
   function stepLine(i: number, dir: 1 | -1) {
     const l = draft.lines[i];
     if (!l || l.freeText) return;
-    if (l.discountPaise > 0)
-      return setErr('This line has a discount: remove it and add it again to change the quantity.');
+    if (l.discountPaise > 0 || l.typedTotal)
+      return setErr(
+        'This line has a discount or a set total: remove it and add it again to change the quantity.',
+      );
     const item = itemById.get(l.itemId);
     const u = item ? unitOf(item, l.unitLevel) : 'pc';
     const next = stepQty(String(l.qty), normalizeUnitWord(u) ?? u, dir);
@@ -519,7 +521,7 @@ export function QuickBillScreen() {
       setDrafts((d) => ({ ...d })); // redraw the old value
       return;
     }
-    if ((draft.lines[i]?.discountPaise ?? 0) > 0) {
+    if ((draft.lines[i]?.discountPaise ?? 0) > 0 || draft.lines[i]?.typedTotal) {
       setErr(
         'This line has a discount or a set total: remove it and add it again to change the quantity.',
       );
@@ -599,9 +601,13 @@ export function QuickBillScreen() {
       // the last basket repeats at list prices: a typed price or a set total is this sale's only
       draft.lines
         .filter((l) => !l.freeText)
-        .map(({ typedPricePaise, ...l }) =>
-          typedPricePaise === undefined ? l : { ...l, discountPaise: 0 },
-        ),
+        .map((l) => {
+          if (l.typedPricePaise === undefined) return l;
+          const plain = { ...l, discountPaise: 0 };
+          delete plain.typedPricePaise;
+          delete plain.typedTotal;
+          return plain;
+        }),
     );
     const t0 = startedAt.current[slot];
     if (t0) {
@@ -887,7 +893,7 @@ export function QuickBillScreen() {
                   </span>
                 )}
               </div>
-              {!l.freeText && l.discountPaise === 0 && (
+              {!l.freeText && l.discountPaise === 0 && !l.typedTotal && (
                 <>
                   <button type="button" aria-label={`Less ${name}`} onClick={() => stepLine(i, -1)}>
                     −

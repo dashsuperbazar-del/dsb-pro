@@ -197,11 +197,17 @@ describe('₹ price rule (owner/manager): typed rate and line total', () => {
     });
     expect(one('sugar 2 kg @59 -5')).toMatchObject({ ok: false });
     expect(one('kurkure 12 2 dz @50/pc')).toMatchObject({ ok: false });
+    // a bare "@50" on an item sold in dz and pc: which one? refused; said with the unit it is fine
+    expect(one('kurkure 12 2 @50')).toMatchObject({ ok: false });
+    expect(one('kurkure 12 2 dz @50')).toMatchObject({ ok: true, line: { typedPricePaise: 5000 } });
+    expect(one('sugar 2 kg total 100')).toMatchObject({ ok: true, line: { typedTotal: true } });
+    expect(one('sugar 2 kg @50')).not.toMatchObject({ line: { typedTotal: true } });
   });
   it('typed lines keep their price when the bill switches retail/wholesale', () => {
     const r = one('sugar 2 kg @59');
     if (!r.ok) throw new Error(r.reason);
     const out = switchKind([r.line], 'wholesale', () => true);
-    expect(out.lines[0]).toBe(r.line);
+    expect(out.lines[0]).toEqual({ ...r.line, priceKind: 'wholesale' });
+    expect(out.lines[0]!.typedPricePaise).toBe(5900);
   });
 });

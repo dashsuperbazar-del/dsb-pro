@@ -308,9 +308,7 @@ describe('₹ price rule (18 Dec 2026): "59 kilo" = rate, "total 59" / "59 ka" =
   const read = (t: string) => show(parseSmartEntry(t, items));
   it.each([
     ['cheeni 4 kilo 500 59 rupaye kilo', 'Sugar|4.5|kg|@59/kg'],
-    ['cheeni 4 kg 500 ₹59 kilo', 'Sugar|4.5|kg|@59/kg'],
     ['cheeni 4 kg 500 59 per kg', 'Sugar|4.5|kg|@59/kg'],
-    ['cheeni 4 kg 500 rs 59/kg', 'Sugar|4.5|kg|@59/kg'],
     ['cheeni 4 kg 500 @59', 'Sugar|4.5|kg|@59'],
     ['cheeni 4 kg 500 total 265', 'Sugar|4.5|kg|=265'],
     ['cheeni 4 kg 500 kul 265', 'Sugar|4.5|kg|=265'],
@@ -324,6 +322,14 @@ describe('₹ price rule (18 Dec 2026): "59 kilo" = rate, "total 59" / "59 ka" =
     ['sugar ₹20', 'Sugar|₹20'],
     ['cheeni 4 kg 500 265 total', 'Sugar|4.5|kg|=265'],
     ['kurkure 12 3 total 157', 'Kurkure 12|3|dz|=157'],
+    ['salt 1 kg 50 rs 2 maggi', 'Salt|1|kg|=50;Maggi|2|pc'],
+    ['dal 1 kg 150 rupaye 3 maggi', 'Dal|1|kg|=150;Maggi|3|pc'],
+    ['dal 1 kg 100 rs 2 kg sugar', 'Dal|1|kg|=100;Sugar|2|kg'],
+    ['sugar 2 kg 100 ₹ 2 maggi', 'Sugar|2|kg|=100;Maggi|2|pc'],
+    ['चीनी 2 किलो 100 रुपये 3 maggi', 'Sugar|2|kg|=100;Maggi|3|pc'],
+    ['चीनी 4 क 500 कुल 265', 'Sugar|4.5|kg|=265'],
+    ['rice 10 kg 450 rupaye', 'Rice|10|kg|=450'],
+    ['parle g ₹5 packet', '10 parle G|₹5'],
   ])('%s → %s', (input, want) => expect(read(input)).toBe(want));
   it.each([
     ['cheeni 4 kg 500 total 265 total 300'],
@@ -331,20 +337,30 @@ describe('₹ price rule (18 Dec 2026): "59 kilo" = rate, "total 59" / "59 ka" =
     ['cheeni 4 kg 500 total 265 -10'],
     ['sugar 59 total'],
     ['maggi 5 ka packet'],
+    // review: a price never lands on the wrong quantity or the next item
+    ['dal 1 kg 150 total 2 maggi'],
+    ['dal 1 kg 100 @ 2 maggi'],
+    ['cheeni 4 kg 500 ₹59 kilo'],
+    ['cheeni 4 kg 500 rs 59/kg'],
+    ['sugar 59 rupaye kilo'],
+    ['sugar ₹59 kilo'],
+    ['kurkure 12 total 157'],
+    ['kurkure 12 = 157'],
   ])('%s is refused, never a wrong line', (input) => expect(read(input)).toBe('x'));
   it('a bare number after a full quantity asks rate or total; each option reads back', () => {
-    for (const t of [
-      'cheeni 4 kg 500 59',
-      'sugar 2 kg 5',
-      'cheeni ek kilo do',
-      'cheeni 4 kg 500 59, maggi 2',
-    ]) {
+    for (const t of ['cheeni 4 kg 500 59', 'sugar 2 kg 5', 'cheeni ek kilo do']) {
       const r = parseSmartEntry(t, items);
       if (r.kind !== 'choose') throw new Error(`${t}: ${r.kind}`);
       const back = r.options.map((o) => read(o.text));
       expect(back[0]).toMatch(/\|@\d+\/kg/);
       expect(back[1]).toMatch(/\|=\d+/);
     }
+  });
+  it('a price before the next item stays with that item; "500 g 30" offers ₹30 a kg', () => {
+    expect(read('sugar 2 kg 20, maggi')).toBe('Sugar|2|kg;Maggi|20|pc');
+    const r = parseSmartEntry('sugar 500 g 30', items);
+    if (r.kind !== 'choose') throw new Error(r.kind);
+    expect(r.options.map((o) => o.label)).toEqual(['₹30 per kg', '₹30 total']);
   });
   it('old forms are unchanged', () => {
     expect(read('Kurkure 12, 5dz')).toBe(show(parseSmartEntry('Kurkure 12, 5dz', items)));

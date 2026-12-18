@@ -300,6 +300,8 @@ export type HeldCartLine = {
    * Owner/manager only, like freeText; the POS posts it as price_source 'manual' with the list price snapshot.
    */
   typedPricePaise?: number;
+  /** the typed price came from a spoken line total: the quantity is fixed (Quick Bill blocks edits). */
+  typedTotal?: boolean;
 };
 export type HeldCartRecord = {
   id: string;

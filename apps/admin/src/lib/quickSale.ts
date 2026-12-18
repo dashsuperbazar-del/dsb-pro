@@ -263,8 +263,13 @@ function typedLine(
   if (e.ratePaise !== undefined) {
     // "@59/kg" on a kg line only: never a per-gram rate silently read as per kg
     const said = e.rateUnit ?? e.unit;
-    if (said !== undefined && unitOf(said) !== unitOf(lvlName))
-      return { ok: false, reason: `${item.name}: say the price per ${lvlName}.`, item };
+    // a bare "@12" on an item sold in several units could be per piece or per box: say which
+    if (said === undefined ? item.unit2 != null : unitOf(said) !== unitOf(lvlName))
+      return {
+        ok: false,
+        reason: `${item.name}: say the price per ${lvlName}, e.g. @${(e.ratePaise / 100).toString()}/${lvlName}.`,
+        item,
+      };
     price = e.ratePaise;
     note = `typed ${rupees(price)}/${lvlName}`;
   } else {
@@ -285,7 +290,16 @@ function typedLine(
     return { ok: false, reason: `${item.name}: that amount is too large for one line.`, item };
   const list = pickPrice(prices, ctx.shopId, ctx.kind, line.unitLevel)?.price_paise ?? null;
   note += list === null ? ' (no list price)' : ` (list ${rupees(list)})`;
-  return { ok: true, line: { ...line, typedPricePaise: price, discountPaise: disc }, note };
+  return {
+    ok: true,
+    line: {
+      ...line,
+      typedPricePaise: price,
+      discountPaise: disc,
+      ...(e.totalPaise !== undefined ? { typedTotal: true } : {}),
+    },
+    note,
+  };
 }
 
 /** Line amount exactly as the POS shows it (qty × price − discount); free-text and typed lines use their typed price. */
@@ -327,7 +341,8 @@ export function switchKind(
 ): { lines: HeldCartLine[]; kept: number } {
   let kept = 0;
   const next = lines.map((l) => {
-    if (l.freeText || l.typedPricePaise !== undefined || l.priceKind === kind) return l;
+    if (l.freeText || l.priceKind === kind) return l;
+    if (l.typedPricePaise !== undefined) return { ...l, priceKind: kind }; // its typed price stays
     if (!has(l, kind)) {
       kept += 1;
       return l;
