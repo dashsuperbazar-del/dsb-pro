@@ -28,18 +28,15 @@
 ### Task 1: `permissions` / `role_permissions` catalog
 
 **Files:**
-
 - Create: `supabase/migrations/0003_permissions.sql`
 - Create: `supabase/tests/0003_permissions.sql`
 
 **Interfaces:**
-
 - Produces: tables `permissions(code text pk, description text)`, `role_permissions(role text, code text, primary key(role, code))`, seeded with `MANAGE_TENANT_USERS`, `MANAGE_INVITES`, `MANAGE_DEVICES`, `VIEW_AUDIT_LOG` (all four for `owner`, `MANAGE_DEVICES` for `manager`). Consumed by Task 3's `has_perm()`.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0003_permissions.sql`:
-
 ```sql
 -- Phase 1 permission catalog. See docs/superpowers/specs/2026-09-06-phase-1-tenancy-auth-rls-design.md §4.
 -- Global lookup tables, not tenant data: same approved exception as Phase 0's
@@ -83,13 +80,11 @@ insert into role_permissions (role, code) values
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0003_permissions.sql
 ```
-
 Expected: `CREATE TABLE` x2, `INSERT 0 4`, `INSERT 0 5`, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0003_permissions.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -130,7 +125,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0003_permissions.sql
 ```
-
 Expected: `1..7`, all 7 lines `ok`.
 
 - [ ] **Step 5: Commit**
@@ -148,19 +142,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 2: Tenancy tables (`tenants`, `shops`, `tenant_users`, `invites`, `devices`)
 
 **Files:**
-
 - Create: `supabase/migrations/0004_tenancy.sql`
 - Create: `supabase/tests/0004_tenancy.sql`
 
 **Interfaces:**
-
 - Consumes: nothing from Task 1 (independent tables), but `role_permissions` seed data is unused until Task 3.
 - Produces: `set_updated_at()` trigger function (reused by every later table); tables `tenants`, `shops`, `tenant_users` (`unique(user_id)`), `invites`, `devices` — all RLS-enabled, `SELECT` granted to `authenticated` only, **no policies yet** (default-deny; Task 4 adds the policies). `tenant_users`/`invites` get no `INSERT`/`UPDATE` grant at all, ever, in this phase — only Task 5/6's RPCs write them.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0004_tenancy.sql`:
-
 ```sql
 -- Phase 1 tenancy tables. See docs/superpowers/specs/2026-09-06-phase-1-tenancy-auth-rls-design.md §4.
 -- Standard columns per CLAUDE.md/§2: id, created_by, created_at, updated_at
@@ -307,13 +298,11 @@ grant select on devices to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0004_tenancy.sql
 ```
-
 Expected: `CREATE FUNCTION`, then `CREATE TABLE`/`CREATE TRIGGER`/`ALTER TABLE`/`GRANT` for each of the 5 tables, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0004_tenancy.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -351,7 +340,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0004_tenancy.sql
 ```
-
 Expected: `1..9`, all 9 lines `ok`.
 
 - [ ] **Step 5: Commit**
@@ -369,19 +357,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 3: Claims resolver (`current_membership`, `has_perm`)
 
 **Files:**
-
 - Create: `supabase/migrations/0005_claims_resolver.sql`
 - Create: `supabase/tests/0005_claims_resolver.sql`
 
 **Interfaces:**
-
 - Consumes: `tenant_users` (Task 2), `role_permissions` (Task 1).
 - Produces: `current_membership()` returning `table(tenant_id uuid, role text, shop_ids uuid[])`; `current_tenant_id()`, `current_role()`, `current_shop_ids()`, `has_perm(p_code text) returns boolean` — all `stable security definer`, `execute` granted to `authenticated`. Every later task's RLS policies and RPCs call these by name.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0005_claims_resolver.sql`:
-
 ```sql
 -- Claims resolver: JWT custom claims first, tenant_users fallback second.
 -- See docs/superpowers/specs/2026-09-06-phase-1-tenancy-auth-rls-design.md §5.
@@ -464,13 +449,11 @@ grant execute on function has_perm(text) to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0005_claims_resolver.sql
 ```
-
 Expected: `CREATE FUNCTION` x5, `REVOKE`/`GRANT` lines, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0005_claims_resolver.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -538,7 +521,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0005_claims_resolver.sql
 ```
-
 Expected: `1..8`, all 8 lines `ok`. This is the test that directly proves the spec's "auth works with hook disabled" gate criterion — same assertions, both paths, identical results.
 
 - [ ] **Step 5: Commit**
@@ -556,19 +538,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 4: Tenancy RLS policies — proves two-tenant isolation
 
 **Files:**
-
 - Create: `supabase/migrations/0006_tenancy_rls.sql`
 - Create: `supabase/tests/0006_tenancy_rls.sql`
 
 **Interfaces:**
-
 - Consumes: `current_tenant_id()` (Task 3), tables from Task 2.
 - Produces: `SELECT` policies on `tenants`, `shops`, `tenant_users`, `devices` scoped to `tenant_id = current_tenant_id()`. (`invites`' policy ships in Task 5, alongside its RPCs, since it needs `has_perm()` for a permission this table's RPCs also define; `audit_log` doesn't exist until Task 7.)
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0006_tenancy_rls.sql`:
-
 ```sql
 -- Tenant-scoped SELECT policies, now that current_tenant_id() exists (0005).
 -- See docs/superpowers/specs/2026-09-06-phase-1-tenancy-auth-rls-design.md §5.
@@ -594,13 +573,11 @@ create policy devices_select_own on devices for select
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0006_tenancy_rls.sql
 ```
-
 Expected: `CREATE POLICY` x4, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0006_tenancy_rls.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -670,7 +647,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0006_tenancy_rls.sql
 ```
-
 Expected: `1..8`, all 8 lines `ok`. This is the test that directly proves the spec's "two tenants provably isolated" gate criterion.
 
 - [ ] **Step 5: Commit**
@@ -688,19 +664,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 5: Tenant/invite lifecycle RPCs — proves cashier cannot escalate
 
 **Files:**
-
 - Create: `supabase/migrations/0007_tenant_lifecycle_rpcs.sql`
 - Create: `supabase/tests/0007_tenant_lifecycle_rpcs.sql`
 
 **Interfaces:**
-
 - Consumes: `current_tenant_id()`/`has_perm()` (Task 3), tables from Task 2.
 - Produces: `create_tenant(p_name text, p_slug text, p_shop_name text, p_client_id text) returns uuid`; `create_invite(p_role text, p_shop_ids uuid[]) returns table(id uuid, token text, expires_at timestamptz)`; `revoke_invite(p_id uuid) returns void`; `accept_invite(p_token text, p_client_id text) returns uuid`; `set_user_role(p_user_id uuid, p_role text) returns void`; `invites_select_own` RLS policy. All RPCs `execute` granted to `authenticated`.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0007_tenant_lifecycle_rpcs.sql`:
-
 ```sql
 -- Tenant/invite/membership lifecycle RPCs. See spec §6. All security definer,
 -- all recompute/validate server-side per CLAUDE.md's "Privileged ops via
@@ -877,13 +850,11 @@ grant execute on function set_user_role(uuid, text) to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0007_tenant_lifecycle_rpcs.sql
 ```
-
 Expected: `CREATE POLICY`, `CREATE FUNCTION` x5, `REVOKE`/`GRANT` lines, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0007_tenant_lifecycle_rpcs.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -1024,7 +995,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0007_tenant_lifecycle_rpcs.sql
 ```
-
 Expected: `1..17`, all 17 lines `ok`. This is the test that directly proves the spec's "cashier cannot escalate" gate criterion.
 
 - [ ] **Step 5: Commit**
@@ -1042,19 +1012,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 6: Device RPCs
 
 **Files:**
-
 - Create: `supabase/migrations/0008_device_rpcs.sql`
 - Create: `supabase/tests/0008_device_rpcs.sql`
 
 **Interfaces:**
-
 - Consumes: `current_tenant_id()`/`has_perm()` (Task 3), `devices` table (Task 2).
 - Produces: `register_device(p_device_id text, p_app_version text) returns uuid`; `revoke_device(p_id uuid) returns void`; `devices_insert_own` RLS policy + `INSERT` grant on `devices`.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0008_device_rpcs.sql`:
-
 ```sql
 -- Device registration/revocation. See spec §5-§6. revoked_at is audit-only this
 -- phase — nothing yet checks it against incoming requests (no per-request
@@ -1125,13 +1092,11 @@ grant execute on function revoke_device(uuid) to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0008_device_rpcs.sql
 ```
-
 Expected: `GRANT`, `CREATE POLICY`, `CREATE FUNCTION` x2, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0008_device_rpcs.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -1191,7 +1156,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0008_device_rpcs.sql
 ```
-
 Expected: `1..6`, all 6 lines `ok`.
 
 - [ ] **Step 5: Commit**
@@ -1209,19 +1173,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 7: Audit log + generic trigger
 
 **Files:**
-
 - Create: `supabase/migrations/0009_audit_log.sql`
 - Create: `supabase/tests/0009_audit_log.sql`
 
 **Interfaces:**
-
 - Consumes: `current_tenant_id()`/`has_perm()` (Task 3), tables from Task 2.
 - Produces: table `audit_log`; `audit_row_change()` trigger function attached to `tenants`, `shops`, `tenant_users`, `invites`, `devices`. Later phases attach the same trigger to their own tables — no per-feature audit code.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0009_audit_log.sql`:
-
 ```sql
 -- Append-only audit trail. See spec §4/§6.
 -- Approved exception to "every table gets full standard columns": this is a
@@ -1301,13 +1262,11 @@ create trigger audit_devices after insert or update or delete on devices
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0009_audit_log.sql
 ```
-
 Expected: `CREATE TABLE`, `GRANT`, `CREATE POLICY`, `CREATE FUNCTION`, `CREATE TRIGGER` x5, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0009_audit_log.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -1366,7 +1325,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0009_audit_log.sql
 ```
-
 Expected: `1..5`, all 5 lines `ok`.
 
 - [ ] **Step 5: Commit**
@@ -1384,19 +1342,16 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 8: `doc_sequences` + `next_doc_no()`
 
 **Files:**
-
 - Create: `supabase/migrations/0010_doc_sequences.sql`
 - Create: `supabase/tests/0010_doc_sequences.sql`
 
 **Interfaces:**
-
 - Consumes: `current_tenant_id()` (Task 3), `tenants`/`shops` (Task 2).
 - Produces: table `doc_sequences`; `next_doc_no(p_shop_id uuid, p_series text) returns bigint`. Phase 4/5 document-numbering RPCs (`post_sale()`, etc.) will call this by name.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0010_doc_sequences.sql`:
-
 ```sql
 -- See spec §4. Server-only counter table: no client_id/deleted_at/updated_at
 -- (not client-originated, not soft-deleted) — same approved-exception style as
@@ -1453,13 +1408,11 @@ grant execute on function next_doc_no(uuid, text) to authenticated;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0010_doc_sequences.sql
 ```
-
 Expected: `CREATE TABLE`, `ALTER TABLE`, `CREATE FUNCTION`, `REVOKE`/`GRANT`, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0010_doc_sequences.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -1496,7 +1449,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0010_doc_sequences.sql
 ```
-
 Expected: `1..4`, all 4 lines `ok`. (True concurrent-race testing is deferred — see spec §7/§9; this proves sequential correctness only.)
 
 - [ ] **Step 5: Commit**
@@ -1514,20 +1466,17 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 9: Access-token hook
 
 **Files:**
-
 - Create: `supabase/migrations/0011_access_token_hook.sql`
 - Create: `supabase/tests/0011_access_token_hook.sql`
 - Modify: `docs/HANDOVER.md` (add the manual Dashboard steps, so the instructions live with the phase they belong to)
 
 **Interfaces:**
-
 - Consumes: `tenant_users` (Task 2).
 - Produces: `custom_access_token_hook(event jsonb) returns jsonb`, `execute` granted to `supabase_auth_admin`. Nothing later in this plan depends on it — it's the manual wiring point for real Supabase Auth sessions, proven independently of the RLS/RPC gate criteria.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0011_access_token_hook.sql`:
-
 ```sql
 -- Custom Access Token Hook. See spec §5. Function signature and claim-injection
 -- pattern required by Supabase Auth Hooks. Wiring Auth to actually call this
@@ -1577,13 +1526,11 @@ grant execute on function custom_access_token_hook(jsonb) to supabase_auth_admin
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0011_access_token_hook.sql
 ```
-
 Expected: `CREATE FUNCTION`, `REVOKE`/`GRANT`, no errors.
 
 - [ ] **Step 3: Write the pgTAP test**
 
 `supabase/tests/0011_access_token_hook.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -1624,19 +1571,16 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0011_access_token_hook.sql
 ```
-
 Expected: `1..3`, all 3 lines `ok`.
 
 - [ ] **Step 5: Add the manual Dashboard steps to `docs/HANDOVER.md`**
 
 Append a short section (don't rewrite the whole file — this is an addition, matching the "append only" session protocol):
-
 ```markdown
 ## Manual step needed: enable the Phase 1 access-token hook
 
 `custom_access_token_hook()` (0011_access_token_hook.sql) is deployed but not yet
 wired to Auth — this is a one-time, per-project Dashboard action:
-
 1. Supabase Dashboard → Authentication → Hooks.
 2. Under "Custom Access Token", enable it and select `public.custom_access_token_hook`.
 3. Save.
@@ -1664,20 +1608,17 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 **Why this task exists (added mid-execution, not in the original plan):** the first attempt at gate verification found that `supabase/config.toml`'s `auto_expose_new_tables` setting (commented out, defaults to `true`) makes a fresh `supabase db reset` — exactly what CI's `pgtap` job runs — auto-grant full CRUD to `anon`/`authenticated` on every table created by migrations `0003`-`0011`. This silently undid the "a table with no grant statement has no access" assumption several earlier tasks' pgTAP assertions relied on, and CI caught it (7/73 assertions failed) even though the same tests passed cleanly against the long-lived `dsb-pro-dev` project. This task makes every table's intended access explicit and portable, independent of that config setting.
 
 **Files:**
-
 - Create: `supabase/migrations/0012_explicit_revokes.sql`
 - Create: `supabase/tests/0012_explicit_revokes.sql`
 - Modify: `supabase/config.toml` (line 23: uncomment and set `auto_expose_new_tables = false`, so future fresh resets — including Phase 2+'s own CI runs — don't reintroduce this for new tables)
 
 **Interfaces:**
-
 - Consumes: every table from Tasks 1, 2, 7, 8 (`permissions`, `role_permissions`, `doc_sequences`, `tenants`, `shops`, `tenant_users`, `invites`, `devices`, `audit_log`).
 - Produces: nothing new — only tightens existing grants back to each table's originally intended state.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0012_explicit_revokes.sql`:
-
 ```sql
 -- Defense-in-depth: make every Phase 1 table's "no access for a given role"
 -- posture explicit, independent of supabase/config.toml's auto_expose_new_tables
@@ -1718,13 +1659,10 @@ grant select, insert on devices to authenticated;
 - [ ] **Step 2: Update `supabase/config.toml`**
 
 Change line 23 from:
-
 ```
 # auto_expose_new_tables = true
 ```
-
 to:
-
 ```
 auto_expose_new_tables = false
 ```
@@ -1734,13 +1672,11 @@ auto_expose_new_tables = false
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/migrations/0012_explicit_revokes.sql
 ```
-
 Expected: 9 `REVOKE` lines and 6 `GRANT` lines, no errors. (Revoking a privilege that isn't currently granted is a harmless no-op in Postgres, so this is safe to run against `dsb-pro-dev` even though it likely never had the drift CI showed.)
 
 - [ ] **Step 4: Write the pgTAP test**
 
 `supabase/tests/0012_explicit_revokes.sql`:
-
 ```sql
 -- Regression test for the CI environment-drift bug this migration fixes:
 -- every table below must deny anon regardless of auto_expose_new_tables.
@@ -1769,7 +1705,6 @@ rollback;
 ```bash
 PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f supabase/tests/0012_explicit_revokes.sql
 ```
-
 Expected: `1..9`, all 9 lines `ok`.
 
 - [ ] **Step 6: Commit**
@@ -1787,12 +1722,10 @@ Claude-Session: https://claude.ai/code/session_01YGQwZyy69m2CoYtoiZeaSG"
 ### Task 11: Phase 1 gate verification + handover
 
 **Files:**
-
 - Modify: `docs/HANDOVER.md` (append the Phase 1 completion entry, per the session protocol's "End of session: append delta to docs/HANDOVER.md only")
 - Modify: `CLAUDE.md` (bump `Current phase` and `Last completed change-set`)
 
 **Interfaces:**
-
 - Consumes: everything from Tasks 1–10.
 - Produces: nothing further in code — this task is verification and documentation only.
 
@@ -1813,7 +1746,6 @@ for f in supabase/tests/0003_permissions.sql \
   PGSERVICEFILE="C:/Users/LENOVO/AppData/Roaming/postgresql/pg_service.conf" C:/PROGRA~1/PostgreSQL/17/bin/psql.exe "service=dsbprodev" -f "$f"
 done
 ```
-
 Expected: every file prints only `ok` lines, no `not ok`, pasted in full — not "✓", per CLAUDE.md's rule.
 
 - [ ] **Step 2: Push the branch and confirm CI's ephemeral-Postgres pgTAP job is green**
@@ -1822,7 +1754,6 @@ Expected: every file prints only `ok` lines, no `not ok`, pasted in full — not
 git push -u origin worktree-phase-1-tenancy-auth-rls
 gh run list --workflow=ci.yml --branch worktree-phase-1-tenancy-auth-rls --limit 1
 ```
-
 Expected: the `pgtap` job (and every other job) shows success. This is the authoritative, Docker-backed run of the exact same test files — CI applies every migration fresh via `supabase db reset` and runs `supabase test db`, so it independently re-proves everything Step 1 proved against the long-lived dev project.
 
 - [ ] **Step 3: Confirm the phase gate criteria explicitly, one by one**
@@ -1830,12 +1761,11 @@ Expected: the `pgtap` job (and every other job) shows success. This is the autho
 - pgTAP 100%: shown by Steps 1 and 2 above (paste both outputs).
 - Two tenants provably isolated: `supabase/tests/0006_tenancy_rls.sql`'s 8 assertions, both paths.
 - Cashier cannot escalate: `supabase/tests/0007_tenant_lifecycle_rpcs.sql`'s escalation assertions.
-- Auth works with hook disabled: `supabase/tests/0005_claims_resolver.sql`'s fallback-path assertions pass identically to the claim-path ones, and the hook is confirmed _not yet enabled_ in the Dashboard at the time this is checked (Task 9, Step 5's manual step is deliberately left undone for this proof, then can be enabled afterward).
+- Auth works with hook disabled: `supabase/tests/0005_claims_resolver.sql`'s fallback-path assertions pass identically to the claim-path ones, and the hook is confirmed *not yet enabled* in the Dashboard at the time this is checked (Task 9, Step 5's manual step is deliberately left undone for this proof, then can be enabled afterward).
 
 - [ ] **Step 4: Append the Phase 1 entry to `docs/HANDOVER.md`**
 
 Append (don't rewrite existing content):
-
 ```markdown
 ## Phase 1 — Tenancy, auth, RLS (complete)
 
@@ -1857,7 +1787,6 @@ Append (don't rewrite existing content):
   since the table-fallback path is proven equivalent.
 
 **Gate status — verified fresh, not assumed:**
-
 - pgTAP 100%: <paste Step 1's full output here>
 - CI green: <paste the `gh run list` link/output here>
 - Two tenants isolated / cashier cannot escalate / hook-disabled fallback proven:
@@ -1885,13 +1814,10 @@ Append (don't rewrite existing content):
 - [ ] **Step 5: Update `CLAUDE.md`'s phase marker**
 
 Change:
-
 ```
 Current phase: 0. Last completed change-set: none.
 ```
-
 to:
-
 ```
 Current phase: 1 (backend complete; UI follow-up spec pending). Last completed change-set: Phase 1 tenancy/auth/RLS backend.
 ```

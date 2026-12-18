@@ -79,7 +79,7 @@ Both mirrors deploy the identical build artifact — no separate build per targe
 - **`schema_meta`** — singleton row (`current_version`, `min_supported_version`), read by clients at
   sync start (§9 of the plan).
 - **`backup_runs`** — `id, started_at, finished_at, status[running|success|failed], dump_size_bytes,
-sha256, destinations jsonb, app_version, schema_version, manifest jsonb, error, created_at`. RLS
+  sha256, destinations jsonb, app_version, schema_version, manifest jsonb, error, created_at`. RLS
   enabled, no policies (default-deny) — only the service-role key, used solely by the backup workflow
   and never shipped to a browser, can read/write it.
 
@@ -116,7 +116,7 @@ placeholder in a committed `.env.example`.
 Triggered on `schedule: '30 20 * * *'` (02:00 IST) plus `workflow_dispatch` for manual test runs:
 
 1. Insert a `backup_runs` row (`status='running'`, `started_at=now()`) via the service-role key
-   _first_ — a runner crash mid-job still leaves a visible "stuck running" row instead of silence.
+   *first* — a runner crash mid-job still leaves a visible "stuck running" row instead of silence.
 2. `pg_dump --format=custom` against the dev project, connecting as the SELECT-only `backup_ro` role.
 3. `age -r <AGE_PUBLIC_KEY>` encrypts the dump; sha256 checksum computed.
 4. Upload to **Backblaze B2** (`APD-BB`, primary, Object Lock enabled) via `rclone`, then
@@ -161,18 +161,18 @@ unexecuted checklist is never mistaken for a proven recovery path.
 
 ## 9. Operator setup checklist (accounts/secrets needed before `main` goes green end-to-end)
 
-| What                             | Where it's obtained                                                                                  | GH Actions setting                               |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `CLOUDFLARE_API_TOKEN`           | Cloudflare dashboard → My Profile → API Tokens → Custom Token, `Account \| Cloudflare Pages \| Edit` | Secret                                           |
-| `CLOUDFLARE_ACCOUNT_ID`          | Cloudflare dashboard → Workers & Pages → Overview (sidebar), or `wrangler whoami`                    | Secret                                           |
-| Cloudflare Pages project         | Dashboard → Workers & Pages → Create → Pages → Direct Upload (not Git-connected)                     | —                                                |
-| GitHub Pages source              | Repo Settings → Pages → Source: GitHub Actions                                                       | —                                                |
-| `backup_ro` DB connection string | Created out-of-band against the dev Supabase project (never in a migration file)                     | Secret                                           |
-| `AGE_PUBLIC_KEY`                 | Generated once locally (`age-keygen`); private key kept per §18 Q4 physical custody                  | Variable (not secret)                            |
-| B2 app key (`APD-BB`)            | Backblaze B2 dashboard                                                                               | Secret                                           |
-| R2 access key                    | Cloudflare dashboard → R2 → Manage API Tokens                                                        | Secret                                           |
-| Supabase service-role key        | Supabase dashboard → Project Settings → API                                                          | Secret                                           |
-| `VITE_SENTRY_DSN`                | Already in hand from Sentry project setup                                                            | Variable (not secret) + Cloudflare Pages env var |
+| What | Where it's obtained | GH Actions setting |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Custom Token, `Account \| Cloudflare Pages \| Edit` | Secret |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Overview (sidebar), or `wrangler whoami` | Secret |
+| Cloudflare Pages project | Dashboard → Workers & Pages → Create → Pages → Direct Upload (not Git-connected) | — |
+| GitHub Pages source | Repo Settings → Pages → Source: GitHub Actions | — |
+| `backup_ro` DB connection string | Created out-of-band against the dev Supabase project (never in a migration file) | Secret |
+| `AGE_PUBLIC_KEY` | Generated once locally (`age-keygen`); private key kept per §18 Q4 physical custody | Variable (not secret) |
+| B2 app key (`APD-BB`) | Backblaze B2 dashboard | Secret |
+| R2 access key | Cloudflare dashboard → R2 → Manage API Tokens | Secret |
+| Supabase service-role key | Supabase dashboard → Project Settings → API | Secret |
+| `VITE_SENTRY_DSN` | Already in hand from Sentry project setup | Variable (not secret) + Cloudflare Pages env var |
 
 ## 10. Phase 0 verification (how the gate is actually checked, not claimed)
 

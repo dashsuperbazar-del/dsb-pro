@@ -28,18 +28,15 @@
 ### Task 1: Root workspace + `packages/core`
 
 **Files:**
-
 - Create: `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.gitignore`, `.npmrc`
 - Create: `packages/core/package.json`, `packages/core/tsconfig.json`, `packages/core/src/paise.ts`, `packages/core/src/paise.test.ts`
 
 **Interfaces:**
-
 - Produces: `toRupeeString(paise: number): string`, exported from `packages/core/src/paise.ts`. Root scripts `lint`, `typecheck`, `test`, `build`, `gen:types` (some wired up fully in later tasks; defined now, extended later).
 
 - [ ] **Step 1: Create root workspace files**
 
 `pnpm-workspace.yaml`:
-
 ```yaml
 packages:
   - apps/*
@@ -47,7 +44,6 @@ packages:
 ```
 
 `tsconfig.base.json`:
-
 ```json
 {
   "compilerOptions": {
@@ -67,7 +63,6 @@ packages:
 ```
 
 `.gitignore`:
-
 ```
 node_modules/
 dist/
@@ -80,14 +75,12 @@ coverage/
 ```
 
 `.npmrc`:
-
 ```
 auto-install-peers=true
 strict-peer-dependencies=false
 ```
 
 `package.json`:
-
 ```json
 {
   "name": "dsb-pro",
@@ -107,7 +100,6 @@ strict-peer-dependencies=false
 - [ ] **Step 2: Create `packages/core`**
 
 `packages/core/package.json`:
-
 ```json
 {
   "name": "@dsb-pro/core",
@@ -123,7 +115,6 @@ strict-peer-dependencies=false
 ```
 
 `packages/core/tsconfig.json`:
-
 ```json
 {
   "extends": "../../tsconfig.base.json",
@@ -138,7 +129,6 @@ strict-peer-dependencies=false
 - [ ] **Step 3: Write the failing test**
 
 `packages/core/src/paise.test.ts`:
-
 ```ts
 import { describe, it, expect } from 'vitest';
 import { toRupeeString } from './paise';
@@ -182,7 +172,6 @@ Expected: FAIL — `paise.ts` does not exist / `toRupeeString` is not exported.
 - [ ] **Step 5: Write the minimal implementation**
 
 `packages/core/src/paise.ts`:
-
 ```ts
 /**
  * Formats an integer paise amount as a ₹ rupee string, e.g. 123456 -> "₹1,234.56".
@@ -226,25 +215,26 @@ EOF
 ### Task 2: Workspace lint & typecheck tooling
 
 **Files:**
-
 - Create: `eslint.config.js`
 
 **Interfaces:**
-
 - Consumes: `packages/core/src/*.ts` (Task 1) as the first real lint/typecheck target.
 - Produces: working `pnpm lint` and `pnpm typecheck` at the repo root, applied to every future package automatically via the flat config's glob.
 
 - [ ] **Step 1: Write the ESLint flat config**
 
 `eslint.config.js`:
-
 ```js
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(js.configs.recommended, ...tseslint.configs.recommended, {
-  ignores: ['**/dist/**', '**/node_modules/**', 'packages/db/src/types.ts'],
-});
+export default tseslint.config(
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    ignores: ['**/dist/**', '**/node_modules/**', 'packages/db/src/types.ts'],
+  }
+);
 ```
 
 - [ ] **Step 2: Run lint to verify it fails or passes cleanly against Task 1's code**
@@ -275,13 +265,11 @@ EOF
 ### Task 3: `apps/admin` scaffold (Vite + Preact + TS)
 
 **Files:**
-
 - Create: `apps/admin/` (via scaffolding tool, then overwritten as below)
 - Modify: `apps/admin/package.json`, `apps/admin/vite.config.ts`, `apps/admin/index.html`
 - Create: `apps/admin/src/main.tsx`, `apps/admin/src/style.css`
 
 **Interfaces:**
-
 - Produces: a building Vite app at `apps/admin`, package name `@dsb-pro/admin`, `pnpm --filter @dsb-pro/admin run build` → `apps/admin/dist/`, built with relative `base: './'`.
 
 - [ ] **Step 1: Scaffold via create-vite**
@@ -302,7 +290,6 @@ rm -f apps/admin/src/App.tsx apps/admin/src/app.tsx apps/admin/src/App.css apps/
 - [ ] **Step 3: Replace the entry point, HTML shell, and styles**
 
 `apps/admin/src/main.tsx`:
-
 ```tsx
 import { render } from 'preact';
 import './style.css';
@@ -320,7 +307,6 @@ render(<App />, document.getElementById('app')!);
 ```
 
 `apps/admin/src/style.css`:
-
 ```css
 body {
   margin: 0;
@@ -333,7 +319,6 @@ main {
 ```
 
 `apps/admin/index.html`:
-
 ```html
 <!doctype html>
 <html lang="en">
@@ -352,7 +337,6 @@ main {
 - [ ] **Step 4: Set the relative base path**
 
 `apps/admin/vite.config.ts`:
-
 ```ts
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
@@ -395,13 +379,11 @@ EOF
 ### Task 4: Supabase local project + `schema_meta` / `backup_runs` migration + pgTAP
 
 **Files:**
-
 - Create: `supabase/config.toml` (via `supabase init`)
 - Create: `supabase/migrations/0001_init.sql`
 - Create: `supabase/tests/0001_schema_meta_and_backup_runs.sql`
 
 **Interfaces:**
-
 - Produces: tables `schema_meta` (singleton: `id boolean pk`, `current_version`, `min_supported_version`) and `backup_runs` (`id uuid pk`, `started_at`, `finished_at`, `status`, `dump_size_bytes`, `sha256`, `destinations jsonb`, `app_version`, `schema_version`, `manifest jsonb`, `error`, `created_at`), both RLS-enabled with no policies (default-deny). Local Supabase stack running for later tasks.
 
 - [ ] **Step 1: Verify Docker is available, install the Supabase CLI, and init**
@@ -417,7 +399,6 @@ Expected: `docker ps` succeeds (empty list is fine — if this errors, Docker De
 - [ ] **Step 2: Write the migration**
 
 `supabase/migrations/0001_init.sql`:
-
 ```sql
 -- Phase 0 control tables. See docs/superpowers/specs/2026-09-04-phase-0-foundations-design.md §5.
 -- These are server-only control tables, not tenant data: they intentionally skip the
@@ -471,7 +452,6 @@ Expected: both succeed (first `start` pulls Docker images and can take several m
 - [ ] **Step 4: Write the failing pgTAP test**
 
 `supabase/tests/0001_schema_meta_and_backup_runs.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -540,19 +520,16 @@ EOF
 ### Task 5: `get_latest_backup_status()` RPC
 
 **Files:**
-
 - Create: `supabase/migrations/0002_backup_status_rpc.sql`
 - Create: `supabase/tests/0002_backup_status_rpc.sql`
 
 **Interfaces:**
-
 - Consumes: `backup_runs` table (Task 4).
 - Produces: `get_latest_backup_status()` — a `security definer` SQL function returning `table(status text, finished_at timestamptz, destinations jsonb, app_version text, schema_version integer)`, `execute` granted to `anon, authenticated`. Consumed by Task 8's health panel.
 
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0002_backup_status_rpc.sql`:
-
 ```sql
 -- Narrow, non-sensitive read path onto backup_runs for apps/admin's health panel.
 -- backup_runs itself stays fully locked down (0001_init.sql); this function is
@@ -585,7 +562,6 @@ grant execute on function get_latest_backup_status() to anon, authenticated;
 - [ ] **Step 2: Write the failing pgTAP test**
 
 `supabase/tests/0002_backup_status_rpc.sql`:
-
 ```sql
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -631,17 +607,14 @@ EOF
 ### Task 6: `packages/db` generated types
 
 **Files:**
-
 - Create: `packages/db/package.json`
 
 **Interfaces:**
-
 - Produces: `packages/db/src/types.ts` (generated, committed), containing `Database` type reflecting Tasks 4–5's schema. Regenerated by root `pnpm gen:types`.
 
 - [ ] **Step 1: Create the package**
 
 `packages/db/package.json`:
-
 ```json
 {
   "name": "@dsb-pro/db",
@@ -658,14 +631,12 @@ EOF
 pnpm exec supabase stop
 pnpm gen:types
 ```
-
 Expected: FAIL — no local Supabase instance running to introspect.
 
 ```bash
 pnpm exec supabase start
 pnpm gen:types
 ```
-
 Expected: PASS — `packages/db/src/types.ts` created.
 
 - [ ] **Step 3: Verify the generated file is real**
@@ -693,12 +664,10 @@ EOF
 ### Task 7: Sentry wiring in `apps/admin`
 
 **Files:**
-
 - Create: `apps/admin/.env.example`
 - Modify: `apps/admin/src/main.tsx`
 
 **Interfaces:**
-
 - Consumes: `apps/admin/src/main.tsx` (Task 3).
 - Produces: `Sentry.init()` called from `main.tsx` when `VITE_SENTRY_DSN` is set; a "Send test event to Sentry" button for one-time manual verification.
 
@@ -711,7 +680,6 @@ pnpm --filter @dsb-pro/admin add @sentry/browser
 - [ ] **Step 2: Add the env placeholder**
 
 `apps/admin/.env.example`:
-
 ```
 VITE_SENTRY_DSN=
 VITE_SUPABASE_URL=
@@ -723,7 +691,6 @@ VITE_SUPABASE_ANON_KEY=
 - [ ] **Step 3: Wire Sentry into the entry point**
 
 `apps/admin/src/main.tsx`:
-
 ```tsx
 import { render } from 'preact';
 import * as Sentry from '@sentry/browser';
@@ -755,7 +722,6 @@ render(<App />, document.getElementById('app')!);
 pnpm --filter @dsb-pro/admin run build
 grep -c "Sentry" apps/admin/dist/assets/*.js
 ```
-
 Expected: build succeeds; grep reports at least one match.
 
 - [ ] **Step 5: Manual one-time verification (human, not automated)**
@@ -765,7 +731,6 @@ cp apps/admin/.env.example apps/admin/.env
 # edit apps/admin/.env, set VITE_SENTRY_DSN to the real DSN
 pnpm --filter @dsb-pro/admin run dev
 ```
-
 Open the dev URL, click "Send test event to Sentry," then check the Sentry project dashboard for a "Phase 0 Sentry wiring test" message event. Record the result (event received: yes/no) before moving on.
 
 - [ ] **Step 6: Commit**
@@ -786,19 +751,16 @@ EOF
 ### Task 8: Health panel
 
 **Files:**
-
 - Create: `apps/admin/src/HealthPanel.tsx`
 - Modify: `apps/admin/src/main.tsx`
 
 **Interfaces:**
-
 - Consumes: `get_latest_backup_status()` RPC (Task 5) over PostgREST; `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (Task 7's `.env.example`).
 - Produces: `HealthPanel` component, rendered from `main.tsx`.
 
 - [ ] **Step 1: Write the component**
 
 `apps/admin/src/HealthPanel.tsx`:
-
 ```tsx
 import { useEffect, useState } from 'preact/hooks';
 
@@ -861,9 +823,7 @@ export function HealthPanel() {
       <p>
         Destinations:{' '}
         {backup.destinations.length
-          ? backup.destinations
-              .map((d) => `${d.name} (${d.verified ? 'verified' : 'unverified'})`)
-              .join(', ')
+          ? backup.destinations.map((d) => `${d.name} (${d.verified ? 'verified' : 'unverified'})`).join(', ')
           : 'none yet'}
       </p>
     </section>
@@ -874,7 +834,6 @@ export function HealthPanel() {
 - [ ] **Step 2: Wire it into `main.tsx`**
 
 `apps/admin/src/main.tsx`:
-
 ```tsx
 import { render } from 'preact';
 import * as Sentry from '@sentry/browser';
@@ -907,13 +866,11 @@ render(<App />, document.getElementById('app')!);
 ```bash
 pnpm exec supabase status
 ```
-
 Copy the local `API URL` and `anon key` into `apps/admin/.env` as `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`.
 
 ```bash
 pnpm --filter @dsb-pro/admin run dev
 ```
-
 Open the dev URL: expect "Loading backup status…" briefly, then "No backup has run yet." (correct — `backup_runs` is empty until Task 11's workflow runs). This confirms the RPC round-trip works end-to-end before real data exists.
 
 - [ ] **Step 4: Build check**
@@ -921,7 +878,6 @@ Open the dev URL: expect "Loading backup status…" briefly, then "No backup has
 ```bash
 pnpm --filter @dsb-pro/admin run build
 ```
-
 Expected: succeeds.
 
 - [ ] **Step 5: Commit**
@@ -942,18 +898,15 @@ EOF
 ### Task 9: CI workflow (lint, typecheck, test, pgTAP, build)
 
 **Files:**
-
 - Create: `.github/workflows/ci.yml`
 
 **Interfaces:**
-
 - Consumes: root scripts `lint`/`typecheck`/`test` (Tasks 1–2), `packages/core` tests (Task 1), `supabase/migrations` + `supabase/tests` (Tasks 4–5), `apps/admin` build (Task 3).
 - Produces: an `admin-dist` build artifact, uploaded for Task 10's deploy job to consume via `needs`.
 
 - [ ] **Step 1: Write the workflow**
 
 `.github/workflows/ci.yml`:
-
 ```yaml
 name: CI
 
@@ -1055,7 +1008,6 @@ gh pr create --fill
 ```bash
 gh pr checks --watch
 ```
-
 Expected: `lint`, `typecheck`, `test`, `pgtap`, `build` all succeed. Paste the actual output here before proceeding — do not merge on an assumption.
 
 - [ ] **Step 4: Merge**
@@ -1069,11 +1021,9 @@ gh pr merge --squash --delete-branch
 ### Task 10: CI deploy job — Cloudflare Pages + GitHub Pages
 
 **Files:**
-
 - Modify: `.github/workflows/ci.yml`
 
 **Interfaces:**
-
 - Consumes: `admin-dist` artifact (Task 9).
 - Produces: live builds at the Cloudflare Pages URL and the GitHub Pages URL, both serving the identical artifact.
 
@@ -1084,44 +1034,41 @@ gh pr merge --squash --delete-branch
 3. Cloudflare dashboard → Workers & Pages → Overview (sidebar) → copy the Account ID.
 4. Repo Settings → Pages → Source: **GitHub Actions**.
 5. Set the two secrets:
-
 ```bash
 gh secret set CLOUDFLARE_API_TOKEN
 gh secret set CLOUDFLARE_ACCOUNT_ID
 ```
-
 (each prompts for the value on stdin).
 
 - [ ] **Step 2: Add the deploy job**
 
 Append to `.github/workflows/ci.yml`:
-
 ```yaml
-deploy:
-  needs: [build]
-  if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-  runs-on: ubuntu-latest
-  permissions:
-    pages: write
-    id-token: write
-  environment:
-    name: github-pages
-  steps:
-    - uses: actions/checkout@v4
-    - uses: actions/download-artifact@v4
-      with:
-        name: admin-dist
-        path: apps/admin/dist
-    - name: Deploy to Cloudflare Pages
-      uses: cloudflare/wrangler-action@v3
-      with:
-        apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        command: pages deploy apps/admin/dist --project-name=dsb-pro
-    - uses: actions/upload-pages-artifact@v3
-      with:
-        path: apps/admin/dist
-    - uses: actions/deploy-pages@v4
+  deploy:
+    needs: [build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: admin-dist
+          path: apps/admin/dist
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy apps/admin/dist --project-name=dsb-pro
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/admin/dist
+      - uses: actions/deploy-pages@v4
 ```
 
 - [ ] **Step 3: Push directly to `main` (deploy only fires on `main`) and watch it**
@@ -1149,7 +1096,6 @@ curl -s -o /dev/null -w "%{http_code}\n" https://dashsuperbazar-del.github.io/ds
 curl -s https://dsb-pro.pages.dev/ | grep -o '<title>[^<]*</title>'
 curl -s https://dashsuperbazar-del.github.io/dsb-pro/ | grep -o '<title>[^<]*</title>'
 ```
-
 Expected: both return `200`, both `<title>` values are `DSB Pro Admin`. Paste actual output before considering this task done.
 
 ---
@@ -1157,18 +1103,15 @@ Expected: both return `200`, both `<title>` values are `DSB Pro Admin`. Paste ac
 ### Task 11: Backup workflow (`infra/backup.yml`)
 
 **Files:**
-
 - Create: `infra/backup.yml`
 
 **Interfaces:**
-
 - Consumes: `backup_runs` table (Task 4).
 - Produces: a nightly (and manually-dispatchable) workflow writing one `backup_runs` row per run and one encrypted object per destination bucket.
 
 - [ ] **Step 1: Operator setup (human, outside CI) — do this before Step 3**
 
 Create the `backup_ro` role directly in the Supabase SQL Editor for the dev project — **never in a migration file**, since the password would become permanent git history:
-
 ```sql
 create role backup_ro login password '<choose a strong password here, do not reuse it, do not commit it>';
 grant usage on schema public to backup_ro;
@@ -1177,15 +1120,12 @@ alter default privileges in schema public grant select on tables to backup_ro;
 ```
 
 Generate the `age` keypair locally:
-
 ```bash
 age-keygen -o dsb-pro-backup-key.txt
 ```
-
 This prints the public key as a comment line (`# public key: age1...`). Keep `dsb-pro-backup-key.txt` (the private key) **out of git** — store it per the plan's §18 Q4 physical-custody decision (two independent physical copies); it is only ever needed off-CI, for a restore drill.
 
 Set the secrets and variable:
-
 ```bash
 gh variable set AGE_PUBLIC_KEY --body "age1..."   # the public key from above
 gh secret set BACKUP_RO_DATABASE_URL              # postgresql://backup_ro:<password>@<db-host>:5432/postgres
@@ -1202,7 +1142,6 @@ Create the R2 bucket if it doesn't exist yet: Cloudflare dashboard → R2 → Cr
 - [ ] **Step 2: Write the workflow**
 
 `infra/backup.yml`:
-
 ```yaml
 name: Nightly backup
 
@@ -1326,16 +1265,13 @@ gh run watch
 ```bash
 psql "$SUPABASE_DB_URL" -c "select status, finished_at, destinations, dump_size_bytes, sha256, manifest from backup_runs order by created_at desc limit 1;"
 ```
-
 Expected: `status = success`, both destinations `verified: true`, non-null size/checksum/manifest.
 
 Then confirm the objects independently, not just via the workflow's own claim:
-
 ```bash
 rclone lsl b2:APD-BB/
 rclone lsl r2:dsb-pro-backups/
 ```
-
 Expected: today's `backup-YYYY-MM-DD.pgcustom.age` listed in both. Paste actual output before considering this task done.
 
 ---
@@ -1343,17 +1279,14 @@ Expected: today's `backup-YYYY-MM-DD.pgcustom.age` listed in both. Paste actual 
 ### Task 12: `restore.md` draft
 
 **Files:**
-
 - Create: `infra/restore.md`
 
 **Interfaces:**
-
 - None — documentation only, referenced by the Phase 0 gate and drilled for real in Phase 6.
 
 - [ ] **Step 1: Write the draft**
 
 `infra/restore.md`:
-
 ```markdown
 # Restore procedure
 
@@ -1407,11 +1340,9 @@ EOF
 ### Task 13: `docs/HANDOVER.md` + Phase 0 gate verification
 
 **Files:**
-
 - Create: `docs/HANDOVER.md`
 
 **Interfaces:**
-
 - None — closes out Phase 0 per CLAUDE.md's "End of session: append delta to docs/HANDOVER.md only" rule.
 
 - [ ] **Step 1: Run every gate check one more time, together, and record real output**
@@ -1427,7 +1358,6 @@ pnpm exec supabase test db
 - [ ] **Step 2: Write the handover entry**
 
 `docs/HANDOVER.md`:
-
 ```markdown
 # DSB Pro — Handover Log
 
@@ -1453,7 +1383,6 @@ build · `backup_runs` shows a verified `success` row in both destinations · `r
 exists.
 
 **Known Phase 0-only simplifications, to revisit later:**
-
 - Health panel talks to PostgREST directly (no `packages/adapters` yet — that lands
   when Phase 1+ actually needs a swappable DB layer).
 - `app_version` in `backup_runs` is the git SHA, not a formal `APP_VERSION` build

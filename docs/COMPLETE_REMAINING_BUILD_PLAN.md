@@ -46,18 +46,18 @@ The request that produced this file authorized planning and verification. Live d
 
 ### 0.2 Verified baseline
 
-| Source                        | Verified value                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repository                    | `dashsuperbazar-del/dsb-pro`                                                                                                                                                                                                                                                                                                                                      |
-| Current main                  | `74768c11b327d7920daf0570a301966a853fc7b6` — `fix(pos): persist held label across screen reconstruction (#35)`                                                                                                                                                                                                                                                    |
-| Previous plan branch          | `claude/eloquent-mccarthy-m8m5cj`                                                                                                                                                                                                                                                                                                                                 |
-| Previous plan commit          | `01a66bf5273127cd754f0788ed7baf59e0346938` (superseded by this document)                                                                                                                                                                                                                                                                                          |
-| PR #35                        | **Merged** (squash) at exact requested head `2b8a6dfde52d97f100a0d2652a7c9bac9b9485a6`. Post-merge push run `#589` (`35804537359`) on real `main` confirmed green: lint/typecheck/test/audit/pgtap/`phase6_db_upgrade_proof`/e2e (incl. the 10× held-cart stress) all `success`; `deploy` and every live-migration job `skipped`. P0's #35 disposition is closed. |
-| Latest baseline migration     | `0043_phase65_fixed_point_sale_ack.sql`                                                                                                                                                                                                                                                                                                                           |
-| Database upgrade groups       | foundation, hardening, phase65, batcha, batchb                                                                                                                                                                                                                                                                                                                    |
-| Client local database version | Dexie version 4 in `packages/sync/src/db.ts`                                                                                                                                                                                                                                                                                                                      |
-| Toolchain declared by repo    | Node >=24; pnpm 11.25.0; Supabase CLI 2.116.0 in CI                                                                                                                                                                                                                                                                                                               |
-| Upload baseline               | No repository ZIP supplied for this planning task                                                                                                                                                                                                                                                                                                                 |
+| Source | Verified value |
+|---|---|
+| Repository | `dashsuperbazar-del/dsb-pro` |
+| Current main | `74768c11b327d7920daf0570a301966a853fc7b6` — `fix(pos): persist held label across screen reconstruction (#35)` |
+| Previous plan branch | `claude/eloquent-mccarthy-m8m5cj` |
+| Previous plan commit | `01a66bf5273127cd754f0788ed7baf59e0346938` (superseded by this document) |
+| PR #35 | **Merged** (squash) at exact requested head `2b8a6dfde52d97f100a0d2652a7c9bac9b9485a6`. Post-merge push run `#589` (`35804537359`) on real `main` confirmed green: lint/typecheck/test/audit/pgtap/`phase6_db_upgrade_proof`/e2e (incl. the 10× held-cart stress) all `success`; `deploy` and every live-migration job `skipped`. P0's #35 disposition is closed. |
+| Latest baseline migration | `0043_phase65_fixed_point_sale_ack.sql` |
+| Database upgrade groups | foundation, hardening, phase65, batcha, batchb |
+| Client local database version | Dexie version 4 in `packages/sync/src/db.ts` |
+| Toolchain declared by repo | Node >=24; pnpm 11.25.0; Supabase CLI 2.116.0 in CI |
+| Upload baseline | No repository ZIP supplied for this planning task |
 
 Refresh these facts before implementing. A newer main does not mean restart the plan: compare the delta, update the source register, allocate unused migration numbers and mark already-satisfied packets with evidence. Never overwrite another contributor's files. Do not reset a dirty checkout.
 
@@ -86,33 +86,33 @@ A blocked packet gets a named issue, exact failed assertion, attempted safe reso
 
 Paths are relative to the repository root at the baseline above. Proposed additions are labelled NEW throughout this document.
 
-| Concern                         | Actual source to open                                                                                                | Important dependency                                                                                                                 |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Money and quantity              | `packages/core/src/fixedPoint.ts`                                                                                    | `parseRupeesToPaise`, `parseQuantityMicros`, `quantityTimesPaise`, `multiplyPaiseByRatio`; non-negative inputs, safe-number boundary |
-| Payment schema/guards           | `supabase/migrations/0023_phase4_sales_payments.sql`                                                                 | payments, payment_allocations, deferred allocation sum, void_payment                                                                 |
-| Payment RPC wrapper             | `0026_phase4_idempotency_locking.sql`                                                                                | record_customer_payment delegates to private phase4_record_customer_payment_unlocked                                                 |
-| Allocation validator            | `0036_phase65_returns.sql`                                                                                           | Latest phase4_validate_allocation rejects every direction other than in                                                              |
-| Return posting wrapper          | `0043_phase65_fixed_point_sale_ack.sql`                                                                              | post_return delegates to phase65_post_return_unlocked, whose body originated in 0036                                                 |
-| Refund void guard               | `0037_phase65_offline_returns.sql`                                                                                   | phase65_refund_payment_void_guard locks affected sales; preserve refund ceiling                                                      |
-| Sale posting                    | `0043…sql` wrapper; `0039_phase65_negative_stock_override.sql` private body                                          | phase4_post_sale_unlocked performs totals, stock and number generation                                                               |
-| Purchase posting                | `0043…sql` wrapper and phase65_post_purchase_unlocked                                                                | Do not replace the wrapper with an older bare function                                                                               |
-| Purchase void                   | `0017_master_data_purchases.sql`, plus later triggers                                                                | void_purchase; inspect return/financial restrictions before replacing                                                                |
-| Shop access                     | `0017_master_data_purchases.sql`                                                                                     | phase3_assert_shop validates tenant and current_shop_ids, owner/manager exception                                                    |
-| RLS hardening                   | `0034_phase6_integrity_hardening.sql`, `0041_phase65_sync_cost_confidentiality.sql`                                  | Purchase reads and cost-price sync visibility                                                                                        |
-| Invariant RPC                   | `0039_phase65_negative_stock_override.sql`                                                                           | Latest check_invariants; preserve negative-stock policy semantics                                                                    |
-| Stock projection                | `0042_phase65_negative_stock_recovery.sql`                                                                           | Latest apply_stock_movement; preserve recovery from negative stock                                                                   |
-| Ledgers and current outstanding | `0036_phase65_returns.sql`                                                                                           | get_party_ledger is tenant-wide, no shop output; customer_invoice_outstanding is current-state                                       |
-| Reports                         | `0040_phase65_missing_reports.sql`, `packages/adapters/src/reports.ts`                                               | get_item_sales_report, get_customer_aging_report                                                                                     |
-| Settings                        | `0038_phase65_shop_settings.sql`, `0039…sql`, `packages/adapters/src/shopSettings.ts`                                | Latest update_shop_settings has nine arguments                                                                                       |
-| Legacy import                   | `0027_phase4_legacy_import.sql`, `packages/core/src/legacyDsbImport.ts`                                              | Empty-shop bridge only; float conversion, defaults, skipped rows and clamped negative stock must not become cutover policy           |
-| Financial local state           | `packages/sync/src/db.ts`, `types.ts`, `outbox.ts`, `offlineSale.ts`, `offlineReturn.ts`                             | Existing retry/outbox semantics must be preserved or explicitly migrated                                                             |
-| Sync transport                  | `apps/admin/src/lib/offlineSync.ts`, `packages/adapters/src/sync.ts`                                                 | Batch B authoritative sale acknowledgment and intent fingerprint                                                                     |
-| UI                              | `apps/admin/src/App.tsx`, `screens/*`, `lib/paths.ts`, `HealthPanel.tsx`                                             | Preact; stable DOM identity matters for typed input                                                                                  |
-| Error handling                  | `packages/adapters/src/errors.ts`                                                                                    | Existing generic offline text incorrectly implies all operations are queued                                                          |
-| Exports                         | `.github/workflows/phase6-json-export.yml`, `0035…sql`, `0036…sql`, core archive builder                             | Nightly all-tenant export is v3; on-demand returns-aware export is v4; these are different contracts                                 |
-| Upgrade control                 | `supabase/phase6-upgrade-manifest.txt`, `scripts/inspect-phase6-upgrade-state.sh`, `scripts/apply-phase6-upgrade.sh` | Full reset does not prove a staged live upgrade                                                                                      |
-| Restore                         | `scripts/restore-public-to-docker.sh`, `restore-to-local-supabase.sh`, `phase6-financial-restore-fixture.sql`        | Existing fixture uses privileged insertion; add realistic RPC fixtures as a separate proof                                           |
-| CI                              | `.github/workflows/ci.yml`                                                                                           | Existing lint/typecheck/test/pgTAP/upgrade/E2E/audit/build gates and attended operation dispatch                                     |
+| Concern | Actual source to open | Important dependency |
+|---|---|---|
+| Money and quantity | `packages/core/src/fixedPoint.ts` | `parseRupeesToPaise`, `parseQuantityMicros`, `quantityTimesPaise`, `multiplyPaiseByRatio`; non-negative inputs, safe-number boundary |
+| Payment schema/guards | `supabase/migrations/0023_phase4_sales_payments.sql` | payments, payment_allocations, deferred allocation sum, void_payment |
+| Payment RPC wrapper | `0026_phase4_idempotency_locking.sql` | record_customer_payment delegates to private phase4_record_customer_payment_unlocked |
+| Allocation validator | `0036_phase65_returns.sql` | Latest phase4_validate_allocation rejects every direction other than in |
+| Return posting wrapper | `0043_phase65_fixed_point_sale_ack.sql` | post_return delegates to phase65_post_return_unlocked, whose body originated in 0036 |
+| Refund void guard | `0037_phase65_offline_returns.sql` | phase65_refund_payment_void_guard locks affected sales; preserve refund ceiling |
+| Sale posting | `0043…sql` wrapper; `0039_phase65_negative_stock_override.sql` private body | phase4_post_sale_unlocked performs totals, stock and number generation |
+| Purchase posting | `0043…sql` wrapper and phase65_post_purchase_unlocked | Do not replace the wrapper with an older bare function |
+| Purchase void | `0017_master_data_purchases.sql`, plus later triggers | void_purchase; inspect return/financial restrictions before replacing |
+| Shop access | `0017_master_data_purchases.sql` | phase3_assert_shop validates tenant and current_shop_ids, owner/manager exception |
+| RLS hardening | `0034_phase6_integrity_hardening.sql`, `0041_phase65_sync_cost_confidentiality.sql` | Purchase reads and cost-price sync visibility |
+| Invariant RPC | `0039_phase65_negative_stock_override.sql` | Latest check_invariants; preserve negative-stock policy semantics |
+| Stock projection | `0042_phase65_negative_stock_recovery.sql` | Latest apply_stock_movement; preserve recovery from negative stock |
+| Ledgers and current outstanding | `0036_phase65_returns.sql` | get_party_ledger is tenant-wide, no shop output; customer_invoice_outstanding is current-state |
+| Reports | `0040_phase65_missing_reports.sql`, `packages/adapters/src/reports.ts` | get_item_sales_report, get_customer_aging_report |
+| Settings | `0038_phase65_shop_settings.sql`, `0039…sql`, `packages/adapters/src/shopSettings.ts` | Latest update_shop_settings has nine arguments |
+| Legacy import | `0027_phase4_legacy_import.sql`, `packages/core/src/legacyDsbImport.ts` | Empty-shop bridge only; float conversion, defaults, skipped rows and clamped negative stock must not become cutover policy |
+| Financial local state | `packages/sync/src/db.ts`, `types.ts`, `outbox.ts`, `offlineSale.ts`, `offlineReturn.ts` | Existing retry/outbox semantics must be preserved or explicitly migrated |
+| Sync transport | `apps/admin/src/lib/offlineSync.ts`, `packages/adapters/src/sync.ts` | Batch B authoritative sale acknowledgment and intent fingerprint |
+| UI | `apps/admin/src/App.tsx`, `screens/*`, `lib/paths.ts`, `HealthPanel.tsx` | Preact; stable DOM identity matters for typed input |
+| Error handling | `packages/adapters/src/errors.ts` | Existing generic offline text incorrectly implies all operations are queued |
+| Exports | `.github/workflows/phase6-json-export.yml`, `0035…sql`, `0036…sql`, core archive builder | Nightly all-tenant export is v3; on-demand returns-aware export is v4; these are different contracts |
+| Upgrade control | `supabase/phase6-upgrade-manifest.txt`, `scripts/inspect-phase6-upgrade-state.sh`, `scripts/apply-phase6-upgrade.sh` | Full reset does not prove a staged live upgrade |
+| Restore | `scripts/restore-public-to-docker.sh`, `restore-to-local-supabase.sh`, `phase6-financial-restore-fixture.sql` | Existing fixture uses privileged insertion; add realistic RPC fixtures as a separate proof |
+| CI | `.github/workflows/ci.yml` | Existing lint/typecheck/test/pgTAP/upgrade/E2E/audit/build gates and attended operation dispatch |
 
 Inspect with `rg`, not guessed filenames. To find the effective definition, search all later migrations for both `create or replace` and `alter function … rename`. For security, inspect every granted callable wrapper, not only private bodies.
 
@@ -135,30 +135,30 @@ Inspect with `rg`, not guessed filenames. To find the effective definition, sear
 
 These are engineering defaults to adopt with the plan, not claims that Apd already approved changed business policy.
 
-| Topic                          | Decision and boundary                                                                                                                                            |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supplier post/allocate         | POST_PURCHASES: owner/manager; online only                                                                                                                       |
-| Supplier void                  | VOID_SALES: owner only; existing permission reused to avoid needless role proliferation                                                                          |
-| Supplier advances              | Allowed; explicit later allocation; no automatic guessing of bills                                                                                               |
-| Cross-shop payments            | Forbidden in v1; payment, target bill/opening and actor access must share shop and account                                                                       |
-| Amounts                        | Positive integer paise magnitudes; direction supplies cash sign; signed openings use signed integer paise                                                        |
-| Financial request ledger       | NEW financial_requests table with normalized request and result; keep existing sync_idempotency_keys untouched for legacy sync compatibility                     |
-| Idempotency namespace          | Public operation + client UUID; internal child IDs include operation and target, never just array ordinal                                                        |
-| Unknown outcomes               | Persist immutable attempt, reconcile by ID, then exact retry only; never create a new request ID merely because of timeout                                       |
-| Historical reports             | Restated business-date reports: currently voided documents are excluded at all dates; allocation effective dates prevent later allocation from appearing earlier |
-| Original “as known then” books | Archived signed/checksummed daily report snapshots, not reconstruction from restated reports; no claim of full bitemporal accounting                             |
-| Opening imports                | Opening stock + account balances at cutover, archived legacy detail; no synthetic historical purchases that add stock a second time                              |
-| Opening settlement             | Explicit payment-settlement rows; negative opening credits may be applied to new documents via explicit non-cash credit applications                             |
-| FY numbering                   | New numbers use configured FY and document-type series; historical numbers untouched; settings freeze once first FY number is issued                             |
-| Fiscal month change            | Allowed before first FY-numbered document only; subsequent change requires a separately designed migration, never a casual settings toggle                       |
-| Existing transactions          | Keep existing HTTP/RPC signatures compatible during rolling release; add versioned endpoints where semantics change                                              |
-| Phase 8 fulfillment            | Orders are stock reservations, not sales; one finalized sale at collection/delivery, atomically linked to the order                                              |
-| Phase 8 payment                | Cash/UPI/card/bank tender recorded at fulfillment; no customer online payment gateway in Phase 8                                                                 |
-| Phase 9 payment                | Razorpay is for SaaS subscriptions, separate from shop sales/payments                                                                                            |
-| Storefront writes              | Public gateway validates/rate-limits; internal order RPC is not executable directly by anon. Record this security refinement to master §8                        |
-| Hindi                          | Machine draft with visible review status; money behavior never depends on translation                                                                            |
-| Accessibility                  | Add pinned @axe-core/playwright for automated checks plus manual keyboard/print review; a tool does not replace these                                            |
-| FIFO                           | Explicit v1 waiver remains; show cost_last valuation as approximate, not historical FIFO profit                                                                  |
+| Topic | Decision and boundary |
+|---|---|
+| Supplier post/allocate | POST_PURCHASES: owner/manager; online only |
+| Supplier void | VOID_SALES: owner only; existing permission reused to avoid needless role proliferation |
+| Supplier advances | Allowed; explicit later allocation; no automatic guessing of bills |
+| Cross-shop payments | Forbidden in v1; payment, target bill/opening and actor access must share shop and account |
+| Amounts | Positive integer paise magnitudes; direction supplies cash sign; signed openings use signed integer paise |
+| Financial request ledger | NEW financial_requests table with normalized request and result; keep existing sync_idempotency_keys untouched for legacy sync compatibility |
+| Idempotency namespace | Public operation + client UUID; internal child IDs include operation and target, never just array ordinal |
+| Unknown outcomes | Persist immutable attempt, reconcile by ID, then exact retry only; never create a new request ID merely because of timeout |
+| Historical reports | Restated business-date reports: currently voided documents are excluded at all dates; allocation effective dates prevent later allocation from appearing earlier |
+| Original “as known then” books | Archived signed/checksummed daily report snapshots, not reconstruction from restated reports; no claim of full bitemporal accounting |
+| Opening imports | Opening stock + account balances at cutover, archived legacy detail; no synthetic historical purchases that add stock a second time |
+| Opening settlement | Explicit payment-settlement rows; negative opening credits may be applied to new documents via explicit non-cash credit applications |
+| FY numbering | New numbers use configured FY and document-type series; historical numbers untouched; settings freeze once first FY number is issued |
+| Fiscal month change | Allowed before first FY-numbered document only; subsequent change requires a separately designed migration, never a casual settings toggle |
+| Existing transactions | Keep existing HTTP/RPC signatures compatible during rolling release; add versioned endpoints where semantics change |
+| Phase 8 fulfillment | Orders are stock reservations, not sales; one finalized sale at collection/delivery, atomically linked to the order |
+| Phase 8 payment | Cash/UPI/card/bank tender recorded at fulfillment; no customer online payment gateway in Phase 8 |
+| Phase 9 payment | Razorpay is for SaaS subscriptions, separate from shop sales/payments |
+| Storefront writes | Public gateway validates/rate-limits; internal order RPC is not executable directly by anon. Record this security refinement to master §8 |
+| Hindi | Machine draft with visible review status; money behavior never depends on translation |
+| Accessibility | Add pinned @axe-core/playwright for automated checks plus manual keyboard/print review; a tool does not replace these |
+| FIFO | Explicit v1 waiver remains; show cost_last valuation as approximate, not historical FIFO profit |
 
 Amend the master plan to record: purchase/payment parity replaces impossible “50 old sales invoices” evidence; restated-report semantics; request-ledger/UNKNOWN compatibility; gateway-only order mutations; opening settlement schema; FY setting freeze. Preserve original human gates and the own-shop-first priority guard.
 
@@ -223,43 +223,43 @@ This is a deliberate correctness tradeoff for a single-shop system. Concurrency 
 
 Migration numbers below are reserved proposals only for baseline ending at 0043. At adoption, allocate the next unused numbers atomically in the plan; keep packet IDs stable if numbers shift. Each migration packet is independently upgradeable and has its own group. Never publish D1 and D2 as half of one unverifiable group.
 
-| Packet | Deliverable                                                                        | Planned migration/group           | Prerequisite              |
-| ------ | ---------------------------------------------------------------------------------- | --------------------------------- | ------------------------- |
-| P0     | Baseline, #35 disposition, specification amendment, evidence ledger                | none                              | current repo              |
-| P1     | Upgrade coverage and exact migration receipts                                      | 0044 / upgrade_receipts           | P0                        |
-| P2     | Item-wise net sales correction (§9.1)                                              | 0045 / item_sales_fix             | P1                        |
-| C0a    | Request ledger + temporal allocation metadata (additive, no lock change)           | 0046 / finance_requests           | P2                        |
-| C0b    | Finance-lock wrappers over existing writers (§3.4)                                 | 0047 / finance_locking            | C0a; own benchmark gate   |
-| C1     | Supplier payment/allocate/void + RLS + invariants + SQL tests                      | 0048 / supplier_payments          | C0b                       |
-| C2     | Durable attempt store, adapters, supplier screen                                   | none                              | C1                        |
-| C3     | Existing customer-payment retry and UNKNOWN compatibility                          | 0049 / customer_requests          | C2                        |
-| D1     | Dated allocations and shop ledgers/aging (§9.2–9.3; item-sales already done in P2) | 0050 / reports_v2                 | C3                        |
-| D2     | Settings guards, profile snapshots, printing                                       | 0051 / settings_v2                | D1                        |
-| D3     | Complete export manifests and JSON restore                                         | 0052 / export_v5                  | D2                        |
-| D4     | Health telemetry, dynamic invariants and readiness panel                           | 0053 / health_v2                  | D3                        |
-| E0     | i18n/error infrastructure                                                          | none                              | C2; before broad UI edits |
-| E1     | Screen translations, permission-driven navigation/dashboard                        | none                              | D4,E0                     |
-| E2     | Async states, accessibility, theme, keyboard/print parity                          | none                              | E1                        |
-| E3     | Automated full shop rehearsal and regression/performance                           | none                              | E2                        |
-| F0     | Real export inventory, canonical mapping, signed opening manifest                  | none                              | can start after P0        |
-| F1     | FY numbering, immutable profile/number snapshots                                   | 0054 / numbering_v2               | E3                        |
-| F2     | Opening accounts, settlements and credit applications                              | 0055 / opening_accounts           | F1                        |
-| F3     | Strict importer/dry-run/apply, import identity map                                 | 0056 / cutover_import             | F2; mapping needs F0      |
-| F4     | Disposable rehearsals, parity and recovery evidence                                | none                              | F3                        |
-| L/H    | Attended migration/deploy and human gates                                          | no new schema                     | exact release passing     |
-| F5     | Freeze, final import, cutover, 30-day observation                                  | none                              | F4 + H gates              |
-| G0     | Phase 8 release baseline/permissions/gateway contracts                             | 0057 / storefront_config          | F5 own-shop acceptance    |
-| G1     | Public catalog, safe assets and gateway                                            | none                              | G0                        |
-| G2     | Orders, reservations, expiry and mutations                                         | 0058 / orders_v1                  | G1                        |
-| G3     | Fulfillment-to-sale integration and cancellation                                   | 0059 / order_fulfillment          | G2                        |
-| G4     | Storefront and admin Orders UI                                                     | none                              | G3                        |
-| G5     | Per-shop configuration, deployment matrix and superadmin                           | operator 0001 / deployment_health | G4                        |
-| G6     | Security/load/restore and first friend acceptance                                  | none                              | G5                        |
-| S0     | Paying-shop decision, provider and legal facts                                     | none                              | G6 + paying shop          |
-| S1     | Tenant onboarding, multi-shop, staff permissions                                   | 0060 / saas_access                | S0                        |
-| S2     | Plans/entitlements/subscription events/webhook inbox                               | 0061 / saas_billing               | S1                        |
-| S3     | Billing integration, support and portability tools                                 | none                              | S2                        |
-| S4     | Migration rehearsal, 14-day external trial, release                                | none                              | S3                        |
+| Packet | Deliverable | Planned migration/group | Prerequisite |
+|---|---|---|---|
+| P0 | Baseline, #35 disposition, specification amendment, evidence ledger | none | current repo |
+| P1 | Upgrade coverage and exact migration receipts | 0044 / upgrade_receipts | P0 |
+| P2 | Item-wise net sales correction (§9.1) | 0045 / item_sales_fix | P1 |
+| C0a | Request ledger + temporal allocation metadata (additive, no lock change) | 0046 / finance_requests | P2 |
+| C0b | Finance-lock wrappers over existing writers (§3.4) | 0047 / finance_locking | C0a; own benchmark gate |
+| C1 | Supplier payment/allocate/void + RLS + invariants + SQL tests | 0048 / supplier_payments | C0b |
+| C2 | Durable attempt store, adapters, supplier screen | none | C1 |
+| C3 | Existing customer-payment retry and UNKNOWN compatibility | 0049 / customer_requests | C2 |
+| D1 | Dated allocations and shop ledgers/aging (§9.2–9.3; item-sales already done in P2) | 0050 / reports_v2 | C3 |
+| D2 | Settings guards, profile snapshots, printing | 0051 / settings_v2 | D1 |
+| D3 | Complete export manifests and JSON restore | 0052 / export_v5 | D2 |
+| D4 | Health telemetry, dynamic invariants and readiness panel | 0053 / health_v2 | D3 |
+| E0 | i18n/error infrastructure | none | C2; before broad UI edits |
+| E1 | Screen translations, permission-driven navigation/dashboard | none | D4,E0 |
+| E2 | Async states, accessibility, theme, keyboard/print parity | none | E1 |
+| E3 | Automated full shop rehearsal and regression/performance | none | E2 |
+| F0 | Real export inventory, canonical mapping, signed opening manifest | none | can start after P0 |
+| F1 | FY numbering, immutable profile/number snapshots | 0054 / numbering_v2 | E3 |
+| F2 | Opening accounts, settlements and credit applications | 0055 / opening_accounts | F1 |
+| F3 | Strict importer/dry-run/apply, import identity map | 0056 / cutover_import | F2; mapping needs F0 |
+| F4 | Disposable rehearsals, parity and recovery evidence | none | F3 |
+| L/H | Attended migration/deploy and human gates | no new schema | exact release passing |
+| F5 | Freeze, final import, cutover, 30-day observation | none | F4 + H gates |
+| G0 | Phase 8 release baseline/permissions/gateway contracts | 0057 / storefront_config | F5 own-shop acceptance |
+| G1 | Public catalog, safe assets and gateway | none | G0 |
+| G2 | Orders, reservations, expiry and mutations | 0058 / orders_v1 | G1 |
+| G3 | Fulfillment-to-sale integration and cancellation | 0059 / order_fulfillment | G2 |
+| G4 | Storefront and admin Orders UI | none | G3 |
+| G5 | Per-shop configuration, deployment matrix and superadmin | operator 0001 / deployment_health | G4 |
+| G6 | Security/load/restore and first friend acceptance | none | G5 |
+| S0 | Paying-shop decision, provider and legal facts | none | G6 + paying shop |
+| S1 | Tenant onboarding, multi-shop, staff permissions | 0060 / saas_access | S0 |
+| S2 | Plans/entitlements/subscription events/webhook inbox | 0061 / saas_billing | S1 |
+| S3 | Billing integration, support and portability tools | none | S2 |
+| S4 | Migration rehearsal, 14-day external trial, release | none | S3 |
 
 **P2 is deliberately early and stands alone.** The bug it fixes (§9.1: `get_item_sales_report`'s sold side ignores header-discount allocation, so a fully-returned discounted invoice reports nonzero net sales) depends on nothing in C0–C3 — only on `phase65_sale_line_cap`, already in `0036`. Leaving it behind the seven-packet supplier-payment chain would mean every discounted invoice with a return keeps reporting a wrong figure for weeks of unrelated work. D1 keeps the dated-allocation and shop-ledger halves of the original design, which genuinely need C0a's `effective_date` column; it does not redo item-sales.
 
@@ -453,14 +453,14 @@ NEW `packages/sync/src/financialAttempts.ts` and tests; extend Dexie to version 
 
 Attempt fields: id UUID, operation, shopId, accountId, immutable normalized payload, state, createdAt, lastAttemptAt, committedResult nullable, errorCode nullable. States:
 
-| State     | Meaning                                                                    | Permitted action                                      |
-| --------- | -------------------------------------------------------------------------- | ----------------------------------------------------- |
-| DRAFT     | Editable, never submitted                                                  | edit/cancel                                           |
-| READY     | Frozen payload durably saved                                               | submit                                                |
-| SENDING   | Request dispatched                                                         | wait; do not edit                                     |
-| UNKNOWN   | Timeout, connection loss, malformed acknowledgment, restart during SENDING | reconcile same ID                                     |
-| COMMITTED | Validated server result                                                    | show receipt/history; start new draft with new UUID   |
-| REJECTED  | Definitive rollback/rejection for this attempt                             | show reason; copy to new editable draft with new UUID |
+| State | Meaning | Permitted action |
+|---|---|---|
+| DRAFT | Editable, never submitted | edit/cancel |
+| READY | Frozen payload durably saved | submit |
+| SENDING | Request dispatched | wait; do not edit |
+| UNKNOWN | Timeout, connection loss, malformed acknowledgment, restart during SENDING | reconcile same ID |
+| COMMITTED | Validated server result | show receipt/history; start new draft with new UUID |
+| REJECTED | Definitive rollback/rejection for this attempt | show reason; copy to new editable draft with new UUID |
 
 Persist READY before fetch. Failure to persist prevents sending. Startup maps SENDING→UNKNOWN, not a fresh draft. A UI double-click uses one persisted ID and one in-flight promise. Do not rely on `navigator.onLine`: disable when known offline, but handle failures when it says online.
 
@@ -675,12 +675,12 @@ All tables: immutable economic columns; POSTED→VOID only through RPC; updated_
 
 ### 15.2 Cash signs and capacities
 
-| Account / opening sign | Meaning          | Cash settlement payment                               |
-| ---------------------- | ---------------- | ----------------------------------------------------- |
-| Supplier positive      | We owe supplier  | party/out                                             |
-| Supplier negative      | Supplier owes us | party/in                                              |
-| Customer positive      | Customer owes us | customer/in                                           |
-| Customer negative      | We owe customer  | customer/out, explicitly linked to opening settlement |
+| Account / opening sign | Meaning | Cash settlement payment |
+|---|---|---|
+| Supplier positive | We owe supplier | party/out |
+| Supplier negative | Supplier owes us | party/in |
+| Customer positive | Customer owes us | customer/in |
+| Customer negative | We owe customer | customer/out, explicitly linked to opening settlement |
 
 A cash settlement consumes both the payment's unallocated capacity and the opening's remaining magnitude. A customer/out opening reimbursement is not a sale return refund: identify it through settlement linkage and do not fabricate source_sale_return_id. Tighten new direction invariants so such outflows are permitted only with a valid opening-credit settlement; existing sale refund linkage remains valid.
 
@@ -751,32 +751,15 @@ type CanonicalImport = {
   cutoverBusinessDate: string;
   shopId: string;
   items: Array<{
-    sourceId: string;
-    name: string;
-    unit1: string;
-    unit2: string | null;
-    unit3: string | null;
-    conv1: string | null;
-    conv2: string | null;
-    stockBase: string;
-    costLastPaise: string | null;
-    prices: Array<{ kind: 'retail' | 'wholesale'; unitLevel: 1 | 2 | 3; paise: string }>;
+    sourceId: string; name: string; unit1: string;
+    unit2: string | null; unit3: string | null;
+    conv1: string | null; conv2: string | null;
+    stockBase: string; costLastPaise: string | null;
+    prices: Array<{kind:'retail'|'wholesale';unitLevel:1|2|3;paise:string}>;
   }>;
-  parties: Array<{
-    sourceId: string;
-    name: string;
-    phone: string | null;
-    address: string | null;
-    gstin: string | null;
-  }>;
-  customers: Array<{
-    sourceId: string;
-    name: string;
-    phone: string | null;
-    address: string | null;
-    gstin: string | null;
-  }>;
-  openings: Array<{ kind: 'SUPPLIER' | 'CUSTOMER'; sourceAccountId: string; amountPaise: string }>;
+  parties: Array<{sourceId:string;name:string;phone:string|null;address:string|null;gstin:string|null}>;
+  customers: Array<{sourceId:string;name:string;phone:string|null;address:string|null;gstin:string|null}>;
+  openings: Array<{kind:'SUPPLIER'|'CUSTOMER';sourceAccountId:string;amountPaise:string}>;
 };
 ```
 
@@ -990,17 +973,17 @@ L3 observation: compare health, errors, unknown attempts, backups and reconcilia
 
 ### 20.2 Human evidence matrix
 
-| Gate | Evidence                                                                                                         | Can code alone satisfy it? |
-| ---- | ---------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| H1   | One week real purchases/payments on rehearsal deployment; physical stock and supplier balances compared          | No                         |
-| H2   | One full shop day: every payment mode, expenses, returns, customer/supplier balances, stock and close reconciled | No                         |
-| H3   | Actual shop device offline/restart/network loss and recovery, no lost/duplicate entry                            | No                         |
-| H4   | Hosted restore + portable Postgres restore, auth recovered from paper key, RPO≤24h/RTO≤2h measured               | No                         |
-| H5   | Printer receipt readable at actual width; business identity/GST profile validated for shop use                   | No                         |
-| H6   | Final legacy diff accepted; cutover freeze/authority switch signed                                               | No                         |
-| H7   | 30-day own-shop observation, zero app-caused corrections and required backups/fallbacks                          | No                         |
-| H8   | First friend deployment, private data isolation and its own backup/restore                                       | No                         |
-| H9   | Paying external shop 14-day trial without operator data edits                                                    | No                         |
+| Gate | Evidence | Can code alone satisfy it? |
+|---|---|---|
+| H1 | One week real purchases/payments on rehearsal deployment; physical stock and supplier balances compared | No |
+| H2 | One full shop day: every payment mode, expenses, returns, customer/supplier balances, stock and close reconciled | No |
+| H3 | Actual shop device offline/restart/network loss and recovery, no lost/duplicate entry | No |
+| H4 | Hosted restore + portable Postgres restore, auth recovered from paper key, RPO≤24h/RTO≤2h measured | No |
+| H5 | Printer receipt readable at actual width; business identity/GST profile validated for shop use | No |
+| H6 | Final legacy diff accepted; cutover freeze/authority switch signed | No |
+| H7 | 30-day own-shop observation, zero app-caused corrections and required backups/fallbacks | No |
+| H8 | First friend deployment, private data isolation and its own backup/restore | No |
+| H9 | Paying external shop 14-day trial without operator data edits | No |
 
 H1–H5 may run on rehearsal before final F3 source mapping is finished, but F4 must repeat the integration checks with the finalized importer/opening/numbering release. A gate's evidence is tied to a release; changing the implicated money logic requires rerunning the affected evidence, not reusing an unrelated older screenshot.
 
@@ -1104,6 +1087,7 @@ Primary external references checked for this design:
 
 No live database schema, production backups or shop records were inspected for this planning deliverable. Repository state is verified; production readiness is not inferred from it. CI history was not rerun as part of writing this document. The reference helper verification below is isolated and does not constitute implementation testing of future packets.
 
+
 ## Appendix A — Executable reference helpers
 
 These are complete pure reference implementations, included to remove ambiguity around signs, canonical allocations, safe integers and numbering. They are not a full application migration or a substitute for the packet implementation/tests. The JavaScript is valid ESM for Node 24; add TypeScript types when integrating with the repository, preserving behavior. Do not add a second money engine: reuse existing fixedPoint helpers and put only the missing signed/aggregate support into core.
@@ -1114,121 +1098,87 @@ These are complete pure reference implementations, included to remove ambiguity 
 // Pure reference code. No network, database or financial side effects.
 export const MAX_SAFE_PAISE = 9007199254740991n;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function integerPaise(value, { signed = false, positive = false } = {}) {
+export function integerPaise(value, {signed=false, positive=false}={}) {
   if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new Error('unsafe paise');
-  if (!['number', 'string', 'bigint'].includes(typeof value)) throw new Error('invalid paise type');
+  if (!['number','string','bigint'].includes(typeof value)) throw new Error('invalid paise type');
   const s = String(value);
-  if (!(signed ? /^-?(0|[1-9][0-9]*)$/ : /^(0|[1-9][0-9]*)$/).test(s))
-    throw new Error('integer paise required');
+  if (!(signed ? /^-?(0|[1-9][0-9]*)$/ : /^(0|[1-9][0-9]*)$/).test(s)) throw new Error('integer paise required');
   const n = BigInt(s);
-  if (n > MAX_SAFE_PAISE || n < -MAX_SAFE_PAISE || (positive && n <= 0n))
-    throw new Error('paise out of range');
+  if (n > MAX_SAFE_PAISE || n < -MAX_SAFE_PAISE || (positive && n <= 0n)) throw new Error('paise out of range');
   return n;
 }
 export function signedRupeesToPaise(text) {
   if (typeof text !== 'string') throw new Error('rupee input must be text');
-  const s = text.trim();
+  const s=text.trim();
   if (!/^-?\d+(?:\.\d{1,6})?$/.test(s)) throw new Error('plain decimal required');
-  const negative = s.startsWith('-');
-  const [whole, fraction = ''] = (negative ? s.slice(1) : s).split('.');
-  const micros = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'));
-  const magnitude = micros / 10000n + (micros % 10000n >= 5000n ? 1n : 0n);
-  return integerPaise(negative ? -magnitude : magnitude, { signed: true }).toString();
+  const negative=s.startsWith('-');
+  const [whole,fraction='']=(negative?s.slice(1):s).split('.');
+  const micros=BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0'));
+  const magnitude=micros/10000n+(micros%10000n>=5000n?1n:0n);
+  return integerPaise(negative?-magnitude:magnitude,{signed:true}).toString();
 }
 export function formatPaise(text) {
   // Display supports exact aggregate integer strings beyond JS safe-number range.
-  if (typeof text === 'number' && !Number.isSafeInteger(text))
-    throw new Error('unsafe display number');
-  const s = String(text);
-  if (!/^-?(0|[1-9][0-9]*)$/.test(s)) throw new Error('integer paise required');
-  const n = BigInt(s),
-    a = n < 0n ? -n : n;
-  return `${n < 0n ? '-' : ''}₹${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+  if(typeof text==='number'&&!Number.isSafeInteger(text))throw new Error('unsafe display number');
+  const s=String(text);
+  if(!/^-?(0|[1-9][0-9]*)$/.test(s))throw new Error('integer paise required');
+  const n=BigInt(s), a=n<0n?-n:n;
+  return `${n<0n?'-':''}₹${a/100n}.${String(a%100n).padStart(2,'0')}`;
 }
-export function normalizeAllocations(input, targetKey = 'purchase_bill_id') {
-  if (!['purchase_bill_id', 'sale_invoice_id', 'opening_id'].includes(targetKey))
-    throw new Error('unsupported target');
-  if (!Array.isArray(input) || input.length > 200) throw new Error('invalid allocations array');
-  const seen = new Set();
-  const out = input.map((row) => {
-    if (!row || typeof row !== 'object' || Array.isArray(row))
-      throw new Error('allocation object required');
-    if (
-      Object.keys(row).length !== 2 ||
-      !Object.hasOwn(row, targetKey) ||
-      !Object.hasOwn(row, 'amount_paise')
-    )
-      throw new Error('allocation keys');
-    if (typeof row[targetKey] !== 'string' || !UUID.test(row[targetKey]))
-      throw new Error('invalid target UUID');
-    const id = row[targetKey].toLowerCase();
-    if (seen.has(id)) throw new Error('duplicate target');
+export function normalizeAllocations(input, targetKey='purchase_bill_id') {
+  if (!['purchase_bill_id','sale_invoice_id','opening_id'].includes(targetKey)) throw new Error('unsupported target');
+  if(!Array.isArray(input)||input.length>200)throw new Error('invalid allocations array');
+  const seen=new Set();
+  const out=input.map(row=>{
+    if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('allocation object required');
+    if(Object.keys(row).length!==2||!Object.hasOwn(row,targetKey)||!Object.hasOwn(row,'amount_paise'))throw new Error('allocation keys');
+    if(typeof row[targetKey]!=='string'||!UUID.test(row[targetKey]))throw new Error('invalid target UUID');
+    const id=row[targetKey].toLowerCase();
+    if(seen.has(id))throw new Error('duplicate target');
     seen.add(id);
-    return {
-      [targetKey]: id,
-      amount_paise: integerPaise(row.amount_paise, { positive: true }).toString(),
-    };
+    return {[targetKey]:id,amount_paise:integerPaise(row.amount_paise,{positive:true}).toString()};
   });
-  out.sort((a, b) => (a[targetKey] < b[targetKey] ? -1 : a[targetKey] > b[targetKey] ? 1 : 0));
+  out.sort((a,b)=>a[targetKey]<b[targetKey]?-1:a[targetKey]>b[targetKey]?1:0);
   return out;
 }
 export function allocationSum(rows) {
-  const total = rows.reduce((s, r) => s + integerPaise(r.amount_paise, { positive: true }), 0n);
-  if (total > MAX_SAFE_PAISE) throw new Error('allocation sum out of range');
+  const total=rows.reduce((s,r)=>s+integerPaise(r.amount_paise,{positive:true}),0n);
+  if(total>MAX_SAFE_PAISE)throw new Error('allocation sum out of range');
   return total.toString();
 }
-export function fiscalYear(date, startMonth) {
-  if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12)
-    throw new Error('invalid FY month');
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))
-    throw new Error('ISO date required');
-  const d = new Date(date + 'T00:00:00.000Z');
-  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== date)
-    throw new Error('invalid date');
-  const y = Number(date.slice(0, 4)),
-    m = Number(date.slice(5, 7));
-  if (y < 1000 || y > 9998) throw new Error('year out of supported range');
-  const startYear = y - (m < startMonth ? 1 : 0);
-  return {
-    startYear,
-    label:
-      startMonth === 1
-        ? String(startYear)
-        : `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`,
-  };
+export function fiscalYear(date,startMonth) {
+  if(!Number.isInteger(startMonth)||startMonth<1||startMonth>12)throw new Error('invalid FY month');
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('ISO date required');
+  const d=new Date(date+'T00:00:00.000Z');
+  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==date)throw new Error('invalid date');
+  const y=Number(date.slice(0,4)),m=Number(date.slice(5,7));
+  if(y<1000||y>9998)throw new Error('year out of supported range');
+  const startYear=y-(m<startMonth?1:0);
+  return {startYear,label:startMonth===1?String(startYear):`${startYear}-${String((startYear+1)%100).padStart(2,'0')}`};
 }
-export function fiscalDocNo(prefix, date, startMonth, sequence) {
-  if (typeof prefix !== 'string' || !/^[A-Za-z0-9]{1,3}$/.test(prefix))
-    throw new Error('invalid prefix');
-  if (typeof sequence === 'number' && !Number.isSafeInteger(sequence))
-    throw new Error('unsafe sequence');
-  if (!/^[1-9][0-9]*$/.test(String(sequence))) throw new Error('invalid sequence');
-  const seq = String(sequence).padStart(6, '0');
-  const out = `${prefix}/${fiscalYear(date, startMonth).startYear}/${seq}`;
-  if (out.length > 16) throw new Error('document number capacity exceeded');
+export function fiscalDocNo(prefix,date,startMonth,sequence) {
+  if(typeof prefix!=='string'||!/^[A-Za-z0-9]{1,3}$/.test(prefix))throw new Error('invalid prefix');
+  if(typeof sequence==='number'&&!Number.isSafeInteger(sequence))throw new Error('unsafe sequence');
+  if(!/^[1-9][0-9]*$/.test(String(sequence)))throw new Error('invalid sequence');
+  const seq=String(sequence).padStart(6,'0');
+  const out=`${prefix}/${fiscalYear(date,startMonth).startYear}/${seq}`;
+  if(out.length>16)throw new Error('document number capacity exceeded');
   return out;
 }
-export function paymentRemaining(amount, allocations, openingSettlements = []) {
-  const a = integerPaise(amount, { positive: true });
-  const used = [...allocations, ...openingSettlements].reduce(
-    (s, x) => s + integerPaise(x, { positive: true }),
-    0n,
-  );
-  if (used > a) throw new Error('payment overspent');
-  return (a - used).toString();
+export function paymentRemaining(amount,allocations,openingSettlements=[]) {
+  const a=integerPaise(amount,{positive:true});
+  const used=[...allocations,...openingSettlements].reduce((s,x)=>s+integerPaise(x,{positive:true}),0n);
+  if(used>a)throw new Error('payment overspent');
+  return (a-used).toString();
 }
-export function openingRemaining(amount, paymentSettlements = [], creditApplications = []) {
-  const a = integerPaise(amount, { signed: true });
-  if (a === 0n) throw new Error('zero opening');
-  if (a > 0n && creditApplications.length)
-    throw new Error('positive opening cannot fund credit application');
-  const used = [...paymentSettlements, ...creditApplications].reduce(
-    (s, x) => s + integerPaise(x, { positive: true }),
-    0n,
-  );
-  const magnitude = a < 0n ? -a : a;
-  if (used > magnitude) throw new Error('opening overspent');
-  return ((a < 0n ? -1n : 1n) * (magnitude - used)).toString();
+export function openingRemaining(amount,paymentSettlements=[],creditApplications=[]) {
+  const a=integerPaise(amount,{signed:true});
+  if(a===0n)throw new Error('zero opening');
+  if(a>0n&&creditApplications.length)throw new Error('positive opening cannot fund credit application');
+  const used=[...paymentSettlements,...creditApplications].reduce((s,x)=>s+integerPaise(x,{positive:true}),0n);
+  const magnitude=a<0n?-a:a;
+  if(used>magnitude)throw new Error('opening overspent');
+  return ((a<0n?-1n:1n)*(magnitude-used)).toString();
 }
 ```
 
@@ -1336,52 +1286,52 @@ No network call, email, bank transfer or webhook dispatch occurs inside this tra
 
 ### B1. Corrections found while writing/rechecking this version
 
-| Issue in prior design or initial draft                 | Resolution in this file                                           |
-| ------------------------------------------------------ | ----------------------------------------------------------------- |
-| Supplier cross-shop allocation                         | Server identity match + shop-scoped adapters + C10 test           |
-| Later allocation rewrites past debt buckets            | effective_date, source-date bounds, inferred history flag         |
-| Opening payment also reused for bill                   | Explicit settlement table and shared payment budget               |
-| Lost response followed by edited retry                 | Durable immutable UNKNOWN attempt and reconcile-first flow        |
-| Record/allocate child ID collision                     | Operation/request/target namespace                                |
-| Tenant ledger compared to shop summary                 | New shop-scoped ledger computed before running balance            |
-| Unique opening includes voided records                 | Partial active-opening unique indexes                             |
-| Restore validates counts only                          | Canonical content, totals, invariants and retry replay            |
-| D1/D2 share incomplete migration group                 | Each schema packet independently recognized/upgraded              |
-| View grants implicitly assumed                         | Explicit grants plus underlying RLS checks                        |
-| FY helper reads shop but called immutable              | Pure date+month helper; separate stable shop lookup               |
-| Reproducibility called idempotency                     | Separate clean-target and same-target proofs                      |
-| `INV/2026-27/000123` too long                          | `INV/2026/000001` + 16-character bound, full FY stored separately |
-| lpad truncates long sequence                           | Minimum-width padding, no truncation, capacity check              |
-| Supplier negative opening/return credit cannot settle  | Explicit incoming reimbursement and credit-source linkage         |
-| Negative stock override can consume order reservations | Phase 8 reserved>0 hard guard; preserve positive recovery         |
-| Offline snapshot called complete accounting backup     | Profiles clearly separate subset vs full business/DR              |
-| Export coverage overlooks control tables               | Every base table classified; auth/assets separate                 |
-| Assumed generated-types path                           | Actual script writes packages/db/src/types.ts                     |
-| Phase 9 and original 30-day definition omitted         | Conditional SaaS packets and own-shop observation retained        |
+| Issue in prior design or initial draft | Resolution in this file |
+|---|---|
+| Supplier cross-shop allocation | Server identity match + shop-scoped adapters + C10 test |
+| Later allocation rewrites past debt buckets | effective_date, source-date bounds, inferred history flag |
+| Opening payment also reused for bill | Explicit settlement table and shared payment budget |
+| Lost response followed by edited retry | Durable immutable UNKNOWN attempt and reconcile-first flow |
+| Record/allocate child ID collision | Operation/request/target namespace |
+| Tenant ledger compared to shop summary | New shop-scoped ledger computed before running balance |
+| Unique opening includes voided records | Partial active-opening unique indexes |
+| Restore validates counts only | Canonical content, totals, invariants and retry replay |
+| D1/D2 share incomplete migration group | Each schema packet independently recognized/upgraded |
+| View grants implicitly assumed | Explicit grants plus underlying RLS checks |
+| FY helper reads shop but called immutable | Pure date+month helper; separate stable shop lookup |
+| Reproducibility called idempotency | Separate clean-target and same-target proofs |
+| `INV/2026-27/000123` too long | `INV/2026/000001` + 16-character bound, full FY stored separately |
+| lpad truncates long sequence | Minimum-width padding, no truncation, capacity check |
+| Supplier negative opening/return credit cannot settle | Explicit incoming reimbursement and credit-source linkage |
+| Negative stock override can consume order reservations | Phase 8 reserved>0 hard guard; preserve positive recovery |
+| Offline snapshot called complete accounting backup | Profiles clearly separate subset vs full business/DR |
+| Export coverage overlooks control tables | Every base table classified; auth/assets separate |
+| Assumed generated-types path | Actual script writes packages/db/src/types.ts |
+| Phase 9 and original 30-day definition omitted | Conditional SaaS packets and own-shop observation retained |
 
 ### B2. Original master requirement mapping
 
-| Master requirement                     | Remaining treatment                                   |
-| -------------------------------------- | ----------------------------------------------------- |
-| Export JSON/CSV/PDF and portability    | D3, F4, G6, S3                                        |
-| Financial immutability and audit       | C0–C3, F2, G2/G3                                      |
-| Stock movement truth/projection        | Existing foundation preserved; E3/F3/G2/G3 tests      |
-| Three copies + tested restore          | D3/D4, H4, F5, G5/G6                                  |
-| Multi-device/offline/UNKNOWN           | C2/C3, E3, H3, rollout compatibility                  |
-| Permission/RLS/cost privacy            | C1, all schema packets, G1/G6, S1/S4                  |
-| Units/pricing golden parity            | Existing fixed-point tests + E3 + actual legacy F0/F4 |
-| Returns before shop-day gate           | Existing returns preserved; E3/H2                     |
-| Supplier payments and balances         | C1/C2/D1/F2                                           |
-| Settings/timezone/negative stock       | D2/F1                                                 |
-| i18n/dark/mobile/accessibility         | E0–E2                                                 |
-| FY numbering                           | F1                                                    |
-| Import and cutover                     | F0/F2–F5                                              |
-| FIFO cost layers                       | Explicit v1 waiver, approximate valuation label       |
-| Storefront/orders/reservations         | G0–G4                                                 |
-| Friend deployments/superadmin          | G5/G6                                                 |
-| SaaS only with paying shop             | S0–S4 conditional                                     |
-| Every layer fallback                   | H4/fallback exercise inventory                        |
-| No production changes from ordinary CI | P1, every packet gate, L1/L2                          |
+| Master requirement | Remaining treatment |
+|---|---|
+| Export JSON/CSV/PDF and portability | D3, F4, G6, S3 |
+| Financial immutability and audit | C0–C3, F2, G2/G3 |
+| Stock movement truth/projection | Existing foundation preserved; E3/F3/G2/G3 tests |
+| Three copies + tested restore | D3/D4, H4, F5, G5/G6 |
+| Multi-device/offline/UNKNOWN | C2/C3, E3, H3, rollout compatibility |
+| Permission/RLS/cost privacy | C1, all schema packets, G1/G6, S1/S4 |
+| Units/pricing golden parity | Existing fixed-point tests + E3 + actual legacy F0/F4 |
+| Returns before shop-day gate | Existing returns preserved; E3/H2 |
+| Supplier payments and balances | C1/C2/D1/F2 |
+| Settings/timezone/negative stock | D2/F1 |
+| i18n/dark/mobile/accessibility | E0–E2 |
+| FY numbering | F1 |
+| Import and cutover | F0/F2–F5 |
+| FIFO cost layers | Explicit v1 waiver, approximate valuation label |
+| Storefront/orders/reservations | G0–G4 |
+| Friend deployments/superadmin | G5/G6 |
+| SaaS only with paying shop | S0–S4 conditional |
+| Every layer fallback | H4/fallback exercise inventory |
+| No production changes from ordinary CI | P1, every packet gate, L1/L2 |
 
 ### B3. Verification actually performed for this document
 
@@ -1404,27 +1354,27 @@ The blueprint is ready for detailed independent review and sequential implementa
 
 Use these names if 0044 remains the next unused app migration. If another PR consumes a number, update this table and the packet registry together before creating files. SQL test file numbers are independent from migration numbers; descriptive `remaining_*` names avoid collisions with the baseline's numbered test suite.
 
-| Packet | Migration file                                                  | SQL test file                                         |
-| ------ | --------------------------------------------------------------- | ----------------------------------------------------- |
-| P1     | supabase/migrations/0044_upgrade_receipts.sql                   | supabase/tests/remaining_p1_upgrade_receipts.sql      |
-| P2     | supabase/migrations/0045_item_sales_fix.sql                     | supabase/tests/remaining_p2_item_sales_fix.sql        |
-| C0a    | supabase/migrations/0046_finance_requests.sql                   | supabase/tests/remaining_c0a_finance_requests.sql     |
-| C0b    | supabase/migrations/0047_finance_locking.sql                    | supabase/tests/remaining_c0b_finance_locking.sql      |
-| C1     | supabase/migrations/0048_supplier_payments.sql                  | supabase/tests/remaining_c1_supplier_payments.sql     |
-| C3     | supabase/migrations/0049_customer_request_compatibility.sql     | supabase/tests/remaining_c3_customer_requests.sql     |
-| D1     | supabase/migrations/0050_temporal_reports_v2.sql                | supabase/tests/remaining_d1_reports.sql               |
-| D2     | supabase/migrations/0051_settings_and_receipt_profiles.sql      | supabase/tests/remaining_d2_settings_receipts.sql     |
-| D3     | supabase/migrations/0052_export_v5.sql                          | supabase/tests/remaining_d3_export_scope.sql          |
-| D4     | supabase/migrations/0053_health_checks_v2.sql                   | supabase/tests/remaining_d4_health.sql                |
-| F1     | supabase/migrations/0054_fiscal_numbering.sql                   | supabase/tests/remaining_f1_numbering.sql             |
-| F2     | supabase/migrations/0055_account_openings_settlements.sql       | supabase/tests/remaining_f2_openings.sql              |
-| F3     | supabase/migrations/0056_strict_cutover_import.sql              | supabase/tests/remaining_f3_import.sql                |
-| G0     | supabase/migrations/0057_storefront_configuration.sql           | supabase/tests/remaining_g0_storefront_config.sql     |
-| G2     | supabase/migrations/0058_orders_reservations.sql                | supabase/tests/remaining_g2_orders.sql                |
-| G3     | supabase/migrations/0059_order_fulfillment.sql                  | supabase/tests/remaining_g3_fulfillment.sql           |
-| G5     | services/operator-control/migrations/0001_deployment_health.sql | services/operator-control/tests/deployment_health.sql |
-| S1     | supabase/migrations/0060_saas_access.sql                        | supabase/tests/remaining_s1_saas_access.sql           |
-| S2     | supabase/migrations/0061_saas_billing.sql                       | supabase/tests/remaining_s2_saas_billing.sql          |
+| Packet | Migration file | SQL test file |
+|---|---|---|
+| P1 | supabase/migrations/0044_upgrade_receipts.sql | supabase/tests/remaining_p1_upgrade_receipts.sql |
+| P2 | supabase/migrations/0045_item_sales_fix.sql | supabase/tests/remaining_p2_item_sales_fix.sql |
+| C0a | supabase/migrations/0046_finance_requests.sql | supabase/tests/remaining_c0a_finance_requests.sql |
+| C0b | supabase/migrations/0047_finance_locking.sql | supabase/tests/remaining_c0b_finance_locking.sql |
+| C1 | supabase/migrations/0048_supplier_payments.sql | supabase/tests/remaining_c1_supplier_payments.sql |
+| C3 | supabase/migrations/0049_customer_request_compatibility.sql | supabase/tests/remaining_c3_customer_requests.sql |
+| D1 | supabase/migrations/0050_temporal_reports_v2.sql | supabase/tests/remaining_d1_reports.sql |
+| D2 | supabase/migrations/0051_settings_and_receipt_profiles.sql | supabase/tests/remaining_d2_settings_receipts.sql |
+| D3 | supabase/migrations/0052_export_v5.sql | supabase/tests/remaining_d3_export_scope.sql |
+| D4 | supabase/migrations/0053_health_checks_v2.sql | supabase/tests/remaining_d4_health.sql |
+| F1 | supabase/migrations/0054_fiscal_numbering.sql | supabase/tests/remaining_f1_numbering.sql |
+| F2 | supabase/migrations/0055_account_openings_settlements.sql | supabase/tests/remaining_f2_openings.sql |
+| F3 | supabase/migrations/0056_strict_cutover_import.sql | supabase/tests/remaining_f3_import.sql |
+| G0 | supabase/migrations/0057_storefront_configuration.sql | supabase/tests/remaining_g0_storefront_config.sql |
+| G2 | supabase/migrations/0058_orders_reservations.sql | supabase/tests/remaining_g2_orders.sql |
+| G3 | supabase/migrations/0059_order_fulfillment.sql | supabase/tests/remaining_g3_fulfillment.sql |
+| G5 | services/operator-control/migrations/0001_deployment_health.sql | services/operator-control/tests/deployment_health.sql |
+| S1 | supabase/migrations/0060_saas_access.sql | supabase/tests/remaining_s1_saas_access.sql |
+| S2 | supabase/migrations/0061_saas_billing.sql | supabase/tests/remaining_s2_saas_billing.sql |
 
 G5 is deliberately **not** an app migration. Operator control has its own migration ledger/bootstrap and explicit schema/role tests; it does not assume tenants/shops from the business database. Its deployment registry and health tables are global operator-control exceptions to app tenant columns, use deployment_id, and are readable only by authenticated authorized operators. Do not reserve an unused app migration simply to maintain a visual numbering sequence.
 
@@ -1434,24 +1384,24 @@ G1 and S3 have no rows above: per the §4.2 Packet 0.5 amendment, `public_catalo
 
 All new RPCs use named arguments, SQL type declarations, structured error details and operation-specific permissions. Dates and amounts follow §3.3. All mutating calls have client_id except internal scheduled batch operations whose deterministic batch/event key supplies idempotency.
 
-| Endpoint                       | Arguments / result                                                                                                                       | Permission and behavior                                                                                           |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| record_supplier_credit_receipt | (p_shop_id uuid,p_purchase_bill_id uuid,p_amount_paise bigint,p_business_date date,p_mode text,p_reference text,p_client_id text) → uuid | owner; §15.4                                                                                                      |
-| void_supplier_credit_receipt   | (p_receipt_id uuid,p_reason text,p_client_id text) → uuid                                                                                | owner; void linked incoming payment and receipt atomically                                                        |
-| void_opening_settlement        | (p_settlement_id uuid,p_reason text,p_client_id text) → uuid                                                                             | owner; release settlement only; cash payment remains posted/unallocated unless separate payment void is requested |
-| get_open_account_items_v2      | (p_shop_id uuid,p_account_kind text,p_account_id uuid,p_as_of date) → jsonb                                                              | account-specific read permission; signed document/opening/advance details                                         |
-| transition_order               | (p_order_id uuid,p_expected_revision bigint,p_target_status text,p_reason text,p_client_id text) → jsonb                                 | MANAGE_ORDERS; cannot directly set DELIVERED                                                                      |
-| requote_order                  | (p_order_id uuid,p_expected_revision bigint,p_client_id text) → jsonb                                                                    | MANAGE_ORDERS; server prices and atomic reservation quantity reconciliation                                       |
-| accept_order_quote             | (p_order_id uuid,p_quote_version integer,p_acceptance_method text,p_client_id text) → jsonb                                              | staff records customer consent; retain evidence method/time, not a fabricated customer auth identity              |
-| fulfill_order                  | (p_order_id uuid,p_accepted_quote_version integer,p_payments jsonb,p_client_id text) → jsonb                                             | MANAGE_ORDERS + POST_SALES; returns saleId/docNo/orderStatus                                                      |
-| expire_shop_orders             | (p_shop_id uuid,p_limit integer) → jsonb                                                                                                 | internal service/owner maintenance; limit 1–100; use server time                                                  |
-| get_public_order_status        | gateway (shopSlug,requestId,receiptToken) → safe json                                                                                    | verify token digest; no direct public SELECT on orders/contact                                                    |
-| update_storefront_settings     | (p_shop_id uuid,p_settings jsonb,p_client_id text) → jsonb                                                                               | MANAGE_STOREFRONT; schema/field allowlist                                                                         |
-| start_subscription_checkout    | authenticated server API(planCode,clientId) → checkout/status                                                                            | tenant owner, tenant resolved from authenticated membership                                                       |
-| request_subscription_cancel    | authenticated server API(subscriptionId,atPeriodEnd,clientId) → status                                                                   | owner; provider result reconciled, no browser authority                                                           |
-| get_billing_status             | authenticated server API() → safe billing state                                                                                          | owner; accountant only if separately granted billing-read                                                         |
-| receive_billing_webhook        | server HTTP(raw body,signature,event ID) → acknowledgment                                                                                | verified provider; never browser JWT authority                                                                    |
-| submit_support_request         | authenticated server API(category,message,attachmentRefs,clientId) → ticket                                                              | current tenant membership; validated attachment scope                                                             |
+| Endpoint | Arguments / result | Permission and behavior |
+|---|---|---|
+| record_supplier_credit_receipt | (p_shop_id uuid,p_purchase_bill_id uuid,p_amount_paise bigint,p_business_date date,p_mode text,p_reference text,p_client_id text) → uuid | owner; §15.4 |
+| void_supplier_credit_receipt | (p_receipt_id uuid,p_reason text,p_client_id text) → uuid | owner; void linked incoming payment and receipt atomically |
+| void_opening_settlement | (p_settlement_id uuid,p_reason text,p_client_id text) → uuid | owner; release settlement only; cash payment remains posted/unallocated unless separate payment void is requested |
+| get_open_account_items_v2 | (p_shop_id uuid,p_account_kind text,p_account_id uuid,p_as_of date) → jsonb | account-specific read permission; signed document/opening/advance details |
+| transition_order | (p_order_id uuid,p_expected_revision bigint,p_target_status text,p_reason text,p_client_id text) → jsonb | MANAGE_ORDERS; cannot directly set DELIVERED |
+| requote_order | (p_order_id uuid,p_expected_revision bigint,p_client_id text) → jsonb | MANAGE_ORDERS; server prices and atomic reservation quantity reconciliation |
+| accept_order_quote | (p_order_id uuid,p_quote_version integer,p_acceptance_method text,p_client_id text) → jsonb | staff records customer consent; retain evidence method/time, not a fabricated customer auth identity |
+| fulfill_order | (p_order_id uuid,p_accepted_quote_version integer,p_payments jsonb,p_client_id text) → jsonb | MANAGE_ORDERS + POST_SALES; returns saleId/docNo/orderStatus |
+| expire_shop_orders | (p_shop_id uuid,p_limit integer) → jsonb | internal service/owner maintenance; limit 1–100; use server time |
+| get_public_order_status | gateway (shopSlug,requestId,receiptToken) → safe json | verify token digest; no direct public SELECT on orders/contact |
+| update_storefront_settings | (p_shop_id uuid,p_settings jsonb,p_client_id text) → jsonb | MANAGE_STOREFRONT; schema/field allowlist |
+| start_subscription_checkout | authenticated server API(planCode,clientId) → checkout/status | tenant owner, tenant resolved from authenticated membership |
+| request_subscription_cancel | authenticated server API(subscriptionId,atPeriodEnd,clientId) → status | owner; provider result reconciled, no browser authority |
+| get_billing_status | authenticated server API() → safe billing state | owner; accountant only if separately granted billing-read |
+| receive_billing_webhook | server HTTP(raw body,signature,event ID) → acknowledgment | verified provider; never browser JWT authority |
+| submit_support_request | authenticated server API(category,message,attachmentRefs,clientId) → ticket | current tenant membership; validated attachment scope |
 
 Critical refinements when implementing F2:
 

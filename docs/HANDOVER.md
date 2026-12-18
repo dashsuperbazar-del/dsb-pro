@@ -19,15 +19,14 @@
 - Nightly backup workflow (`.github/workflows/backup.yml`): dumps the dev DB (schema
   `public`) via the official `postgres:17` Docker image, encrypts with `age` (recipient
   pinned against a hardcoded expected key), uploads to Backblaze B2 (`APD-BB`, Object Lock)
-  - Cloudflare R2 (`apd-dsb`), verifies each upload by re-download checksum, records every
-    run in `backup_runs` with a `manifest` (including `scope: "public"` as a visible tripwire
-    for when that stops being sufficient).
+  + Cloudflare R2 (`apd-dsb`), verifies each upload by re-download checksum, records every
+  run in `backup_runs` with a `manifest` (including `scope: "public"` as a visible tripwire
+  for when that stops being sufficient).
 - `infra/restore.md` drafted, explicitly marked undrilled — first real drill is a Phase 6
   gate. Includes notes on the Session-pooler/IPv4 requirement and `backup_ro`'s actual grants
   discovered this phase.
 
 **Gate status — all four verified fresh, not assumed:**
-
 - CI green on `main`: [run 33981770799](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/33981770799) — lint/typecheck/test/pgtap/build/deploy all succeeded.
 - Both mirrors return 200 with matching `<title>DSB Pro Admin</title>` and identical asset hash `index-w0dZ6AR-.js`.
 - `backup_runs` shows a `status='success'` row with both destinations `verified:true`; independently confirmed via `rclone lsl` that the matching object exists in both `b2:APD-BB` and `r2:apd-dsb`.
@@ -72,7 +71,7 @@
   project's Postgres 17.6. Running `pg_dump` inside the matching official Postgres Docker
   image sidesteps apt/package-version fragility entirely.
 - **GitHub Actions expressions (`${{ }}`) are spliced into `run:` scripts before bash parses
-  them** — a value containing quotes (or, apparently, even an _empty_ `${{ }}` used as prose
+  them** — a value containing quotes (or, apparently, even an *empty* `${{ }}` used as prose
   in a comment) breaks the script in ways that are easy to miss. Prefer a step's `env:` block
   and bash `$VAR` expansion for any value that isn't a known-safe fixed charset.
 - Full details of every fix and the reasoning behind each are in this plan's SDD ledger
@@ -85,7 +84,6 @@
 
 `custom_access_token_hook()` (0011_access_token_hook.sql) is deployed but not yet
 wired to Auth — this is a one-time, per-project Dashboard action:
-
 1. Supabase Dashboard → Authentication → Hooks.
 2. Under "Custom Access Token", enable it and select `public.custom_access_token_hook`.
 3. Save.
@@ -115,7 +113,6 @@ table lookup per request), not a correctness requirement.
   since the table-fallback path is proven equivalent.
 
 **Gate status — verified fresh, not assumed:**
-
 - pgTAP 100%: all 10 test files (`0003_permissions.sql` through `0012_explicit_revokes.sql`,
   12 migrations total counting `0001`/`0002` from Phase 0) run directly against `dsb-pro-dev`
   via `psql "service=dsbprodev"`, in order. Every file printed `plan(N)` then exactly N `ok`
@@ -197,7 +194,7 @@ table lookup per request), not a correctness requirement.
 
 - **Local full-suite run, this task (2026-09-07):** `pnpm lint` clean, `pnpm typecheck` clean,
   `pnpm test` 47/47 (`packages/core` 17, `packages/adapters` 30), `pnpm --filter
-@dsb-pro/admin run build` succeeds, `pnpm --filter @dsb-pro/admin run e2e` 9/12 (3 known
+  @dsb-pro/admin run build` succeeds, `pnpm --filter @dsb-pro/admin run e2e` 9/12 (3 known
   failures, see below — not code bugs). Migration `0014_device_label.sql`'s pgTAP file
   re-run directly against `dsb-pro-dev` (transaction-wrapped, rolled back — a safe way to
   re-verify DDL that isn't itself idempotent): 6/6 `ok`, matching Task 1's original
@@ -222,12 +219,12 @@ mirror that Phase 0's gate established as a requirement.** `/join/:token` (a spe
 shareable deep link, `DSB_PRO_BUILD_PLAN.md` §5) needs absolute asset paths to load correctly
 on a fresh, direct navigation — a relative base resolves `./assets/...` against the URL's last
 path segment, so loading `/join/abc123` directly 404s on `/join/assets/...` instead of finding
-`/assets/...`. Absolute `base: '/'` is also the _correct_ long-term choice, since the real
+`/assets/...`. Absolute `base: '/'` is also the *correct* long-term choice, since the real
 deployment is at a domain root (`dsbpro.in`) — but Cloudflare Pages (primary,
 `dsb-pro.pages.dev`, root-served) and GitHub Pages (secondary,
 `dashsuperbazar-del.github.io/dsb-pro`, served from a `/dsb-pro/` **subpath**) need different
 `base` values to both work, and this plan's build only produces one artifact. With `base: '/'`,
-GH Pages' copy now requests assets from the Pages _domain_ root instead of its repo subpath and
+GH Pages' copy now requests assets from the Pages *domain* root instead of its repo subpath and
 404s.
 
 The user was explicitly asked and chose: **keep `base: '/'`, accept that GitHub Pages breaks
@@ -243,7 +240,7 @@ also inlined as a comment directly above `base: '/'` in `apps/admin/vite.config.
 `dsb-pro-dev` (the hosted Supabase dev project used for local manual verification throughout
 this plan, same as every phase before it) has **real config drift from `supabase/config.toml`'s
 declared settings**: the dashboard's "Confirm email" (`mailer_autoconfirm: false`, i.e.
-confirmation _required_) does not match the repo's declared `enable_confirmations = false`
+confirmation *required*) does not match the repo's declared `enable_confirmations = false`
 (confirmation disabled) for local/CI. This means a real signup against `dsb-pro-dev` never
 yields an immediate session — the account is created but stays in a pending-confirmation state
 — unlike CI's fresh local instance, which matches the declared config and gets a session
@@ -252,7 +249,6 @@ project across Tasks 1-13, `dsb-pro-dev` also hit Supabase's real signup rate-li
 
 As a direct result, **3 e2e specs are permanently expected to fail when run locally against
 `dsb-pro-dev`** — confirmed failing consistently, including in this task's own final run:
-
 - `auth.spec.ts` › "signup then login with the same credentials"
 - `invite-join.spec.ts` › "create your shop takes an owner straight into the app"
 - `invite-join.spec.ts` › "visiting a join link while signed out routes through signup first, then joins"
@@ -273,7 +269,6 @@ provisions its own fresh instance per run.
 Across nearly every task in this plan, implementation surfaced **genuine defects in the plan's
 own verbatim brief text** — not implementer mistakes, but things the brief specified that were
 simply wrong and had to be caught and fixed during execution or review:
-
 - Task 2/5: an arithmetic error undercounting expected test totals in the brief (harmless —
   just a wrong number to check output against).
 - Task 3: a missing test-environment config, caught when the package's own test suite couldn't
@@ -307,7 +302,6 @@ step, and treat its literal text as a starting point to verify against the real 
 as ground truth to transcribe.
 
 **Known simplifications, carried forward honestly rather than silently assumed away:**
-
 - Device revocation (self or by an owner/manager) still has no real enforcement against an
   already-revoked device continuing to make requests — Phase 5's sync layer is still where
   that lands. The one exception: revoking your OWN other device also calls
@@ -461,6 +455,7 @@ Those notes are retained as execution history, but they are no longer the curren
 - No database schema or production runtime path changed in this change-set, so no SQL migration was required. Dexie persistence, server pull/push adapters, device-revocation enforcement, conflict tray, realtime→polling fallback and the chaos suite remain subsequent Phase 5 change-sets.
 - The unresolved owner policy “cashiers may finalize offline vs draft-only offline” is intentionally not guessed here; this foundation supports either policy without changing data semantics.
 
+
 ### Phase 5 implementation status — 2026-09-09
 
 This section supersedes the narrow change-set 5.1 description above. That entry is retained as
@@ -540,6 +535,7 @@ Locked Phase 5 evidence:
 migration + preview jobs also pass on that same push. Do not merge PR #9 or start Phase 6
 before that evidence exists.**
 
+
 ## Phase 6 closure status — 2026-09-11
 
 This section supersedes the historical Phase 5 gate wording above for the current Phase 6 branch.
@@ -602,7 +598,7 @@ changed by any commit in this section.
   database every Sunday, unattended. `phase6_db_upgrade` no longer runs on `schedule`; it still
   runs on a branch push and on manual dispatch.
 - **DR proofs now require a successful build** (`3608cfe`). A failed `build` leaves the upgrade
-  job _skipped_ rather than failed, and the first version of the condition accepted a skipped
+  job *skipped* rather than failed, and the first version of the condition accepted a skipped
   upgrade — so the proofs could run off the back of a red pipeline.
 - **A live-DB-free stability gate** (`3608cfe`, made reachable by `7a67cf6`).
   `.github/workflows/e2e-stability.yml` repeats the money path (default 10x) against a throwaway
@@ -633,7 +629,6 @@ commits, authorized explicitly after two rounds of independent review. The ref w
 
 **This is consolidation, not phase acceptance.** Phases 4, 5 and 6 remain formally NOT GO. Their
 gates need real-shop and recovery evidence, not more code:
-
 - Phase 3 — one week of real purchases, stock matching a physical count.
 - Phase 4 — one real shop day reconciling to old DSB. Additionally blocked by plan §19: a shop day
   that cannot take a customer return is not a valid gate, and returns arrive in Phase 6.5.
@@ -664,7 +659,6 @@ is already answered without the bypass: an administrator can deliberately change
 a visible, auditable act, instead of having silent bypass available on every push.
 
 **Post-merge verification — superseded by the 2026-09-14 entry below. Original list:**
-
 - [x] `main` CI green at `5d2f3cf`, attempt 1, including `deploy`.
 - [x] Both hosting mirrors serving the new build. Note that Phase 0's "identical asset hash"
       criterion is **obsolete**: since Phase 1 the mirrors build with different Vite base paths, so
@@ -683,10 +677,10 @@ a visible, auditable act, instead of having silent bypass available on every pus
 
 **How these three must be verified.** Read the job logs and the produced artifacts. A workflow that
 started, or even reported success, is not evidence on its own: the backup check means confirming
-both the public dump _and_ the separate encrypted Auth artifact exist with verified checksums in
+both the public dump *and* the separate encrypted Auth artifact exist with verified checksums in
 both destinations and a `backup_runs` row; the export check means confirming the JSON object was
-written; the DR check means confirming `phase6_db_upgrade` shows _skipped_ while both proofs show
-_success_. Record the run IDs.
+written; the DR check means confirming `phase6_db_upgrade` shows *skipped* while both proofs show
+*success*. Record the run IDs.
 
 For reference, all schedules in UTC and IST: nightly backup `30 20 * * *` = 02:00 IST; nightly JSON
 export `0 21 * * *` = 02:30 IST; weekly DR proof `0 22 * * 0` = Monday 03:30 IST; money-path
@@ -702,14 +696,14 @@ All three scheduled workflows fired overnight. **Two passed; the backup failed a
 Recorded here with run IDs because the previous entry's "2 of 5" is now stale and because the
 failure matters: it proves the scheduled path was not clean on its first real execution.
 
-| Check                                  | Run                                                                                   | Result                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------- |
-| `main` CI at `5d2f3cf` / `f718343`     | —                                                                                     | pass, attempt 1, including `deploy` |
-| Both hosting mirrors                   | —                                                                                     | pass (see the base-path note above) |
-| Scheduled DR proof                     | [34791246319](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34791246319) | **pass**                            |
-| Nightly JSON export                    | [34788509202](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34788509202) | **pass**                            |
-| Nightly backup (scheduled)             | [34787124875](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34787124875) | **FAIL**                            |
-| Nightly backup (after fix, dispatched) | [34794582477](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34794582477) | **pass**                            |
+| Check | Run | Result |
+|---|---|---|
+| `main` CI at `5d2f3cf` / `f718343` | — | pass, attempt 1, including `deploy` |
+| Both hosting mirrors | — | pass (see the base-path note above) |
+| Scheduled DR proof | [34791246319](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34791246319) | **pass** |
+| Nightly JSON export | [34788509202](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34788509202) | **pass** |
+| Nightly backup (scheduled) | [34787124875](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34787124875) | **FAIL** |
+| Nightly backup (after fix, dispatched) | [34794582477](https://github.com/dashsuperbazar-del/dsb-pro/actions/runs/34794582477) | **pass** |
 
 **The DR fix proved itself.** On the first scheduled run, `phase6_db_upgrade` was **skipped** while
 `phase6_backup_proof` and `phase6_portable_restore` both **passed** — exactly the behaviour
@@ -1026,7 +1020,6 @@ of it.
 
 **PR #19 was not green on the first attempt — three real, distinct bugs, each found from the
 actual CI failure output and fixed in its own commit, none rerun unchanged:**
-
 1. `pgtap`: the manager/cashier test users were inserted into `tenant_users` while still running
    as role `authenticated` (permission denied) — every other test file in this suite does that
    insert under `reset role` first; this one skipped it. Separately, bare integer literals passed
@@ -1075,7 +1068,7 @@ Not green on the first two attempts, both real bugs in the SQL itself, not test 
    a narrower rule that still blocked on a concurrent reservation would be a carve-out nobody
    asked for. Flipped the corresponding pgTAP assertion from `throws_ok` to `lives_ok` to match.
 2. **The server was right; the offline client wasn't told.** After the trigger fix, pgTAP passed
-   but e2e still died with the _client's own_ "Insufficient cached stock for this offline sale" —
+   but e2e still died with the *client's own* "Insufficient cached stock for this offline sale" —
    `packages/sync/src/offlineSale.ts` has a local pre-check (instant feedback, no round-trip) that
    knew nothing about `allow_negative_stock`. The actual POS flow goes through this offline-first
    path, not a raw RPC call, so fixing only the server left real usage still blocked.
@@ -1142,7 +1135,7 @@ price-changed protection covers the rest. The continuity export
 (`exportOfflineBillingSnapshot`) now includes `heldCarts` and moved to schemaVersion 3.
 
 Not green on the first attempt — a real but low-stakes bug: the new cart-row discount input is
-labelled "Discount for X"; the test queried "Cart discount for X" (I'd only renamed the _qty_
+labelled "Discount for X"; the test queried "Cart discount for X" (I'd only renamed the *qty*
 label, to dodge the existing bare `getByLabel('Quantity')` substring-collision risk noted in the
 commit, and never touched the discount one to match). `locator.fill()` waited the full 60s for
 an element that was never going to exist. Fixed the test to match the real label. Confirmed via
@@ -1213,12 +1206,12 @@ merge, will reintroduce the same class of stale-base problem this entry just des
 All four merged one at a time, each rebased onto the new `main` immediately after the previous
 one landed, exactly as the entry above described:
 
-| PR                               | `main` after merge | Merge-commit CI |
-| -------------------------------- | ------------------ | --------------- |
-| #18 multi-line purchases         | `e0bf175`          | pass            |
-| #19 Settings screen              | `aeb42c9`          | pass            |
-| #20 negative-stock override      | `4b76da3`          | pass            |
-| #21 POS cart editing/hold-resume | `8dc4c3a`          | pass            |
+| PR | `main` after merge | Merge-commit CI |
+|---|---|---|
+| #18 multi-line purchases | `e0bf175` | pass |
+| #19 Settings screen | `aeb42c9` | pass |
+| #20 negative-stock override | `4b76da3` | pass |
+| #21 POS cart editing/hold-resume | `8dc4c3a` | pass |
 
 Every merge was confirmed against `origin` directly (`gh pr view --json state,mergedAt,mergeCommit`
 and `git log origin/main -1`) before rebasing the next branch, not assumed from the user saying
@@ -1260,7 +1253,6 @@ creation, not a new pattern) and a "Reorder threshold" field in Inventory.
 `create or replace` versions before writing the migration, not after. Deleted the draft.
 
 **Three real bugs found from actual CI failures, not guessed, each fixed in its own commit:**
-
 1. `ERROR: column reference "item_id" is ambiguous` — `get_item_sales_report`'s
    `RETURNS TABLE(item_id ...)` declares `item_id` as an OUT parameter, which plpgsql exposes as
    a variable inside the function's own body. A `FULL OUTER JOIN ... USING(item_id)` merges the
@@ -1310,7 +1302,7 @@ branch), commit `2afcff9`:
    Appendix C's filename table to match the packet registry exactly.
 2. **C0a revert scope.** §6 said C0a is "independently revertible by a forward migration that
    drops the new objects, since nothing outside this packet depends on them yet" with no statement
-   of what happens once something _does_ depend on them (C0b's own restore rule in §3.4 already
+   of what happens once something *does* depend on them (C0b's own restore rule in §3.4 already
    requires preserving `financial_requests`, but §6 read as a standing blanket permission to drop
    it). Added an explicit caveat: dropping is safe only before C0b/C1/later packets read those
    objects; after that, a forward-restore must preserve them per §3.4, not remove them.

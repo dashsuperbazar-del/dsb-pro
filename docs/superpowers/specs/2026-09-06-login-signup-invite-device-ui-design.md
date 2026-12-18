@@ -14,7 +14,6 @@ sharing / acceptance, a Team management screen (owner-only), and device registra
 revocation (self-service + owner-wide).
 
 Explicitly out of scope for this spec (deferred):
-
 - **TOTP** enrollment/verification for owners — `§8` lists it as optional and it isn't in the Phase 1
   gate. Gets its own spec when an owner actually needs it.
 - **Multi-shop assignment UI** — `§11` confirms v1 UI uses one shop per tenant even though the schema
@@ -27,13 +26,13 @@ Explicitly out of scope for this spec (deferred):
 
 Route resolution is driven by auth state + tenant membership, checked in that order:
 
-| State                                     | Route shown                                                    |
-| ----------------------------------------- | -------------------------------------------------------------- |
-| Not logged in                             | Login (default), with a link to Signup                         |
-| Logged in, zero tenant memberships        | No-tenant landing: "Create your shop" / "Have an invite code?" |
-| Logged in, has a tenant, email unverified | Normal app + persistent dismissible verification banner        |
-| Logged in, has a tenant, email verified   | Normal app, no banner                                          |
-| This device has been revoked              | Full-screen "removed" notice, forced logout (see §6)           |
+| State | Route shown |
+|---|---|
+| Not logged in | Login (default), with a link to Signup |
+| Logged in, zero tenant memberships | No-tenant landing: "Create your shop" / "Have an invite code?" |
+| Logged in, has a tenant, email unverified | Normal app + persistent dismissible verification banner |
+| Logged in, has a tenant, email verified | Normal app, no banner |
+| This device has been revoked | Full-screen "removed" notice, forced logout (see §6) |
 
 Team and Devices are not new top-level nav items. They live under the existing mobile-first bottom
 nav's "More" tab (`§10`), as two rows inside Settings.
@@ -41,11 +40,10 @@ nav's "More" tab (`§10`), as two rows inside Settings.
 ## 3. Login / Signup
 
 **Login:** email + password. "Forgot password?" uses Supabase Auth's standard reset-email flow — this
-is the account holder recovering their _own_ address, not an invite being delivered to someone else,
+is the account holder recovering their *own* address, not an invite being delivered to someone else,
 so depending on email here is fine (unlike invites, §4).
 
 Errors map onto the build plan's fixed taxonomy (`§10`), never a generic message:
-
 - Wrong credentials → user error ("Incorrect email or password").
 - No network and no usable cached session → offline ("You're offline. Connect to sign in.").
 - Session dies mid-action elsewhere in the app → auth-expired (redirect to login, any in-progress

@@ -42,7 +42,6 @@ its gate — the gate explicitly proves the table-fallback path works with the h
 **`0003_permissions.sql`** — global lookup tables, not tenant data (same "approved exception" as Phase
 0's `schema_meta`: no `tenant_id`/`client_id`/sync columns, since these are reference rows shared by
 every tenant, never synced, never client-inserted):
-
 - `permissions (code text primary key, description text)`
 - `role_permissions (role text, code text references permissions, primary key (role, code))`
 - Seeded with the codes this phase needs: `MANAGE_TENANT_USERS`, `MANAGE_INVITES`, `MANAGE_DEVICES`,
@@ -51,7 +50,6 @@ every tenant, never synced, never client-inserted):
 
 **`0004_tenancy.sql`** — the §7.1 tables, full standard columns (`id`, `created_by`, `created_at`,
 `updated_at bigint`, `deleted_at bigint`, `client_id`) plus their own fields:
-
 - `tenants (name, slug unique, plan, status, gstin, address, settings jsonb)` — root of tenancy; every
   other table's `tenant_id` FKs here.
 - `shops (tenant_id, name, code, address, invoice_prefix, is_default)`.
@@ -68,9 +66,8 @@ every tenant, never synced, never client-inserted):
   inline in the migration the same way Phase 0 documented its own exceptions.
 
 **`0005_audit_and_sequences.sql`**:
-
 - `audit_log (tenant_id, user_id, device_id, table_name, row_id, action, before jsonb, after jsonb,
-created_at)` — insert-only, populated exclusively by the trigger in §6; `device_id` is nullable in
+  created_at)` — insert-only, populated exclusively by the trigger in §6; `device_id` is nullable in
   this phase since there's no per-request device context yet (that arrives with Phase 5's sync layer).
 - `doc_sequences (tenant_id, shop_id, series text, next_no bigint)` + `next_doc_no()` RPC — generic and
   tested now even though no real document series exists until Phase 4.
@@ -148,7 +145,7 @@ Test files land alongside the migrations (`0003`–`0005`, mirroring Phase 0's p
 Two techniques carry the whole suite:
 
 - **Simulated identity:** each test sets `role authenticated` and `set_config('request.jwt.claims',
-..., true)` to act as a specific user/tenant/role — no real Supabase Auth session needed, matching
+  ..., true)` to act as a specific user/tenant/role — no real Supabase Auth session needed, matching
   Phase 0's local-Postgres pgTAP approach.
 - **Claim vs. fallback, same assertions twice:** every isolation/escalation test runs first with a
   simulated JWT claim present (hook-enabled path), then again with the claim cleared and only a
@@ -156,7 +153,6 @@ Two techniques carry the whole suite:
   "auth works with hook disabled" gate criterion — proven, not assumed.
 
 Concrete assertions:
-
 - **Two tenants isolated:** seed tenant A + tenant B, each with an owner and a cashier; as A's cashier,
   `SELECT` on every Phase 1 table returns only A's rows, never B's — run under both claim and fallback
   paths.
