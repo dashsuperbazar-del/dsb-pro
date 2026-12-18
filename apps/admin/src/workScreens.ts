@@ -2,3 +2,4 @@
 // App prefetches this chunk on idle and the service worker precaches it, so the screens still open offline.
 export { InventoryScreen } from './screens/InventoryScreen';
 export { SuppliersScreen } from './screens/SuppliersScreen';
+export { PurchasesScreen } from './screens/PurchasesScreen';
