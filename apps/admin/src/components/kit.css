@@ -1278,3 +1278,9 @@ section[aria-label='Stock items'] .record-list > button {
 .purchase-entry.drafts-only > :not(.drafts-space) {
   display: none !important;
 }
+/* Owner, 19 Dec: AI reading notes are folded away (summary only). */
+details.ai-note > summary {
+  color: var(--text-muted);
+  font-size: var(--text-sm, 0.875rem);
+  cursor: pointer;
+}

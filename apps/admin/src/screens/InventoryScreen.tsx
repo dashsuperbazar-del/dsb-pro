@@ -480,6 +480,10 @@ export function InventoryScreen({
   const [contextBusy, setContextBusy] = useState(false);
   const [purchaseContextReady, setPurchaseContextReady] = useState(!purchaseOnly);
   const [purchaseClientId, setPurchaseClientId] = useState<string>(() => crypto.randomUUID());
+  // AI Entries: the AI's reading notes for the bill being checked (kept in its own saved snapshot, never posted).
+  const aiNoteForBill = savedDrafts.find(
+    (d) => d.draft.clientId === purchaseClientId && d.draft.aiNote,
+  )?.draft.aiNote;
   const purchaseClientRef = useRef(purchaseClientId);
   purchaseClientRef.current = purchaseClientId;
   // After a failure whose outcome is unknown (offline/server), the bill may already be posted. The
@@ -3655,6 +3659,12 @@ export function InventoryScreen({
                 ))}
               </select>
             </label>
+            {purchaseOnly && aiNoteForBill && (
+              <details class="ai-note">
+                <summary>AI note</summary>
+                <p>{aiNoteForBill}</p>
+              </details>
+            )}
             {/* Owner, 13 Nov: once a supplier is picked the chips step aside (tap the box to change). */}
             {purchaseOnly && !purchaseSupplier && (
               <div class="shortcut-chips party-chips" aria-label="Recent suppliers">

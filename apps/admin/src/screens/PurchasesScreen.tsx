@@ -984,7 +984,16 @@ export function PurchasesScreen({ url }: { url?: string }) {
             {detail.bill.status === 'VOID' && (
               <VoidReasonNote shopId={shop} billId={detail.bill.id} />
             )}
-            {extras?.notes && <p data-testid="bill-notes">Notes: {extras.notes}</p>}
+            {extras?.notes &&
+              (extras.notes.startsWith('AI draft.') ? (
+                // Owner, 19 Dec: the AI's reading notes are of no use on a recorded bill; folded away.
+                <details class="ai-note" data-testid="bill-notes">
+                  <summary>AI note</summary>
+                  <p>{extras.notes}</p>
+                </details>
+              ) : (
+                <p data-testid="bill-notes">Notes: {extras.notes}</p>
+              ))}
             {shop && userRef.current && (
               <div id="bill-remarks" tabIndex={-1}>
                 <RemarkBox

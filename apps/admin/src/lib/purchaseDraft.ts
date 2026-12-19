@@ -38,6 +38,8 @@ export type PurchaseDraft = {
   charges?: { label: string; amount: string }[];
   /** Bill photos in order (≤10). Older drafts carry one in `document`; new drafts keep `document` = the first. */
   documents?: BillDocument[];
+  /** AI Entries: what the AI noticed while reading the photo. Shown folded in New Bill, never posted. */
+  aiNote?: string;
 };
 export type SavedPurchaseDraft = { key: string; draft: PurchaseDraft };
 /** N08: the purchase editor holds typed input (a preselected supplier alone does not count). */
