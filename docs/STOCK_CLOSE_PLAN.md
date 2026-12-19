@@ -4,6 +4,7 @@ Owner: sales are not billed in DSB Pro until every item is listed. Stock must be
 with sales and profit kept, out of GST (old DSB / CA files GST). Source: shelf count only.
 
 ## Decisions
+
 - One catch-up close now (counts can't be back-dated, so past months are not split), then one close at each
   month end until billing goes live; the last close is the day before billing starts.
 - Dated the shop's business day only (no back-dating: FIFO and repack snapshots stay ordered).
@@ -12,6 +13,7 @@ with sales and profit kept, out of GST (old DSB / CA files GST). Source: shelf c
 - One summary sale per close: `sale_invoices.summary_kind='stock_close'`, no customer, no payments.
 
 ## Silent data-corruption risks (and guards)
+
 1. Stock changes between showing and posting (a purchase/sale mid-count) → per-line expected stock; server
    locks stock rows and refuses on any difference (recount). Same rule as post_stock_count.
 2. Double post on retry → idempotent client_id on a `stock_closes` header (unique), returns the first result.
@@ -24,5 +26,6 @@ with sales and profit kept, out of GST (old DSB / CA files GST). Source: shelf c
 7. Later purchase edits for a closed period shift FIFO cost (accepted; noted in STATE).
 
 ## Build
+
 MIG 0102 `stockclose`: summary_kind column; stock_closes table (+RLS, pgTAP); post_stock_close(); report
 filters; return trigger. Admin "Stock close" screen (owner/manager). Out of scope: splitting past months.
