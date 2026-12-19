@@ -1,6 +1,7 @@
 import { stockTask, openAllScreens } from './design-helpers';
 // O1: opening balances at cutover feed the account balances; a wrong one is voided and re-entered.
 import { test, expect, type Page } from '@playwright/test';
+import { recordSupplierPayment } from './record-payment';
 
 const PASSWORD = 'TestOnly-2026!pw';
 const email = () => `openings-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -101,10 +102,7 @@ test('owner records a supplier opening, sees it in balances, voids it and re-ent
     .getByRole('navigation', { name: 'Supplier tasks' })
     .getByRole('button', { name: 'Record payment', exact: true })
     .click();
-  await page.getByLabel('Amount paid ₹').fill('300');
-  await page.getByRole('button', { name: 'Review' }).click();
-  await page.getByRole('button', { name: 'Confirm and record' }).click();
-  await expect(page.getByRole('status').first()).toContainText(/recorded/i);
+  await recordSupplierPayment(page, '300');
   // The openings list arrives after the settle form is filled in (CI run on 228940b): the late
   // list must not reset what was typed.
   let releaseList: () => void = () => undefined;

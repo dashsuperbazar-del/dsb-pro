@@ -107,16 +107,17 @@ test('professional phone workspace preserves drafts across task views and has re
   ).toContainText('PREVIEW-1');
   await capture('05-parties-phone');
   await tasks.getByRole('button', { name: 'Record payment', exact: true }).click();
-  await page.getByLabel('Amount paid ₹').fill('30');
-  await page.getByLabel('Allocate to PREVIEW-1').fill('30');
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
-  await expect(page.getByLabel('Confirm payment')).toBeVisible();
-  await page.getByLabel('Confirm payment').scrollIntoViewIfNeeded();
+  const payForm = page.getByTestId('pay-supplier');
+  await payForm.getByLabel(/Bill PREVIEW-1 /).check();
+  await payForm.getByLabel('Amount paid (₹)').fill('30');
+  await payForm.getByRole('button', { name: 'Save payment', exact: true }).click();
+  await expect(payForm.getByTestId('pay-review')).toBeVisible();
+  await payForm.getByTestId('pay-review').scrollIntoViewIfNeeded();
   await capture('05b-supplier-payment-phone', false);
-  await page.getByRole('button', { name: 'Confirm and record', exact: true }).click();
+  await payForm.getByRole('button', { name: 'Save on this device', exact: true }).click();
   await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-  ).toBeVisible();
+    payForm.locator('[data-testid="offline-supplier-payment"][data-status="SYNCED"]'),
+  ).toHaveCount(1, { timeout: 20000 });
   await page.goto('/inventory');
   await expect(page.getByRole('button', { name: /Daily rice/ }).first()).toBeVisible();
   await capture('06-stock-phone');

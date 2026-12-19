@@ -288,6 +288,14 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   useEffect(() => {
     void refreshParty().catch((e) => setError(errorText(e)));
   }, [shopId, partyId]);
+  // A payment saved by the Record payment form reaches the server through sync: show the new balance.
+  useEffect(() => {
+    const onPaid = () => {
+      void Promise.all([refreshParty(), refreshBase()]).catch(() => undefined);
+    };
+    window.addEventListener('dsb-offline-supplier-payments', onPaid);
+    return () => window.removeEventListener('dsb-offline-supplier-payments', onPaid);
+  }, [shopId]);
 
   useEffect(() => {
     if (
@@ -312,12 +320,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       setMessage('Your existing payment draft is kept. Review its allocation before recording.');
       return;
     }
-    const bill = bills.find((b) => b.purchase_bill_id === contextBill);
-    if (bill && BigInt(bill.outstanding_paise) > 0n) {
-      const value = paiseToDecimal(bill.outstanding_paise);
-      setAlloc({ [contextBill]: value });
-      setMessage('This bill is selected for payment. Enter the amount you actually paid.');
-    }
+    // The Record payment form ticks the linked bill itself (presetBillId).
   }, [loadedParty, bills, draft, open, contextSupplier, contextBill]);
   function autoAllocate() {
     try {
@@ -473,6 +476,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   const unresolved = open.filter((a) => a.state !== 'READY' || a.id !== draft?.id);
   const pl = payload();
   const allocTotal = pl.allocations.reduce((s, a) => s + Number(a.amountPaise), 0);
+  // The older on-page form stays only to finish a draft it saved before; new payments use the simple form.
+  const legacyPay = canPost && (!!draft || confirming);
 
   return (
     <main class="supplier-screen">
@@ -500,7 +505,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      <Sheet open={payOpen} title="Pay supplier" onClose={() => setPayOpen(false)}>
+      <Sheet open={payOpen} title="Record payment" onClose={() => setPayOpen(false)}>
         <PaySupplierPanel />
       </Sheet>
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
@@ -824,7 +829,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
 
           <section class="mobile-records" hidden={view !== 'bills' && view !== 'payment'}>
             <h2>Open bills</h2>
-            {canPost && view === 'payment' && (
+            {legacyPay && view === 'payment' && (
               <button
                 type="button"
                 disabled={busy || confirming || !amount || unresolved.length > 0}
@@ -842,7 +847,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
                   <th>Returned</th>
                   <th>Paid</th>
                   <th>Outstanding</th>
-                  {canPost && <th>Allocate ₹</th>}
+                  {legacyPay && <th>Allocate ₹</th>}
                 </tr>
               </thead>
               <tbody>
@@ -854,7 +859,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
                     <td data-label="Returned">{rupees(b.returned_paise)}</td>
                     <td data-label="Paid">{rupees(b.allocated_paise)}</td>
                     <td data-label="Outstanding">{rupees(b.outstanding_paise)}</td>
-                    {canPost && (
+                    {legacyPay && (
                       <td>
                         {b.outstanding_paise > 0 && (
                           <>
@@ -901,13 +906,24 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
             </table>
           </section>
 
-          {canPost && loadedParty === partyId && (
+          {canPost && loadedParty === partyId && !legacyPay && view === 'payment' && (
+            <section>
+              <h2>{t('recordPaymentMade')}</h2>
+              {unresolved.length > 0 ? (
+                <p data-testid="pay-blocked">Blocked until the payments above are resolved.</p>
+              ) : (
+                <PaySupplierPanel
+                  key={partyId}
+                  fixedPartyId={partyId}
+                  presetBillId={contextSupplier === partyId ? contextBill : ''}
+                />
+              )}
+            </section>
+          )}
+          {canPost && loadedParty === partyId && legacyPay && (
             <section hidden={view !== 'payment'}>
               <h2>{t('recordPaymentMade')}</h2>
-              <p class="hint">
-                Enter the amount already paid. Full fills a bill allocation; any remainder stays as
-                advance.
-              </p>
+              <p class="hint">Finish or discard the payment draft saved earlier on this device.</p>
               {unresolved.length > 0 ? (
                 <p>Blocked until the payments above are resolved.</p>
               ) : !confirming ? (
