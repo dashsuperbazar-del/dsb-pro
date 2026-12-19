@@ -2148,11 +2148,42 @@ if [[ "$repackfifo" != '0' && "$ailearnedit" != '2' && ! ( "$repackfifo" == '1' 
  echo 'Repack FIFO cost (0101) appears ahead of completed ailearnedit. Refusing migration.' >&2; exit 1
 fi
 
+stockclose_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _stockclose_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _stockclose_receipt select exists(select 1 from public.app_migration_receipts where version='0102');
+ else insert into _stockclose_receipt values(false); end if;
+end $$;
+select (select present from _stockclose_receipt),
+ (select count(*) from (values
+   (exists(select 1 from information_schema.columns where table_schema='public' and table_name='sale_invoices' and column_name='summary_kind') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='stock_count_lines' and column_name='sold_qty')),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.post_stock_close(uuid,jsonb,text,text)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.post_stock_close(uuid,jsonb,text,text)'),'execute'),false)),
+   (exists(select 1 from pg_trigger where tgname='sale_returns_stock_close_guard') and exists(select 1 from pg_proc where proname='get_gst_summary' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_shop_day_reconciliation' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_day_book' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_gstr1_lines' and prosrc like '%summary_kind is null%'))
+ ) p(ok) where ok);
+SQL
+)
+read -r stockclose_receipt stockclose_anchors <<<"$(tail -n 1 <<<"$stockclose_probe")"
+case "$stockclose_receipt:$stockclose_anchors" in
+ f:0) stockclose=0; needs_stockclose=true ;;
+ f:3) stockclose=1; needs_stockclose=true ;;
+ t:3) stockclose=2; needs_stockclose=false ;;
+ *) echo "Stock close (0102) partial/drift state ($stockclose_receipt/$stockclose_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$stockclose" == '2' ]]; then
+ stockclose_expected=$(sha256sum "$repo_root/supabase/migrations/0102_stock_close.sql" | cut -d' ' -f1)
+ stockclose_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0102'")
+ [[ "$stockclose_expected" == "$stockclose_recorded" ]] || { echo '0102 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$stockclose" != '0' && "$repackfifo" != '2' && ! ( "$stockclose" == '1' && "$repackfifo" == '1' ) ]]; then
+ echo 'Stock close (0102) appears ahead of completed repackfifo. Refusing migration.' >&2; exit 1
+fi
+
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -2263,6 +2294,8 @@ emit_state() {
   printf 'needs_ailearnedit=%s\n' "$needs_ailearnedit"
   printf 'repackfifo_state=%s\n' "$repackfifo"
   printf 'needs_repackfifo=%s\n' "$needs_repackfifo"
+  printf 'stockclose_state=%s\n' "$stockclose"
+  printf 'needs_stockclose=%s\n' "$needs_stockclose"
 }
 
 # Legacy (0030-0043) classification is unchanged from before Packet P1: the

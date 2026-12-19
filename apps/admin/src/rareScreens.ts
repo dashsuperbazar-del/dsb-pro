@@ -11,6 +11,7 @@ export { ReturnsScreen } from './screens/ReturnsScreen';
 export { SettingsScreen } from './screens/SettingsScreen';
 export { ExpensesScreen } from './screens/ExpensesScreen';
 export { StockAdjustScreen } from './screens/StockAdjustScreen';
+export { StockCloseScreen } from './screens/StockCloseScreen';
 export { OpeningsScreen } from './screens/OpeningsScreen';
 export { SearchScreen } from './screens/SearchScreen';
 export { AuditLogScreen } from './screens/AuditLogScreen';

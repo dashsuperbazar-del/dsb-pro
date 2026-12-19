@@ -64,6 +64,7 @@ const ReportsScreen = lazyScreen(() => import('./rareScreens').then((m) => m.Rep
 const ReturnsScreen = lazyScreen(() => import('./rareScreens').then((m) => m.ReturnsScreen));
 const SettingsScreen = lazyScreen(() => import('./rareScreens').then((m) => m.SettingsScreen));
 const ExpensesScreen = lazyScreen(() => import('./rareScreens').then((m) => m.ExpensesScreen));
+const StockCloseScreen = lazyScreen(() => import('./rareScreens').then((m) => m.StockCloseScreen));
 const StockAdjustScreen = lazyScreen(() =>
   import('./rareScreens').then((m) => m.StockAdjustScreen),
 );
@@ -225,6 +226,17 @@ export function App() {
               <p>Loading…</p>
             ) : (
               <StockAdjustScreen />
+            )
+          }
+        />
+        <Route
+          path={appRoute.stockClose}
+          component={() =>
+            session.status === 'active' &&
+            ['owner', 'manager'].includes(session.membership.role) ? (
+              <StockCloseScreen />
+            ) : (
+              <p>Owner or manager only.</p>
             )
           }
         />
@@ -409,6 +421,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
               (session.verified || session.offline) && (
                 <a href={appRoute.stockAdjust}>Stock adjust</a>
               )}
+            {['owner', 'manager'].includes(session.membership.role) && session.verified && (
+              <a href={appRoute.stockClose}>Stock close</a>
+            )}
             <a href={appRoute.team}>Team</a>
             <a href={appRoute.devices}>Devices</a>
             <a href={appRoute.settings}>Settings</a>

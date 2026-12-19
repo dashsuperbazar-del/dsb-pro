@@ -84,6 +84,8 @@ export async function listReturnSources(type: ReturnType, shopId: string): Promi
       )
       .eq('shop_id', shopId)
       .eq('status', 'FINALIZED')
+      // MIG 0102: a stock-close summary (CLOSE- series) is not a counter sale and cannot be returned.
+      .not('doc_no', 'like', 'CLOSE-%')
       .order('created_at', { ascending: false })
       .limit(100);
     if (error) fail(error);

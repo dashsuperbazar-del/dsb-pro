@@ -93,6 +93,7 @@ const GROUP_ORDER = [
   'ailearn',
   'ailearnedit',
   'repackfifo',
+  'stockclose',
 ];
 
 /**
