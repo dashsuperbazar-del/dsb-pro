@@ -200,7 +200,8 @@ test('offline purchases: saved without a connection, kept over a restart, posted
   await expect(refused).toContainText('party not in tenant');
   await refused.getByRole('button', { name: 'Correct this bill', exact: true }).click();
   await expect(pending(page)).toContainText('The refused bill is now a draft');
-  await page.getByText('Saved purchase drafts', { exact: true }).click();
+  await page.getByRole('link', { name: 'Bill list', exact: true }).click();
+  await page.getByRole('link', { name: /^Draft bills \(\d+\)$/ }).click();
   await expect(page.locator('.context-actions').filter({ hasText: 'OFF-R1' })).toHaveCount(1);
 
   await page.getByRole('link', { name: 'Bill list', exact: true }).click();

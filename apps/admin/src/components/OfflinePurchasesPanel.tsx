@@ -154,7 +154,9 @@ export function OfflinePurchasesPanel({
       savePurchaseDraft(draftPrefix, 'offline-correction', correctionDraft(r, Date.now()));
       await closeRejectedPurchase(r.clientId);
       onDraftSaved();
-      setNote('The refused bill is now a draft below: open it, correct it and post again.');
+      setNote(
+        'The refused bill is now a draft: open Bills → Draft bills, correct it and post again.',
+      );
     } catch (e) {
       setNote(`Could not make a draft: ${errorText(e)}`);
     }

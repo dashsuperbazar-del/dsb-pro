@@ -1,4 +1,4 @@
--- MIG 0100 repackfifo (owner 19 Dec): a repack's cost is the FIFO cost of the bulk it uses up — the oldest layers
+-- MIG 0101 repackfifo (owner 19 Dec): a repack's cost is the FIFO cost of the bulk it uses up — the oldest layers
 -- left after every earlier sale/return/count/repack — instead of the bulk item's newest purchase cost (0093). The
 -- snapshot stays frozen on the repack row (as in 0093); old repacks keep their snapshots (forward-only).
 -- profit_line_costs is re-issued unchanged in behaviour: its event list moves into fifo_events so post_repack can
@@ -194,7 +194,7 @@ begin
  then raise exception 'item not found'; end if;
  -- Serialise stock changes of the bulk item so two repacks (or a repack and a sale check) cannot both pass.
  perform 1 from items where tenant_id=v_tenant and id=p_bulk_item_id for update;
- -- 0100: also take the stock rows sales lock (same rows, item_id order, as post_sale): a sale in flight finishes
+ -- 0101: also take the stock rows sales lock (same rows, item_id order, as post_sale): a sale in flight finishes
  -- before the FIFO read, so the snapshot never costs layers that sale already used (and no oversell).
  insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
   select v_tenant,p_shop_id,x,0,0 from unnest(array[p_bulk_item_id,p_packed_item_id]) x on conflict do nothing;
@@ -205,7 +205,7 @@ begin
  if v_on_hand<p_bulk_qty_base then
    raise exception 'DSB_REPACK_STOCK: only % of the bulk item in stock',trim(trailing '.' from trim(trailing '0' from v_on_hand::text));
  end if;
- -- 0100: FIFO cost of exactly the bulk this repack uses up (the oldest layers left after every earlier sale,
+ -- 0101: FIFO cost of exactly the bulk this repack uses up (the oldest layers left after every earlier sale,
  -- return, count and repack), the same layers the profit report consumes. Stock with no known cost is estimated
  -- at the last known layer cost (as the profit report estimates); with no known layer at all, cost_last; else unknown.
  select t.known_raw,t.unknown_qty,t.est_unit into v_kraw,v_unk,v_est

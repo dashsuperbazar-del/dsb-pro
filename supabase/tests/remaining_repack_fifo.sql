@@ -1,4 +1,4 @@
--- MIG 0100 repackfifo: a repack's cost is the FIFO cost of the bulk it uses up (oldest layers first, after every
+-- MIG 0101 repackfifo: a repack's cost is the FIFO cost of the bulk it uses up (oldest layers first, after every
 -- earlier sale/repack), the same layers the profit report consumes — no longer the newest purchase cost.
 begin;
 create extension if not exists pgtap with schema extensions;

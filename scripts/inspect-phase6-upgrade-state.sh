@@ -2087,11 +2087,41 @@ if [[ "$ailearn" != '0' && "$aiphoto" != '2' && ! ( "$ailearn" == '1' && "$aipho
  echo 'AI party and item learning (0099) appears ahead of completed aiphoto. Refusing migration.' >&2; exit 1
 fi
 
+ailearnedit_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _ailearnedit_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _ailearnedit_receipt select exists(select 1 from public.app_migration_receipts where version='0100');
+ else insert into _ailearnedit_receipt values(false); end if;
+end $$;
+select (select present from _ailearnedit_receipt),
+ (select count(*) from (values
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.ai_learned(text)') and prosrc like '%replaced_by_id%')),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.ai_learned(text)') and prosrc like '%replaced_by_id%') and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.ai_learned(text)'),'execute'),false))
+ ) p(ok) where ok);
+SQL
+)
+read -r ailearnedit_receipt ailearnedit_anchors <<<"$(tail -n 1 <<<"$ailearnedit_probe")"
+case "$ailearnedit_receipt:$ailearnedit_anchors" in
+ f:0) ailearnedit=0; needs_ailearnedit=true ;;
+ f:2) ailearnedit=1; needs_ailearnedit=true ;;
+ t:2) ailearnedit=2; needs_ailearnedit=false ;;
+ *) echo "AI learning follows bill edits (0100) partial/drift state ($ailearnedit_receipt/$ailearnedit_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$ailearnedit" == '2' ]]; then
+ ailearnedit_expected=$(sha256sum "$repo_root/supabase/migrations/0100_ai_learning_follows_edits.sql" | cut -d' ' -f1)
+ ailearnedit_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0100'")
+ [[ "$ailearnedit_expected" == "$ailearnedit_recorded" ]] || { echo '0100 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$ailearnedit" != '0' && "$ailearn" != '2' && ! ( "$ailearnedit" == '1' && "$ailearn" == '1' ) ]]; then
+ echo 'AI learning follows bill edits (0100) appears ahead of completed ailearn. Refusing migration.' >&2; exit 1
+fi
+
 repackfifo_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
 do $$ begin
  create temp table _repackfifo_receipt (present boolean);
  if to_regclass('public.app_migration_receipts') is not null then
-   insert into _repackfifo_receipt select exists(select 1 from public.app_migration_receipts where version='0100');
+   insert into _repackfifo_receipt select exists(select 1 from public.app_migration_receipts where version='0101');
  else insert into _repackfifo_receipt values(false); end if;
 end $$;
 select (select present from _repackfifo_receipt),
@@ -2107,22 +2137,22 @@ case "$repackfifo_receipt:$repackfifo_anchors" in
  f:0) repackfifo=0; needs_repackfifo=true ;;
  f:3) repackfifo=1; needs_repackfifo=true ;;
  t:3) repackfifo=2; needs_repackfifo=false ;;
- *) echo "Repack FIFO cost (0100) partial/drift state ($repackfifo_receipt/$repackfifo_anchors). Refusing migration." >&2; exit 1 ;;
+ *) echo "Repack FIFO cost (0101) partial/drift state ($repackfifo_receipt/$repackfifo_anchors). Refusing migration." >&2; exit 1 ;;
 esac
 if [[ "$repackfifo" == '2' ]]; then
- repackfifo_expected=$(sha256sum "$repo_root/supabase/migrations/0100_repack_fifo_cost.sql" | cut -d' ' -f1)
- repackfifo_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0100'")
- [[ "$repackfifo_expected" == "$repackfifo_recorded" ]] || { echo '0100 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+ repackfifo_expected=$(sha256sum "$repo_root/supabase/migrations/0101_repack_fifo_cost.sql" | cut -d' ' -f1)
+ repackfifo_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0101'")
+ [[ "$repackfifo_expected" == "$repackfifo_recorded" ]] || { echo '0101 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
 fi
-if [[ "$repackfifo" != '0' && "$ailearn" != '2' && ! ( "$repackfifo" == '1' && "$ailearn" == '1' ) ]]; then
- echo 'Repack FIFO cost (0100) appears ahead of completed ailearn. Refusing migration.' >&2; exit 1
+if [[ "$repackfifo" != '0' && "$ailearnedit" != '2' && ! ( "$repackfifo" == '1' && "$ailearnedit" == '1' ) ]]; then
+ echo 'Repack FIFO cost (0101) appears ahead of completed ailearnedit. Refusing migration.' >&2; exit 1
 fi
 
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_repackfifo" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -2229,6 +2259,8 @@ emit_state() {
   printf 'needs_aiphoto=%s\n' "$needs_aiphoto"
   printf 'ailearn_state=%s\n' "$ailearn"
   printf 'needs_ailearn=%s\n' "$needs_ailearn"
+  printf 'ailearnedit_state=%s\n' "$ailearnedit"
+  printf 'needs_ailearnedit=%s\n' "$needs_ailearnedit"
   printf 'repackfifo_state=%s\n' "$repackfifo"
   printf 'needs_repackfifo=%s\n' "$needs_repackfifo"
 }

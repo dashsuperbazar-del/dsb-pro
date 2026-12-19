@@ -10,7 +10,12 @@ async function createOwnerShop(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign up' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  // Failed on CI three times on 19 Dec: report what the screen said instead of a bare timeout.
+  const welcome = page.getByRole('heading', { name: 'Welcome' });
+  const said = page.getByRole('alert').or(page.getByRole('status'));
+  await expect(welcome.or(said).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await welcome.isVisible()))
+    throw new Error(`signup said: ${await said.first().innerText()}`);
   await page.goto('/');
   await page.getByLabel('Shop name').fill('Audit Shop');
   await page.getByRole('button', { name: 'Create your shop' }).click();

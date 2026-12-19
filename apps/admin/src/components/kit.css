@@ -1271,3 +1271,10 @@ section[aria-label='Stock items'] .record-list > button {
   margin-left: 0.25em;
   font-weight: var(--weight-bold);
 }
+/* Owner, 19 Dec: Draft bills / AI bills open their own page from the bill list. */
+.drafts-links a {
+  font-weight: var(--weight-bold);
+}
+.purchase-entry.drafts-only > :not(.drafts-space) {
+  display: none !important;
+}
