@@ -88,7 +88,10 @@ begin
    if v_now<>v_expected then
      raise exception 'DSB_STOCK_CHANGED: stock changed since the count was shown (now %, shown %); recount',v_now,v_expected;
    end if;
-   v_sold:=greatest(v_expected-v_counted-v_damaged,0);
+   if v_damaged>greatest(v_expected-v_counted,0) then
+     raise exception 'DSB_STOCK_CLOSE_INVALID: damaged is more than the shelf is short (system %, counted %)',v_expected,v_counted;
+   end if;
+   v_sold:=v_expected-v_counted-v_damaged; if v_sold<0 then v_sold:=0; end if;
    if (v_sold>0 and v_amount<=0) or (v_sold=0 and v_amount<>0) then
      raise exception 'DSB_STOCK_CLOSE_INVALID: sold stock needs an amount, and an amount needs sold stock';
    end if;
@@ -117,9 +120,9 @@ begin
    v_subtotal:=v_subtotal+v_gross; v_discount:=v_discount+(v_gross-v_amount); v_total:=v_total+v_amount;
  end loop;
  if v_total>0 then
-   v_seq:=next_doc_no(p_shop_id,'SALE');
-   select coalesce(nullif(invoice_prefix,''),'INV') into v_prefix from shops where id=p_shop_id and tenant_id=v_tenant;
-   v_doc:=v_prefix||'-'||lpad(v_seq::text,6,'0');
+   -- Its own series (CLOSE-), never a tax-invoice number: the GST invoice series stays gap-free.
+   v_seq:=next_doc_no(p_shop_id,'STOCK_CLOSE');
+   v_doc:='CLOSE-'||lpad(v_seq::text,6,'0');
    insert into sale_invoices(tenant_id,shop_id,customer_id,doc_no,doc_seq,business_date,status,subtotal_paise,discount_paise,
      extra_charges_paise,round_off_paise,total_paise,notes,finalized_at,client_id,invoice_type,tax_paise,summary_kind)
    values(v_tenant,p_shop_id,null,v_doc,v_seq,v_date,'FINALIZED',v_subtotal,v_discount,0,0,v_total,'Stock close: sales before billing',now(),
@@ -319,4 +322,56 @@ begin
  select r.rate,(round(coalesce(s.incl_gross,0)*10000.0/(10000+r.rate))+coalesce(s.extra_taxable,0))::bigint,coalesce(s.gross,0)::bigint,
   round(coalesce(p.gross,0)*10000.0/(10000+r.rate))::bigint,coalesce(p.gross,0)::bigint
  from rates r left join s using(rate) left join p using(rate) order by r.rate;
+end $$;
+
+-- GSTR-1 lines re-issued whole from 0092 with the same filter: a stock close is not filed from DSB Pro.
+create or replace function get_gstr1_lines(p_shop_id uuid,p_from date,p_to date)
+returns table(kind text,doc_id uuid,doc_no text,business_date date,buyer_gstin text,buyer_name text,
+ orig_doc_no text,orig_date date,hsn text,unit_name text,qty numeric,rate_bp integer,
+ taxable_paise bigint,tax_paise bigint,doc_total_paise bigint)
+language plpgsql stable security definer set search_path=public as $$
+declare v_tenant uuid:=phase6_assert_report_access();
+begin
+ perform phase3_assert_shop(p_shop_id);
+ if p_from is null or p_to is null or p_to<p_from or p_to-p_from>400 then raise exception 'DSB_GSTR1_RANGE: choose a period of up to one year'; end if;
+ return query
+ with sl as (
+  select si.id,si.doc_no,si.business_date,si.total_paise,si.customer_id,si.invoice_type,
+   sii.hsn_snapshot,sii.unit_name_snapshot,sii.qty,sii.tax_rate_bp_snapshot rate,sii.line_total_paise,sii.tax_paise line_tax,
+   phase65_sale_line_cap(sii.id) adjusted
+  from sale_invoice_items sii join sale_invoices si on si.tenant_id=sii.tenant_id and si.id=sii.sale_invoice_id
+  where sii.tenant_id=v_tenant and sii.shop_id=p_shop_id and si.status='FINALIZED' and si.summary_kind is null and si.business_date between p_from and p_to
+ ), sl2 as (
+  select sl.*, case when invoice_type='gst_extra' then line_total_paise-line_tax
+   else round(adjusted*10000.0/(10000+rate))::bigint end taxable from sl
+ ), rl as (
+  select sr.id,sr.doc_no,sr.business_date,sr.total_paise,si.customer_id,si.id inv_id,si.doc_no inv_no,si.business_date inv_date,
+   sri.hsn_snapshot,sri.unit_name_snapshot,sri.qty,sri.tax_rate_bp_snapshot rate,sri.amount_paise,
+   case when si.invoice_type='gst_extra' then
+     sri.amount_paise-case when sii.line_total_paise>0 then round(sri.amount_paise::numeric*sii.tax_paise/sii.line_total_paise)::bigint else 0 end
+   else round(sri.amount_paise*10000.0/(10000+sri.tax_rate_bp_snapshot))::bigint end taxable
+  from sale_return_items sri
+  join sale_returns sr on sr.tenant_id=sri.tenant_id and sr.id=sri.sale_return_id
+  join sale_invoice_items sii on sii.tenant_id=sri.tenant_id and sii.id=sri.sale_invoice_item_id
+  join sale_invoices si on si.tenant_id=sii.tenant_id and si.id=sii.sale_invoice_id
+  where sri.tenant_id=v_tenant and sri.shop_id=p_shop_id and sr.status='POSTED' and sr.business_date between p_from and p_to
+ )
+ select 'sale'::text,sl2.id,sl2.doc_no,sl2.business_date,g.gstin,c.name,null::text,null::date,sl2.hsn_snapshot,sl2.unit_name_snapshot,
+   sl2.qty::numeric,sl2.rate,sl2.taxable,(sl2.adjusted-sl2.taxable)::bigint,sl2.total_paise::bigint
+  from sl2 left join sale_buyer_gstin g on g.tenant_id=v_tenant and g.sale_invoice_id=sl2.id and g.deleted_at is null
+  left join customers c on c.id=sl2.customer_id and c.tenant_id=v_tenant
+ union all
+ select 'credit_note',rl.id,rl.doc_no,rl.business_date,g.gstin,c.name,rl.inv_no,rl.inv_date,rl.hsn_snapshot,rl.unit_name_snapshot,
+   rl.qty::numeric,rl.rate,rl.taxable,(rl.amount_paise-rl.taxable)::bigint,rl.total_paise::bigint
+  from rl left join sale_buyer_gstin g on g.tenant_id=v_tenant and g.sale_invoice_id=rl.inv_id and g.deleted_at is null
+  left join customers c on c.id=rl.customer_id and c.tenant_id=v_tenant
+ union all
+ select 'void_invoice',si.id,si.doc_no,si.business_date,null,null,null,null,null,null,0::numeric,0,0::bigint,0::bigint,0::bigint
+  from sale_invoices si where si.tenant_id=v_tenant and si.shop_id=p_shop_id and si.status='VOID' and si.summary_kind is null and si.doc_no is not null
+   and si.business_date between p_from and p_to
+ union all
+ select 'void_credit_note',sr.id,sr.doc_no,sr.business_date,null,null,null,null,null,null,0::numeric,0,0::bigint,0::bigint,0::bigint
+  from sale_returns sr where sr.tenant_id=v_tenant and sr.shop_id=p_shop_id and sr.status='VOID' and sr.doc_no is not null
+   and sr.business_date between p_from and p_to
+ order by 1,4,3,9;
 end $$;

@@ -2159,7 +2159,7 @@ select (select present from _stockclose_receipt),
  (select count(*) from (values
    (exists(select 1 from information_schema.columns where table_schema='public' and table_name='sale_invoices' and column_name='summary_kind') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='stock_count_lines' and column_name='sold_qty')),
    (exists(select 1 from pg_proc where oid=to_regprocedure('public.post_stock_close(uuid,jsonb,text,text)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.post_stock_close(uuid,jsonb,text,text)'),'execute'),false)),
-   (exists(select 1 from pg_trigger where tgname='sale_returns_stock_close_guard') and exists(select 1 from pg_proc where proname='get_gst_summary' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_shop_day_reconciliation' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_day_book' and prosrc like '%summary_kind is null%'))
+   (exists(select 1 from pg_trigger where tgname='sale_returns_stock_close_guard') and exists(select 1 from pg_proc where proname='get_gst_summary' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_shop_day_reconciliation' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_day_book' and prosrc like '%summary_kind is null%') and exists(select 1 from pg_proc where proname='get_gstr1_lines' and prosrc like '%summary_kind is null%'))
  ) p(ok) where ok);
 SQL
 )

@@ -13,6 +13,8 @@ export type RetailPrice = {
   kind: string;
   unit_level: 1 | 2 | 3;
   price_paise: number;
+  shop_id?: string | null;
+  effective_from?: string;
 };
 
 export function smallestUnit(item: CloseItem): string {
@@ -27,8 +29,27 @@ function factor(item: CloseItem, level: 1 | 2 | 3): number {
 }
 
 /** Retail price of one smallest unit: the smallest level priced, divided down (fractional paise kept). */
-export function retailPerSmallest(item: CloseItem, prices: RetailPrice[]): number | null {
-  const own = prices.filter((p) => p.item_id === item.id && p.kind === 'retail');
+// Same choice as the server's sp_list_price: in effect now, the shop's own price before the shared one,
+// then the latest effective_from.
+export function retailPerSmallest(
+  item: CloseItem,
+  prices: RetailPrice[],
+  shopId = '',
+  now = new Date().toISOString(),
+): number | null {
+  const own = prices
+    .filter(
+      (p) =>
+        p.item_id === item.id &&
+        p.kind === 'retail' &&
+        (!p.effective_from || p.effective_from <= now) &&
+        (!p.shop_id || p.shop_id === shopId),
+    )
+    .sort(
+      (a, b) =>
+        Number(!!b.shop_id) - Number(!!a.shop_id) ||
+        (b.effective_from ?? '').localeCompare(a.effective_from ?? ''),
+    );
   for (const level of [3, 2, 1] as const) {
     const p = own.find((x) => x.unit_level === level);
     if (p && factor(item, level) > 0) return p.price_paise / factor(item, level);

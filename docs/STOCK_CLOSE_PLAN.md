@@ -16,7 +16,7 @@ with sales and profit kept, out of GST (old DSB / CA files GST). Source: shelf c
 
 1. Stock changes between showing and posting (a purchase/sale mid-count) → per-line expected stock; server
    locks stock rows and refuses on any difference (recount). Same rule as post_stock_count.
-2. Double post on retry → idempotent client_id on a `stock_closes` header (unique), returns the first result.
+2. Double post on retry → idempotent client_id on the `stock_counts` row (kind=close, unique client_id), returns the first result.
 3. Summary counted as cash/takings → no payments rows; day book, shop-day reconciliation and GST summary
    exclude summary_kind; walk-in "must be fully paid" stays true for real sales.
 4. Returns against a summary sale (refund cash that never came) → trigger refuses sale returns on it.
@@ -27,5 +27,5 @@ with sales and profit kept, out of GST (old DSB / CA files GST). Source: shelf c
 
 ## Build
 
-MIG 0102 `stockclose`: summary_kind column; stock_closes table (+RLS, pgTAP); post_stock_close(); report
+MIG 0102 `stockclose`: summary_kind column; stock_counts kind/sale link + stock_count_lines sold/damaged/amount (existing RLS/export); own CLOSE- number series; GSTR-1 lines also filtered; post_stock_close(); report
 filters; return trigger. Admin "Stock close" screen (owner/manager). Out of scope: splitting past months.

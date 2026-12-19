@@ -131,3 +131,21 @@ test('an item sold with no retail price needs a typed amount; a moved stock figu
   );
   expect(api.postStockCloseOutcome.mock.calls[0][0].lines[0].amount_paise).toBe(10000);
 });
+
+test('review: searching only narrows the view; every entered count is still posted', async () => {
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await type(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'tea');
+  expect(input('Counted Prime Salt 1kg')).toBeNull();
+  await type(input('Counted Tea 250g'), '5');
+  expect(host.textContent).toContain('2 items counted');
+  api.postStockCloseOutcome.mockResolvedValueOnce({
+    kind: 'committed',
+    value: { stockCountId: 'c', saleInvoiceId: 's' },
+  });
+  await act(async () => postButton().click());
+  expect(
+    api.postStockCloseOutcome.mock.calls[0][0].lines.map((l: { item_id: string }) => l.item_id),
+  ).toEqual(['salt', 'tea']);
+});

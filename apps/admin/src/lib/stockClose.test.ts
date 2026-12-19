@@ -37,3 +37,39 @@ test('retail per smallest unit uses the smallest priced level, divided down', ()
   expect(suggestedAmount(0, 1000)).toBe(0);
   expect(suggestedAmount(3, null)).toBeNull();
 });
+
+test('the shop price in effect wins over the shared or a future one (as the server picks)', () => {
+  const p = (shop_id: string | null, effective_from: string, price_paise: number) => ({
+    item_id: 'g',
+    kind: 'retail',
+    unit_level: 1 as const,
+    price_paise,
+    shop_id,
+    effective_from,
+  });
+  const now = '2026-12-19T10:00:00Z';
+  expect(
+    retailPerSmallest(
+      sugar,
+      [p(null, '2026-01-01', 4000), p('shop', '2026-06-01', 4500)],
+      'shop',
+      now,
+    ),
+  ).toBe(4500);
+  expect(
+    retailPerSmallest(
+      sugar,
+      [p('shop', '2026-06-01', 4500), p('shop', '2027-01-01', 5000)],
+      'shop',
+      now,
+    ),
+  ).toBe(4500);
+  expect(
+    retailPerSmallest(
+      sugar,
+      [p('other', '2026-06-01', 9900), p(null, '2026-01-01', 4000)],
+      'shop',
+      now,
+    ),
+  ).toBe(4000);
+});

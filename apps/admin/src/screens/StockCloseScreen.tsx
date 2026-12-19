@@ -76,11 +76,10 @@ export function StockCloseScreen() {
     })();
   }, []);
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  // Every item with stock or an entry; search only narrows what is shown, never what is posted.
+  const allRows = useMemo(() => {
     return items
       .filter((i) => allItems || (stock[i.id] ?? 0) !== 0 || entries[i.id])
-      .filter((i) => !q || i.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((item) => {
         const e = entries[item.id] ?? { counted: '', damaged: '', amount: '' };
@@ -90,7 +89,7 @@ export function StockCloseScreen() {
           damaged: num(e.damaged) ?? 0,
         };
         const sold = soldQty(r);
-        const suggested = suggestedAmount(sold, retailPerSmallest(item, prices));
+        const suggested = suggestedAmount(sold, retailPerSmallest(item, prices, shop));
         const amount = e.amount.trim() === '' ? suggested : Math.round(Number(e.amount) * 100);
         return {
           item,
@@ -103,10 +102,13 @@ export function StockCloseScreen() {
           estimated: e.amount.trim() === '',
         };
       });
-  }, [items, stock, prices, entries, search, allItems]);
+  }, [items, stock, prices, entries, allItems, shop]);
 
-  const counted = rows.filter((x) => x.r.counted !== null);
-  const total = counted.reduce((s, x) => s + (x.amount ?? 0), 0);
+  const q = search.trim().toLowerCase();
+  const rows = q ? allRows.filter((x) => x.item.name.toLowerCase().includes(q)) : allRows;
+  const counted = allRows.filter((x) => x.r.counted !== null);
+  // Only sold lines carry money (an amount typed before the count changed to "nothing sold" is not sent).
+  const total = counted.filter((x) => x.sold > 0).reduce((s, x) => s + (x.amount ?? 0), 0);
   const missingAmount = counted.filter((x) => x.sold > 0 && !(x.amount !== null && x.amount > 0));
   const invalid = counted.filter(
     (x) => !(x.r.counted! >= 0) || !(x.r.damaged >= 0) || (x.amount !== null && !(x.amount >= 0)),
@@ -143,7 +145,9 @@ export function StockCloseScreen() {
       setError(
         /DSB_STOCK_CHANGED/.test(out.message)
           ? 'Stock changed while you were counting (a bill or sale was posted). The list is reloaded: check those items and post again.'
-          : out.message,
+          : /insufficient stock/i.test(out.message)
+            ? 'Some of this stock is held for online orders. Finish or cancel those orders, then post again.'
+            : out.message.replace(/^DSB_[A-Z_]+: /, ''),
       );
       await load(shop);
       return;

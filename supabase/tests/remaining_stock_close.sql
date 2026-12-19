@@ -3,7 +3,7 @@
 -- counter reconciliation) at the owner's amounts; damaged and found stock are adjustments with no money.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(29);
 insert into auth.users(id) values ('ec000000-0000-0000-0000-000000000001');
 create function pg_temp.id(p_key text) returns uuid language sql as $$ select current_setting('sc.'||p_key)::uuid $$;
 create function pg_temp.d(p_off int) returns date language sql as $$ select (now() at time zone 'Asia/Kolkata')::date+p_off $$;
@@ -43,6 +43,9 @@ select throws_like($$ select post_stock_close(pg_temp.id('shop'),jsonb_build_arr
 select throws_like($$ select post_stock_close(pg_temp.id('shop'),jsonb_build_array(
  jsonb_build_object('item_id',pg_temp.id('tea'),'expected_base',5,'counted_base',-1,'damaged_base',0,'amount_paise',0)),null,'sc-neg') $$,
  '%DSB_STOCK_CLOSE_INVALID%','a negative count is refused');
+select throws_like($$ select post_stock_close(pg_temp.id('shop'),jsonb_build_array(
+ jsonb_build_object('item_id',pg_temp.id('tea'),'expected_base',5,'counted_base',4,'damaged_base',3,'amount_paise',0)),null,'sc-dmg') $$,
+ '%DSB_STOCK_CLOSE_INVALID%','damaged above the shortfall is refused');
 select is((select count(*) from stock_counts where client_id like 'sc-%'),0::bigint,'refused closes wrote nothing');
 
 -- The close: sugar 10 → counted 3, 1 damaged → 6 sold for ₹270; salt 50 pkt → 20 → 30 sold for ₹299.99;
@@ -72,6 +75,8 @@ select ok((check_invariants()->>'ok')::boolean,'invariants hold');
 -- Out of the counter money and GST; in the profit report.
 select is((select sales_paise from get_day_book(pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0))),0::bigint,'day book sales leave it out');
 select is((get_shop_day_reconciliation(pg_temp.id('shop'),null)->>'salesTotalPaise')::bigint,0::bigint,'counter reconciliation leaves it out');
+select is((select count(*) from get_gstr1_lines(pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0)) where doc_id=pg_temp.id('sale')),0::bigint,'GSTR-1 export leaves it out');
+select ok((select doc_no like 'CLOSE-%' from sale_invoices where id=pg_temp.id('sale')),'own CLOSE- number, not a tax-invoice number');
 select is((select coalesce(sum(gross_sales_paise),0)::bigint from get_gst_summary(pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0))),0::bigint,'GST summary leaves it out');
 reset role;
 select is((select known_cost from profit_line_costs((select tenant_id from shops where id=pg_temp.id('shop')),pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0))

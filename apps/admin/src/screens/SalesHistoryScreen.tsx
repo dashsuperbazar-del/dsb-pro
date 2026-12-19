@@ -46,7 +46,8 @@ type SalesSnap = {
   date: string;
 };
 
-const STOCK_CLOSE_NOTE = 'Stock close: sales before billing';
+// MIG 0102: stock-close summaries have their own CLOSE- number series (read without a new column).
+const isStockClose = (docNo: string) => docNo.startsWith('CLOSE-');
 export function SalesHistoryScreen() {
   const [sales, setSales] = useState<SaleInvoice[]>([]);
   const [receipt, setReceipt] = useState<SaleReceipt | null>(null);
@@ -624,8 +625,7 @@ export function SalesHistoryScreen() {
                   <td class="sale-date">
                     {s.business_date}
                     {customerOf(s.customer_id) && ` · ${customerOf(s.customer_id)?.name}`}
-                    {/* MIG 0102: read from the server-set note, not a new column, so this works before 0102 is live. */}
-                    {s.notes === STOCK_CLOSE_NOTE && ' · Stock close (not cash, not GST)'}
+                    {isStockClose(s.doc_no) && ' · Stock close (not cash, not GST)'}
                   </td>
                   <td class="sale-status">
                     <span
@@ -661,7 +661,7 @@ export function SalesHistoryScreen() {
                             disabled: busy,
                             onSelect: () => void openReceipt(s, 'a4'),
                           },
-                          ...(s.status === 'FINALIZED'
+                          ...(s.status === 'FINALIZED' && !isStockClose(s.doc_no)
                             ? [
                                 {
                                   label: t('voidSale', locale),
