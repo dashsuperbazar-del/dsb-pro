@@ -49,7 +49,7 @@ begin
         select b.replaced_by_id,c.hops+1 from c join purchase_bills b on b.id=c.id and b.tenant_id=d.tenant_id
         where b.replaced_by_id is not null and c.hops<50)
       select id from c order by hops desc limit 1) cur on true
-    join purchase_bills pb on pb.id=cur.id and pb.tenant_id=d.tenant_id and pb.voided_at is null and pb.status='POSTED' and pb.deleted_at is null
+    join purchase_bills pb on pb.id=cur.id and pb.tenant_id=d.tenant_id and pb.shop_id=d.shop_id and pb.voided_at is null and pb.status='POSTED' and pb.deleted_at is null
     left join parties p on p.id=pb.party_id
     where d.shop_id=v_key.shop_id and d.status='posted'
       and (v_q='' or strpos(lower(coalesce(d.proposed_supplier_name,'')),v_q)>0 or strpos(lower(coalesce(p.name,'')),v_q)>0)

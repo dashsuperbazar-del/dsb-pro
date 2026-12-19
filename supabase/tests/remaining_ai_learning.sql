@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(17);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -73,6 +73,14 @@ set role anon;
 select pg_temp.ai(current_setting('ai.k'));
 select is((ai_learned('ram')->'posted'->0->'recorded'->0->>'qty')::numeric,5::numeric,'learned from the edited bill (as it stands now)');
 select is(ai_learned('ram')->'posted'->0->>'totalPaise','25000','with the edited total');
+-- voided with no replacement: nothing to learn
+select pg_temp.act('1');
+set role authenticated;
+select pg_temp.act('1');
+select void_purchase((select id from purchase_bills where edited_from_id=current_setting('ai.bill')::uuid),'test void');
+set role anon;
+select pg_temp.ai(current_setting('ai.k'));
+select is(jsonb_array_length(ai_learned('ram')->'posted'),0,'a voided bill teaches nothing');
 select pg_temp.act('3');
 set role authenticated;
 select pg_temp.act('3');
