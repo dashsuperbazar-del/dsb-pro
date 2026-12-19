@@ -49,10 +49,13 @@ test('waits for the first sync, then lists unpriced items from the device copy (
   });
   window.dispatchEvent(new CustomEvent('dsb-sync-state'));
   // wait for the result, not a fixed time (the full suite runs in parallel and can be slow)
-  await vi.waitFor(async () => {
-    await flush();
-    expect(host.textContent).toContain('No sale price (1)');
-  });
+  await vi.waitFor(
+    async () => {
+      await flush();
+      expect(host.textContent).toContain('No sale price (1)');
+    },
+    { timeout: 5000 },
+  );
   expect(host.textContent).toContain('Bread');
   expect(host.textContent).not.toContain('Atta');
   expect(api.listItems).not.toHaveBeenCalled();
