@@ -56,9 +56,7 @@ const type = async (el: HTMLInputElement, value: string) =>
   });
 const choose = async (value: string) =>
   act(async () => {
-    const el = field('Supplier to pay') as HTMLSelectElement;
-    el.value = value;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    host.querySelector<HTMLButtonElement>(`[data-party="${value}"]`)!.click();
   });
 const submit = async () =>
   act(async () => {
@@ -71,7 +69,7 @@ const online = (value: boolean) =>
 
 async function mount() {
   await act(async () => render(<PaySupplierPanel />, host));
-  await vi.waitFor(() => expect(host.textContent).toContain('Supplier to pay'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Party'));
 }
 beforeEach(() => {
   document.body.append(host);
@@ -109,7 +107,9 @@ test('offline: the supplier list comes from the device copy with its age; nothin
   expect(host.querySelector('[data-testid="pay-copy-note"]')!.textContent).toMatch(
     /offline.*saved on this device 5 min ago/,
   );
-  expect(field('Supplier to pay').textContent).toContain('Acme Traders — owed ₹15,000.00');
+  expect(host.querySelector(`[data-party="${PARTY}"]`)!.textContent).toBe(
+    'Acme Traders ₹15,000.00',
+  );
   expect(api.refreshSupplierPayCopy).not.toHaveBeenCalled();
 });
 
@@ -124,31 +124,29 @@ test('shows the first-time message when no copy was ever saved', async () => {
 test('validation messages are inline and nothing is queued', async () => {
   await mount();
   await choose(PARTY);
-  await type(field('Amount to pay') as HTMLInputElement, '0');
+  await type(field('Amount paid') as HTMLInputElement, '0');
   await submit();
   expect(host.querySelector('#pay-amount-error')!.textContent).toMatch(/more than zero/);
-  await type(field('Amount to pay') as HTMLInputElement, '15000.01');
+  await type(field('Amount paid') as HTMLInputElement, '15000.01');
   await submit();
   expect(host.querySelector('#pay-amount-error')!.textContent).toMatch(
     /more than is owed to Acme Traders/,
   );
-  await type(field('Amount to pay') as HTMLInputElement, '1000');
-  await type(field('Assign to bill A-1') as HTMLInputElement, '1500');
-  await submit();
-  expect(host.textContent).toMatch(/more than the payment/);
+  // A typed amount pays the oldest bills first; nothing is typed per bill.
+  await type(field('Amount paid') as HTMLInputElement, '1000');
+  expect(host.querySelector('[data-testid="pay-bill-assigned"]')!.textContent).toContain(
+    '₹1,000.00',
+  );
   expect(api.queueSupplierPaymentOffline).not.toHaveBeenCalled();
 });
 
 test('typing is not reset by a re-render; review states it is not yet in the balance; double tap saves once', async () => {
   await mount();
   await choose(PARTY);
-  const amount = field('Amount to pay') as HTMLInputElement;
+  const amount = field('Amount paid') as HTMLInputElement;
   await type(amount, '6000');
-  await type(field('Note / reference') as HTMLInputElement, 'cheque 12');
-  // A re-render of the panel (the supplier select state) must keep what was typed.
-  await choose(PARTY);
-  expect((field('Amount to pay') as HTMLInputElement).value).toBe('6000');
-  await type(field('Assign to bill A-1') as HTMLInputElement, '6000');
+  await type(field('Notes') as HTMLInputElement, 'cheque 12');
+  expect((field('Amount paid') as HTMLInputElement).value).toBe('6000');
   await submit();
   const review = host.querySelector('[data-testid="pay-review"]')!;
   expect(review.textContent).toContain('Saved on this device, not yet in the supplier’s balance.');
@@ -185,14 +183,14 @@ test('a refusal on save (queue limit) is shown and the form comes back with its 
   );
   await mount();
   await choose(PARTY);
-  await type(field('Amount to pay') as HTMLInputElement, '500');
+  await type(field('Amount paid') as HTMLInputElement, '500');
   await submit();
   await act(async () => button('Save on this device').click());
   await vi.waitFor(() =>
     expect(host.querySelector('[role="alert"]')!.textContent).toMatch(/only ₹10.00/),
   );
   expect(host.querySelector('[data-testid="pay-review"]')).toBeNull();
-  expect((field('Amount to pay') as HTMLInputElement).value).toBe('500');
+  expect((field('Amount paid') as HTMLInputElement).value).toBe('500');
 });
 
 const record = (over = {}) => ({
@@ -233,7 +231,7 @@ test('a queued payment is listed as saved on this device and does not change the
   const row = host.querySelector('[data-testid="offline-supplier-payment"]')!;
   expect(row.textContent).toContain('Saved on this device — will sync');
   expect(row.textContent).toContain('not yet in the supplier’s balance');
-  expect(field('Supplier to pay').textContent).toContain('owed ₹15,000.00');
+  expect(host.querySelector(`[data-party="${PARTY}"]`)!.textContent).toContain('₹15,000.00');
   await choose(PARTY);
   expect(host.querySelector('[data-testid="pay-supplier-owed"]')!.textContent).toMatch(
     /₹15,000.00 as saved.*saved from this device and not in these figures: ₹6,000.00 \(left to pay ₹9,000.00\)/,
@@ -257,10 +255,12 @@ test('a refused payment shows the reason and the full form; Redo fills it in aga
   expect(row.textContent).toContain('Acme Traders · ₹6,000.00 · upi');
   expect(row.textContent).toContain('A-1 ₹6,000.00');
   await act(async () => button('Redo this payment').click());
-  expect((field('Amount to pay') as HTMLInputElement).value).toBe('6000');
+  expect((field('Amount paid') as HTMLInputElement).value).toBe('6000');
   expect((field('Paid by') as HTMLSelectElement).value).toBe('upi');
-  expect((field('Note / reference') as HTMLInputElement).value).toBe('utr 9');
-  expect((field('Assign to bill A-1') as HTMLInputElement).value).toBe('6000');
+  expect((field('Notes') as HTMLInputElement).value).toBe('utr 9');
+  expect(host.querySelector('[data-testid="pay-bill-assigned"]')!.textContent).toContain(
+    '₹6,000.00',
+  );
   await submit();
   await act(async () => button('Save on this device').click());
   await vi.waitFor(() => expect(api.queueSupplierPaymentOffline).toHaveBeenCalledTimes(1));
@@ -303,7 +303,7 @@ test('a payment SYNCED after the stale copy was saved still reduces owed and the
   expect(host.querySelector('[data-testid="pay-supplier-owed"]')!.textContent).toMatch(
     /not in these figures: ₹6,000.00 \(left to pay ₹9,000.00\)/,
   );
-  expect(host.textContent).toContain('₹ left ₹4,000.00');
+  expect(host.textContent).toContain('due ₹4,000.00');
 });
 
 test('a payment synced BEFORE the copy was saved is not subtracted twice', async () => {
@@ -320,9 +320,56 @@ test('a payment synced BEFORE the copy was saved is not subtracted twice', async
 test('the confirm step shows the payment date clearly', async () => {
   await mount();
   await choose(PARTY);
-  await type(field('Amount to pay') as HTMLInputElement, '500');
+  await type(field('Amount paid') as HTMLInputElement, '500');
   await submit();
   expect(host.querySelector('[data-testid="pay-review-date"]')!.textContent).toMatch(
     /^\d{4}-\d{2}-\d{2}$/,
   );
+});
+
+test('ticking bills adds up their dues into the amount; the other parties are hidden once one is chosen', async () => {
+  const B2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  api.getSavedSupplierPayCopy.mockResolvedValue({
+    ...copy,
+    suppliers: [
+      {
+        ...copy.suppliers[0]!,
+        bills: [
+          ...copy.suppliers[0]!.bills,
+          {
+            billId: B2,
+            billNo: 'A-2',
+            businessDate: '2026-10-05',
+            outstandingPaise: '250000',
+            version: V,
+          },
+        ],
+      },
+      { partyId: 'other', name: 'Zed Foods', owedPaise: '0', version: V, bills: [] },
+    ],
+  });
+  await mount();
+  expect(host.querySelector('[data-party="other"]')).not.toBeNull();
+  await choose(PARTY);
+  expect(host.querySelector('[data-party="other"]')).toBeNull();
+  expect(host.querySelector('[data-testid="pay-party-chosen"]')!.textContent).toContain(
+    'Acme Traders',
+  );
+  const boxes = [...host.querySelectorAll<HTMLInputElement>('.pay-bills input[type="checkbox"]')];
+  await act(async () => boxes[0]!.click());
+  await act(async () => boxes[1]!.click());
+  expect((field('Amount paid') as HTMLInputElement).value).toBe('12500.00');
+  // Typing a smaller amount pays the ticked bills oldest first.
+  await type(field('Amount paid') as HTMLInputElement, '11000');
+  const got = [...host.querySelectorAll('[data-testid="pay-bill-assigned"]')].map(
+    (e) => e.textContent,
+  );
+  expect(got).toEqual([' · pays in full', ' · pays ₹1,000.00']);
+  await submit();
+  await act(async () => button('Save on this device').click());
+  await vi.waitFor(() => expect(api.queueSupplierPaymentOffline).toHaveBeenCalledTimes(1));
+  expect(api.queueSupplierPaymentOffline.mock.calls[0]![0].allocations).toEqual([
+    { purchaseBillId: BILL, billLabel: 'A-1', amountPaise: '1000000' },
+    { purchaseBillId: B2, billLabel: 'A-2', amountPaise: '100000' },
+  ]);
 });

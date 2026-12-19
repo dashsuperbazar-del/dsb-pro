@@ -29,6 +29,9 @@ const section = (page: Page, heading: string) =>
     .filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
     .last();
 const panel = (page: Page) => page.getByTestId('pay-supplier');
+// The party chip (before choosing) or the chosen party; both show what is owed.
+const owed = (page: Page) =>
+  panel(page).locator('button[data-party], [data-testid="pay-party-chosen"]').first();
 const rows = (page: Page, status: string) =>
   page.locator(`[data-testid="offline-supplier-payment"][data-status="${status}"]`);
 
@@ -63,10 +66,11 @@ async function fillPayment(
   bill: { label: string; amount: string } | null,
 ) {
   const pay = panel(page);
-  await pay.getByLabel('Supplier to pay').selectOption({ index: 1 });
-  await pay.getByLabel('Amount to pay').fill(amount);
-  if (bill) await pay.getByLabel(new RegExp(`Assign to bill ${bill.label}`)).fill(bill.amount);
-  await pay.getByRole('button', { name: 'Check and save', exact: true }).click();
+  await pay.locator('button[data-party]').first().click();
+  // Tick the bill first (its due fills the amount), then type the amount actually paid.
+  if (bill) await pay.getByLabel(new RegExp(`Bill ${bill.label} `)).check();
+  await pay.getByLabel('Amount paid (₹)').fill(bill ? bill.amount : amount);
+  await pay.getByRole('button', { name: 'Save payment', exact: true }).click();
 }
 
 test('offline supplier payment: saved on the device, applied on reconnect; stale bill refused; no duplicate', async ({
@@ -97,22 +101,22 @@ test('offline supplier payment: saved on the device, applied on reconnect; stale
   await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
 
   // 1. Online load saves the copy; then the device goes offline.
-  let pay = await openSuppliersOnline(page);
-  await expect(pay.getByLabel('Supplier to pay')).toContainText('owed ₹150.00');
+  await openSuppliersOnline(page);
+  await expect(owed(page)).toContainText('₹150.00');
   await swReady(page);
   await context.setOffline(true);
   await page.goto('/suppliers?pay=1');
   await expect(page.getByTestId('pay-copy-note')).toContainText('You are offline');
   await expect(page.getByTestId('pay-copy-note')).toContainText('saved on this device');
-  pay = panel(page);
-  await expect(pay.getByLabel('Supplier to pay')).toContainText('Pay Supplier Co — owed ₹150.00');
+  let pay = panel(page);
+  await expect(owed(page)).toHaveText('Pay Supplier Co ₹150.00');
 
   // 1b. A payment dated before the bill it is assigned to is refused inline, before anything is saved.
-  await pay.getByLabel('Supplier to pay').selectOption({ index: 1 });
-  await pay.getByLabel('Amount to pay').fill('10');
-  await pay.getByLabel(/Assign to bill PS-1/).fill('10');
+  await pay.locator('button[data-party]').first().click();
+  await pay.getByLabel(/Bill PS-1 /).check();
+  await pay.getByLabel('Amount paid (₹)').fill('10');
   await pay.getByLabel('Date paid').fill('2000-01-01');
-  await pay.getByRole('button', { name: 'Check and save', exact: true }).click();
+  await pay.getByRole('button', { name: 'Save payment', exact: true }).click();
   await expect(pay.getByText(/earlier than bill PS-1/)).toBeVisible();
   await expect(pay.getByTestId('pay-review')).toHaveCount(0);
   await expect(rows(page, 'QUEUED')).toHaveCount(0);
@@ -130,24 +134,26 @@ test('offline supplier payment: saved on the device, applied on reconnect; stale
   await expect(rows(page, 'QUEUED').first()).toContainText('Saved on this device — will sync');
   await expect(rows(page, 'QUEUED').first()).toContainText('₹60.00');
   // The device balance did NOT change.
-  await expect(pay.getByLabel('Supplier to pay')).toContainText('owed ₹150.00');
+  await expect(owed(page)).toContainText('₹150.00');
 
   // 3. The second payment sees the first: 90.01 is more than the 90.00 still to pay; 90.00 is fine.
   await fillPayment(page, '90.01', null);
   await expect(pay.locator('#pay-amount-error')).toContainText(
     'more than is owed to Pay Supplier Co',
   );
-  await pay.getByLabel('Amount to pay').fill('40');
-  await pay.getByLabel(/Assign to bill PS-1/).fill('40');
-  await pay.getByRole('button', { name: 'Check and save', exact: true }).click();
+  // Tick PS-1 (both bills share a date), then type what was paid.
+  await pay.getByLabel(/Bill PS-1 /).check();
+  await pay.getByLabel('Amount paid (₹)').fill('40');
+  await expect(pay.getByTestId('pay-bill-assigned')).toHaveText([' · pays in full']);
+  await pay.getByRole('button', { name: 'Save payment', exact: true }).click();
   await pay.getByRole('button', { name: 'Save on this device', exact: true }).click();
   await expect(rows(page, 'QUEUED')).toHaveCount(2);
 
   // 4. Reconnect: both apply in order, once each; the balance changes only now.
   await context.setOffline(false);
   await syncAll(page);
-  pay = await openSuppliersOnline(page);
-  await expect(pay.getByLabel('Supplier to pay')).toContainText('owed ₹50.00');
+  await openSuppliersOnline(page);
+  await expect(owed(page)).toContainText('₹50.00');
   await expect(rows(page, 'SYNCED')).toHaveCount(2);
   await expect(rows(page, 'QUEUED')).toHaveCount(0);
 
@@ -182,7 +188,7 @@ test('offline supplier payment: saved on the device, applied on reconnect; stale
   await expect(refused).toContainText('Nothing was recorded');
   await expect(refused).toContainText('PS-2 ₹10.00');
   await refused.getByRole('button', { name: 'Redo this payment' }).click();
-  await expect(panel(page).getByLabel('Amount to pay')).toHaveValue('10');
+  await expect(panel(page).getByLabel('Amount paid (₹)')).toHaveValue('10');
   // Nothing was moved to another bill or recorded: PS-1 is fully paid, PS-2 is void, so nothing is owed.
-  await expect(panel(page).getByLabel('Supplier to pay')).toContainText('owed ₹0.00');
+  await expect(owed(page)).toContainText('₹0.00');
 });

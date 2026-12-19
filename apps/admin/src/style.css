@@ -3035,3 +3035,32 @@ label {
   color: #9a6400;
   text-transform: uppercase;
 }
+.pay-supplier .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.pay-supplier button.chip,
+.pay-supplier .chip.selected {
+  min-height: 36px;
+  padding: 4px var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text);
+  background: var(--surface);
+}
+.pay-supplier button.chip.owed {
+  border-color: var(--danger, #c62828);
+  color: var(--danger, #c62828);
+}
+.pay-supplier .chip.selected {
+  border-color: var(--primary, #1d4ed8);
+}
+.pay-supplier .pay-bills ul {
+  list-style: none;
+  padding: 0;
+}
+.pay-supplier .pay-bills li {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}

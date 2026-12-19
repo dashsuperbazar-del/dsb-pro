@@ -1,6 +1,7 @@
 import { stockTask, addItemForm, fillBillItem, openAllScreens } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { recordSupplierPayment } from './record-payment';
 
 const PASSWORD = 'TestOnly-2026!pw';
 const email = () => `suppliers-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -104,9 +105,6 @@ test.describe('supplier statements', () => {
     await ownerWithBill(page);
     expect(policyApplied).toBeGreaterThanOrEqual(4); // Signup, Home, Stock, Home; SPA routes retain it.
     await record(page, '30');
-    await expect(
-      page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-    ).toBeVisible();
     const statement = await ledgerTask(page);
     await expect(statement.getByLabel('Prepared supplier statement')).toContainText(
       'Closing ₹70.00',
@@ -195,77 +193,57 @@ test.describe('supplier statements', () => {
   });
 });
 
-async function record(page: Page, amount: string, toBill?: string) {
+async function record(page: Page, amount: string, tickBill?: string) {
   await page
     .getByRole('navigation', { name: 'Supplier tasks' })
     .getByRole('button', { name: 'Record payment', exact: true })
     .click();
-  if (toBill) await page.getByLabel('Allocate to ACME-1').fill(toBill);
-  await page.getByLabel('Amount paid ₹').fill(amount);
-  await page.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByLabel('Confirm payment')).toContainText('already made');
-  await page.getByRole('button', { name: 'Confirm and record' }).click();
+  await recordSupplierPayment(page, amount, tickBill);
 }
 
-test('Full keeps cash plus advance; release the match and void', async ({ page }) => {
+test('a ticked bill is paid in full; release the match, allocate the advance and void', async ({
+  page,
+}) => {
   await ownerWithBill(page);
   await expect(bills(page).locator('tbody tr')).toContainText('₹100.00');
+  await record(page, '100', 'ACME-1');
+  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹0.00');
 
-  await page
-    .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Record payment', exact: true })
-    .click();
-  await page.getByLabel('Amount paid ₹').fill('120');
-  await bills(page).getByRole('button', { name: 'Full', exact: true }).click();
-  await expect(page.getByLabel('Amount paid ₹')).toHaveValue('120');
-  await expect(page.getByLabel('Allocate to ACME-1')).toHaveValue('100.00');
-  await page.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByLabel('Confirm payment')).toContainText('remaining advance ₹20.00');
-  // Keep the existing partial-allocation/advance lifecycle coverage as well.
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await record(page, '100', '40');
-  await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-  ).toBeVisible();
-  await expect(bills(page).locator('tbody tr')).toContainText('₹60.00');
-  await page
-    .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Payments', exact: true })
-    .click();
-  const row = history(page).locator('tbody tr').first();
-  await expect(row).toContainText('₹100.00');
-  await expect(row).toContainText('₹60.00'); // advance left
-
-  const answers = ['ACME-1', '60'];
+  // Prompts in order: the release reason, then the bill and amount for the advance, then the void reason.
+  const answers = ['test reason', 'ACME-1', '60'];
   page.on(
     'dialog',
     (d) => void d.accept(d.type() === 'prompt' ? (answers.shift() ?? 'test reason') : undefined),
   );
-  await row.getByRole('button', { name: 'Allocate advance' }).click();
-  await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-  ).toBeVisible();
-  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹0.00');
-
-  await page
-    .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Payments', exact: true })
-    .click();
+  const payments = () =>
+    page
+      .getByRole('navigation', { name: 'Supplier tasks' })
+      .getByRole('button', { name: 'Payments', exact: true })
+      .click();
+  // Release the bill match: the cash stays recorded and becomes an advance.
+  await payments();
   await history(page).locator('tbody tr').first().getByRole('button', { name: 'Bills' }).click();
-  await page
-    .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Payments', exact: true })
-    .click();
+  await payments();
   await history(page).getByRole('button', { name: 'Release' }).first().click();
   await expect(
     page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
   ).toBeVisible();
-  await expect(history(page).locator('tbody tr').first()).toContainText('POSTED'); // cash stays recorded
+  await expect(history(page).locator('tbody tr').first()).toContainText('POSTED');
+  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹100.00');
 
-  await page
-    .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Payments', exact: true })
+  // Allocate part of the advance back to the bill.
+  await payments();
+  await history(page)
+    .locator('tbody tr')
+    .first()
+    .getByRole('button', { name: 'Allocate advance' })
     .click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
+  ).toBeVisible();
+  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹40.00');
+
+  await payments();
   await history(page).locator('tbody tr').first().getByRole('button', { name: 'Void' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
@@ -274,56 +252,36 @@ test('Full keeps cash plus advance; release the match and void', async ({ page }
   await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹100.00');
 });
 
-test('a response lost after commit is reconciled by request id, never recorded twice', async ({
+test('a payment whose answer is lost after commit is synced once, never recorded twice', async ({
   page,
 }) => {
   await ownerWithBill(page);
-  let dropped = 0;
-  await page.route('**/rpc/record_supplier_payment', async (route) => {
-    if (dropped++ === 0) {
+  let calls = 0;
+  await page.route('**/rpc/pay_supplier_if_unchanged', async (route) => {
+    if (calls++ === 0) {
       await route.fetch(); // the server commits ...
       await route.abort('connectionreset'); // ... but the answer never arrives
     } else await route.continue();
   });
-  await record(page, '30');
-  await expect(page.getByRole('alert').first()).toContainText('Do NOT record this payment again');
-  const pending = page.getByRole('alert', { name: 'Unresolved payments' });
-  await expect(pending).toContainText('UNKNOWN');
   await page
     .getByRole('navigation', { name: 'Supplier tasks' })
-    .getByRole('button', { name: 'Ledger', exact: true })
+    .getByRole('button', { name: 'Record payment', exact: true })
     .click();
-  await expect(pending).toContainText('UNKNOWN');
-  await expect(page.getByRole('button', { name: 'Review' })).toHaveCount(0); // blocked until resolved
-
-  await page.reload();
+  const form = page.getByTestId('pay-supplier');
+  await form.getByLabel('Amount paid (₹)').fill('30');
+  await form.getByRole('button', { name: 'Save payment', exact: true }).click();
+  await form.getByRole('button', { name: 'Save on this device', exact: true }).click();
+  // The same request id is sent again until the server answers; it records the payment once.
+  await page.goto('/sync');
+  await page.getByRole('button', { name: 'Retry queued work now' }).click();
+  await expect(page.getByTestId('sync-outbox-count')).toHaveText('0', { timeout: 20000 });
+  expect(calls).toBeGreaterThanOrEqual(1);
+  await page.goto('/suppliers');
   await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Acme Traders' });
-  await page.getByRole('button', { name: 'Check status' }).click();
-  await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-  ).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Supplier tasks' })
+    .getByRole('button', { name: 'Payments', exact: true })
+    .click();
   await expect(history(page).locator('tbody tr')).toHaveCount(1);
-  expect(dropped).toBe(1);
-});
-
-test('offline before dispatch keeps the request and sends it exactly once later', async ({
-  page,
-  context,
-}) => {
-  await ownerWithBill(page);
-  let calls = 0;
-  await page.route('**/rpc/record_supplier_payment', async (route) => {
-    calls++;
-    if (calls === 1) await route.abort('internetdisconnected');
-    else await route.continue();
-  });
-  await record(page, '25');
-  await expect(page.getByRole('alert', { name: 'Unresolved payments' })).toContainText('UNKNOWN');
-  await page.getByRole('button', { name: 'Check status' }).click(); // NOT_FOUND → same id resent
-  await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
-  ).toBeVisible();
-  await expect(history(page).locator('tbody tr')).toHaveCount(1);
-  expect(calls).toBe(2);
-  await context.clearCookies();
+  await expect(history(page).locator('tbody tr').first()).toContainText('₹30.00');
 });

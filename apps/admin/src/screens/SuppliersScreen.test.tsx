@@ -25,6 +25,15 @@ const api = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
+vi.mock('../components/PaySupplierPanel', () => ({
+  PaySupplierPanel: (p: { fixedPartyId?: string; presetBillId?: string }) => (
+    <div
+      data-testid="pay-panel-mock"
+      data-party={p.fixedPartyId ?? ''}
+      data-bill={p.presetBillId ?? ''}
+    />
+  ),
+}));
 vi.mock('../lib/useUserId', () => ({ useUserId: () => undefined }));
 vi.mock('../lib/offlineSync', () => ({
   waitForOfflineRuntime: vi.fn().mockResolvedValue(undefined),
@@ -33,12 +42,6 @@ vi.mock('../lib/offlineSync', () => ({
   listFinancialDrafts: vi.fn().mockResolvedValue([]),
 }));
 const host = document.createElement('div');
-const button = (text: string) =>
-  [...host.querySelectorAll('button')].find((b) => b.textContent === text)!;
-const paid = () =>
-  [...host.querySelectorAll('label')]
-    .find((l) => l.textContent?.includes('Amount paid'))!
-    .querySelector('input')!;
 async function mount(linked = false) {
   await act(async () =>
     render(
@@ -48,60 +51,26 @@ async function mount(linked = false) {
       host,
     ),
   );
-  await vi.waitFor(() => expect(button('Full')).toBeDefined());
-}
-async function amount(value: string) {
-  await act(async () => {
-    paid().value = value;
-    paid().dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="pay-panel-mock"]')).not.toBeNull(),
+  );
 }
 afterEach(() => act(() => render(null, host)));
 
-test('Full preserves the entered cash and the advance remainder in the actual payment review', async () => {
+test('the payment view shows the simple Record payment form for this supplier only', async () => {
   await mount();
-  await amount('10000');
-  await act(async () => button('Full').click());
-  expect(paid().value).toBe('10000');
-  expect(host.querySelector<HTMLInputElement>('[aria-label="Allocate to ACME-1"]')!.value).toBe(
-    '8000.00',
-  );
-  await act(async () => {
-    host
-      .querySelector('form:not(.party-editor)')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  });
-  expect(host.querySelector('[aria-label="Confirm payment"]')!.textContent).toContain(
-    'remaining advance ₹2,000.00',
-  );
+  const panel = host.querySelector('[data-testid="pay-panel-mock"]')!;
+  expect(panel.getAttribute('data-party')).toBe('supplier');
+  expect(panel.getAttribute('data-bill')).toBe('');
+  // No per-bill allocate boxes on the page any more: the form ticks bills itself.
+  expect(host.querySelector('[aria-label="Allocate to ACME-1"]')).toBeNull();
+  expect(host.textContent).not.toContain('Allocate ₹');
 });
-test('Full never infers cash paid, even with a blank or smaller payment amount', async () => {
-  await mount();
-  await act(async () => button('Full').click());
-  expect(paid().value).toBe('');
-  await amount('5000');
-  await act(async () => button('Full').click());
-  expect(paid().value).toBe('5000');
-  await act(async () => {
-    host
-      .querySelector('form:not(.party-editor)')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  });
-  await act(async () => button('Confirm and record').click());
-  await vi.waitFor(() =>
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain(
-      'Bill allocations exceed the payment amount.',
-    ),
-  );
-});
-test('a linked bill selects its allocation but requires an explicit amount paid', async () => {
+test('a linked bill is passed to the form to start ticked', async () => {
   await mount(true);
-  await vi.waitFor(() =>
-    expect(host.querySelector<HTMLInputElement>('[aria-label="Allocate to ACME-1"]')!.value).toBe(
-      '8000.00',
-    ),
+  expect(host.querySelector('[data-testid="pay-panel-mock"]')!.getAttribute('data-bill')).toBe(
+    'bill',
   );
-  expect(paid().value).toBe('');
 });
 
 const row = (name: string, net: string) => ({
