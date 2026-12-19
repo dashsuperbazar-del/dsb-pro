@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097/0098.
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0099.
 // The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
 // injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
 // public (it ships in the app). Nothing here can post a bill, pay, or read stock.
@@ -8,6 +8,8 @@
 //   node scripts/ai-entry.mjs suppliers "banti"      supplier names
 //   node scripts/ai-entry.mjs draft bill.json        create (client_id) or edit (id) a draft
 //   node scripts/ai-entry.mjs mine ai_draft          this key's drafts by status
+//   node scripts/ai-entry.mjs learned "banti"        what the owner taught + what posted drafts became (MIG 0099)
+//   node scripts/ai-entry.mjs hint "<supplier>" "<written>" "<means>"   save what the owner said (supplier may be "")
 //   node scripts/ai-entry.mjs photo <draft-id> bill.jpg   attach the bill photo (jpeg/png/webp, ≤4 MB; MIG 0098)
 import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +28,11 @@ const CALLS = {
     return ['ai_draft_upsert', { p_draft: JSON.parse(read(a)) }];
   },
   mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],
+  learned: (a) => ['ai_learned', { p_supplier: a ?? '' }],
+  hint: (supplier, read, written, readBin, means) => {
+    if (!written || !means) throw new Error('hint needs "<supplier>" "<written>" "<means>"');
+    return ['ai_hint_save', { p_hint: { supplier: supplier ?? '', written, means } }];
+  },
   photo: (a, read, file, readBin) => {
     if (!a || !file) throw new Error('photo needs a draft id and an image file');
     const ext = file.toLowerCase().split('.').pop();
@@ -46,11 +53,14 @@ export function buildRequest(
   read = (f) => readFileSync(f, 'utf8'),
   arg2 = undefined,
   readBin = (f) => readFileSync(f),
+  arg3 = undefined,
 ) {
   const make = CALLS[cmd];
   if (!make)
-    throw new Error(`unknown command "${cmd}" (catalog | suppliers | draft | mine | photo)`);
-  const [fn, body] = make(arg, read, arg2, readBin);
+    throw new Error(
+      `unknown command "${cmd}" (catalog | suppliers | draft | mine | photo | learned | hint)`,
+    );
+  const [fn, body] = make(arg, read, arg2, readBin, arg3);
   const url = (env.DSB_SUPABASE_URL || DEFAULT_URL).replace(/\/$/, '');
   const anon = env.DSB_SUPABASE_ANON_KEY || DEFAULT_ANON;
   return {
@@ -69,8 +79,8 @@ export function buildRequest(
 }
 
 export async function run(argv, env = process.env, fetchImpl = fetch) {
-  const [cmd, arg, arg2] = argv;
-  const { url, init } = buildRequest(cmd, arg, env, undefined, arg2);
+  const [cmd, arg, arg2, arg3] = argv;
+  const { url, init } = buildRequest(cmd, arg, env, undefined, arg2, undefined, arg3);
   const res = await fetchImpl(url, init);
   const text = await res.text();
   let out;
