@@ -19,7 +19,9 @@ import {
   type PurchaseExtras,
   type PurchaseRecord,
   listItems,
+  listAiDrafts,
 } from '@dsb-pro/adapters';
+import { listPurchaseDrafts, purchaseDraftPrefix } from '../lib/purchaseDraft';
 import { BillDocumentPreview } from '../components/BillDocumentPreview';
 import { lazyScreen } from '../lib/lazyScreen';
 
@@ -104,6 +106,8 @@ function isQuickBill(b: {
 export function PurchasesScreen({ url }: { url?: string }) {
   const query = new URL(url ?? window.location.href, window.location.origin).searchParams;
   const entering = query.get('new') === '1';
+  const draftsParam = query.get('drafts');
+  const draftsView = draftsParam === 'saved' || draftsParam === 'ai' ? draftsParam : '';
   const [shop, setShop] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
   // #5: smallest unit name per item, for the per-pcs cost on bill lines (read once, on first bill open).
@@ -200,6 +204,30 @@ export function PurchasesScreen({ url }: { url?: string }) {
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const userRef = useRef('');
+  // Owner, 19 Dec: drafts get their own space on the bill list, not the foot of New Bill.
+  const [draftCount, setDraftCount] = useState<number | null>(0);
+  const [aiCount, setAiCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (entering || !shop || !canPost || !userRef.current) return;
+    let live = true;
+    try {
+      setDraftCount(listPurchaseDrafts(purchaseDraftPrefix(userRef.current, shop)).length);
+    } catch {
+      // Unreadable storage: no number rather than a false 0; the drafts page shows why.
+      setDraftCount(null);
+    }
+    // AI drafts are owner/manager work and need the server; offline the link stays hidden.
+    if (!['owner', 'manager'].includes(role)) {
+      setAiCount(null);
+      return;
+    }
+    listAiDrafts(shop, ['ai_draft', 'in_review', 'rejected'])
+      .then((l) => live && setAiCount(l.length))
+      .catch(() => live && setAiCount(null));
+    return () => {
+      live = false;
+    };
+  }, [entering, shop, canPost, role]);
   function forgetSaved(active: boolean) {
     billCache.clear();
     dropSnapshot('purchases', userRef.current);
@@ -532,7 +560,15 @@ export function PurchasesScreen({ url }: { url?: string }) {
         </a>
       )}
       <div class="row">
-        <h1>{entering ? 'New Purchase Bill' : 'Bills'}</h1>
+        <h1>
+          {!entering
+            ? 'Bills'
+            : draftsView === 'saved'
+              ? 'Draft bills'
+              : draftsView === 'ai'
+                ? 'AI bills'
+                : 'New Purchase Bill'}
+        </h1>
         <a href={appRoute.inventory}>Stock</a>
       </div>
       <nav class="context-actions" aria-label="Purchase actions">
@@ -570,6 +606,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
             purchaseRepeatId={query.get('repeat') ?? ''}
             purchaseEditId={query.get('edit') ?? ''}
             purchaseBatch={query.get('batch') === '1'}
+            purchaseDraftsView={entering ? draftsView : ''}
             onPurchasePosted={() => {
               billCache.clear();
               void refresh();
@@ -676,6 +713,16 @@ export function PurchasesScreen({ url }: { url?: string }) {
               Filters apply to loaded bills; load older bills to search more history.
             </p>
           </HomeRow>
+          {canPost && (
+            <nav class="context-actions drafts-links" aria-label="Drafts">
+              <a href={appRoute.purchases + '?new=1&drafts=saved'}>
+                {draftCount === null ? 'Draft bills' : `Draft bills (${draftCount})`}
+              </a>
+              {aiCount !== null && (
+                <a href={appRoute.purchases + '?new=1&drafts=ai'}>AI bills ({aiCount})</a>
+              )}
+            </nav>
+          )}
           <p class="muted">
             Showing {visible.length} of {rows.length} loaded bills.{hiddenNote(hiddenVoided)}
           </p>

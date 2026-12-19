@@ -109,8 +109,8 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
   await expect(purchase.getByLabel('Bill attachment')).toContainText('Upload confirmed');
   await expect(purchase.getByRole('button', { name: 'Post purchase', exact: true })).toBeEnabled();
   const originalSupplier = await purchase.locator('select[name="partyId"]').inputValue();
-  await page.reload();
-  await page.getByText('Saved purchase drafts', { exact: true }).click();
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: 'Draft bills (1)', exact: true }).click();
   await page.getByRole('button', { name: 'Resume draft', exact: true }).click();
   await expect(purchase.locator('input[name="billNo"]')).toHaveValue('DSB-1');
   await expect(purchase.getByLabel('Bill attachment')).toContainText('supplier-bill.png');

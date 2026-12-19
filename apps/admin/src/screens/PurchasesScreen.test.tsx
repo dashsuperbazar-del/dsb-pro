@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
     replacedById: string | null;
   } | null),
   listOpenRemarks: vi.fn().mockResolvedValue([]),
+  listAiDrafts: vi.fn().mockResolvedValue([{ id: 'a1' }, { id: 'a2' }]),
   listDocumentRemarks: vi.fn().mockResolvedValue([]),
   listRemarkHistory: vi.fn().mockResolvedValue([]),
   addRemarkOutcome: vi.fn(),
@@ -597,4 +598,36 @@ test('bill codes: the list shows them, search finds a bill by its code (case, da
   expect(host.textContent).not.toContain('K7M2-QX9P');
   await type('OLD-3');
   expect(host.textContent).toContain('OLD-3');
+});
+
+test('owner, 19 Dec: the bill list has its own Draft bills and AI bills links with counts', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  api.getCurrentMembership.mockResolvedValue({ tenantId: 'tenant', role: 'owner' });
+  api.listPurchaseHistory.mockResolvedValue([bill('p1', 'PAID-1')]);
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('nav.drafts-links')?.textContent).toBe('Draft bills (0)AI bills (2)'),
+  );
+  const links = [...host.querySelectorAll('nav.drafts-links a')].map((a) => a.getAttribute('href'));
+  expect(links.map((h) => h?.replace(/^.*\/purchases/, '/purchases'))).toEqual([
+    '/purchases?new=1&drafts=saved',
+    '/purchases?new=1&drafts=ai',
+  ]);
+});
+
+test('an accountant sees no drafts links: drafts are bill-entry work', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  api.getCurrentMembership.mockResolvedValue({ tenantId: 'tenant', role: 'accountant' });
+  api.listPurchaseHistory.mockResolvedValue([bill('p1', 'PAID-1')]);
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('PAID-1'));
+  expect(host.querySelector('nav.drafts-links')).toBeNull();
 });

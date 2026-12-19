@@ -360,12 +360,18 @@ test('batch entry saves several single-line bills as drafts; nothing posts until
   await batch.getByRole('button', { name: 'Save 2 drafts' }).click();
   await expect(batch).toContainText('Saved 2 drafts. Nothing is posted yet');
 
-  // The drafts are listed; resuming one and posting it goes through the normal purchase path.
-  await page.getByText('Saved purchase drafts', { exact: true }).click();
+  // The drafts are listed on Bills → Draft bills; resuming one and posting it goes through the normal path.
+  await page.getByRole('link', { name: 'Bill list', exact: true }).click();
+  await page.getByRole('link', { name: 'Draft bills (3)', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Draft bills', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Post purchase' })).toBeHidden();
+  // Two batch drafts to resume, plus the bill still open in New Bill.
   await expect(page.getByRole('button', { name: 'Resume draft', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Continue', exact: true })).toHaveCount(1);
   // Switching from a touched form asks for confirmation; accept it like a user would.
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Resume draft', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/purchases\?new=1$/);
   await expect(
     page.getByRole('status').filter({ hasText: 'Saved purchase draft restored' }).first(),
   ).toBeVisible();

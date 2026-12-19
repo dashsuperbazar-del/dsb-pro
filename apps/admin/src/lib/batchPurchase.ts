@@ -62,7 +62,7 @@ export function buildBatchDrafts(
         )
       )
         fail(
-          'A draft for this supplier and bill number is already saved. Open Saved purchase drafts, or remove this row.',
+          'A draft for this supplier and bill number is already saved. Open Bills → Draft bills, or remove this row.',
         );
       seen.add(key);
     }
