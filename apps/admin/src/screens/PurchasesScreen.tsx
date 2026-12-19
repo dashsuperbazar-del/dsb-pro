@@ -1061,7 +1061,12 @@ export function PurchasesScreen({ url }: { url?: string }) {
                       <small>
                         {formatQuantity(l.qty)} {l.unit_name_snapshot} ×{' '}
                         {rupees(l.unit_price_paise)}
-                        {smallUnitPrice(l, smallUnitOf(l.item_id))}
+                        {smallUnitPrice(
+                          l,
+                          smallUnitOf(l.item_id),
+                          Number(detail.bill.discount_paise) !== 0 ||
+                            Number(detail.bill.extra_charges_paise) !== 0,
+                        )}
                         {x?.discountBp ? ` − ${percentText(x.discountBp)}% discount` : ''}
                         {x && x.gstBp !== null ? ` + ${percentText(x.gstBp)}% GST` : ''}
                       </small>
@@ -1196,13 +1201,16 @@ export function PurchasesScreen({ url }: { url?: string }) {
 }
 
 // #5: "10 Box × ₹87.00 · ₹8.70 per pcs" — cost per smallest unit from the posted line (display only).
+// Owner, 19 Dec: from the line total, which already carries the line's discount and GST; only a
+// bill-level discount or extra charge is not in it, and only then is that said.
 function smallUnitPrice(
-  l: { qty: string; base_qty?: string; unit_price_paise: string; unit_name_snapshot: string },
+  l: { qty: string; base_qty?: string; line_total_paise: string; unit_name_snapshot: string },
   small: string | null,
+  billAdjusted: boolean,
 ): string {
   const qty = Number(l.qty);
   const base = Number(l.base_qty);
   if (!small || !(qty > 0) || !(base > qty) || small === l.unit_name_snapshot) return '';
-  const per = (Number(l.unit_price_paise) * qty) / base;
-  return ` · ${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${small} (before discount/GST)`;
+  const per = Number(l.line_total_paise) / base;
+  return ` · ${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${small}${billAdjusted ? ' (before bill discount/extra)' : ''}`;
 }
