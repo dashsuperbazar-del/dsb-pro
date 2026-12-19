@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
+select plan(14);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -40,6 +40,8 @@ select is(ai_hint_save('{"supplier":"banti klash","written":"atta 1kg","means":"
   ai_hint_save('{"supplier":"Banti Klash","written":"Atta 1kg","means":"Sarvottam Atta 1kg"}')->>'id','same hint again: no copy (case/space ignored)');
 select ai_hint_save('{"supplier":"banti klash","written":"atta 1kg","means":"Sarvottam Atta 1kg (new pack)"}');
 select is(ai_learned('banti')->'hints'->0->>'means','Sarvottam Atta 1kg (new pack)','newest hint wins');
+select ai_hint_save('{"supplier":"banti klash","written":"atta 1kg","means":"Sarvottam Atta 1kg"}');
+select is(ai_learned('banti')->'hints'->0->>'means','Sarvottam Atta 1kg','re-teaching an older meaning wins again');
 select ok(ai_hint_save('{"written":"","means":"x"}') ? 'error','empty hint refused');
 select set_config('ai.d',(ai_draft_upsert(jsonb_build_object('client_id','l1','proposed_supplier_name','Banti Klash',
   'lines',jsonb_build_array(jsonb_build_object('proposed_item_name','1KG PRIME','qty',4,'unit_price_paise',5000))))->>'id'),false);
@@ -52,12 +54,14 @@ select start_purchase_draft_review(pg_temp.id('d'));
 select set_config('ai.bill',post_purchase(pg_temp.id('shop'),pg_temp.id('party'),'B-1','2026-12-15',0,0,current_setting('ai.d'),
  jsonb_build_array(jsonb_build_object('item_id',current_setting('ai.item'),'qty',4,'unit_price_paise',5000)),null)::text,false);
 select link_purchase_draft(pg_temp.id('d'),1,current_setting('ai.bill')::uuid);
-select is((select count(*)::int from ai_hints),2,'owner sees the hints');
+select is((select count(*)::int from ai_hints),3,'owner sees the hints');
 set role anon;
 select pg_temp.ai(current_setting('ai.k'));
 select is(ai_learned('banti')->'posted'->0->>'party','Ram Traders','learned: bill text → the party the owner recorded');
 select is(ai_learned('ram')->'posted'->0->'lines'->0->>'item','Sugar','learned: written line → recorded item');
 select is(ai_learned('ram')->'posted'->0->'lines'->0->>'written','1KG PRIME','with the written text');
+select is(ai_learned('ram')->'posted'->0->'lines'->0->>'unitName','kg','learned: the unit the owner recorded');
+select is(ai_learned('ram')->'posted'->0->>'billNo','B-1','learned: bill no. and totals as recorded');
 select pg_temp.act('3');
 set role authenticated;
 select pg_temp.act('3');

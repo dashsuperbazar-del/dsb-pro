@@ -104,7 +104,9 @@ Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key 
    photo that uploads when the bill posts). Re-sending the same client_id returns the first draft UNCHANGED: to correct a draft send `"id"` (from the first reply or `mine`) instead of client_id; only drafts not yet opened by the owner can be changed.
    3a. Learning (MIG 0099): before matching, `learned "<supplier text>"` (blank when the name is hidden) gives the
    owner's hints (supplier + written → means) and what recent posted drafts became (bill text → party, written line
-   → item). Use them first; when the owner explains a name in chat, save it with `hint "<supplier>" "<written>"
+   → item, with the recorded unit, pack conversion, qty and rate, bill no. and total vs what the AI read, plus every
+   recorded line so lines the AI missed are learned too). Use them first; repeat what the owner corrected (units,
+   names, party) on the next bill of that supplier; when the owner explains a name in chat, save it with `hint "<supplier>" "<written>"
 "<means>"`. Item names follow the owner's rule: brand + product + size at the end ("Sarvottam Atta 5kg").
 4. Owner: New Bill → AI drafts → Open in New Bill → check → Post. The next visit links the draft to the bill.
    Revoke: Settings → Turn off key (stops at once).

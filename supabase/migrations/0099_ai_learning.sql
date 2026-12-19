@@ -40,10 +40,11 @@ begin
  v_m:=btrim(regexp_replace(coalesce(p_hint->>'means',''),'\s+',' ','g'));
  if char_length(v_s)>120 or char_length(v_w) not between 1 and 120 or char_length(v_m) not between 1 and 120
  then raise exception 'DSB_AI_INVALID: written and means are 1 to 120 characters, supplier up to 120'; end if;
- if (select count(*) from ai_hints where ai_key_id=v_key.id and created_at>now()-interval '1 day')>=500
- then raise exception 'DSB_AI_RATE_LIMIT: 500 hints a day'; end if;
- select id into v_id from ai_hints where shop_id=v_key.shop_id and supplier_text=v_s and written=v_w and means=v_m
-   order by created_at desc limit 1;
+ if (select count(*) from ai_hints where ai_key_id=v_key.id and created_at>now()-interval '1 day')>=100
+ then raise exception 'DSB_AI_RATE_LIMIT: 100 hints a day'; end if;
+ -- Skip only when the NEWEST hint for this text already says the same (a re-taught older meaning must win again).
+ select id into v_id from (select id,means from ai_hints where shop_id=v_key.shop_id and supplier_text=v_s and written=v_w
+   and deleted_at is null order by created_at desc,id desc limit 1) n where n.means=v_m;
  if found then return jsonb_build_object('id',v_id); end if;
  -- clock_timestamp: two hints taught in one call still keep their order (newest wins).
  insert into ai_hints(tenant_id,shop_id,ai_key_id,supplier_text,written,means,client_id,created_at)
@@ -75,17 +76,30 @@ begin
           order by supplier_text,written,created_at desc,id desc limit 300) h),'[]'::jsonb),
   'posted',coalesce((select jsonb_agg(x order by x->>'date' desc) from (
     select jsonb_build_object('date',pb.business_date,'billText',d.proposed_supplier_name,'party',p.name,'partyId',p.id,
-      'lines',case when (select count(*) from purchase_draft_lines l where l.draft_id=d.id and l.draft_version=d.version)
-                      =(select count(*) from purchase_bill_items bi where bi.purchase_bill_id=pb.id)
-        then (select jsonb_agg(jsonb_build_object('written',coalesce(l.proposed_item_name,l.source_text),'item',bi.item_name_snapshot,
-                'itemId',bi.item_id) order by l.line_no)
+      'billNo',pb.bill_no,'aiBillNo',d.bill_no,'totalPaise',pb.total_paise::text,'aiTotalPaise',d.printed_total_paise::text,
+      -- lines the owner added that the AI missed (or every line, when the pairing below is not safe)
+      'recorded',(select jsonb_agg(jsonb_build_object('item',bi.item_name_snapshot,'itemId',bi.item_id,'unitLevel',bi.unit_level,
+          'unitName',bi.unit_name_snapshot,'qty',bi.qty,'unitPricePaise',bi.unit_price_paise::text) order by bi.line_no)
+        from purchase_bill_items bi where bi.purchase_bill_id=pb.id and bi.deleted_at is null),
+      'lines',case when (select count(*) from purchase_draft_lines l where l.draft_id=d.id and l.draft_version=d.version and l.deleted_at is null)
+                      =(select count(*) from purchase_bill_items bi where bi.purchase_bill_id=pb.id and bi.deleted_at is null)
+        then (select jsonb_agg(jsonb_build_object(
+                -- what the AI read from the photo
+                'written',coalesce(l.proposed_item_name,l.source_text),'sourceText',l.source_text,
+                'aiQty',l.qty,'aiUnitLevel',l.unit_level,'aiUnitPricePaise',l.unit_price_paise::text,
+                -- what the owner recorded (the truth to learn from)
+                'item',bi.item_name_snapshot,'itemId',bi.item_id,'unitLevel',bi.unit_level,'unitName',bi.unit_name_snapshot,
+                'conv1',bi.conv1_snapshot,'conv2',bi.conv2_snapshot,'qty',bi.qty,'unitPricePaise',bi.unit_price_paise::text)
+                order by l.line_no)
               from (select *,row_number() over(order by line_no) rn from purchase_draft_lines
-                    where draft_id=d.id and draft_version=d.version) l
+                    where draft_id=d.id and draft_version=d.version and deleted_at is null) l
               join (select *,row_number() over(order by line_no) rn from purchase_bill_items
-                    where purchase_bill_id=pb.id) bi on bi.rn=l.rn)
+                    where purchase_bill_id=pb.id and deleted_at is null) bi on bi.rn=l.rn
+              -- Same position AND same quantity (or the same chosen item): a reordered or replaced line teaches nothing.
+              where bi.qty=coalesce(l.received_qty,l.qty) or bi.qty=l.qty or bi.item_id=l.item_id)
         else '[]'::jsonb end) x
     from purchase_drafts d
-    join purchase_bills pb on pb.id=d.purchase_bill_id and pb.voided_at is null
+    join purchase_bills pb on pb.id=d.purchase_bill_id and pb.voided_at is null and pb.status='POSTED' and pb.deleted_at is null
     left join parties p on p.id=pb.party_id
     where d.shop_id=v_key.shop_id and d.status='posted'
       and (v_q='' or strpos(lower(coalesce(d.proposed_supplier_name,'')),v_q)>0 or strpos(lower(coalesce(p.name,'')),v_q)>0)
