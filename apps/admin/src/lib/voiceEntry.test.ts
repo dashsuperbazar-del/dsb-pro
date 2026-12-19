@@ -68,5 +68,7 @@ describe('joinPhrases (continuous mic)', () => {
     expect(joinPhrases([fin('चीनी 4 किलो'), fin('आटा 5 किलो')]).final).toBe(
       'चीनी 4 किलो, आटा 5 किलो',
     );
+    expect(joinPhrases([fin('dal 1'), fin('dal 10')]).final).toBe('dal 1, dal 10');
+    expect(joinPhrases([fin('Atta 1 kg'), fin('atta 1 kg')]).final).toBe('atta 1 kg');
   });
 });

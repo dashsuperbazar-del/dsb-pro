@@ -78,3 +78,26 @@ test('continuous: pauses become commas, words show while listening, text arrives
   expect(onText).toHaveBeenCalledWith('cheeni 4 kilo, atta 5 kilo');
   expect(host.textContent).not.toContain('Heard:');
 });
+
+test('continuous: the phone stopping on its own still delivers the words and says not to repeat them', async () => {
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        last = this as never;
+      }
+    },
+  );
+  const onText = vi.fn();
+  await act(async () => render(<VoiceEntryButton continuous onText={onText} />, host));
+  await act(async () => host.querySelector('button')!.click());
+  await act(async () => {
+    last.onresult({ results: [Object.assign([{ transcript: 'sugar 2 kg' }], { isFinal: true })] });
+    last.onerror({ error: 'network' });
+    last.onend();
+  });
+  expect(onText).toHaveBeenCalledWith('sugar 2 kg');
+  expect(host.textContent).toContain('Stopped listening. Check the box before Add.');
+});

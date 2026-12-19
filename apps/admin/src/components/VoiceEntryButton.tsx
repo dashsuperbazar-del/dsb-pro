@@ -26,7 +26,14 @@ export function VoiceEntryButton({
   const [error, setError] = useState('');
   const [heard, setHeard] = useState('');
   const rec = useRef<{ stop: () => void } | null>(null);
-  useEffect(() => () => rec.current?.stop(), []);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false; // a late onend after leaving the screen must not fill anything
+      rec.current?.stop();
+    },
+    [],
+  );
   const Ctor = speechRecognitionCtor();
   if (!Ctor) return null;
   function toggle() {
@@ -55,9 +62,12 @@ export function VoiceEntryButton({
       setError(
         e.error === 'not-allowed'
           ? 'Microphone permission was denied. Type it instead.'
-          : 'Could not hear that. Try again or type it.',
+          : final
+            ? 'Stopped listening. Check the box before Add.' // heard words still go in: do not repeat them
+            : 'Could not hear that. Try again or type it.',
       );
     r.onend = () => {
+      if (!alive.current) return;
       rec.current = null;
       setListening(false);
       setHeard('');

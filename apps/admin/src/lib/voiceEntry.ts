@@ -81,7 +81,8 @@ export function voiceToEntry(text: string): string {
 /**
  * Continuous listening: every final result is one phrase the recogniser closed after a pause,
  * so phrases join with ", " (one item each). Some Android builds repeat the earlier words inside
- * the next final result; a phrase that starts with the previous one replaces it.
+ * the next final result; a phrase that repeats the previous one (whole words) replaces it.
+ * Accepted trade-off: the same item said twice in a row counts once (visible in "Heard:").
  */
 export function joinPhrases(
   results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>,
@@ -97,7 +98,10 @@ export function joinPhrases(
       continue;
     }
     const prev = finals[finals.length - 1];
-    if (prev && t.toLowerCase().startsWith(prev.toLowerCase())) finals[finals.length - 1] = t;
+    // whole words only: "dal 1" then "dal 10" are two items; an exact repeat counts once
+    const tl = t.toLowerCase();
+    const pl = prev?.toLowerCase();
+    if (pl && (tl === pl || tl.startsWith(`${pl} `))) finals[finals.length - 1] = t;
     else finals.push(t);
   }
   return { final: finals.join(', '), interim };
