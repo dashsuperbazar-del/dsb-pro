@@ -112,10 +112,17 @@ export async function removeTenantUser(userId: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function getCurrentMembership(): Promise<Membership | null> {
-  const { data, error } = await getSupabaseClient().rpc('current_membership');
+// A token minted this very second can reach the API a tick before the API's clock: PostgREST answers
+// "JWT issued at future" (PGRST303). It is not a sign-in failure, so the first read waits and asks once more.
+const JWT_FUTURE = /JWT issued at future/i;
+export async function getCurrentMembership(retryDelayMs = 1500): Promise<Membership | null> {
+  let { data, error } = await getSupabaseClient().rpc('current_membership');
+  if (error && (error.code === 'PGRST303' || JWT_FUTURE.test(error.message ?? ''))) {
+    await new Promise((r) => setTimeout(r, retryDelayMs));
+    ({ data, error } = await getSupabaseClient().rpc('current_membership'));
+  }
   if (error) throw error;
-  const rows = data as { tenant_id: string; role: Role; shop_ids: string[] }[];
+  const rows = data as unknown as { tenant_id: string; role: Role; shop_ids: string[] }[];
   if (!rows.length) return null;
   return { tenantId: rows[0].tenant_id, role: rows[0].role, shopIds: rows[0].shop_ids };
 }
