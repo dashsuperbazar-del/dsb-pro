@@ -3410,6 +3410,7 @@ export type Database = {
           shop_id: string
           status: string
           subtotal_paise: number
+          summary_kind: string | null
           tax_paise: number
           tenant_id: string
           total_paise: number
@@ -3439,6 +3440,7 @@ export type Database = {
           shop_id: string
           status?: string
           subtotal_paise: number
+          summary_kind?: string | null
           tax_paise?: number
           tenant_id: string
           total_paise: number
@@ -3468,6 +3470,7 @@ export type Database = {
           shop_id?: string
           status?: string
           subtotal_paise?: number
+          summary_kind?: string | null
           tax_paise?: number
           tenant_id?: string
           total_paise?: number
@@ -3994,48 +3997,60 @@ export type Database = {
       }
       stock_count_lines: {
         Row: {
+          amount_estimated: boolean
+          amount_paise: number
           client_id: string
           counted_qty: number
           created_at: string
           created_by: string
+          damaged_qty: number
           deleted_at: number | null
           expected_qty: number
           id: string
           item_id: string
           reason: string | null
           shop_id: string
+          sold_qty: number
           stock_count_id: string
           tenant_id: string
           updated_at: number
           variance_qty: number | null
         }
         Insert: {
+          amount_estimated?: boolean
+          amount_paise?: number
           client_id: string
           counted_qty: number
           created_at?: string
           created_by?: string
+          damaged_qty?: number
           deleted_at?: number | null
           expected_qty: number
           id?: string
           item_id: string
           reason?: string | null
           shop_id: string
+          sold_qty?: number
           stock_count_id: string
           tenant_id: string
           updated_at?: number
           variance_qty?: number | null
         }
         Update: {
+          amount_estimated?: boolean
+          amount_paise?: number
           client_id?: string
           counted_qty?: number
           created_at?: string
           created_by?: string
+          damaged_qty?: number
           deleted_at?: number | null
           expected_qty?: number
           id?: string
           item_id?: string
           reason?: string | null
           shop_id?: string
+          sold_qty?: number
           stock_count_id?: string
           tenant_id?: string
           updated_at?: number
@@ -4080,8 +4095,10 @@ export type Database = {
           created_by: string
           deleted_at: number | null
           id: string
+          kind: string
           notes: string | null
           posted_at: string | null
+          sale_invoice_id: string | null
           shop_id: string
           status: string
           tenant_id: string
@@ -4095,8 +4112,10 @@ export type Database = {
           created_by?: string
           deleted_at?: number | null
           id?: string
+          kind?: string
           notes?: string | null
           posted_at?: string | null
+          sale_invoice_id?: string | null
           shop_id: string
           status?: string
           tenant_id: string
@@ -4110,8 +4129,10 @@ export type Database = {
           created_by?: string
           deleted_at?: number | null
           id?: string
+          kind?: string
           notes?: string | null
           posted_at?: string | null
+          sale_invoice_id?: string | null
           shop_id?: string
           status?: string
           tenant_id?: string
@@ -4119,6 +4140,20 @@ export type Database = {
           voided_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "stock_counts_sale_fk"
+            columns: ["tenant_id", "sale_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "customer_invoice_outstanding"
+            referencedColumns: ["tenant_id", "sale_invoice_id"]
+          },
+          {
+            foreignKeyName: "stock_counts_sale_fk"
+            columns: ["tenant_id", "sale_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "sale_invoices"
+            referencedColumns: ["tenant_id", "id"]
+          },
           {
             foreignKeyName: "stock_counts_tenant_id_fkey"
             columns: ["tenant_id"]
@@ -6053,6 +6088,15 @@ export type Database = {
           p_shop_id: string
         }
         Returns: string
+      }
+      post_stock_close: {
+        Args: {
+          p_client_id: string
+          p_lines: Json
+          p_notes: string
+          p_shop_id: string
+        }
+        Returns: Json
       }
       post_stock_count: {
         Args: { p_stock_count_id: string }

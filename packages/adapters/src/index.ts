@@ -435,3 +435,4 @@ export {
   revokeAiKey,
   getAiDraftPhoto,
 } from './aiEntries';
+export * from './stockClose';

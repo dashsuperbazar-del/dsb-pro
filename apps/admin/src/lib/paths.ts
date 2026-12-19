@@ -26,6 +26,7 @@ export const appRoute = {
   suppliers: appPath('/suppliers'),
   expenses: appPath('/expenses'),
   stockAdjust: appPath('/stock-adjust'),
+  stockClose: appPath('/stock-close'),
   openings: appPath('/openings'),
   search: appPath('/search'),
   auditLog: appPath('/audit-log'),

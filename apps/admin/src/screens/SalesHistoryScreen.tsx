@@ -46,6 +46,7 @@ type SalesSnap = {
   date: string;
 };
 
+const STOCK_CLOSE_NOTE = 'Stock close: sales before billing';
 export function SalesHistoryScreen() {
   const [sales, setSales] = useState<SaleInvoice[]>([]);
   const [receipt, setReceipt] = useState<SaleReceipt | null>(null);
@@ -623,6 +624,8 @@ export function SalesHistoryScreen() {
                   <td class="sale-date">
                     {s.business_date}
                     {customerOf(s.customer_id) && ` · ${customerOf(s.customer_id)?.name}`}
+                    {/* MIG 0102: read from the server-set note, not a new column, so this works before 0102 is live. */}
+                    {s.notes === STOCK_CLOSE_NOTE && ' · Stock close (not cash, not GST)'}
                   </td>
                   <td class="sale-status">
                     <span
