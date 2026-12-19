@@ -519,9 +519,11 @@ test('remarks (0067): "Pending" badge and filter from open remarks; the bill vie
   await act(async () => {
     render(<PurchasesScreen url="/purchases" />, host);
   });
+  // The remark itself shows on the bill row (no "Items pending" badge: that is only for quick bills).
   await vi.waitFor(() =>
-    expect(host.querySelectorAll('[data-testid="list-pending"]').length).toBe(1),
+    expect(host.querySelector('[data-testid="list-remark"]')?.textContent).toBe('5 kg sugar short'),
   );
+  expect(host.querySelectorAll('[data-testid="list-pending"]').length).toBe(0);
   const select = [...host.querySelectorAll('select')].find((s) =>
     [...s.options].some((o) => o.value === 'pending'),
   )!;
@@ -687,4 +689,38 @@ test('owner, 19 Dec: per-pack cost comes from the line total (GST and discount a
   await vi.waitFor(() =>
     expect(host.textContent).toContain('₹7.60 per Pkt (before bill discount/extra)'),
   );
+});
+
+test('ticking a remark on the bill list settles it and removes it from the list', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  api.listPurchaseHistory.mockResolvedValue([bill('r1', 'RND-1')]);
+  const open = {
+    id: 'rm1',
+    docKind: 'purchase',
+    docId: 'r1',
+    docNo: 'RND-1',
+    partyName: null,
+    businessDate: '2026-10-13',
+    docStatus: 'POSTED',
+    body: 'Advance paid 54',
+    createdAt: '2026-10-13T10:00:00Z',
+    version: 1,
+  };
+  api.listOpenRemarks.mockResolvedValue([open]);
+  api.settleRemarkOutcome.mockImplementation(async () => {
+    api.listOpenRemarks.mockResolvedValue([]);
+    return { kind: 'committed', value: 2 };
+  });
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="list-remark"]')).not.toBeNull());
+  const box = host.querySelector<HTMLInputElement>('.list-remarks input[type="checkbox"]')!;
+  await act(async () => {
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(api.settleRemarkOutcome).toHaveBeenCalledWith('rm1');
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="list-remark"]')).toBeNull());
 });

@@ -3,6 +3,7 @@ import { Tabs } from '../components/Kit';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { Fragment } from 'preact';
 import { hiddenNote, hideVoided, loadShowVoided, saveShowVoided } from '../lib/voidedVisibility';
 import {
   listParties,
@@ -13,6 +14,8 @@ import {
   voidPaidPurchaseOutcome,
   listPurchaseSettlements,
   listOpenRemarks,
+  settleRemarkOutcome,
+  type OpenRemark,
   type Party,
   type PurchaseEditLinks,
   type PurchaseSettlement,
@@ -122,15 +125,37 @@ export function PurchasesScreen({ url }: { url?: string }) {
   const [statusFilter, setStatusFilter] = useState<BillStatusFilter | 'pending'>('all');
   // 0067: bills with an open remark ("Pending" badge and filter); null = not known (no badge, filter empty).
   const [pending, setPending] = useState<Set<string> | null>(null);
+  // The open remarks themselves, shown on each bill row with a tick to settle them.
+  const [openRemarks, setOpenRemarks] = useState<OpenRemark[]>([]);
+  const [settling, setSettling] = useState('');
+  const [remarkError, setRemarkError] = useState('');
   const pendingGen = useRef(0);
   function loadPending(shopId: string) {
     const token = ++pendingGen.current;
     void Promise.resolve()
       .then(() => listOpenRemarks(shopId))
       .then(
-        (r) => token === pendingGen.current && setPending(pendingDocIds(r, 'purchase')),
-        () => token === pendingGen.current && setPending(null),
+        (r) => {
+          if (token !== pendingGen.current) return;
+          setPending(pendingDocIds(r, 'purchase'));
+          setOpenRemarks(r.filter((x) => x.docKind === 'purchase'));
+        },
+        () => {
+          if (token !== pendingGen.current) return;
+          setPending(null);
+          setOpenRemarks([]);
+        },
       );
+  }
+  async function settleFromList(r: OpenRemark) {
+    setSettling(r.id);
+    const out = await settleRemarkOutcome(r.id).catch(
+      (e: unknown) => ({ kind: 'unknown', message: errorText(e) }) as const,
+    );
+    setSettling('');
+    if (out.kind === 'committed') setOpenRemarks((v) => v.filter((x) => x.id !== r.id));
+    else setRemarkError(`Could not settle the remark: ${out.message}`);
+    if (shop) loadPending(shop);
   }
   // Ledger settlement per listed bill (Paid/Partial/Unpaid/Void badge); missing = not known, no badge.
   const [settlements, setSettlements] = useState<Map<string, PurchaseSettlement>>(new Map());
@@ -727,46 +752,73 @@ export function PurchasesScreen({ url }: { url?: string }) {
             Showing {visible.length} of {rows.length} loaded bills.{hiddenNote(hiddenVoided)}
           </p>
           <div class="record-list">
+            {remarkError && (
+              <p class="alert" role="alert">
+                {remarkError}
+              </p>
+            )}
             {visible.map((b) => (
-              <button
-                type="button"
-                key={b.id}
-                aria-current={openRow?.id === b.id ? 'true' : undefined}
-                onClick={() => void open(b.id)}
-                onPointerEnter={() => prefetch(b.id)}
-                onTouchStart={() => holdPrefetch(b.id)}
-                onTouchMove={cancelHold}
-                onTouchEnd={cancelHold}
-                onTouchCancel={cancelHold}
-                onFocus={() => prefetch(b.id)}
-              >
-                <span>
-                  <strong>{name(b.party_id)}</strong>
-                  <small>
-                    {b.bill_no || b.bill_code || b.id.slice(0, 8)} · {b.business_date}
-                  </small>
-                  {(pending?.has(b.id) || isQuickBill(b)) && (
-                    <span class="badge remark-open" data-testid="list-pending">
-                      ⚡ Items pending
-                    </span>
-                  )}
-                </span>
-                <span class="record-side">
-                  <span class="record-value">{rupees(b.total_paise)}</span>
-                  {listBadge(settlements.get(b.id)) ? (
-                    <span
-                      class={`badge settle-${settlements.get(b.id)!.status}`}
-                      data-testid="list-settlement"
-                    >
-                      {listBadge(settlements.get(b.id))}
-                    </span>
-                  ) : (
-                    <span class={`badge ${b.status === 'VOID' ? 'settle-void' : 'settle-posted'}`}>
-                      {b.status === 'VOID' ? 'Void' : 'Posted'}
-                    </span>
-                  )}
-                </span>
-              </button>
+              <Fragment key={b.id}>
+                <button
+                  type="button"
+                  key={b.id}
+                  aria-current={openRow?.id === b.id ? 'true' : undefined}
+                  onClick={() => void open(b.id)}
+                  onPointerEnter={() => prefetch(b.id)}
+                  onTouchStart={() => holdPrefetch(b.id)}
+                  onTouchMove={cancelHold}
+                  onTouchEnd={cancelHold}
+                  onTouchCancel={cancelHold}
+                  onFocus={() => prefetch(b.id)}
+                >
+                  <span>
+                    <strong>{name(b.party_id)}</strong>
+                    <small>
+                      {b.bill_no || b.bill_code || b.id.slice(0, 8)} · {b.business_date}
+                    </small>
+                    {isQuickBill(b) && (
+                      <span class="badge remark-open" data-testid="list-pending">
+                        ⚡ Items pending
+                      </span>
+                    )}
+                  </span>
+                  <span class="record-side">
+                    <span class="record-value">{rupees(b.total_paise)}</span>
+                    {listBadge(settlements.get(b.id)) ? (
+                      <span
+                        class={`badge settle-${settlements.get(b.id)!.status}`}
+                        data-testid="list-settlement"
+                      >
+                        {listBadge(settlements.get(b.id))}
+                      </span>
+                    ) : (
+                      <span
+                        class={`badge ${b.status === 'VOID' ? 'settle-void' : 'settle-posted'}`}
+                      >
+                        {b.status === 'VOID' ? 'Void' : 'Posted'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {openRemarks.some((r) => r.docId === b.id) && (
+                  <ul class="list-remarks" aria-label={`Open remarks for ${name(b.party_id)}`}>
+                    {openRemarks
+                      .filter((r) => r.docId === b.id)
+                      .map((r) => (
+                        <li key={r.id}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              disabled={settling === r.id}
+                              onChange={() => void settleFromList(r)}
+                            />{' '}
+                            <span data-testid="list-remark">{r.body}</span>
+                          </label>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </Fragment>
             ))}
           </div>
           {!loading && !visible.length && (
