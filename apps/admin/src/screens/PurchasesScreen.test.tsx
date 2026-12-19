@@ -631,3 +631,60 @@ test('an accountant sees no drafts links: drafts are bill-entry work', async () 
   await vi.waitFor(() => expect(host.textContent).toContain('PAID-1'));
   expect(host.querySelector('nav.drafts-links')).toBeNull();
 });
+
+test('owner, 19 Dec: per-pack cost comes from the line total (GST and discount already in it)', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  api.getCurrentMembership.mockResolvedValue({ tenantId: 'tenant', role: 'owner' });
+  api.listPurchaseHistory.mockResolvedValue([bill('s1', 'SALT-1')]);
+  (api as unknown as { listItems: ReturnType<typeof vi.fn> }).listItems = vi
+    .fn()
+    .mockResolvedValue([{ id: 'salt', unit1: 'Bag', unit2: 'Pkt', unit3: null }]);
+  const line = {
+    id: 'l1',
+    item_id: 'salt',
+    line_no: 1,
+    item_name_snapshot: 'Prime Salt 1kg',
+    unit_name_snapshot: 'Bag',
+    qty: '10',
+    base_qty: '250',
+    unit_price_paise: '19000',
+    line_total_paise: '190000',
+  };
+  const detail = (discount: string) => ({
+    bill: {
+      ...bill('s1', 'SALT-1'),
+      subtotal_paise: '190000',
+      discount_paise: discount,
+      extra_charges_paise: '0',
+      total_paise: String(190000 - Number(discount)),
+      bill_image_path: null,
+    },
+    lines: [line],
+    balance: null,
+  });
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('SALT-1'));
+  api.getPurchaseDetail.mockResolvedValueOnce(detail('0'));
+  await act(async () => {
+    [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('SALT-1'))!.click();
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('10 Bag × ₹190.00 · ₹7.60 per Pkt'));
+  expect(host.textContent).not.toContain('(before');
+  // A bill-level discount is not in the line total, so then it is said.
+  api.getPurchaseDetail.mockResolvedValueOnce(detail('5000'));
+  await act(async () => render(null, host));
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('SALT-1'));
+  await act(async () => {
+    [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('SALT-1'))!.click();
+  });
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('₹7.60 per Pkt (before bill discount/extra)'),
+  );
+});
