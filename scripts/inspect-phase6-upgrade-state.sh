@@ -2107,7 +2107,7 @@ case "$repackfifo_receipt:$repackfifo_anchors" in
  f:0) repackfifo=0; needs_repackfifo=true ;;
  f:3) repackfifo=1; needs_repackfifo=true ;;
  t:3) repackfifo=2; needs_repackfifo=false ;;
- *) echo "Repack FIFO cost (0100) (0100) partial/drift state ($repackfifo_receipt/$repackfifo_anchors). Refusing migration." >&2; exit 1 ;;
+ *) echo "Repack FIFO cost (0100) partial/drift state ($repackfifo_receipt/$repackfifo_anchors). Refusing migration." >&2; exit 1 ;;
 esac
 if [[ "$repackfifo" == '2' ]]; then
  repackfifo_expected=$(sha256sum "$repo_root/supabase/migrations/0100_repack_fifo_cost.sql" | cut -d' ' -f1)
@@ -2115,7 +2115,7 @@ if [[ "$repackfifo" == '2' ]]; then
  [[ "$repackfifo_expected" == "$repackfifo_recorded" ]] || { echo '0100 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
 fi
 if [[ "$repackfifo" != '0' && "$ailearn" != '2' && ! ( "$repackfifo" == '1' && "$ailearn" == '1' ) ]]; then
- echo 'Repack FIFO cost (0100) (0100) appears ahead of completed ailearn. Refusing migration.' >&2; exit 1
+ echo 'Repack FIFO cost (0100) appears ahead of completed ailearn. Refusing migration.' >&2; exit 1
 fi
 
 emit_state() {

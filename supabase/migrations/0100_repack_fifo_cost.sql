@@ -194,6 +194,12 @@ begin
  then raise exception 'item not found'; end if;
  -- Serialise stock changes of the bulk item so two repacks (or a repack and a sale check) cannot both pass.
  perform 1 from items where tenant_id=v_tenant and id=p_bulk_item_id for update;
+ -- 0100: also take the stock rows sales lock (same rows, item_id order, as post_sale): a sale in flight finishes
+ -- before the FIFO read, so the snapshot never costs layers that sale already used (and no oversell).
+ insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
+  select v_tenant,p_shop_id,x,0,0 from unnest(array[p_bulk_item_id,p_packed_item_id]) x on conflict do nothing;
+ perform 1 from stock_current where tenant_id=v_tenant and shop_id=p_shop_id
+  and item_id in (p_bulk_item_id,p_packed_item_id) order by item_id for update;
  select coalesce(sum(qty_base),0) into v_on_hand from stock_movements
   where tenant_id=v_tenant and shop_id=p_shop_id and item_id=p_bulk_item_id and deleted_at is null;
  if v_on_hand<p_bulk_qty_base then
