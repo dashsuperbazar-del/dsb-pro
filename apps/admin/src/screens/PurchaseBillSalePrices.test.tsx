@@ -657,3 +657,20 @@ test('#2: a pcs price fills each bigger unit with no price (editable, written af
     [2, 6000],
   ]);
 });
+
+test('a wholesale price typed for a middle unit fills the bigger unit, like retail', async () => {
+  api.listCurrentPrices.mockImplementation(async (id: string) =>
+    id === 'bis' ? [price('retail', 3, 1000)] : [],
+  );
+  await mountEditor();
+  await pickItem(1, 'Biscuit');
+  await vi.waitFor(() => expect(input('Item 1 wholesale ₹ per pkt')).not.toBeNull());
+  await vi.waitFor(() => expect(input('Item 1 retail ₹').value).toBe('10.00'));
+  // 1 ctn = 12 pkt: ₹110 per pkt fills ₹1,320 per ctn (editable, marked auto).
+  await setField(label('Item 1 wholesale ₹ per pkt'), '110');
+  expect(input('Item 1 wholesale ₹ per ctn').value).toBe('1320.00');
+  // A box the owner typed in is never overwritten.
+  await setField(label('Item 1 wholesale ₹ per ctn'), '1300');
+  await setField(label('Item 1 wholesale ₹ per pkt'), '111');
+  expect(input('Item 1 wholesale ₹ per ctn').value).toBe('1300');
+});
