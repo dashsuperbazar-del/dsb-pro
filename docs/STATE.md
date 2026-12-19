@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (6 Dec 2026)
 
-- Database: migrations through **0097** live (itemalias + aientries live 18 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
+- Database: migrations through **0098** live (itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
