@@ -51,7 +51,11 @@ type Recognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult:
+    | ((e: {
+        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+      }) => void)
+    | null;
   onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -72,4 +76,29 @@ export function voiceToEntry(text: string): string {
     .replace(/\s+(?:and|aur|और)\s+/gi, ', ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Continuous listening: every final result is one phrase the recogniser closed after a pause,
+ * so phrases join with ", " (one item each). Some Android builds repeat the earlier words inside
+ * the next final result; a phrase that starts with the previous one replaces it.
+ */
+export function joinPhrases(
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>,
+): { final: string; interim: string } {
+  const finals: string[] = [];
+  let interim = '';
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i]!;
+    const t = (r[0]?.transcript ?? '').trim();
+    if (!t) continue;
+    if (!r.isFinal) {
+      interim = `${interim} ${t}`.trim();
+      continue;
+    }
+    const prev = finals[finals.length - 1];
+    if (prev && t.toLowerCase().startsWith(prev.toLowerCase())) finals[finals.length - 1] = t;
+    else finals.push(t);
+  }
+  return { final: finals.join(', '), interim };
 }

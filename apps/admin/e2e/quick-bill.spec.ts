@@ -170,3 +170,44 @@ test('saved names (0096): pick the suggestion once, "Remember", then the word ad
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Choose' })).toContainText('is not in your items');
 });
+
+test('mic: keeps listening, each pause becomes a comma, the bar fills on Stop and Add bills both', async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  // a fake recogniser: two phrases closed by a pause, then waits for Stop (Chrome's continuous mode)
+  await page.addInitScript(() => {
+    const fin = (t: string) => Object.assign([{ transcript: t }], { isFinal: true });
+    class FakeRec {
+      continuous = false;
+      interimResults = false;
+      lang = '';
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        setTimeout(() => this.onresult?.({ results: [fin('basmati rice 1kg 2')] }), 50);
+        setTimeout(
+          () =>
+            this.onresult?.({ results: [fin('basmati rice 1kg 2'), fin('basmati rice 1kg 3')] }),
+          100,
+        );
+      }
+      stop() {
+        setTimeout(() => this.onend?.(), 10);
+      }
+    }
+    const w = window as unknown as Record<string, unknown>;
+    w.SpeechRecognition = FakeRec; // Chromium also has the unprefixed one, which the app prefers
+    w.webkitSpeechRecognition = FakeRec;
+  });
+  await setupPosShop(page, 'quickmic');
+  await openQuick(page);
+  await page.getByRole('button', { name: 'Speak', exact: true }).click();
+  await expect(page.getByText('Heard: basmati rice 1kg 2, basmati rice 1kg 3')).toBeVisible();
+  await expect(page.getByLabel('Quick add')).toHaveValue('');
+  await page.getByRole('button', { name: 'Stop listening' }).click();
+  await expect(page.getByLabel('Quick add')).toHaveValue('basmati rice 1kg 2, basmati rice 1kg 3');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('5');
+});

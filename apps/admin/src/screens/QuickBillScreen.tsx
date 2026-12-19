@@ -778,6 +778,7 @@ export function QuickBillScreen() {
         <CameraScanner compact onCode={(code) => void scanCode(code)} />
         <VoiceEntryButton
           compact
+          continuous
           name={voiceLang === 'hi-IN' ? 'Speak in Hindi' : 'Speak'}
           lang={voiceLang}
           onText={(t) => setQuick((q) => (q.trim() ? `${q.trim()}, ` : '') + voiceToEntry(t))}
