@@ -205,7 +205,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const userRef = useRef('');
   // Owner, 19 Dec: drafts get their own space on the bill list, not the foot of New Bill.
-  const [draftCount, setDraftCount] = useState(0);
+  const [draftCount, setDraftCount] = useState<number | null>(0);
   const [aiCount, setAiCount] = useState<number | null>(null);
   useEffect(() => {
     if (entering || !shop || !canPost || !userRef.current) return;
@@ -213,7 +213,8 @@ export function PurchasesScreen({ url }: { url?: string }) {
     try {
       setDraftCount(listPurchaseDrafts(purchaseDraftPrefix(userRef.current, shop)).length);
     } catch {
-      setDraftCount(0);
+      // Unreadable storage: no number rather than a false 0; the drafts page shows why.
+      setDraftCount(null);
     }
     // AI drafts are owner/manager work and need the server; offline the link stays hidden.
     if (!['owner', 'manager'].includes(role)) {
@@ -714,7 +715,9 @@ export function PurchasesScreen({ url }: { url?: string }) {
           </HomeRow>
           {canPost && (
             <nav class="context-actions drafts-links" aria-label="Drafts">
-              <a href={appRoute.purchases + '?new=1&drafts=saved'}>Draft bills ({draftCount})</a>
+              <a href={appRoute.purchases + '?new=1&drafts=saved'}>
+                {draftCount === null ? 'Draft bills' : `Draft bills (${draftCount})`}
+              </a>
               {aiCount !== null && (
                 <a href={appRoute.purchases + '?new=1&drafts=ai'}>AI bills ({aiCount})</a>
               )}

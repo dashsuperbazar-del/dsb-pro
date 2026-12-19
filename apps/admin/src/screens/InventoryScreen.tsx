@@ -1400,6 +1400,7 @@ export function InventoryScreen({
   useDirtyGuard(
     purchaseOnly &&
       purchaseContextActive &&
+      !purchaseDraftsView &&
       !accountChanged &&
       hasTypedPurchaseInput(draftSnapshot),
   );
@@ -3373,7 +3374,12 @@ export function InventoryScreen({
       >
         <h2>{purchaseEditOf || lockedEditOf ? 'Edit bill' : 'Post purchase'}</h2>
         {purchaseLocked && (
-          <div class="alert pending-purchase" role="alert" id="pending-purchase" tabIndex={-1}>
+          <div
+            class="alert pending-purchase drafts-space"
+            role="alert"
+            id="pending-purchase"
+            tabIndex={-1}
+          >
             <p>
               <strong>
                 {lockedEditOf ? 'A bill correction' : 'Your last purchase'} is waiting for
@@ -3433,14 +3439,18 @@ export function InventoryScreen({
             <a href={appRoute.purchases}>Cancel</a>
           </p>
         )}
-        {draftError && <p role="alert">{draftError}</p>}
+        {draftError && (
+          <p class="drafts-space" role="alert">
+            {draftError}
+          </p>
+        )}
         {!purchaseLocked && draftStatus && (
           <p class="muted" aria-live="polite">
             {draftStatus}
           </p>
         )}
         {unreadableDrafts.length > 0 && (
-          <div class="card" role="alert" aria-label="Unreadable purchase drafts">
+          <div class="card drafts-space" role="alert" aria-label="Unreadable purchase drafts">
             <p>
               {unreadableDrafts.length} saved draft
               {unreadableDrafts.length === 1 ? ' is' : 's are'} unreadable on this device. It cannot

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 // N08 dirty-entry guard (old DSB guardedCloseBill/guardedCloseInvoice). Entry editors register while they
 // hold typed input that is not yet saved as a draft. While any is dirty, closing the tab or following an in-app
-// link asks first. It never deletes saved purchase drafts; they stay in "Saved purchase drafts".
+// link asks first. It never deletes saved purchase drafts; they stay in Bills → Draft bills.
 export const DISCARD_PROMPT = 'Discard unsaved entry?';
 
 const dirty = new Set<symbol>();
