@@ -97,6 +97,8 @@ export function purchaseDraftPrefix(userId: string, shopId: string) {
 }
 function checked(value: unknown): PurchaseDraft {
   const d = value as PurchaseDraft | null;
+  if (d && d.aiNote !== undefined && typeof d.aiNote !== 'string')
+    throw new Error('This saved draft is unreadable on this device.');
   if (
     !d ||
     (d.version !== 1 && d.version !== 2) ||

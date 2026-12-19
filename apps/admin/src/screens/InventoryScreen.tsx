@@ -1374,6 +1374,8 @@ export function InventoryScreen({
   const draftSnapshot: PurchaseDraft = {
     version: 2,
     clientId: purchaseClientId,
+    // The editor's own snapshot keeps the AI note too, so it outlives the AI's first copy.
+    ...(aiNoteForBill ? { aiNote: aiNoteForBill } : {}),
     savedAt: Date.now(),
     supplier: purchaseSupplier,
     billNo: purchaseBillNo,
