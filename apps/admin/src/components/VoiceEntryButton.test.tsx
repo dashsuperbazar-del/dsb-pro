@@ -46,3 +46,58 @@ test('reports the heard text once and resets after the recogniser ends', async (
   });
   expect(host.textContent).toContain('Microphone permission was denied');
 });
+
+test('continuous: pauses become commas, words show while listening, text arrives once at the end', async () => {
+  let made: { continuous?: boolean; interimResults?: boolean } = {};
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        last = this as never;
+        made = this as never;
+      }
+    },
+  );
+  const onText = vi.fn();
+  await act(async () => render(<VoiceEntryButton continuous onText={onText} />, host));
+  await act(async () => host.querySelector('button')!.click());
+  expect(made.continuous).toBe(true);
+  expect(made.interimResults).toBe(true);
+  const fin = (t: string) => Object.assign([{ transcript: t }], { isFinal: true });
+  const mid = (t: string) => Object.assign([{ transcript: t }], { isFinal: false });
+  await act(async () => last.onresult({ results: [fin('cheeni 4 kilo'), mid('atta')] }));
+  expect(host.textContent).toContain('Heard: cheeni 4 kilo, atta');
+  expect(onText).not.toHaveBeenCalled();
+  await act(async () => {
+    last.onresult({ results: [fin('cheeni 4 kilo'), fin(' atta 5 kilo ')] });
+    last.onend();
+  });
+  expect(onText).toHaveBeenCalledTimes(1);
+  expect(onText).toHaveBeenCalledWith('cheeni 4 kilo, atta 5 kilo');
+  expect(host.textContent).not.toContain('Heard:');
+});
+
+test('continuous: the phone stopping on its own still delivers the words and says not to repeat them', async () => {
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        last = this as never;
+      }
+    },
+  );
+  const onText = vi.fn();
+  await act(async () => render(<VoiceEntryButton continuous onText={onText} />, host));
+  await act(async () => host.querySelector('button')!.click());
+  await act(async () => {
+    last.onresult({ results: [Object.assign([{ transcript: 'sugar 2 kg' }], { isFinal: true })] });
+    last.onerror({ error: 'network' });
+    last.onend();
+  });
+  expect(onText).toHaveBeenCalledWith('sugar 2 kg');
+  expect(host.textContent).toContain('Stopped listening. Check the box before Add.');
+});

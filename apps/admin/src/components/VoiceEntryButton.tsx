@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { speechRecognitionCtor } from '../lib/voiceEntry';
+import { joinPhrases, speechRecognitionCtor } from '../lib/voiceEntry';
 import { Icon } from './Icon';
 
 // One-shot speech-to-text button. Hidden where the browser has no speech recognition.
@@ -9,7 +9,10 @@ export function VoiceEntryButton({
   name,
   compact,
   lang = 'en-IN',
+  continuous = false,
 }: {
+  /** Keep listening until Stop: each pause becomes ", " (one item per phrase); text arrives at the end. */
+  continuous?: boolean;
   /** Recognition language, e.g. 'hi-IN' for Hindi. */
   lang?: string;
   /** An icon button (bill item rows); the accessible name is `name` (or "Speak"). */
@@ -21,8 +24,16 @@ export function VoiceEntryButton({
 }) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
+  const [heard, setHeard] = useState('');
   const rec = useRef<{ stop: () => void } | null>(null);
-  useEffect(() => () => rec.current?.stop(), []);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false; // a late onend after leaving the screen must not fill anything
+      rec.current?.stop();
+    },
+    [],
+  );
   const Ctor = speechRecognitionCtor();
   if (!Ctor) return null;
   function toggle() {
@@ -31,30 +42,43 @@ export function VoiceEntryButton({
       return;
     }
     setError('');
+    setHeard('');
     const r = new Ctor!();
     r.lang = lang;
-    r.continuous = false;
-    r.interimResults = false;
+    r.continuous = continuous;
+    r.interimResults = continuous;
+    let final = '';
     r.onresult = (e) => {
-      const text = e.results[0]?.[0]?.transcript ?? '';
-      if (text) onText(text);
+      if (!continuous) {
+        const text = e.results[0]?.[0]?.transcript ?? '';
+        if (text) onText(text);
+        return;
+      }
+      const j = joinPhrases(e.results);
+      final = j.final;
+      setHeard([j.final, j.interim].filter(Boolean).join(', '));
     };
     r.onerror = (e) =>
       setError(
         e.error === 'not-allowed'
           ? 'Microphone permission was denied. Type it instead.'
-          : 'Could not hear that. Try again or type it.',
+          : final
+            ? 'Stopped listening. Check the box before Add.' // heard words still go in: do not repeat them
+            : 'Could not hear that. Try again or type it.',
       );
     r.onend = () => {
+      if (!alive.current) return;
       rec.current = null;
       setListening(false);
+      setHeard('');
+      if (continuous && final) onText(final); // once, after Stop or when the phone stops listening
     };
     rec.current = r;
     setListening(true);
     r.start();
   }
   return (
-    <span>
+    <span class="voice-entry">
       <button
         type="button"
         disabled={disabled}
@@ -67,13 +91,17 @@ export function VoiceEntryButton({
         {listening ? 'Stop listening' : compact ? <Icon name="mic" /> : 'Speak'}
       </button>
       {listening && (
-        <span class="muted" role="status">
+        <span class="muted voice-status" role="status">
           {' '}
-          Say: item name, quantity, unit, rate
+          {heard
+            ? `Heard: ${heard}`
+            : continuous
+              ? 'Say items, pause between them; tap Stop when done'
+              : 'Say: item name, quantity, unit, rate'}
         </span>
       )}
       {error && (
-        <span class="alert" role="alert">
+        <span class="alert voice-status" role="alert">
           {' '}
           {error}
         </span>
