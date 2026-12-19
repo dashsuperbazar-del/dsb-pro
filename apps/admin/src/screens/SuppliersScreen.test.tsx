@@ -160,3 +160,20 @@ test('SP4: a refresh refused with 403 (membership revoked) drops the saved summa
   await openList();
   await vi.waitFor(() => expect(rs.peekSnapshot('suppliers', 'u')).toBeNull());
 });
+
+test('an unresolved payment blocks the Record payment form', async () => {
+  const off = await import('../lib/offlineSync');
+  vi.mocked(off.listOpenFinancialAttempts).mockResolvedValueOnce([
+    {
+      id: 'a1',
+      state: 'UNKNOWN',
+      kind: 'supplier_payment',
+      payload: { partyId: 'supplier', amountPaise: '3000' },
+    },
+  ] as never);
+  await act(async () =>
+    render(<SuppliersScreen url="/suppliers?supplier=supplier&view=payment" />, host),
+  );
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="pay-blocked"]')).not.toBeNull());
+  expect(host.querySelector('[data-testid="pay-panel-mock"]')).toBeNull();
+});

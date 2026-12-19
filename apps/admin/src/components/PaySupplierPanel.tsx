@@ -75,6 +75,7 @@ export function PaySupplierPanel({
   const [copyChecked, setCopyChecked] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [records, setRecords] = useState<OfflineSupplierPaymentRecord[]>([]);
+  const [recordsLoaded, setRecordsLoaded] = useState(false);
   const [partyId, setPartyId] = useState(fixedPartyId ?? '');
   const [formKey, setFormKey] = useState(0);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
@@ -102,6 +103,7 @@ export function PaySupplierPanel({
     if (!shop) return;
     try {
       setRecords(await listOfflineSupplierPayments(shop));
+      setRecordsLoaded(true);
     } catch {
       // The device store is not ready yet: the next event reloads.
     }
@@ -163,12 +165,12 @@ export function PaySupplierPanel({
   // A bill opened from its own page starts ticked (once), so its due fills the amount.
   const presetDone = useRef(false);
   useEffect(() => {
-    if (presetDone.current || !presetBillId || !copy || !partyId) return;
+    if (presetDone.current || !presetBillId || !copy || !partyId || !recordsLoaded) return;
     const s = copy.suppliers.find((x) => x.partyId === partyId);
     if (!s) return;
     presetDone.current = true;
     if (s.bills.some((b) => b.billId === presetBillId)) toggleBill(presetBillId);
-  }, [copy, partyId, presetBillId]);
+  }, [copy, partyId, presetBillId, recordsLoaded]);
   if (!shopId) return null;
   const supplier = copy?.suppliers.find((s) => s.partyId === partyId) ?? null;
   const maxDate = copy ? latestDate(copy) : localToday();

@@ -909,11 +909,15 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
           {canPost && loadedParty === partyId && !legacyPay && view === 'payment' && (
             <section>
               <h2>{t('recordPaymentMade')}</h2>
-              <PaySupplierPanel
-                key={partyId}
-                fixedPartyId={partyId}
-                presetBillId={contextSupplier === partyId ? contextBill : ''}
-              />
+              {unresolved.length > 0 ? (
+                <p data-testid="pay-blocked">Blocked until the payments above are resolved.</p>
+              ) : (
+                <PaySupplierPanel
+                  key={partyId}
+                  fixedPartyId={partyId}
+                  presetBillId={contextSupplier === partyId ? contextBill : ''}
+                />
+              )}
             </section>
           )}
           {canPost && loadedParty === partyId && legacyPay && (
