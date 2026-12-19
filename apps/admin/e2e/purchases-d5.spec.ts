@@ -66,11 +66,13 @@ test('purchases list: Filter row starts collapsed with a summary; credit bills r
   const row = page.locator('.home-row-toggle').filter({ hasText: /^Filter/ });
   await expect(row).toHaveAttribute('aria-expanded', 'false');
   await expect(row).toContainText('All bills');
-  // The bill list starts right under the Filter row, not under five controls.
+  // The bill list starts right under the Filter row, not under five controls. Owner, 19 Dec: the one
+  // row of Draft bills / AI bills links sits between them by request.
   const rowBox = (await row.boundingBox())!;
   const bill = page.getByRole('button', { name: /D4-STOCK/ });
   await expect(bill).toBeVisible();
-  expect((await bill.boundingBox())!.y - rowBox.y).toBeLessThan(160);
+  await expect(page.locator('nav.drafts-links')).toBeVisible();
+  expect((await bill.boundingBox())!.y - rowBox.y).toBeLessThan(230);
   // A credit bill is "Owed" (amber), not "Unpaid" (red); the amount has a thousands separator.
   await expect(bill.getByTestId('list-settlement')).toHaveText('Owed');
   await expect(bill).toContainText('₹38,000.00');
