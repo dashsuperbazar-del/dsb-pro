@@ -97,6 +97,8 @@ export function aiDraftToPurchaseDraft(
     cards,
     // Payment type is the owner's choice: a "paid" mark on the paper only becomes a note.
     paymentType: 'credit',
-    notes: ('AI draft. ' + notes.join('. ')).slice(0, 500),
+    // Owner, 19 Dec: the AI's notes stay out of the bill's own notes (shown folded while checking).
+    notes: '',
+    aiNote: notes.join('. ').slice(0, 2000),
   };
 }
