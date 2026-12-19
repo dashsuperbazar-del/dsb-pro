@@ -46,3 +46,23 @@ test('photo: base64 body to ai_draft_photo with the type from the file name', ()
     /over 4 MB/,
   );
 });
+
+test('learning: hint and learned go to their RPCs', () => {
+  const h = buildRequest(
+    'hint',
+    'Banti Klash',
+    {},
+    undefined,
+    'Atta 1kg',
+    undefined,
+    'Sarvottam Atta 1kg',
+  );
+  assert.match(h.url, /ai_hint_save$/);
+  assert.deepEqual(JSON.parse(h.init.body), {
+    p_hint: { supplier: 'Banti Klash', written: 'Atta 1kg', means: 'Sarvottam Atta 1kg' },
+  });
+  assert.throws(() => buildRequest('hint', 'x', {}, undefined, 'only'), /needs/);
+  assert.deepEqual(JSON.parse(buildRequest('learned', undefined, {}).init.body), {
+    p_supplier: '',
+  });
+});
