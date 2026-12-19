@@ -45,15 +45,16 @@ describe('aiDraftToPurchaseDraft', () => {
     const d = aiDraftToPurchaseDraft(draft, [line({})], [item], [party], '2026-12-18', 1);
     expect(d.clientId).toBe(draft.id);
     expect(d.paymentType).toBe('credit');
-    expect(d.notes).toContain('paid in cash');
+    expect(d.notes).toBe('');
+    expect(d.aiNote).toContain('paid in cash');
     expect(d.supplier).toBe('p1');
     expect(d.cards?.[0]).toMatchObject({ qty: '3', price: '2000', unitLevel: 2 });
-    expect(d.notes).toContain('₹1250.5');
+    expect(d.aiNote).toContain('₹1250.5');
   });
   it('enters the received quantity on a short delivery and says so', () => {
     const d = aiDraftToPurchaseDraft(draft, [line({ received_qty: 2 })], [item], [party], 't', 1);
     expect(d.cards?.[0].qty).toBe('2');
-    expect(d.notes).toContain('billed 3, received 2');
+    expect(d.aiNote).toContain('billed 3, received 2');
   });
   it('leaves unknown items unpicked with the bill wording and suggested prices', () => {
     const d = aiDraftToPurchaseDraft(
@@ -75,7 +76,7 @@ describe('aiDraftToPurchaseDraft', () => {
     expect(d.cards?.[0]).toMatchObject({ item: null, search: 'Haldi 250g' });
     expect(d.cards?.[0].sale).toMatchObject({ retail: '30', wsPrice: '28' });
     expect(d.cart).toHaveLength(0);
-    expect(d.notes).toContain('X Traders');
+    expect(d.aiNote).toContain('X Traders');
   });
   it('formats paise', () => {
     expect(paiseText(12345)).toBe('123.45');
@@ -86,6 +87,6 @@ describe('unit the item lacks', () => {
   it('leaves qty and rate blank instead of guessing', () => {
     const d = aiDraftToPurchaseDraft(draft, [line({ unit_level: 3 })], [item], [party], 't', 1);
     expect(d.cards?.[0]).toMatchObject({ item: null, qty: '', price: '' });
-    expect(d.notes).toContain('enter qty and rate');
+    expect(d.aiNote).toContain('enter qty and rate');
   });
 });
