@@ -156,6 +156,7 @@ import { BillAttachmentEditor } from '../components/BillAttachmentEditor';
 import { removeLocalDocument } from '../lib/billDocumentStore';
 import { TaskTabs } from '../components/TaskTabs';
 import { appRoute } from '../lib/paths';
+import { route } from 'preact-router';
 import {
   duplicateMessage,
   findDuplicateBill,
@@ -260,6 +261,7 @@ export function InventoryScreen({
   purchaseRepeatId = '',
   purchaseEditId = '',
   purchaseBatch: batchProp = false,
+  purchaseDraftsView = '',
   onPurchasePosted,
 }: {
   purchaseOnly?: boolean;
@@ -270,6 +272,8 @@ export function InventoryScreen({
   purchaseEditId?: string;
   /** ⚡ Batch on the bill list: open batch entry straight away (old DSB had its own batch screen). */
   purchaseBatch?: boolean;
+  /** Bills page → Draft bills / AI bills: the sheet shows only that drafts list; resuming opens the bill. */
+  purchaseDraftsView?: '' | 'saved' | 'ai';
   onPurchasePosted?: () => void;
 } = {}) {
   // Batch screen until a saved draft is resumed (it then opens in the normal bill form).
@@ -1502,6 +1506,8 @@ export function InventoryScreen({
         u.searchParams.delete('batch');
         window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
       }
+      // Opened from the drafts list: go on to the bill form with the restored draft.
+      if (u.searchParams.has('drafts')) route(appRoute.purchases + '?new=1', true);
       setMessage('Saved purchase draft restored. Review it before posting.');
     } catch (e) {
       setError(errorText(e));
@@ -3358,7 +3364,7 @@ export function InventoryScreen({
         </details>
       )}
       <section
-        class="purchase-entry"
+        class={purchaseDraftsView ? 'purchase-entry drafts-only' : 'purchase-entry'}
         hidden={view !== 'purchase'}
         data-purchase-ready={purchaseOnly && catalogLoaded && !editLocked ? 'true' : 'false'}
         data-suppliers-saved={suppliersSaved ? 'true' : 'false'}
@@ -3478,7 +3484,7 @@ export function InventoryScreen({
             onSaved={refreshDrafts}
           />
         )}
-        {purchaseOnly && shopId && shopToday && canSetSalePrices && (
+        {purchaseDraftsView === 'ai' && shopId && shopToday && canSetSalePrices && (
           <AiDraftsPanel
             shopId={shopId}
             items={items}
@@ -3501,13 +3507,12 @@ export function InventoryScreen({
             }}
           />
         )}
-        {savedDrafts.some((s) => s.draft.clientId !== purchaseClientId) && (
-          <details class="card drafts-space" aria-label="Saved purchase drafts">
-            <summary
-              data-count={savedDrafts.filter((s) => s.draft.clientId !== purchaseClientId).length}
-            >
-              Saved purchase drafts
-            </summary>
+        {purchaseDraftsView === 'saved' && !savedDrafts.length && (
+          <p class="card drafts-space">No saved drafts on this device.</p>
+        )}
+        {purchaseDraftsView === 'saved' && savedDrafts.length > 0 && (
+          <details class="card drafts-space" aria-label="Saved purchase drafts" open>
+            <summary data-count={savedDrafts.length}>Saved purchase drafts</summary>
             <p class="hint">
               Unposted work on this device, for your account and this shop. Resume to review;
               nothing posts automatically.
@@ -3535,6 +3540,19 @@ export function InventoryScreen({
                 Discard drafts older than 30 days
               </button>
             )}
+            {savedDrafts
+              .filter((s) => s.draft.clientId === purchaseClientId)
+              .map((s) => (
+                <div class="context-actions" key={s.key}>
+                  <span>
+                    Open in New Bill: {s.draft.billNo || 'Untitled purchase'} ·{' '}
+                    {s.draft.cart.length} item{s.draft.cart.length === 1 ? '' : 's'}
+                  </span>
+                  <a class="button-link" href={appRoute.purchases + '?new=1'}>
+                    Continue
+                  </a>
+                </div>
+              ))}
             {savedDrafts
               .filter((s) => s.draft.clientId !== purchaseClientId)
               .map((s) => (

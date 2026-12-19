@@ -171,7 +171,7 @@ const button = (text: string, root: ParentNode = host) =>
 const click = (el: HTMLElement) => act(async () => el.click());
 async function mountEditor() {
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(host.querySelector('select[name="partyId"] option[value="p1"]')).not.toBeNull(),

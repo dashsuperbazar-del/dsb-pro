@@ -19,7 +19,7 @@ const blankRow = (date: string, previous?: BatchRow): BatchRow => ({
 });
 
 // Batch entry: type several single-line supplier bills in a grid and save them as unposted drafts. Nothing is
-// posted here; each draft is reviewed and posted from "Saved purchase drafts" through the normal purchase path.
+// posted here; each draft is reviewed and posted from Bills → Draft bills through the normal purchase path.
 export function BatchPurchaseEntry({
   items,
   parties,
@@ -100,7 +100,7 @@ export function BatchPurchaseEntry({
     setRows([blankRow(today, rows[rows.length - 1])]);
     setSearches({});
     setMessage(
-      `Saved ${saved} draft${saved === 1 ? '' : 's'}. Nothing is posted yet: open “Saved purchase drafts” to review and post each bill.`,
+      `Saved ${saved} draft${saved === 1 ? '' : 's'}. Nothing is posted yet: open Bills → Draft bills to review and post each bill.`,
     );
     onSaved();
   }

@@ -402,7 +402,7 @@ test('reload restores all draft fields and unfinished edit without posting; conf
     render(null, host);
   });
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(
@@ -492,7 +492,7 @@ test('a signed-in account change hides prior drafts and blocks the old editor', 
     return () => {};
   });
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() => expect(host.querySelector('input[name="billNo"]')).not.toBeNull());
   await enter(host, 'billNo', 'PRIVATE-BILL');
@@ -601,7 +601,7 @@ test('UNKNOWN posting hides the unposted draft label and retains the exact reque
     render(null, host);
   });
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() => expect(host.textContent).toContain('Retry same purchase'));
   expect(
@@ -627,7 +627,7 @@ test('purchase controls cannot accept a click during the transient initial conte
       }),
   );
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() => expect(api.getShopBusinessDate).toHaveBeenCalled());
   const create = [...host.querySelectorAll('button')].find(
@@ -716,7 +716,7 @@ test('bill bytes and complete draft are durable before upload; reload resumes th
     render(null, host);
   });
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(
@@ -834,7 +834,7 @@ test('picker eviction preserves the document intent and requires a decision afte
     render(null, host);
   });
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(
@@ -913,7 +913,7 @@ test('resume stays disabled through the catalogue-to-new-context gap and preserv
   observer.observe(host, { subtree: true, childList: true, attributes: true });
   try {
     await act(async () => {
-      render(<InventoryScreen purchaseOnly />, host);
+      render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
     });
     await vi.waitFor(() => expect(api.getShopBusinessDate).toHaveBeenCalledTimes(1));
     finishCatalogue('2026-10-12');
@@ -962,7 +962,7 @@ test('VF-016: an unreadable snapshot is listed apart, discardable, and never hid
   });
   localStorage.setItem(prefix + 'broken:w', '{');
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() => expect(host.textContent).toContain('KEPT'));
   expect(host.textContent).toContain('1 saved draft is unreadable');
@@ -1151,7 +1151,7 @@ test('P06: a quick bill checks items against its paper total before posting and 
     }),
   );
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(
@@ -1216,7 +1216,7 @@ test('P03: an item created inside a bill card goes through the Add item adapter,
     .mockRejectedValueOnce(new Error("Something didn't save. Please try again in a moment."))
     .mockResolvedValueOnce(fresh);
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   const nameBox = () => host.querySelector<HTMLInputElement>('[aria-label="Item 1 name"]')!;
   await vi.waitFor(() => expect(nameBox().closest('fieldset')!.disabled).toBe(false));
@@ -1266,7 +1266,7 @@ test('P03: an item created inside a bill card goes through the Add item adapter,
 
 async function createInCard(name: string) {
   await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
   });
   await vi.waitFor(() =>
     expect(
@@ -1569,4 +1569,48 @@ test('SP4: a disk snapshot of another user never renders after a cold start', as
   await new Promise((r) => setTimeout(r, 50));
   expect(host.querySelector('[data-testid="snapshot-note"]')).toBeNull();
   expect(rs.peekSnapshot('inventory', 'someone-else')).toBeNull();
+});
+
+test('owner, 19 Dec: saved drafts live on the Draft bills page, not at the foot of New Bill', async () => {
+  localStorage.setItem(
+    'dsb-purchase-draft:user:shop:space-client:writer',
+    JSON.stringify({
+      version: 1,
+      clientId: 'space-client',
+      savedAt: 1,
+      supplier: '',
+      billNo: 'SPACE-1',
+      businessDate: '2026-10-01',
+      discount: '',
+      extra: '',
+      search: '',
+      lineItem: null,
+      unitLevel: 1,
+      qty: '',
+      price: '',
+      editingLine: null,
+      cart: [
+        {
+          item: { id: 'a', name: 'Item A', unit1: 'piece' },
+          unitLevel: 1,
+          qty: '2',
+          unitPricePaise: 100,
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
+  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[aria-label="Saved purchase drafts"]')?.textContent).toContain(
+      'SPACE-1',
+    ),
+  );
+  expect(host.querySelector('.purchase-entry')?.classList.contains('drafts-only')).toBe(true);
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly />, host);
+  });
+  expect(host.querySelector('[aria-label="Saved purchase drafts"]')).toBeNull();
+  expect(host.querySelector('.purchase-entry')?.classList.contains('drafts-only')).toBe(false);
 });
