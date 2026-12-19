@@ -90,6 +90,7 @@ const GROUP_ORDER = [
   'itemalias',
   'aientries',
   'aiphoto',
+  'ailearn',
 ];
 
 /**

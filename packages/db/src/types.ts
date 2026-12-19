@@ -174,6 +174,66 @@ export type Database = {
           },
         ]
       }
+      ai_hints: {
+        Row: {
+          ai_key_id: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          id: string
+          means: string
+          shop_id: string
+          supplier_text: string
+          tenant_id: string
+          updated_at: number
+          written: string
+        }
+        Insert: {
+          ai_key_id: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          means: string
+          shop_id: string
+          supplier_text?: string
+          tenant_id: string
+          updated_at?: number
+          written: string
+        }
+        Update: {
+          ai_key_id?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          means?: string
+          shop_id?: string
+          supplier_text?: string
+          tenant_id?: string
+          updated_at?: number
+          written?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_hints_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_hints_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_keys: {
         Row: {
           client_id: string
@@ -4988,6 +5048,8 @@ export type Database = {
       }
       ai_draft_upsert: { Args: { p_draft: Json }; Returns: Json }
       ai_drafts_mine: { Args: { p_status: string }; Returns: Json }
+      ai_hint_save: { Args: { p_hint: Json }; Returns: Json }
+      ai_learned: { Args: { p_supplier: string }; Returns: Json }
       ai_suppliers: { Args: { p_q: string }; Returns: Json }
       allocate_customer_payment_v2: {
         Args: { p_allocations: Json; p_client_id: string; p_payment_id: string }
