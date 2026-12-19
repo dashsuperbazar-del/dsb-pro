@@ -271,6 +271,9 @@ test('a payment whose answer is lost after commit is synced once, never recorded
   await form.getByLabel('Amount paid (₹)').fill('30');
   await form.getByRole('button', { name: 'Save payment', exact: true }).click();
   await form.getByRole('button', { name: 'Save on this device', exact: true }).click();
+  // Wait until the payment is saved on the device (and its first send has gone out) before leaving.
+  await expect(form.locator('[data-testid="offline-supplier-payment"]')).toHaveCount(1);
+  await expect.poll(() => calls, { timeout: 20000 }).toBeGreaterThanOrEqual(1);
   // The same request id is sent again until the server answers; it records the payment once.
   await page.goto('/sync');
   await page.getByRole('button', { name: 'Retry queued work now' }).click();
