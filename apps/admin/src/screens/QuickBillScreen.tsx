@@ -21,6 +21,8 @@ import { speechRecognitionCtor, voiceToEntry } from '../lib/voiceEntry';
 import { CameraScanner } from '../components/CameraScanner';
 import { FullScreenPage } from '../components/FullScreenPage';
 import { SavedNames } from '../components/SavedNames';
+import { MissedPhrases } from '../components/MissedPhrases';
+import { recordMiss, recordPick, type MissWhy } from '../lib/missedPhrases';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
 import {
@@ -103,10 +105,13 @@ export function QuickBillScreen() {
   } | null>(null);
   const [choices, setChoices] = useState<{
     why: string;
+    /** the phrase the person typed or said (missed-phrase log) */
+    from: string;
     options: Array<{ label: string; text: string; learn?: { name: string; itemId: string } }>;
   } | null>(null);
   // 0096 saved names: the owner's own words for items, matched whole by the smart bar
   const [aliases, setAliases] = useState<ItemAlias[]>([]);
+  const [missTick, setMissTick] = useState(0);
   const [learn, setLearn] = useState<{ name: string; itemId: string; itemName: string } | null>(
     null,
   );
@@ -417,13 +422,24 @@ export function QuickBillScreen() {
       setMsg('Last add undone.');
       return;
     }
-    if (r.kind === 'error') return setErr(r.message);
+    const typed = textIn === undefined; // a pick re-parses its own text: not a new miss
+    const miss = (why: MissWhy) => {
+      if (!typed) return;
+      recordMiss(shopId, text, why);
+      setMissTick((t) => t + 1);
+    };
+    if (r.kind === 'error') {
+      miss('not understood');
+      return setErr(r.message);
+    }
     if (r.kind === 'choose') {
+      miss('asked');
       setErr('');
-      setChoices({ why: r.why, options: r.options });
+      setChoices({ why: r.why, options: r.options, from: typed ? text : (choices?.from ?? text) });
       return;
     }
     if (r.kind === 'unknown') {
+      miss('not in items');
       setErr(`"${r.name}" is not in your item list.`);
       return;
     }
@@ -787,6 +803,8 @@ export function QuickBillScreen() {
               class="chip"
               onClick={() => {
                 setQuick(o.text);
+                recordPick(shopId, choices.from, o.label);
+                setMissTick((t) => t + 1);
                 setLearn(
                   o.learn && canUse
                     ? { name: o.learn.name, itemId: o.learn.itemId, itemName: o.label }
@@ -1024,6 +1042,7 @@ export function QuickBillScreen() {
           onRefresh={async () => setAliases(await listItemAliases())}
         />
       )}
+      {canUse && <MissedPhrases shopId={shopId} tick={missTick} />}
     </FullScreenPage>
   );
 }

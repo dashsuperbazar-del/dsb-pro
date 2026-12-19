@@ -39,7 +39,7 @@ export function SavedNames({
     }
   }
   return (
-    <details class="qb-saved">
+    <details class="qb-list qb-saved">
       <summary>Saved names ({rows.length})</summary>
       <ul>
         {rows.map((a) => (

@@ -146,6 +146,9 @@ test('saved names (0096): pick the suggestion once, "Remember", then the word ad
   await expect(choose).toContainText('is not in your items');
   await choose.getByRole('button', { name: NAME }).click();
   await expect(page.getByLabel(`Quantity for ${NAME}`)).toHaveValue('2');
+  // the missed-phrase log keeps what was typed and what was picked (this phone only)
+  await page.getByText('Missed words (1)').click();
+  await expect(page.locator('.qb-missed li')).toHaveText(`1× "basmti 2" — asked → picked ${NAME}`);
   await page.getByRole('button', { name: `Remember "basmti" = ${NAME}` }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved: "basmti"' })).toBeVisible();
   await page.getByLabel('Quick add').fill('basmti 3');
