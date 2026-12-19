@@ -53,6 +53,17 @@
   flex: 1;
   min-width: 0;
 }
+/* the mic's hint / heard words take their own row, never squeeze the entry box */
+.qb-quick {
+  flex-wrap: wrap;
+}
+.qb-quick .voice-entry {
+  display: contents;
+}
+.qb-quick .voice-status {
+  flex-basis: 100%;
+  order: 99;
+}
 .qb-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
