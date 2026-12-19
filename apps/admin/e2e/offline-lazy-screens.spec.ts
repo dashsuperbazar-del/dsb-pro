@@ -21,15 +21,9 @@ test('screens that load on demand open offline without ever being opened online'
   await page.getByRole('button', { name: 'Create your shop' }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   // Only the home page was opened online. The worker installs and precaches every built file.
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller)
-      await new Promise<void>((resolve) =>
-        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-          once: true,
-        }),
-      );
-  });
+  // swReady bounds the wait and reloads once if the worker never claims this page (a bare
+  // controllerchange wait hung until the 90 s test timeout in CI).
+  await swReady(page);
   // Every built file — the on-demand chunk included — is in the worker's cache before it is ever
   // requested (Chromium's offline emulation does not reliably cover worker fetches, so check the cache).
   const missing = await page.evaluate(async () => {
