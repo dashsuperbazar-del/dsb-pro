@@ -36,11 +36,13 @@ reset role;
 select is((select known_cost from profit_line_costs((select tenant_id from shops where id=pg_temp.id('shop')),pg_temp.id('shop'),(now() at time zone 'Asia/Kolkata')::date,(now() at time zone 'Asia/Kolkata')::date)),13333::bigint,'3 packs cost 3 × ₹44.44');
 set role authenticated;
 select is((select cost_paise from get_stock_valuation(pg_temp.id('shop')) where item_id=pg_temp.id('pack')),4444::bigint,'unbought pack valued at repack cost');
--- Discounted bill: ₹400 line, ₹40 bill discount → net ₹36/kg snapshot.
+-- Discounted bill: ₹400 line, ₹40 bill discount → a net ₹36/kg layer after the ₹40 one.
 select post_purchase(pg_temp.id('shop'),null,'RP-2',(now() at time zone 'Asia/Kolkata')::date,4000,0,'rp-buy2',jsonb_build_array(
  jsonb_build_object('item_id',pg_temp.id('bulk'),'unit_level',1,'qty',10,'unit_price_paise',4000)),null);
 select set_config('rp.r2',post_repack(pg_temp.id('shop'),pg_temp.id('bulk'),1,pg_temp.id('pack'),1,null,'rp-2')::text,false);
-select is((select cost_total_paise from repacks where id=pg_temp.id('r2')),3600::bigint,'snapshot is net of bill discount');
+-- 0100: the cost is FIFO, so this 1 kg still comes from the first ₹40 bill (40 kg left there); the ₹36 net
+-- layer is used only after it (the net-of-discount layer cost is tested in remaining_repack_fifo.sql).
+select is((select cost_total_paise from repacks where id=pg_temp.id('r2')),4000::bigint,'FIFO: oldest layer first, not the newest bill');
 select ok(not has_table_privilege('authenticated','repacks','INSERT,UPDATE,DELETE'),'no client writes to repacks');
 select * from finish();
 rollback;

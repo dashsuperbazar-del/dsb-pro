@@ -91,6 +91,7 @@ const GROUP_ORDER = [
   'aientries',
   'aiphoto',
   'ailearn',
+  'repackfifo',
 ];
 
 /**

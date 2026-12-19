@@ -87,6 +87,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'aientries',
   'aiphoto',
   'ailearn',
+  'repackfifo',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -297,6 +298,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0097': ['aientries', 'supabase/migrations/0097_ai_entries.sql'],
   '0098': ['aiphoto', 'supabase/migrations/0098_ai_draft_photos.sql'],
   '0099': ['ailearn', 'supabase/migrations/0099_ai_learning.sql'],
+  '0100': ['repackfifo', 'supabase/migrations/0100_repack_fifo_cost.sql'],
 });
 
 /**
