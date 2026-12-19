@@ -5368,6 +5368,42 @@ export type Database = {
         Returns: undefined
       }
       expire_due_orders: { Args: { p_shop_id: string }; Returns: number }
+      fifo_events: {
+        Args: {
+          p_from: string
+          p_item: string
+          p_shop_id: string
+          p_tenant: string
+          p_to: string
+        }
+        Returns: {
+          d: string
+          first_unit: number
+          item_id: string
+          kind: string
+          known: boolean
+          ko: number
+          line_no: number
+          oid: string
+          qty: number
+          ts: string
+          unit: number
+          wanted: boolean
+        }[]
+      }
+      fifo_take_cost: {
+        Args: {
+          p_item: string
+          p_qty: number
+          p_shop_id: string
+          p_tenant: string
+        }
+        Returns: {
+          est_unit: number
+          known_raw: number
+          unknown_qty: number
+        }[]
+      }
       find_bills_by_code: {
         Args: { p_query: string; p_shop_id: string }
         Returns: {

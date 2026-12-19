@@ -115,7 +115,8 @@ export function RepackForm({ bulk, items, shopId }: { bulk: Item; items: Item[];
           />
         </label>
         <p class="hint">
-          Cost of the packs = bulk taken × its last purchase cost. Any packing loss is in that cost.
+          Cost of the packs = the bulk taken at its oldest-stock-first (FIFO) cost. Any packing loss
+          is in that cost.
         </p>
         <button type="submit" disabled={busy}>
           Repack
