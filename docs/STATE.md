@@ -3,9 +3,9 @@
 Process: `docs/SINGLE_BUILDER_PLAN.md` v2.0. Design/invariants: `docs/COMPLETE_REMAINING_BUILD_PLAN.md` v1.1.
 Never trust a SHA written here: check `git log origin/main -1`. Keep this file under 120 lines; put detail in PRs.
 
-## Live (6 Dec 2026)
+## Live (20 Dec 2026)
 
-- Database: migrations through **0098** live (itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
+- Database: migrations through **0102** live (repackfifo 0101 + stockclose 0102 applied 19 Dec, owner-approved, post-check nothing pending; itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -35,8 +35,6 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - `lib/searchSelect.ts`: party/customer/item <select>s become type-to-search boxes; the real select stays
   (visually hidden, FIRST control in its label) so `selectOption` tests still work.
 - `lib/infoNotes.ts`: `p.hint` / `small.hint field` hidden; ⓘ on the heading/field shows a floating note.
-- Kept as is on purpose: POS counter layout (most-tested money screen); "Delete Bill" = void.
-- e2e tip: a popup covers the list — close it first (`closeBillSheet` in design-helpers).
 
 ## Shop reset (owner, 4 Dec) — live via #204, design `docs/SHOP_RESET_DESIGN.md`
 
@@ -47,7 +45,6 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
   same active tenant (old tokens can never reach an archived shop).
 - `shop-purge.yml` (daily) erases shops 30 days after reset: photos -> rows -> (if owner chose erase) fresh
   backup+export, then older B2/R2 copies. Phones drop local copies of erased shops.
-- Dependency advisories fixed by overrides in `pnpm-workspace.yaml` (#204); `pnpm audit` gates CI.
 
 ## Decisions that must not be undone silently
 
@@ -83,8 +80,6 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 ## CI notes
 
-- Infra flakes seen: busy Supabase ports, registry "Rate exceeded", GitHub 504 on action downloads.
-  `scripts/supabase-start-retry.sh` (PR #176) retries start/pulls; re-run failed jobs once for a 504.
 - `phase6-performance.yml` (opt-in, not a merge gate; lockfile PRs + weekly): was red 9–18 Dec — bisected to #217's
   Overview "No sale price" panel downloading the whole catalog during first sync; now reads the device copy after
   sync (22.4 s again). `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
@@ -101,6 +96,13 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distance zones, other-shop
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
+## Dec 19–20 UX batch (all live)
+
+#274 Stock close (MIG 0102: summary sale, not cash/GST/day book), #275 test fixes, #276 simple Record payment
+(old form only for legacy drafts; blocked while an UNKNOWN payment exists), #277 wholesale auto-fill + archive link,
+#278 bill-list remarks with tick-to-settle (⚡ badge only for quick bills), #279 bill line cost in every unit,
+#280 open bill after post (pref `dsb:open-bill-after-post`, default on; off in e2e storage state; not quick bills).
+
 ## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
 
 Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
@@ -108,8 +110,6 @@ Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QU
 | Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
 | ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
 | done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
-
-Q9 accepted risks: staff can probe cost via price_check; GST basis not normalised; offline staff typed-price refused at sync.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
 
