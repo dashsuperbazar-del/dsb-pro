@@ -100,7 +100,7 @@ test('editing a posted bill replaces it: original void, corrected bill posted, s
   await expect(detail.getByTestId('bill-replaced')).toBeVisible();
   // The void original shows its remark, but only the corrected bill carries the "Pending" badge.
   await expect(detail.getByLabel('Pending remarks').getByTestId('remark')).toHaveCount(1);
-  await expect(page.getByTestId('list-pending')).toHaveCount(1);
+  await expect(page.getByTestId('list-remark')).toHaveCount(1);
   await expect(detail.getByTestId('edit-bill')).toHaveCount(0);
 
   await detail.getByRole('link', { name: 'Supplier ledger', exact: true }).click();
