@@ -64,14 +64,19 @@ type SavedForm = {
   allocs: Record<string, string>;
 };
 
-export function PaySupplierPanel() {
+/** `fixedPartyId`: the supplier's own page, where the party is already chosen and cannot change. */
+export function PaySupplierPanel({
+  fixedPartyId,
+  presetBillId,
+}: { fixedPartyId?: string; presetBillId?: string } = {}) {
   const userId = useUserId();
   const [shopId, setShopId] = useState('');
   const [copy, setCopy] = useState<SupplierPayCopy | null>(null);
   const [copyChecked, setCopyChecked] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [records, setRecords] = useState<OfflineSupplierPaymentRecord[]>([]);
-  const [partyId, setPartyId] = useState('');
+  const [recordsLoaded, setRecordsLoaded] = useState(false);
+  const [partyId, setPartyId] = useState(fixedPartyId ?? '');
   const [formKey, setFormKey] = useState(0);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [errors, setErrors] = useState<PayFormErrors | null>(null);
@@ -86,16 +91,19 @@ export function PaySupplierPanel() {
   const requestId = useRef(crypto.randomUUID());
   const redoOf = useRef<string | null>(null);
   const shopRef = useRef('');
-  const amountRef = useRef<HTMLInputElement>(null);
+  const [amount, setAmount] = useState('');
+  const [allocs, setAllocs] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [search, setSearch] = useState('');
   const modeRef = useRef<HTMLSelectElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const referenceRef = useRef<HTMLInputElement>(null);
-  const allocRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   async function loadRecords(shop = shopRef.current) {
     if (!shop) return;
     try {
       setRecords(await listOfflineSupplierPayments(shop));
+      setRecordsLoaded(true);
     } catch {
       // The device store is not ready yet: the next event reloads.
     }
@@ -154,17 +162,23 @@ export function PaySupplierPanel() {
     };
   }, []);
 
+  // A bill opened from its own page starts ticked (once), so its due fills the amount.
+  const presetDone = useRef(false);
+  useEffect(() => {
+    if (presetDone.current || !presetBillId || !copy || !partyId || !recordsLoaded) return;
+    const s = copy.suppliers.find((x) => x.partyId === partyId);
+    if (!s) return;
+    presetDone.current = true;
+    if (s.bills.some((b) => b.billId === presetBillId)) toggleBill(presetBillId);
+  }, [copy, partyId, presetBillId, recordsLoaded]);
   if (!shopId) return null;
   const supplier = copy?.suppliers.find((s) => s.partyId === partyId) ?? null;
   const maxDate = copy ? latestDate(copy) : localToday();
 
   function readForm(): SavedForm {
-    const allocs: Record<string, string> = {};
-    for (const [id, el] of Object.entries(allocRefs.current))
-      if (el && el.value.trim()) allocs[id] = el.value;
     return {
       partyId,
-      amount: amountRef.current?.value ?? '',
+      amount,
       mode: modeRef.current?.value ?? 'cash',
       reference: referenceRef.current?.value ?? '',
       date: dateRef.current?.value ?? '',
@@ -199,32 +213,73 @@ export function PaySupplierPanel() {
     setErrors(null);
     setReview({ value: result.value, clientId: requestId.current, redoOf: redoOf.current });
   }
-  function autoAssign() {
-    if (!supplier) return;
-    const cents = rupeesTextToPaise(amountRef.current?.value ?? '');
-    if (cents === null || cents <= 0n) {
-      setErrors({
-        allocations: {},
-        amount: 'Enter the amount you paid first, then assign it to bills.',
+  /** Bills still owed, after payments saved on this device, oldest first. */
+  function billsLeft() {
+    if (!supplier) return [];
+    const byBill = pendingTotals().byBill;
+    return [...supplier.bills]
+      .sort(
+        (a, b) => a.businessDate.localeCompare(b.businessDate) || a.billId.localeCompare(b.billId),
+      )
+      .map((b) => {
+        const left = BigInt(b.outstandingPaise) - (byBill[b.billId] ?? 0n);
+        return { bill: b, left: left < 0n ? 0n : left };
       });
+  }
+  /** Spread a typed amount oldest-first over the ticked bills (all bills when none is ticked). */
+  function spread(text: string, ticks: Record<string, boolean>) {
+    if (!supplier) return;
+    const cents = rupeesTextToPaise(text);
+    const anyTicked = Object.values(ticks).some(Boolean);
+    const only = anyTicked
+      ? { ...supplier, bills: supplier.bills.filter((b) => ticks[b.billId]) }
+      : supplier;
+    if (cents === null || cents <= 0n) {
+      setAllocs({});
+      setNote('');
       return;
     }
-    const plan = fifoPlan(supplier, pendingTotals().byBill, cents);
-    for (const b of supplier.bills) {
-      const el = allocRefs.current[b.billId];
-      if (el) el.value = plan.allocations[b.billId] ?? '';
-    }
+    const plan = fifoPlan(only, pendingTotals().byBill, cents);
+    setAllocs(plan.allocations);
     setErrors(null);
     setNote(
       plan.remainderPaise > 0n
-        ? `Oldest bills first. ${rupees(plan.remainderPaise.toString())} is not assigned to a bill (it stays against the supplier's balance).`
-        : 'Oldest bills first. Check the amounts before saving.',
+        ? `${rupees(plan.remainderPaise.toString())} is not assigned to a bill: it reduces ${supplier.name}'s balance.`
+        : '',
     );
   }
-  function fillBill(billId: string, left: bigint) {
-    const el = allocRefs.current[billId];
-    if (el) el.value = paiseToRupeesText(left < 0n ? 0n : left);
+  function onAmount(text: string) {
+    setAmount(text);
+    spread(text, picked);
+  }
+  /** Tick or untick a bill: the amount becomes the total still owed on the ticked bills. */
+  function toggleBill(billId: string) {
+    const next = { ...picked, [billId]: !picked[billId] };
+    if (!next[billId]) delete next[billId];
+    setPicked(next);
+    const sum = billsLeft()
+      .filter((r) => next[r.bill.billId])
+      .reduce((t, r) => t + r.left, 0n);
+    const text = sum > 0n ? paiseToRupeesText(sum) : '';
+    setAmount(text);
+    spread(text, next);
+  }
+  function autoAssign() {
+    // Oldest first over every bill: an empty amount pays everything still owed.
+    const total = billsLeft().reduce((t, r) => t + r.left, 0n);
+    const text = amount.trim() ? amount : total > 0n ? paiseToRupeesText(total) : '';
+    setPicked({});
+    setAmount(text);
+    spread(text, {});
+  }
+  function pickParty(id: string) {
+    setPartyId(id);
+    setAmount('');
+    setAllocs({});
+    setPicked({});
+    setSearch('');
     setErrors(null);
+    setNote('');
   }
   async function save() {
     if (!review || saving.current) return;
@@ -253,7 +308,10 @@ export function PaySupplierPanel() {
       redoOf.current = null;
       setReview(null);
       setPrefill(null);
-      setPartyId('');
+      setPartyId(fixedPartyId ?? '');
+      setAmount('');
+      setAllocs({});
+      setPicked({});
       setFormKey((k) => k + 1);
       setNote(
         'Saved on this device, not yet in the supplier’s balance. It is sent to the server when you are online.',
@@ -286,6 +344,14 @@ export function PaySupplierPanel() {
     requestId.current = crypto.randomUUID();
     redoOf.current = r.clientId;
     setPartyId(r.partyId);
+    const redoAllocs =
+      f.allocs ??
+      Object.fromEntries(
+        r.allocations.map((a) => [a.purchaseBillId, paiseToRupeesText(a.amountPaise)]),
+      );
+    setAmount(f.amount ?? paiseToRupeesText(r.amountPaise));
+    setAllocs(redoAllocs);
+    setPicked(Object.fromEntries(Object.keys(redoAllocs).map((k) => [k, true])));
     setReview(null);
     setErrors(null);
     setFail('');
@@ -329,7 +395,7 @@ export function PaySupplierPanel() {
 
   return (
     <section class="pay-supplier" aria-label="Pay supplier" data-testid="pay-supplier">
-      <h2>Pay supplier</h2>
+      {!fixedPartyId && <h2>Record payment</h2>}
       <p class="hint">
         Works without a connection. The payment is saved on this device first and sent to the server
         when you are online. It is not in the supplier’s balance until the server confirms it, and
@@ -370,24 +436,49 @@ export function PaySupplierPanel() {
           noValidate
           aria-label="Pay supplier form"
         >
-          <label>
-            Supplier to pay{' '}
-            <select
-              value={partyId}
-              onChange={(e) => {
-                setPartyId((e.target as HTMLSelectElement).value);
-                setErrors(null);
-              }}
-              aria-invalid={err.supplier ? 'true' : undefined}
-            >
-              <option value="">Select…</option>
-              {copy.suppliers.map((s) => (
-                <option key={s.partyId} value={s.partyId}>
-                  {s.name} — owed {rupees(s.owedPaise)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <fieldset class="pay-party">
+            <legend>Party</legend>
+            {supplier ? (
+              <p class="chip-row">
+                <span class="chip selected" data-testid="pay-party-chosen">
+                  {supplier.name} · {rupees(supplier.owedPaise)}
+                </span>{' '}
+                {!fixedPartyId && (
+                  <button type="button" class="kit-btn small" onClick={() => pickParty('')}>
+                    Change
+                  </button>
+                )}
+              </p>
+            ) : (
+              <>
+                <input
+                  type="search"
+                  aria-label="Find supplier"
+                  placeholder="Type supplier name"
+                  value={search}
+                  onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+                  aria-invalid={err.supplier ? 'true' : undefined}
+                />
+                <p class="chip-row" role="list" aria-label="Suppliers">
+                  {copy.suppliers
+                    .filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase()))
+                    .map((s) => (
+                      <button
+                        key={s.partyId}
+                        data-party={s.partyId}
+                        type="button"
+                        role="listitem"
+                        class={BigInt(s.owedPaise) > 0n ? 'chip owed' : 'chip'}
+                        onClick={() => pickParty(s.partyId)}
+                      >
+                        {s.name}
+                        {BigInt(s.owedPaise) > 0n ? ` ${rupees(s.owedPaise)}` : ''}
+                      </button>
+                    ))}
+                </p>
+              </>
+            )}
+          </fieldset>
           {err.supplier && (
             <p class="alert" role="alert">
               {err.supplier}
@@ -401,14 +492,62 @@ export function PaySupplierPanel() {
               .
             </p>
           )}
+          {supplier && supplier.bills.length > 0 && (
+            <fieldset key={`${formKey}:${supplier.partyId}`} class="pay-bills">
+              <legend>Open bills · tick to pay, or type an amount</legend>
+              <button
+                type="button"
+                class="kit-btn small primary"
+                onClick={autoAssign}
+                disabled={busy}
+              >
+                Auto (oldest first)
+              </button>
+              <ul>
+                {billsLeft().map(({ bill: b, left }) => {
+                  const got = rupeesTextToPaise(allocs[b.billId] ?? '') ?? 0n;
+                  return (
+                    <li key={b.billId}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={!!picked[b.billId]}
+                          disabled={busy || left <= 0n}
+                          onChange={() => toggleBill(b.billId)}
+                        />{' '}
+                        Bill {billLabel(b)} · {b.businessDate} · due{' '}
+                        <strong>{rupees(left.toString())}</strong>
+                        {got > 0n && (
+                          <span class="muted" data-testid="pay-bill-assigned">
+                            {' '}
+                            · pays {got >= left ? 'in full' : rupees(got.toString())}
+                          </span>
+                        )}
+                      </label>
+                      {err.allocations[b.billId] && (
+                        <p class="alert" role="alert">
+                          {err.allocations[b.billId]}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {err.allocationsTotal && (
+                <p class="alert" role="alert">
+                  {err.allocationsTotal}
+                </p>
+              )}
+            </fieldset>
+          )}
           <label>
-            Amount to pay (₹){' '}
+            Amount paid (₹){' '}
             <input
-              ref={amountRef}
               name="payAmount"
               inputMode="decimal"
               autocomplete="off"
-              defaultValue={initial?.amount ?? ''}
+              value={amount}
+              onInput={(e) => onAmount((e.target as HTMLInputElement).value)}
               aria-invalid={err.amount ? 'true' : undefined}
               aria-describedby={err.amount ? 'pay-amount-error' : undefined}
             />
@@ -445,7 +584,7 @@ export function PaySupplierPanel() {
             </p>
           )}{' '}
           <label>
-            Note / reference{' '}
+            Notes{' '}
             <input
               ref={referenceRef}
               name="payReference"
@@ -459,62 +598,9 @@ export function PaySupplierPanel() {
               {err.reference}
             </p>
           )}
-          {supplier && supplier.bills.length > 0 && (
-            <fieldset key={`${formKey}:${supplier.partyId}`}>
-              <legend>Assign to bills (optional)</legend>
-              <p class="hint">
-                Leave blank to record the payment against the supplier’s balance. If a bill listed
-                here changes before the payment reaches the server, the payment is refused, not
-                moved.
-              </p>
-              <button type="button" onClick={autoAssign} disabled={busy}>
-                Auto · oldest first
-              </button>
-              <ul>
-                {supplier.bills.map((b) => {
-                  const left = BigInt(b.outstandingPaise) - (pending.byBill[b.billId] ?? 0n);
-                  return (
-                    <li key={b.billId}>
-                      <label>
-                        Assign to bill {billLabel(b)} · {b.businessDate} · ₹ left{' '}
-                        {rupees((left < 0n ? 0n : left).toString())}{' '}
-                        <input
-                          ref={(el) => {
-                            allocRefs.current[b.billId] = el;
-                          }}
-                          name={`alloc-${b.billId}`}
-                          inputMode="decimal"
-                          autocomplete="off"
-                          defaultValue={initial?.allocs[b.billId] ?? ''}
-                          aria-invalid={err.allocations[b.billId] ? 'true' : undefined}
-                        />
-                      </label>{' '}
-                      <button
-                        type="button"
-                        onClick={() => fillBill(b.billId, left)}
-                        disabled={left <= 0n}
-                      >
-                        Full
-                      </button>
-                      {err.allocations[b.billId] && (
-                        <p class="alert" role="alert">
-                          {err.allocations[b.billId]}
-                        </p>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              {err.allocationsTotal && (
-                <p class="alert" role="alert">
-                  {err.allocationsTotal}
-                </p>
-              )}
-            </fieldset>
-          )}
           <p>
             <button type="submit" disabled={busy || !partyId}>
-              Check and save
+              Save payment
             </button>
           </p>
         </form>

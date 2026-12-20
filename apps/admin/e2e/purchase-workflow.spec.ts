@@ -232,16 +232,20 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
   await photo.getByRole('button', { name: 'Close bill viewer' }).click();
   await detail.getByRole('link', { name: 'Record Payment', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Suppliers & payments' })).toBeVisible();
-  await expect(page.getByLabel('Amount paid ₹')).toHaveValue('');
-  await expect(page.getByLabel('Allocate to DSB-2')).toHaveValue('240.00');
-  await page.getByLabel('Amount paid ₹').fill('100');
-  await page.getByRole('button', { name: 'Auto · oldest first' }).click();
-  await expect(page.getByLabel('Allocate to DSB-1')).toHaveValue('100.00');
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and record', exact: true }).click();
+  // The linked bill starts ticked and its due fills the amount.
+  const payForm = page.getByTestId('pay-supplier');
+  await expect(payForm.getByLabel(/Bill DSB-2 /)).toBeChecked();
+  await expect(payForm.getByLabel('Amount paid (₹)')).toHaveValue('240.00');
+  // Auto (oldest first) clears the ticks and pays the oldest bill.
+  await payForm.getByLabel('Amount paid (₹)').fill('100');
+  await payForm.getByRole('button', { name: 'Auto (oldest first)' }).click();
+  await expect(payForm.getByTestId('pay-bill-assigned')).toHaveText([' · pays ₹100.00']);
+  await expect(payForm.getByLabel(/Bill DSB-1 /)).not.toBeChecked();
+  await payForm.getByRole('button', { name: 'Save payment', exact: true }).click();
+  await payForm.getByRole('button', { name: 'Save on this device', exact: true }).click();
   await expect(
-    page.getByRole('status').filter({ hasText: 'confirmed by the server' }),
-  ).toContainText('confirmed by the server');
+    payForm.locator('[data-testid="offline-supplier-payment"][data-status="SYNCED"]'),
+  ).toHaveCount(1, { timeout: 20000 });
   await expect(
     page.getByRole('heading', { name: 'Summary', exact: true }).locator('..'),
   ).toContainText('₹380.00');

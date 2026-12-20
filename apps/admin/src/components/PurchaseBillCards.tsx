@@ -1076,11 +1076,23 @@ function SalePriceBox(props: {
     const row = { ...(card.sale?.more?.[level] ?? {}), [key]: value };
     if (key === 'retail') row.autoRetail = false;
     else row.autoWs = false;
-    props.onSale({
-      ...(card.sale ?? {}),
-      level: f.level,
-      more: { ...(card.sale?.more ?? {}), [level]: row },
-    });
+    const more = { ...(card.sale?.more ?? {}), [level]: row };
+    // A price typed for one unit also fills each BIGGER unit that has no price yet (same rule as the main
+    // price): wholesale ₹110 per Pkt fills the ctn box with ₹660 when a ctn holds 6 Pkt.
+    const kind = key === 'retail' ? 'retail' : 'wholesale';
+    const auto = key === 'retail' ? 'autoRetail' : 'autoWs';
+    const text = value.trim();
+    const typed = /^\d{1,9}(\.\d{0,2})?$/.test(text) ? Math.round(Number(text) * 100) : null;
+    for (const u of others) {
+      if (u.level >= level) continue;
+      const other = { ...(more[u.level] ?? {}) };
+      if (nowAt(kind, u.level) !== null || (other[key]?.trim() && !other[auto])) continue;
+      const big = typed === null ? null : autoBigPrice(item, typed, level, u.level);
+      other[key] = big === null ? '' : paiseToDecimal(big);
+      other[auto] = big !== null;
+      more[u.level] = other;
+    }
+    props.onSale({ ...(card.sale ?? {}), level: f.level, more });
   };
   // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
   const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>(null);

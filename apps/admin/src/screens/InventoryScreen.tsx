@@ -368,7 +368,12 @@ export function InventoryScreen({
   const discarded = useRef(new Set<string>());
   // P06: the paper bill's total (paise) when this purchase started as a quick bill; checked before posting.
   const [purchaseExpectedTotal, setPurchaseExpectedTotal] = useState<string | undefined>(undefined);
-  const [selected, setSelected] = useState('');
+  // ?item=<id> (from the item's price page) opens that item's details, where it can be archived.
+  const [selected, setSelected] = useState(() =>
+    typeof window === 'undefined'
+      ? ''
+      : (new URLSearchParams(window.location.search).get('item') ?? ''),
+  );
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const [pricesLoading, setPricesLoading] = useState(false);
@@ -3143,7 +3148,7 @@ export function InventoryScreen({
             <button disabled={!tenantId}>Create item</button>
           </form>
         </details>
-        <label>
+        <label id="item-details">
           Item details{' '}
           <select
             value={selected}

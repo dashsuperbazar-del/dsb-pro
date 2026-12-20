@@ -450,6 +450,11 @@ export function ItemPriceScreen() {
             Change photo{' '}
             <input type="file" accept="image/*" onChange={(e) => void changePhoto(e)} />
           </label>
+          <p>
+            <a href={`${appRoute.inventory}?item=${encodeURIComponent(itemId)}#item-details`}>
+              Remove this item (archive)
+            </a>
+          </p>
         </div>
       </section>
       <section class="card" aria-label="Barcodes">
