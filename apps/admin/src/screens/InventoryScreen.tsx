@@ -157,6 +157,7 @@ import { removeLocalDocument } from '../lib/billDocumentStore';
 import { TaskTabs } from '../components/TaskTabs';
 import { appRoute } from '../lib/paths';
 import { route } from 'preact-router';
+import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
   duplicateMessage,
   findDuplicateBill,
@@ -369,6 +370,7 @@ export function InventoryScreen({
   // P06: the paper bill's total (paise) when this purchase started as a quick bill; checked before posting.
   const [purchaseExpectedTotal, setPurchaseExpectedTotal] = useState<string | undefined>(undefined);
   // ?item=<id> (from the item's price page) opens that item's details, where it can be archived.
+  const [openAfterPost, setOpenAfterPost] = useState(openBillAfterPost);
   const [selected, setSelected] = useState(() =>
     typeof window === 'undefined'
       ? ''
@@ -2500,7 +2502,7 @@ export function InventoryScreen({
       ).then(() => {
         // Open the saved bill (the same view as tapping it in Bills) to check it at once. Only after the
         // background follow-up (sale prices, stock) is done, and only if no newer post started meanwhile.
-        if (postedId && seq === postSeq.current)
+        if (postedId && seq === postSeq.current && openBillAfterPost())
           route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
       });
     } finally {
@@ -4176,6 +4178,18 @@ export function InventoryScreen({
                       ? 'Save on this device (syncs later)'
                       : postButtonText(shownType, totals.ok ? totals.totalPaise : null)}
             </button>
+            <label class="open-after-post">
+              <input
+                type="checkbox"
+                checked={openAfterPost}
+                onChange={(e) => {
+                  const on = e.currentTarget.checked;
+                  setOpenAfterPost(on);
+                  rememberOpenBillAfterPost(on);
+                }}
+              />{' '}
+              Open the bill after posting
+            </label>
           </div>
         </form>
       </section>

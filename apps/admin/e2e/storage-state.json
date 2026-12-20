@@ -3,7 +3,16 @@
   "origins": [
     {
       "origin": "http://localhost:4173",
-      "localStorage": [{ "name": "dsb:bill-cost-mode", "value": "unit" }]
+      "localStorage": [
+        {
+          "name": "dsb:bill-cost-mode",
+          "value": "unit"
+        },
+        {
+          "name": "dsb:open-bill-after-post",
+          "value": "off"
+        }
+      ]
     }
   ]
 }
