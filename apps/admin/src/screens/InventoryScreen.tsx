@@ -2487,11 +2487,22 @@ export function InventoryScreen({
         ? `${corrected} supplier balance updated.${carriedNote} Updating stock…`
         : `Purchase posted (${itemsLabel}).${paidNote} Updating stock…`;
       setMessage(interim);
+      const postedId =
+        outcome.kind === 'committed'
+          ? typeof outcome.value === 'string'
+            ? outcome.value
+            : (outcome.value as { billId?: string }).billId
+          : undefined;
       void settlePost(seq, request.shopId, request.clientId, interim, (extra) =>
         editOf
           ? `${corrected} stock and supplier balance updated.${carriedNote}${extra}`
           : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}${extra}`,
-      );
+      ).then(() => {
+        // Open the saved bill (the same view as tapping it in Bills) to check it at once. Only after the
+        // background follow-up (sale prices, stock) is done, and only if no newer post started meanwhile.
+        if (postedId && seq === postSeq.current)
+          route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
+      });
     } finally {
       setPurchaseBusy(false);
     }
