@@ -157,6 +157,7 @@ import { removeLocalDocument } from '../lib/billDocumentStore';
 import { TaskTabs } from '../components/TaskTabs';
 import { appRoute } from '../lib/paths';
 import { route } from 'preact-router';
+import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
   duplicateMessage,
   findDuplicateBill,
@@ -2487,11 +2488,22 @@ export function InventoryScreen({
         ? `${corrected} supplier balance updated.${carriedNote} Updating stock…`
         : `Purchase posted (${itemsLabel}).${paidNote} Updating stock…`;
       setMessage(interim);
+      const postedId =
+        outcome.kind === 'committed'
+          ? typeof outcome.value === 'string'
+            ? outcome.value
+            : (outcome.value as { billId?: string }).billId
+          : undefined;
       void settlePost(seq, request.shopId, request.clientId, interim, (extra) =>
         editOf
           ? `${corrected} stock and supplier balance updated.${carriedNote}${extra}`
           : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}${extra}`,
-      );
+      ).then(() => {
+        // Open the saved bill (the same view as tapping it in Bills) to check it at once. Only after the
+        // background follow-up (sale prices, stock) is done, and only if no newer post started meanwhile.
+        if (postedId && seq === postSeq.current && openBillAfterPost())
+          route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
+      });
     } finally {
       setPurchaseBusy(false);
     }
@@ -4165,6 +4177,15 @@ export function InventoryScreen({
                       ? 'Save on this device (syncs later)'
                       : postButtonText(shownType, totals.ok ? totals.totalPaise : null)}
             </button>
+            <label class="open-after-post">
+              <input
+                type="checkbox"
+                defaultChecked={openBillAfterPost()}
+                onInput={(e) => rememberOpenBillAfterPost(e.currentTarget.checked)}
+                onChange={(e) => rememberOpenBillAfterPost(e.currentTarget.checked)}
+              />{' '}
+              Open the bill after posting
+            </label>
           </div>
         </form>
       </section>

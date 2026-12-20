@@ -803,3 +803,22 @@ test('a repeated supplier bill number asks before posting, and global search ope
   await expect(page.getByLabel('Purchase detail')).toContainText('Dup Sugar');
   await expect(page.getByRole('button', { name: '📤 WhatsApp' })).toBeVisible();
 });
+
+test('with "Open the bill after posting" ticked, posting opens the saved bill to check it', async ({
+  page,
+}) => {
+  await createOwnerShop(page);
+  await page.goto('/inventory');
+  await createItem(page, 'Open After Item');
+  await stockTask(page, 'Purchases');
+  const purchase = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Post purchase' }) });
+  // The test setup turns it off; the owner's default is on.
+  await purchase.getByLabel('Open the bill after posting').check();
+  await fillBillItem(purchase, 1, 'Open After Item', '3', '10');
+  await purchase.getByRole('button', { name: 'Post purchase' }).click();
+  await expect(page).toHaveURL(/\/purchases\?bill=/, { timeout: 20000 });
+  await expect(page.getByLabel('Purchase detail')).toContainText('Open After Item');
+  await expect(page.getByLabel('Purchase detail')).toContainText('₹30.00');
+});
