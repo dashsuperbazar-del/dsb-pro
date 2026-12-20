@@ -3,6 +3,9 @@ import { Tabs } from '../components/Kit';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Item } from '@dsb-pro/adapters';
+import { smallPer } from '../lib/billSalePrices';
+import { unitChoices } from '../lib/billCards';
 import { Fragment } from 'preact';
 import { hiddenNote, hideVoided, loadShowVoided, saveShowVoided } from '../lib/voidedVisibility';
 import {
@@ -114,7 +117,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
   const [shop, setShop] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
   // #5: smallest unit name per item, for the per-pcs cost on bill lines (read once, on first bill open).
-  const [smallUnits, setSmallUnits] = useState<Map<string, string> | null>(null);
+  const [smallUnits, setSmallUnits] = useState<Map<string, Item> | null>(null);
   const smallUnitOf = (id: string) => smallUnits?.get(id) ?? null;
   const smallUnitsAsked = useRef(false);
   const [rows, setRows] = useState<PurchaseRecord[]>([]);
@@ -359,9 +362,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
       smallUnitsAsked.current = true;
       void Promise.resolve()
         .then(() => listItems())
-        .then((items) =>
-          setSmallUnits(new Map(items.map((i) => [i.id, i.unit3 || i.unit2 || i.unit1]))),
-        )
+        .then((items) => setSmallUnits(new Map(items.map((i) => [i.id, i]))))
         .catch(() => undefined);
     }
     if (o.extras.ok) {
@@ -1264,14 +1265,23 @@ export function PurchasesScreen({ url }: { url?: string }) {
 // #5: "10 Box × ₹87.00 · ₹8.70 per pcs" — cost per smallest unit from the posted line (display only).
 // Owner, 19 Dec: from the line total, which already carries the line's discount and GST; only a
 // bill-level discount or extra charge is not in it, and only then is that said.
+/** The line's cost in every unit of the item other than the one it was bought in ("· ₹53.85 per Kg · ≈₹0.05
+ * per Gms"), from the line total (so discount and GST are in it). */
 function smallUnitPrice(
   l: { qty: string; base_qty?: string; line_total_paise: string; unit_name_snapshot: string },
-  small: string | null,
+  item: Item | null,
   billAdjusted: boolean,
 ): string {
   const qty = Number(l.qty);
   const base = Number(l.base_qty);
-  if (!small || !(qty > 0) || !(base > qty) || small === l.unit_name_snapshot) return '';
-  const per = Number(l.line_total_paise) / base;
-  return ` · ${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${small}${billAdjusted ? ' (before bill discount/extra)' : ''}`;
+  if (!item || !(qty > 0) || !(base > 0)) return '';
+  const perSmall = Number(l.line_total_paise) / base;
+  const parts = unitChoices(item)
+    .filter((u) => u.name !== l.unit_name_snapshot)
+    .map((u) => {
+      const per = perSmall * smallPer(item, u.level);
+      return `${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${u.name}`;
+    });
+  if (!parts.length) return '';
+  return ` · ${parts.join(' · ')}${billAdjusted ? ' (before bill discount/extra)' : ''}`;
 }

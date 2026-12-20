@@ -724,3 +724,50 @@ test('ticking a remark on the bill list settles it and removes it from the list'
   expect(api.settleRemarkOutcome).toHaveBeenCalledWith('rm1');
   await vi.waitFor(() => expect(host.querySelector('[data-testid="list-remark"]')).toBeNull());
 });
+
+test('a bill line shows its cost in every other unit of the item', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  api.getCurrentMembership.mockResolvedValue({ tenantId: 'tenant', role: 'owner' });
+  api.listPurchaseHistory.mockResolvedValue([bill('g1', 'GUD-1')]);
+  (api as unknown as { listItems: ReturnType<typeof vi.fn> }).listItems = vi
+    .fn()
+    .mockResolvedValue([
+      { id: 'gud', unit1: 'ctn', unit2: 'Kg', unit3: 'Gms', conv1: 26, conv2: 1000 },
+    ]);
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('GUD-1'));
+  api.getPurchaseDetail.mockResolvedValueOnce({
+    bill: {
+      ...bill('g1', 'GUD-1'),
+      subtotal_paise: '280000',
+      discount_paise: '0',
+      extra_charges_paise: '0',
+      total_paise: '280000',
+      bill_image_path: null,
+    },
+    lines: [
+      {
+        id: 'l1',
+        item_id: 'gud',
+        line_no: 1,
+        item_name_snapshot: 'Ansul Gud 26kg',
+        unit_name_snapshot: 'ctn',
+        qty: '2',
+        base_qty: '52000',
+        unit_price_paise: '140000',
+        line_total_paise: '280000',
+      },
+    ],
+    balance: null,
+  });
+  await act(async () => {
+    [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('GUD-1'))!.click();
+  });
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('2 ctn × ₹1,400.00 · ≈₹53.85 per Kg · ≈₹0.05 per Gms'),
+  );
+});
