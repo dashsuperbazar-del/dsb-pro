@@ -370,7 +370,6 @@ export function InventoryScreen({
   // P06: the paper bill's total (paise) when this purchase started as a quick bill; checked before posting.
   const [purchaseExpectedTotal, setPurchaseExpectedTotal] = useState<string | undefined>(undefined);
   // ?item=<id> (from the item's price page) opens that item's details, where it can be archived.
-  const [openAfterPost, setOpenAfterPost] = useState(openBillAfterPost);
   const [selected, setSelected] = useState(() =>
     typeof window === 'undefined'
       ? ''
@@ -4181,12 +4180,9 @@ export function InventoryScreen({
             <label class="open-after-post">
               <input
                 type="checkbox"
-                checked={openAfterPost}
-                onChange={(e) => {
-                  const on = e.currentTarget.checked;
-                  setOpenAfterPost(on);
-                  rememberOpenBillAfterPost(on);
-                }}
+                defaultChecked={openBillAfterPost()}
+                onInput={(e) => rememberOpenBillAfterPost(e.currentTarget.checked)}
+                onChange={(e) => rememberOpenBillAfterPost(e.currentTarget.checked)}
               />{' '}
               Open the bill after posting
             </label>
