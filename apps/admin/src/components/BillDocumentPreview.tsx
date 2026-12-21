@@ -5,7 +5,7 @@ import { readBillDocument } from '@dsb-pro/adapters';
 // P13: the viewer keeps its last position and width on this device (old DSB savePeekGeom). A convenience
 // only: unreadable or blocked storage just means the default place and size.
 const GEOM_KEY = 'dsb-bill-peek-geom';
-type Geom = { x: number; y: number; w: number };
+type Geom = { x: number; y: number; w: number; h?: number };
 function readGeom(): Geom | null {
   try {
     const g = JSON.parse(localStorage.getItem(GEOM_KEY) ?? 'null') as Geom | null;
@@ -38,6 +38,9 @@ export function BillDocumentPreview({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(() => readGeom()?.w ?? 420);
+  // Owner, 21 Dec (old DSB peek): free size — drag the corner to set width AND height.
+  const [height, setHeight] = useState<number | null>(() => readGeom()?.h ?? null);
+  const sizing = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const [viewport, setViewport] = useState({ width: innerWidth, height: innerHeight });
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
@@ -115,8 +118,8 @@ export function BillDocumentPreview({
   }, [open]);
   // Remember where the user left it (drag, arrow keys or size buttons) for the next bill.
   useEffect(() => {
-    if (open) saveGeom({ ...offset, w: width });
-  }, [open, offset, width]);
+    if (open) saveGeom({ ...offset, w: width, ...(height ? { h: height } : {}) });
+  }, [open, offset, width, height]);
   function move(x: number, y: number) {
     const bounds = panel.current?.getBoundingClientRect();
     const width = window.visualViewport?.width ?? innerWidth;
@@ -155,9 +158,30 @@ export function BillDocumentPreview({
             transform: `translate(${offset.x}px, ${offset.y}px)`,
             width: `${Math.max(200, Math.min(width, viewport.width - 24))}px`,
             maxHeight: `${Math.max(120, viewport.height - 24)}px`,
+            ...(height
+              ? { height: `${Math.max(140, Math.min(height, viewport.height - 24))}px` }
+              : {}),
           }}
         >
-          <div class="bill-photo-toolbar">
+          <div
+            class="bill-photo-toolbar"
+            onPointerDown={(e) => {
+              // Drag from anywhere on the top bar except its buttons.
+              if ((e.target as HTMLElement).closest('button')) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = { x: e.clientX, y: e.clientY, dx: offset.x, dy: offset.y };
+            }}
+            onPointerMove={(e) => {
+              if (drag.current && !(e.target as HTMLElement).closest('button'))
+                move(
+                  drag.current.dx + e.clientX - drag.current.x,
+                  drag.current.dy + e.clientY - drag.current.y,
+                );
+            }}
+            onPointerUp={() => {
+              drag.current = null;
+            }}
+          >
             <button
               type="button"
               aria-label="Move bill viewer"
@@ -227,7 +251,7 @@ export function BillDocumentPreview({
                   </a>
                 </p>
               ) : (
-                <div class="bill-photo-image">
+                <div class={`bill-photo-image${height ? ' sized' : ''}`}>
                   <img
                     src={url}
                     alt="Attached supplier bill"
@@ -264,6 +288,31 @@ export function BillDocumentPreview({
               </div>
             </>
           )}
+          <button
+            type="button"
+            class="bill-photo-resize"
+            aria-label="Resize bill viewer"
+            onPointerDown={(e) => {
+              const box = panel.current?.getBoundingClientRect();
+              if (!box) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              sizing.current = { x: e.clientX, y: e.clientY, w: box.width, h: box.height };
+            }}
+            onPointerMove={(e) => {
+              const s0 = sizing.current;
+              if (!s0) return;
+              setWidth(Math.round(Math.max(200, Math.min(900, s0.w + e.clientX - s0.x))));
+              setHeight(Math.round(Math.max(140, s0.h + e.clientY - s0.y)));
+            }}
+            onPointerUp={() => {
+              sizing.current = null;
+            }}
+            onPointerCancel={() => {
+              sizing.current = null;
+            }}
+          >
+            ◢
+          </button>
         </div>
       )}
     </>

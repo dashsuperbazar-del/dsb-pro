@@ -1,5 +1,5 @@
 import { errorText } from '../lib/friendlyError';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   billDocumentHash,
   billDocumentPath,
@@ -11,6 +11,7 @@ import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { readLocalDocument, saveLocalDocument } from '../lib/billDocumentStore';
 import { MAX_BILL_PHOTOS } from '../lib/billExtras';
 import { BillDocumentPreview } from './BillDocumentPreview';
+import { BillPhotoFloat } from './BillPhotoFloat';
 
 // Bill photos/PDFs of one unposted bill (old DSB "Bill Image" strip, up to 10). Every file follows the
 // private bill-document flow (docs/BILL_DOCUMENTS.md): bytes are kept on the device first, the parent
@@ -55,6 +56,7 @@ export function BillAttachmentEditor({
 }) {
   const [picking, setPicking] = useState(false);
   const [busyIds, setBusyIds] = useState<string[]>([]);
+  const [blobs, setBlobs] = useState<Record<string, Blob>>({});
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(openByDefault || documents.length > 0);
   useEffect(() => {
@@ -119,102 +121,125 @@ export function BillAttachmentEditor({
     if (!disabled && !busy && !full && beforePicker()) ref.current?.click();
   }
   const uploaded = documents.filter((d) => d.uploaded).length;
+  const floatImages = useMemo(
+    () =>
+      documents
+        .map((d) => blobs[d.id])
+        .filter((b): b is Blob => !!b && b.type !== 'application/pdf'),
+    [documents, blobs],
+  );
   return (
-    <details
-      class="bill-attachment"
-      open={expanded}
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
-    >
-      <summary>
-        Bill photos or PDF
-        {documents.length
-          ? ` · ${documents.length} ${uploaded === documents.length ? 'attached' : `added, ${documents.length - uploaded} ${deferUpload ? (deferNote ? 'kept on this device, upload when the bill syncs' : 'kept on this device, upload when the draft is opened') : 'upload pending'}`}`
-          : ''}
-      </summary>
-      <section aria-label={labelSuffix ? 'Quick bill photo attachment' : 'Bill attachment'}>
-        <p class="hint">
-          Up to {MAX_BILL_PHOTOS} photos or PDFs per bill. Photos are compressed for readability;
-          PDFs up to 5 MB. Each upload must be confirmed before posting.
-        </p>
-        <div class="context-actions">
-          <button type="button" disabled={disabled || busy || full} onClick={() => pick(camera)}>
-            Camera
-          </button>
-          <button type="button" disabled={disabled || busy || full} onClick={() => pick(gallery)}>
-            Gallery
-          </button>
-          <button type="button" disabled={disabled || busy || full} onClick={() => pick(pdf)}>
-            Choose PDF
-          </button>
-        </div>
-        {full && <p class="muted">{MAX_BILL_PHOTOS} files attached, the most a bill can carry.</p>}
-        <input
-          hidden
-          ref={camera}
-          type="file"
-          aria-label={`Capture bill photo${labelSuffix}`}
-          accept="image/jpeg,image/png,image/webp"
-          capture="environment"
-          onChange={choose}
-          onCancel={() => onProblem('')}
-        />
-        <input
-          hidden
-          ref={gallery}
-          type="file"
-          aria-label={`Choose bill image${labelSuffix}`}
-          accept="image/jpeg,image/png,image/webp"
-          onChange={choose}
-          onCancel={() => onProblem('')}
-        />
-        <input
-          hidden
-          ref={pdf}
-          type="file"
-          aria-label={`Choose bill PDF${labelSuffix}`}
-          accept="application/pdf,.pdf"
-          onChange={choose}
-          onCancel={() => onProblem('')}
-        />
-        {busy && <p aria-live="polite">Saving or checking document… Keep this page open.</p>}
-        {error && <p role="alert">{error}</p>}
-        {documents.map((doc, i) => (
-          <AttachmentRow
-            key={doc.id}
-            n={i + 1}
-            scope={scope}
-            document={doc}
-            disabled={disabled}
-            deferUpload={deferUpload}
-            deferNote={deferNote}
-            labelSuffix={labelSuffix}
-            onBusy={(on) =>
-              setBusyIds((ids) =>
-                on
-                  ? ids.includes(doc.id)
-                    ? ids
-                    : [...ids, doc.id]
-                  : ids.filter((x) => x !== doc.id),
-              )
-            }
-            onProblem={(m) => props.current.onProblem(m)}
-            onUploaded={() =>
-              emit(
-                props.current.documents.map((d) =>
-                  d.id === doc.id ? { ...d, uploaded: true } : d,
-                ),
-              )
-            }
-            onRemove={() => {
-              if (
-                confirm('Remove this file from the unposted bill? The stored original is retained.')
-              )
-                emit(props.current.documents.filter((d) => d.id !== doc.id));
-            }}
+    <>
+      <details
+        class="bill-attachment"
+        open={expanded}
+        onToggle={(e) => setExpanded(e.currentTarget.open)}
+      >
+        <summary>
+          Bill photos or PDF
+          {documents.length
+            ? ` · ${documents.length} ${uploaded === documents.length ? 'attached' : `added, ${documents.length - uploaded} ${deferUpload ? (deferNote ? 'kept on this device, upload when the bill syncs' : 'kept on this device, upload when the draft is opened') : 'upload pending'}`}`
+            : ''}
+        </summary>
+        <section aria-label={labelSuffix ? 'Quick bill photo attachment' : 'Bill attachment'}>
+          <p class="hint">
+            Up to {MAX_BILL_PHOTOS} photos or PDFs per bill. Photos are compressed for readability;
+            PDFs up to 5 MB. Each upload must be confirmed before posting.
+          </p>
+          <div class="context-actions">
+            <button type="button" disabled={disabled || busy || full} onClick={() => pick(camera)}>
+              Camera
+            </button>
+            <button type="button" disabled={disabled || busy || full} onClick={() => pick(gallery)}>
+              Gallery
+            </button>
+            <button type="button" disabled={disabled || busy || full} onClick={() => pick(pdf)}>
+              Choose PDF
+            </button>
+          </div>
+          {full && (
+            <p class="muted">{MAX_BILL_PHOTOS} files attached, the most a bill can carry.</p>
+          )}
+          <input
+            hidden
+            ref={camera}
+            type="file"
+            aria-label={`Capture bill photo${labelSuffix}`}
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            onChange={choose}
+            onCancel={() => onProblem('')}
           />
-        ))}
-      </section>
-    </details>
+          <input
+            hidden
+            ref={gallery}
+            type="file"
+            aria-label={`Choose bill image${labelSuffix}`}
+            accept="image/jpeg,image/png,image/webp"
+            onChange={choose}
+            onCancel={() => onProblem('')}
+          />
+          <input
+            hidden
+            ref={pdf}
+            type="file"
+            aria-label={`Choose bill PDF${labelSuffix}`}
+            accept="application/pdf,.pdf"
+            onChange={choose}
+            onCancel={() => onProblem('')}
+          />
+          {busy && <p aria-live="polite">Saving or checking document… Keep this page open.</p>}
+          {error && <p role="alert">{error}</p>}
+          {documents.map((doc, i) => (
+            <AttachmentRow
+              key={doc.id}
+              n={i + 1}
+              scope={scope}
+              document={doc}
+              disabled={disabled}
+              deferUpload={deferUpload}
+              deferNote={deferNote}
+              labelSuffix={labelSuffix}
+              onBlob={(b) =>
+                setBlobs((m) => {
+                  if (m[doc.id] === b) return m;
+                  const n = { ...m };
+                  if (b) n[doc.id] = b;
+                  else delete n[doc.id];
+                  return n;
+                })
+              }
+              onBusy={(on) =>
+                setBusyIds((ids) =>
+                  on
+                    ? ids.includes(doc.id)
+                      ? ids
+                      : [...ids, doc.id]
+                    : ids.filter((x) => x !== doc.id),
+                )
+              }
+              onProblem={(m) => props.current.onProblem(m)}
+              onUploaded={() =>
+                emit(
+                  props.current.documents.map((d) =>
+                    d.id === doc.id ? { ...d, uploaded: true } : d,
+                  ),
+                )
+              }
+              onRemove={() => {
+                if (
+                  confirm(
+                    'Remove this file from the unposted bill? The stored original is retained.',
+                  )
+                )
+                  emit(props.current.documents.filter((d) => d.id !== doc.id));
+              }}
+            />
+          ))}
+        </section>
+      </details>
+      <BillPhotoFloat images={floatImages} />
+    </>
   );
 }
 
@@ -226,11 +251,13 @@ function AttachmentRow({
   deferUpload,
   deferNote,
   labelSuffix,
+  onBlob,
   onBusy,
   onProblem,
   onUploaded,
   onRemove,
 }: {
+  onBlob: (blob: Blob | null) => void;
   n: number;
   scope: string;
   document: BillDocument;
@@ -247,8 +274,12 @@ function AttachmentRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const props = useRef({ onBusy, onProblem, onUploaded });
-  props.current = { onBusy, onProblem, onUploaded };
+  const props = useRef({ onBusy, onProblem, onUploaded, onBlob });
+  props.current = { onBusy, onProblem, onUploaded, onBlob };
+  useEffect(() => {
+    props.current.onBlob(blob);
+  }, [blob]);
+  useEffect(() => () => props.current.onBlob(null), []);
   useEffect(() => () => props.current.onBusy(false), []);
   useEffect(() => {
     setBlob(null);

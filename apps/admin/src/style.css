@@ -1683,6 +1683,7 @@ body {
 }
 .bill-photo-panel {
   position: fixed;
+  box-sizing: border-box;
   z-index: 60;
   right: 12px;
   top: 12px;
@@ -1708,6 +1709,36 @@ body {
   font-size: var(--text-sm);
 }
 .bill-photo-toolbar button:first-child {
+  touch-action: none;
+}
+.bill-photo-toolbar {
+  touch-action: none;
+  cursor: move;
+}
+.bill-photo-panel:has(.bill-photo-image.sized) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bill-photo-image.sized {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+.bill-photo-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: nwse-resize;
   touch-action: none;
 }
 .bill-photo-image {
@@ -3077,4 +3108,103 @@ label {
 .pay-supplier .pay-bills li {
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* Owner 21 Dec: old DSB floating bill photo while entering a bill. */
+.bill-float {
+  position: fixed;
+  z-index: 130;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 0 10px 10px;
+  border: 2px solid #fff;
+  border-radius: 18px;
+  background: #111;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+  overflow: hidden;
+}
+.bill-float-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  flex: none;
+  color: #aaa;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.bill-float-bar button,
+.bill-float-tab {
+  min-height: 0;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #444;
+  color: #fff;
+}
+.bill-float-img {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: #000;
+}
+.bill-float-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.bill-float-count {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 13px;
+}
+.bill-float-nav {
+  position: sticky;
+  bottom: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.bill-float-nav button {
+  min-height: 0;
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: rgb(40 40 40 / 85%);
+  color: #fff;
+  font-size: 20px;
+}
+.bill-float-resize {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  border-right: 3px solid #ccc;
+  border-bottom: 3px solid #ccc;
+  border-radius: 0 0 8px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.bill-float-tab {
+  position: fixed;
+  z-index: 130;
+  padding: 8px 12px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+@media print {
+  .bill-float,
+  .bill-float-tab {
+    display: none;
+  }
 }

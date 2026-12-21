@@ -11,6 +11,10 @@
         {
           "name": "dsb:open-bill-after-post",
           "value": "off"
+        },
+        {
+          "name": "dsb-bill-float-geom",
+          "value": "{\"x\":0,\"y\":0,\"w\":140,\"h\":140,\"min\":true}"
         }
       ]
     }
