@@ -771,3 +771,51 @@ test('a bill line shows its cost in every other unit of the item', async () => {
     expect(host.textContent).toContain('2 ctn × ₹1,400.00 · ≈₹53.85 per Kg · ≈₹0.05 per Gms'),
   );
 });
+
+test('one-unit item shows a per-kg price from the pack size in its name', async () => {
+  const { packSizeFromName } = await import('./PurchasesScreen');
+  expect(packSizeFromName('Vande Bharat Matar 30kg')).toEqual({ qty: 30, unit: 'Kg' });
+  expect(packSizeFromName('Fortune Oil 500 ml')).toEqual({ qty: 0.5, unit: 'L' });
+  expect(packSizeFromName('Maggi 70gm')).toEqual({ qty: 0.07, unit: 'Kg' });
+  expect(packSizeFromName('Parle G')).toBeNull();
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  api.getCurrentMembership.mockResolvedValue({ tenantId: 'tenant', role: 'owner' });
+  api.listPurchaseHistory.mockResolvedValue([bill('m1', 'MAT-1')]);
+  (api as unknown as { listItems: ReturnType<typeof vi.fn> }).listItems = vi
+    .fn()
+    .mockResolvedValue([{ id: 'mat', name: 'Vande Bharat Matar 30kg', unit1: 'Bag', conv1: 1 }]);
+  await act(async () => {
+    render(<PurchasesScreen url="/purchases" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('MAT-1'));
+  api.getPurchaseDetail.mockResolvedValueOnce({
+    bill: {
+      ...bill('m1', 'MAT-1'),
+      subtotal_paise: '495000',
+      discount_paise: '0',
+      extra_charges_paise: '0',
+      total_paise: '495000',
+      bill_image_path: null,
+    },
+    lines: [
+      {
+        id: 'l1',
+        item_id: 'mat',
+        line_no: 1,
+        item_name_snapshot: 'Vande Bharat Matar 30kg',
+        unit_name_snapshot: 'Bag',
+        qty: '3',
+        base_qty: '3',
+        unit_price_paise: '165000',
+        line_total_paise: '495000',
+      },
+    ],
+    balance: null,
+  });
+  await act(async () => {
+    [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('MAT-1'))!.click();
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('3 Bag × ₹1,650.00 · ₹55.00 per Kg'));
+});
