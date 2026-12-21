@@ -46,3 +46,23 @@ test('the viewer remembers its size for the next bill; bad stored geometry is ig
   await act(async () => openDoc().click());
   expect(JSON.parse(localStorage.getItem('dsb-bill-peek-geom')!).w).toBe(420);
 });
+
+test('the corner handle sets a free width and height that are remembered', async () => {
+  const blob = new Blob(['x'], { type: 'image/webp' });
+  await act(async () => render(<BillDocumentPreview blob={blob} />, host));
+  await act(async () => openDoc().click());
+  const panel = host.querySelector('[aria-label="Bill document viewer"]') as HTMLElement;
+  panel.getBoundingClientRect = () => ({ width: 300, height: 400 }) as DOMRect;
+  const handle = btn('Resize bill viewer');
+  handle.setPointerCapture = () => undefined;
+  const ev = (type: string, x: number, y: number) =>
+    Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: y, pointerId: 1 });
+  await act(async () => {
+    handle.dispatchEvent(ev('PointerDown', 100, 100));
+    handle.dispatchEvent(ev('PointerMove', 150, 20));
+    handle.dispatchEvent(ev('PointerUp', 150, 20));
+  });
+  const g = JSON.parse(localStorage.getItem('dsb-bill-peek-geom')!);
+  expect(g.w).toBe(350);
+  expect(g.h).toBe(320);
+});

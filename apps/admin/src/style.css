@@ -1683,6 +1683,7 @@ body {
 }
 .bill-photo-panel {
   position: fixed;
+  box-sizing: border-box;
   z-index: 60;
   right: 12px;
   top: 12px;
@@ -1708,6 +1709,36 @@ body {
   font-size: var(--text-sm);
 }
 .bill-photo-toolbar button:first-child {
+  touch-action: none;
+}
+.bill-photo-toolbar {
+  touch-action: none;
+  cursor: move;
+}
+.bill-photo-panel:has(.bill-photo-image.sized) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bill-photo-image.sized {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+.bill-photo-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: nwse-resize;
   touch-action: none;
 }
 .bill-photo-image {
