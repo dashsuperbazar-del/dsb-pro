@@ -363,7 +363,9 @@ export function PurchasesScreen({ url }: { url?: string }) {
       void Promise.resolve()
         .then(() => listItems())
         .then((items) => setSmallUnits(new Map(items.map((i) => [i.id, i]))))
-        .catch(() => undefined);
+        .catch(() => {
+          smallUnitsAsked.current = false; // try again on the next bill opened
+        });
     }
     if (o.extras.ok) {
       setExtras(o.extras.v);
@@ -1282,6 +1284,25 @@ function smallUnitPrice(
       const per = perSmall * smallPer(item, u.level);
       return `${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${u.name}`;
     });
-  if (!parts.length) return '';
+  if (!parts.length) {
+    // Owner, 21 Dec: a one-unit item ("Matar 30kg", unit Bag) still shows a per-kg/l price worked out
+    // from the pack size in its name.
+    const size = packSizeFromName(item.name);
+    if (!size) return '';
+    const per = Number(l.line_total_paise) / (qty * size.qty);
+    parts.push(`${Number.isInteger(per) ? '' : '≈'}${rupees(Math.round(per))} per ${size.unit}`);
+  }
   return ` · ${parts.join(' · ')}${billAdjusted ? ' (before bill discount/extra)' : ''}`;
+}
+
+/** "Vande Bharat Matar 30kg" → 30 Kg; "Oil 500 ml" → 0.5 L. Null when the name gives no size. */
+export function packSizeFromName(name: string): { qty: number; unit: 'Kg' | 'L' } | null {
+  const m = /(\d+(?:\.\d+)?)\s*(kg|kgs|g|gm|gms|gram|grams|l|ltr|litre|liter|ml)\b/i.exec(name);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = m[2].toLowerCase();
+  const small = u.startsWith('g') || u === 'ml';
+  const qty = small ? n / 1000 : n;
+  if (!(qty > 0)) return null;
+  return { qty, unit: u.startsWith('k') || u.startsWith('g') ? 'Kg' : 'L' };
 }
