@@ -57,7 +57,6 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - Item photos are public only for published items; the tracking link shows order/status, never contact data.
 - Bundle gates (`scripts/check-bundle-size.mjs`): initial ≤ 220 KiB gz (was 260; Inventory/Suppliers moved to the
   on-demand `workScreens` chunk), total ≤ 390 KiB. Rare screens live in `rareScreens`.
-- Old DSB is retired: no legacy import, no shadow run.
 - Owner 5 Dec: purchase price ignored for sale checks (0088); staff cannot sell an item with no sale price (0089).
 - Owner 5 Dec: legal checks are WARN ONLY — B2C bill ≥ ₹50,000, cash ≥ ₹2 lakh (per bill, not per day), above MRP.
 - K2 quick pay always goes as sale v2 (server confirms the exact total).
@@ -79,8 +78,7 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 
 - `phase6-performance.yml` (opt-in, not a merge gate; lockfile PRs + weekly): was red 9–18 Dec — bisected to #217's
   Overview "No sale price" panel downloading the whole catalog during first sync; now reads the device copy after
-  sync (22.4 s again). `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
-- Local `pnpm test db` reports "receipt for 0044" failing: CI-only bootstrap, not a defect.
+  sync (22.4 s again). Local pgTAP "receipt for 0044" fails without CI's bootstrap: not a defect. `pnpm audit` gate: vite pinned ~8.3.7 (GHSA-p4f5-76q4-ffq7, 18 Dec).
 
 ## Open (owner)
 
@@ -102,10 +100,12 @@ exists), wholesale auto-fill, bill-list remarks, line cost in every unit, open b
 Live: #281–#284. Sound: no direct write right on any bill/payment/stock table; every money function checks the role;
 RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
 
-- PR A `claude/ai-new-items` (no migration): AI new items saved in one tap; item photos backed up nightly; readable
-  export takes every table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof fixture (red
-  weekly since 25 Oct); storage asked to persist; Sign out = this phone only + unsent warning.
-- PR B `claude/db-hardening` (MIG 0103 `dbguard`): no API role can TRUNCATE; old AI photo copies dropped; space gauge.
+- One PR, `claude/db-hardening` (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly;
+  readable export takes every table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof
+  fixture (red weekly since 25 Oct); storage asked to persist; Sign out = this phone only; Sign out and Reset never
+  read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI photo copies dropped; space gauge.
+- Known limit: a draft with several AI photos hands only the newest to New Bill (0098); the older ones are kept.
+  Total bundle 386.6 of 390 KiB: the next feature needs a trim first.
 - Open for the owner: how many nightly backups to keep (never pruned); repo private or not (private = 2,000 free CI
   minutes a month, then the backup stops); in-app Scan bill (paid API key); clear the supplier after every post;
   Supabase password length, open sign-up, MFA, plan; paper copy of the age key.
