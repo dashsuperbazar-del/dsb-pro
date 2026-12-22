@@ -20,12 +20,38 @@ export const DEFAULT_ANON =
 // Same format as a real key; the proxy swaps in the saved secret.
 export const PLACEHOLDER_KEY = 'dsbai_' + '0'.repeat(64);
 
+// A new item without its units makes the owner type the name, the units, the quantity and the rate again.
+// Refused here, before anything is sent, so the draft arrives ready to save in one tap.
+export function checkLines(lines) {
+  (Array.isArray(lines) ? lines : []).forEach((l, i) => {
+    const at = `line ${i + 1}`;
+    if (!l || l.item_id) return;
+    if (!String(l.proposed_item_name ?? '').trim())
+      throw new Error(`${at}: item_id or proposed_item_name is needed`);
+    const p = l.proposed_item ?? {};
+    const name = (v) => typeof v === 'string' && v.trim() !== '';
+    const count = (v) => typeof v === 'number' && v > 0;
+    if (!name(p.unit1))
+      throw new Error(
+        `${at}: a new item needs proposed_item.unit1 (and unit2 + conv1 when it is sold in packs), biggest unit first`,
+      );
+    if (name(p.unit2) !== count(p.conv1))
+      throw new Error(`${at}: unit2 and conv1 (how many unit2 in one unit1) go together`);
+    if (name(p.unit3) !== count(p.conv2) || (name(p.unit3) && !name(p.unit2)))
+      throw new Error(`${at}: unit3 needs unit2 and conv2 (how many unit3 in one unit2)`);
+    if (!name(p[`unit${l.unit_level ?? 1}`]))
+      throw new Error(`${at}: unit_level ${l.unit_level} is not one of the item's units`);
+  });
+}
+
 const CALLS = {
   catalog: (a) => ['ai_catalog', { p_q: a ?? '' }],
   suppliers: (a) => ['ai_suppliers', { p_q: a ?? '' }],
   draft: (a, read) => {
     if (!a) throw new Error('draft needs a JSON file');
-    return ['ai_draft_upsert', { p_draft: JSON.parse(read(a)) }];
+    const draft = JSON.parse(read(a));
+    checkLines(draft?.lines);
+    return ['ai_draft_upsert', { p_draft: draft }];
   },
   mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],
   learned: (a) => ['ai_learned', { p_supplier: a ?? '' }],

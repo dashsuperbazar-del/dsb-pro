@@ -130,4 +130,47 @@ describe('unit the item lacks', () => {
     expect(d.cards?.[0]).toMatchObject({ item: null, qty: '', price: '' });
     expect(d.aiNote).toContain('enter qty and rate');
   });
+  const newLine = (proposed: Record<string, unknown> | null, o: Partial<AiDraftLine> = {}) =>
+    line({
+      item_id: null,
+      proposed_item_name: 'Sarvottam Atta 5kg',
+      unit_level: 2,
+      qty: 12,
+      unit_price_paise: 23050,
+      proposed_item: proposed,
+      ...o,
+    });
+  it('a new item whose units the AI read arrives filled in: units, quantity, rate and sale prices', () => {
+    const units = { unit1: 'Bag', unit2: 'Pkt', conv1: 10, retail_paise: 26000 };
+    const d = aiDraftToPurchaseDraft(draft, [newLine(units)], [item], [party], 't', 1);
+    expect(d.cards?.[0]).toMatchObject({
+      item: null,
+      search: 'Sarvottam Atta 5kg',
+      unitLevel: 2,
+      qty: '12',
+      price: '230.5',
+      sale: { level: 2, retail: '260' },
+      proposed: { unit1: 'Bag', unit2: 'Pkt', conv1: '10', level: 2 },
+    });
+    expect(d.aiNote).toContain('Sarvottam Atta 5kg: new item, check it and save it');
+  });
+  it('units that do not hold together are never used; the billed figures are said in the note', () => {
+    for (const bad of [
+      null,
+      { unit1: 'Bag' }, // the line is in unit 2, which is not described
+      { unit1: 'Bag', unit2: 'Pkt' }, // no pack count
+      { unit1: 'Bag', unit2: 'Pkt', conv1: 0 },
+      { unit1: 5, unit2: 'Pkt', conv1: 10 },
+    ]) {
+      const c = aiDraftToPurchaseDraft(draft, [newLine(bad)], [item], [party], 't', 1);
+      expect(c.cards?.[0]).toMatchObject({ qty: '', price: '', unitLevel: 1 });
+      expect(c.cards?.[0]!.proposed).toBeUndefined();
+      expect(c.aiNote).toContain('billed 12 at ₹230.5');
+    }
+  });
+  it('a matched item missing from the list is never offered as a new one', () => {
+    const l = newLine({ unit1: 'Bag', unit2: 'Pkt', conv1: 10 }, { item_id: 'gone' });
+    const d = aiDraftToPurchaseDraft(draft, [l], [item], [party], 't', 1);
+    expect(d.cards?.[0]!.proposed).toBeUndefined();
+  });
 });

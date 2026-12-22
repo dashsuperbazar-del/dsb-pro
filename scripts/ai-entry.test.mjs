@@ -66,3 +66,15 @@ test('learning: hint and learned go to their RPCs', () => {
     p_supplier: '',
   });
 });
+
+test('draft: a new item must come with its name and units, so the owner never types them again', () => {
+  const send = (line) => () =>
+    buildRequest('draft', 'x.json', {}, () => JSON.stringify({ client_id: 'c', lines: [line] }));
+  const fresh = { proposed_item_name: 'Sarvottam Atta 5kg', qty: 2, unit_price_paise: 100 };
+  assert.throws(send(fresh), /line 1.*unit1/);
+  assert.throws(send({ ...fresh, unit_level: 2, proposed_item: { unit1: 'Bag' } }), /unit_level 2/);
+  assert.throws(send({ ...fresh, proposed_item: { unit1: 'Bag', unit2: 'Pkt' } }), /conv1/);
+  assert.throws(send({ qty: 1, unit_price_paise: 1 }), /item_id or proposed_item_name/);
+  send({ ...fresh, unit_level: 2, proposed_item: { unit1: 'Bag', unit2: 'Pkt', conv1: 10 } })();
+  send({ item_id: 'i', qty: 1, unit_price_paise: 1 })();
+});

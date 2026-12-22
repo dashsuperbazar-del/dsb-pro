@@ -90,10 +90,10 @@ jobs:
           AGE=$(( $(date -u +%s) - ${{ steps.rows.outputs.start }} ))s
           for R in b2:APD-BB r2:apd-dsb; do
             # A fresh copy of every kind, made after the erase, must exist before anything older is removed.
-            for P in 'backup-*' 'auth-*' 'documents-*'; do
+            for P in 'backup-*' 'auth-*' 'documents-*' 'itemphotos-*'; do
               test "$(rclone lsf "$R" --max-depth 1 --max-age "$AGE" --include "$P" | wc -l)" -ge 1
             done
             test "$(rclone lsf "$R/exports" --max-age "$AGE" --include 'export-*' | wc -l)" -ge 1
-            rclone delete "$R" --max-depth 1 --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*'
+            rclone delete "$R" --max-depth 1 --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*' --include 'itemphotos-*'
             rclone delete "$R/exports" --min-age "$AGE" --include 'export-*'
           done

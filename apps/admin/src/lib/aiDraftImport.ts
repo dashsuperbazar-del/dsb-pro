@@ -1,6 +1,7 @@
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import type { PurchaseDraft } from './purchaseDraft';
-import type { BillCardDraft } from './billCards';
+import type { BillCardDraft, ProposedUnits } from './billCards';
+import { newItemProblem } from './newItem';
 import { partyNamed } from './partyNames';
 
 /** Paise → rupees as the New Bill form types them ("125", "12.5"); null/blank stays blank. */
@@ -11,6 +12,22 @@ export function paiseText(p: number | null | undefined): string {
 }
 function qtyText(n: number): string {
   return String(Number(n.toFixed(6)));
+}
+/** The new item's units as the AI read them, or null unless they are complete and hold the line's unit. */
+function proposedUnits(l: AiDraftLine, name: string): ProposedUnits | null {
+  const p = l.proposed_item;
+  if (!p || typeof p !== 'object') return null;
+  const out: Record<string, string> = {};
+  for (const k of ['unit1', 'unit2', 'conv1', 'unit3', 'conv2'] as const) {
+    const v = p[k];
+    if (v == null || v === '') continue;
+    const number = k === 'conv1' || k === 'conv2';
+    if (number ? typeof v !== 'number' : typeof v !== 'string') return null;
+    out[k] = String(v).trim();
+  }
+  const units = { ...out, level: l.unit_level } as ProposedUnits;
+  if (!units[`unit${l.unit_level}` as 'unit1'] || newItemProblem({ name, ...units })) return null;
+  return units;
 }
 const text = (v: unknown) => (typeof v === 'number' ? paiseText(v) : '');
 
@@ -34,13 +51,18 @@ export function aiDraftToPurchaseDraft(
     const name = item?.name ?? l.proposed_item_name ?? l.source_text ?? `line ${l.line_no}`;
     const unitOk =
       item && (l.unit_level === 1 ? item.unit1 : l.unit_level === 2 ? item.unit2 : item.unit3);
+    const proposed = !item && !l.item_id ? proposedUnits(l, name) : null;
     const received = l.received_qty != null && l.received_qty < l.qty ? l.received_qty : null;
     if (received != null)
       notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
     // Matched by the AI but missing here (archived, or merged): calling it "new" would invite a duplicate.
     if (!item && l.item_id)
       notes.push(`${name}: the matched item is no longer in your list, pick the right one`);
-    else if (!item) notes.push(`${name}: new item, pick or create it`);
+    else if (proposed) notes.push(`${name}: new item, check it and save it`);
+    else if (!item)
+      notes.push(
+        `${name}: new item, billed ${qtyText(l.qty)} at ₹${paiseText(l.unit_price_paise)}, pick or create it`,
+      );
     else if (!unitOk)
       notes.push(
         `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}, enter qty and rate`,
@@ -49,18 +71,20 @@ export function aiDraftToPurchaseDraft(
     const p = l.proposed_item ?? {};
     const retail = unitOk || !item ? text(p.retail_paise ?? p.retailPaise) : '';
     const ws = unitOk || !item ? text(p.wholesale_paise ?? p.wholesalePaise) : '';
-    const level = (unitOk ? l.unit_level : 1) as 1 | 2 | 3;
+    const known = !!unitOk || !!proposed;
+    const level = (known ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
       search: name,
       unitLevel: level,
       // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).
-      qty: unitOk ? qtyText(received ?? l.qty) : '',
-      price: unitOk ? paiseText(l.unit_price_paise) : '',
+      qty: known ? qtyText(received ?? l.qty) : '',
+      price: known ? paiseText(l.unit_price_paise) : '',
       costMode: 'unit',
       ...(retail || ws
         ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }
         : {}),
+      ...(proposed ? { proposed } : {}),
     };
   });
   // The AI's choice, or a party added since with exactly the name on the bill. A near match is only offered.

@@ -68,6 +68,15 @@ jobs:
           node scripts/bill-document-backup-cli.mjs verify document-backup public.pgcustom
           test "$(stat -c%s public.pgcustom)" -ge 1000
           tar -czf documents.tar.gz -C document-backup .
+      - name: Copy the item photos
+        env:
+          ITEM_IMAGE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ITEM_IMAGE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://zmtvvdgsbdwhowrzkcwr.supabase.co' }}
+          ITEM_IMAGE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/item-image-backup.mjs backup item-photos
+          tar -czf item-photos.tar.gz -C item-photos .
       - name: Dump Supabase Auth separately
         run: |
           # Supabase Auth sign-in state spans the auth schema (including users,
@@ -76,12 +85,14 @@ jobs:
           docker run --rm -v "$PWD:/dump" postgres:17 pg_dump --format=custom --data-only --schema=auth "${{ secrets.SUPABASE_DB_URL }}" -f /dump/auth.pgcustom
           sudo chown "$(id -u):$(id -g)" auth.pgcustom
           test "$(stat -c%s auth.pgcustom)" -ge 500
-      - name: Encrypt and checksum all three layers
+      - name: Encrypt and checksum all four layers
         id: checksum
         run: |
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o public.pgcustom.age public.pgcustom
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o auth.pgcustom.age auth.pgcustom
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o documents.tar.gz.age documents.tar.gz
+          age -r "${{ vars.AGE_PUBLIC_KEY }}" -o item-photos.tar.gz.age item-photos.tar.gz
+          echo "photos_sha=$(sha256sum item-photos.tar.gz.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "public_sha=$(sha256sum public.pgcustom.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "auth_sha=$(sha256sum auth.pgcustom.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "documents_sha=$(sha256sum documents.tar.gz.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -117,11 +128,11 @@ jobs:
           const m=JSON.parse(readFileSync('document-backup/manifest.json','utf8'));
           writeFileSync('backup-record.json',JSON.stringify({...m.summary,liveInvariants:'pass',documents:{installed:m.installed,count:m.objects.length,references:m.references.length,unusedRetained:m.unusedUploads.length,publicDumpSha256:m.publicDumpSha256}}),{mode:0o600});
           JS
-      - name: Upload all three artifacts to B2 and R2 and verify
+      - name: Upload all four artifacts to B2 and R2 and verify
         run: |
           set -euo pipefail
           SET_NAME="${{ steps.checksum.outputs.name }}"
-          for pair in "public.pgcustom.age:backup-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.public_sha }}" "auth.pgcustom.age:auth-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.auth_sha }}" "documents.tar.gz.age:documents-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.documents_sha }}"; do
+          for pair in "public.pgcustom.age:backup-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.public_sha }}" "auth.pgcustom.age:auth-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.auth_sha }}" "documents.tar.gz.age:documents-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.documents_sha }}" "item-photos.tar.gz.age:itemphotos-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.photos_sha }}"; do
             IFS=: read SRC NAME SHA <<< "$pair"
             rclone copyto "$SRC" "b2:APD-BB/$NAME"
             test "$(rclone cat "b2:APD-BB/$NAME"|sha256sum|cut -d' ' -f1)" = "$SHA"
@@ -183,5 +194,5 @@ jobs:
       - name: Remove plaintext business/Auth/document files
         if: always()
         run: |
-          rm -f public.pgcustom auth.pgcustom documents.tar.gz backup-record.json
-          rm -rf document-backup
+          rm -f public.pgcustom auth.pgcustom documents.tar.gz item-photos.tar.gz backup-record.json
+          rm -rf document-backup item-photos
