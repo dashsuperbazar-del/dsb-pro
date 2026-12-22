@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   findBillForDraft,
   linkAiDraft,
@@ -13,7 +13,10 @@ import {
 } from '@dsb-pro/adapters';
 import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
+import { partyNamed } from '../lib/partyNames';
 import { savePurchaseDraft, type SavedPurchaseDraft } from '../lib/purchaseDraft';
+
+type Lists = { items: Item[]; parties: Party[] };
 
 /**
  * AI Entries inbox (0097). "Open in New Bill" turns the AI draft into a normal saved draft whose posting
@@ -31,8 +34,12 @@ export function AiDraftsPanel(props: {
   /** Drafts already saved on this device: an opened AI draft resumes from here, keeping the owner's edits. */
   existing: SavedPurchaseDraft[];
   disabled: boolean;
-  onOpen: (saved: SavedPurchaseDraft) => void;
+  /** Re-reads items and suppliers: a party or item added after this page loaded is otherwise unknown here. */
+  onReload: () => Promise<Lists>;
+  onOpen: (saved: SavedPurchaseDraft, lists: Lists) => void;
 }) {
+  const latest = useRef(props);
+  latest.current = props;
   const [drafts, setDrafts] = useState<AiDraft[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -62,6 +69,9 @@ export function AiDraftsPanel(props: {
         if (live) {
           setDrafts(open);
           setError('');
+          const known = latest.current.parties;
+          if (open.some((d) => d.supplier_id && !known.some((p) => p.id === d.supplier_id)))
+            await latest.current.onReload().catch(() => undefined);
         }
       } catch {
         // Offline or not reachable: the inbox simply stays hidden until the next load.
@@ -79,24 +89,50 @@ export function AiDraftsPanel(props: {
 
   if (!drafts.length && !error) return null;
 
+  // The lists to open a draft with: read again only when the draft names something they do not hold.
+  async function listsFor(supplierId: string | null, itemIds: (string | null)[]): Promise<Lists> {
+    const { items, parties } = latest.current;
+    const complete =
+      (!supplierId || parties.some((p) => p.id === supplierId)) &&
+      itemIds.every((id) => !id || items.some((i) => i.id === id));
+    if (complete) return { items, parties };
+    return latest.current.onReload().catch(() => ({ items, parties }));
+  }
+
   async function open(d: AiDraft) {
     // The newest copy holds the owner's latest edits (the screen saves its own copy as they type).
     const mine = props.existing
       .filter((s) => s.draft.clientId === d.id)
       .sort((a, b) => b.draft.savedAt - a.draft.savedAt)[0];
-    if (mine) {
-      props.onOpen(mine);
-      return;
-    }
     setBusy(d.id);
     try {
+      if (mine) {
+        const lists = await listsFor(mine.draft.supplier || null, [
+          ...(mine.draft.cards ?? []).map((c) => c.item?.id ?? null),
+          ...mine.draft.cart.map((l) => l.item.id),
+        ]);
+        // Copies opened before 22 Dec did not keep the name written on the bill.
+        const name = d.proposed_supplier_name?.trim();
+        if (name && !mine.draft.supplierText) {
+          const draft = { ...mine.draft, supplierText: name };
+          props.onOpen(
+            { key: savePurchaseDraft(props.draftPrefix, 'ai-draft', draft), draft },
+            lists,
+          );
+        } else props.onOpen(mine, lists);
+        return;
+      }
       const version = await startAiDraftReview(d.id);
       const lines = await listAiDraftLines({ id: d.id, version });
+      const lists = await listsFor(
+        d.supplier_id,
+        lines.map((l) => l.item_id),
+      );
       const draft = aiDraftToPurchaseDraft(
         { ...d, version },
         lines,
-        props.items,
-        props.parties,
+        lists.items,
+        lists.parties,
         props.today,
         Date.now(),
       );
@@ -119,7 +155,7 @@ export function AiDraftsPanel(props: {
       }
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
       if (photoNote) setError(photoNote);
-      props.onOpen({ key, draft });
+      props.onOpen({ key, draft }, lists);
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Could not open the draft: ${(e as Error).message}`);
@@ -155,8 +191,11 @@ export function AiDraftsPanel(props: {
           <span>
             {d.status === 'in_review' ? 'In review · ' : ''}
             {props.parties.find((p) => p.id === d.supplier_id)?.name ??
-              d.proposed_supplier_name ??
-              'no supplier'}{' '}
+              (d.proposed_supplier_name
+                ? `${d.proposed_supplier_name}${partyNamed(d.proposed_supplier_name, props.parties) ? '' : ' (not in your list yet)'}`
+                : d.supplier_id
+                  ? 'supplier not in your list'
+                  : 'no supplier')}{' '}
             · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
             {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
           </span>

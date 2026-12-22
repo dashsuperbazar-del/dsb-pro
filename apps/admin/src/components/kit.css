@@ -1284,3 +1284,15 @@ details.ai-note > summary {
   font-size: var(--text-sm, 0.875rem);
   cursor: pointer;
 }
+
+/* Owner, 22 Dec: the supplier named on an AI-read bill, while none is chosen. */
+.supplier-on-bill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}

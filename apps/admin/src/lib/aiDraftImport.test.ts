@@ -78,6 +78,45 @@ describe('aiDraftToPurchaseDraft', () => {
     expect(d.cart).toHaveLength(0);
     expect(d.aiNote).toContain('X Traders');
   });
+  it('owner, 22 Dec: an item already in the list keeps its name in the name box', () => {
+    const d = aiDraftToPurchaseDraft(draft, [line({})], [item], [party], 't', 1);
+    expect(d.cards?.[0]).toMatchObject({ item: { id: 'i1' }, search: 'Sugar', price: '2000' });
+  });
+  it('owner, 22 Dec: a new party keeps the name written on the bill', () => {
+    const d = aiDraftToPurchaseDraft(
+      { ...draft, supplier_id: null, proposed_supplier_name: ' X Traders ' },
+      [line({})],
+      [item],
+      [party],
+      't',
+      1,
+    );
+    expect(d.supplier).toBe('');
+    expect(d.supplierText).toBe('X Traders');
+  });
+  it('a party added since with exactly that name is chosen; a near or doubled name is not', () => {
+    const named = { ...draft, supplier_id: null, proposed_supplier_name: 'M. B lal Traders' };
+    const p = (id: string, name: string) => ({ id, name }) as unknown as Party;
+    const pick = (parties: Party[]) =>
+      aiDraftToPurchaseDraft(named, [line({})], [item], parties, 't', 1).supplier;
+    expect(pick([party, p('p2', 'M.b Lal traders')])).toBe('p2');
+    expect(pick([party, p('p2', 'M B lal Trader')])).toBe('');
+    expect(pick([p('p2', 'M.b Lal traders'), p('p3', 'MB Lal Traders')])).toBe('');
+  });
+  it('a supplier or item missing from the list is said so, never called new', () => {
+    const d = aiDraftToPurchaseDraft(
+      { ...draft, supplier_id: 'gone' },
+      [line({ item_id: 'gone', source_text: 'Chini' })],
+      [item],
+      [party],
+      't',
+      1,
+    );
+    expect(d.supplier).toBe('');
+    expect(d.aiNote).toContain('no longer in your supplier list');
+    expect(d.aiNote).toContain('Chini: the matched item is no longer in your list');
+    expect(d.aiNote).not.toContain('new item');
+  });
   it('formats paise', () => {
     expect(paiseText(12345)).toBe('123.45');
     expect(paiseText(null)).toBe('');

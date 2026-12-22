@@ -269,3 +269,17 @@ test('summarizeBill counts ready, not-ready (typed but not in the total) and emp
     firstNotReady: -1,
   });
 });
+
+test('a saved card that lost its item name shows the item name again', () => {
+  const [restored] = cardsFromDraft({
+    cards: [cardDrafts([card({ item: A, search: '', qty: '2', price: '10' })])[0]!],
+    cart: [],
+    lineItem: null,
+    search: '',
+    unitLevel: 1,
+    qty: '',
+    price: '',
+    editingLine: null,
+  });
+  expect(restored).toMatchObject({ item: A, search: 'Item A', qty: '2', price: '10' });
+});

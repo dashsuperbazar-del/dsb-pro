@@ -1,6 +1,7 @@
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import type { PurchaseDraft } from './purchaseDraft';
 import type { BillCardDraft } from './billCards';
+import { partyNamed } from './partyNames';
 
 /** Paise → rupees as the New Bill form types them ("125", "12.5"); null/blank stays blank. */
 export function paiseText(p: number | null | undefined): string {
@@ -36,7 +37,10 @@ export function aiDraftToPurchaseDraft(
     const received = l.received_qty != null && l.received_qty < l.qty ? l.received_qty : null;
     if (received != null)
       notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
-    if (!item) notes.push(`${name}: new item, pick or create it`);
+    // Matched by the AI but missing here (archived, or merged): calling it "new" would invite a duplicate.
+    if (!item && l.item_id)
+      notes.push(`${name}: the matched item is no longer in your list, pick the right one`);
+    else if (!item) notes.push(`${name}: new item, pick or create it`);
     else if (!unitOk)
       notes.push(
         `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}, enter qty and rate`,
@@ -48,7 +52,7 @@ export function aiDraftToPurchaseDraft(
     const level = (unitOk ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
-      search: unitOk ? '' : name,
+      search: name,
       unitLevel: level,
       // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).
       qty: unitOk ? qtyText(received ?? l.qty) : '',
@@ -59,10 +63,16 @@ export function aiDraftToPurchaseDraft(
         : {}),
     };
   });
-  const supplier =
-    draft.supplier_id && parties.some((p) => p.id === draft.supplier_id) ? draft.supplier_id : '';
-  if (!supplier && draft.proposed_supplier_name)
-    notes.unshift(`Supplier on bill: ${draft.proposed_supplier_name}`);
+  // The AI's choice, or a party added since with exactly the name on the bill. A near match is only offered.
+  const supplierText = draft.proposed_supplier_name?.trim() ?? '';
+  const supplier = draft.supplier_id
+    ? parties.some((p) => p.id === draft.supplier_id)
+      ? draft.supplier_id
+      : ''
+    : (partyNamed(supplierText, parties)?.id ?? '');
+  if (!supplier && supplierText) notes.unshift(`Supplier on bill: ${supplierText}`);
+  if (!supplier && draft.supplier_id)
+    notes.unshift('The supplier chosen for this bill is no longer in your supplier list');
   if (draft.paid_cash_marked) notes.unshift('Bill marked paid in cash');
   if (draft.printed_total_paise != null)
     notes.push(`Bill total printed: ₹${paiseText(draft.printed_total_paise)}`);
@@ -72,6 +82,7 @@ export function aiDraftToPurchaseDraft(
     clientId: draft.id,
     savedAt: now,
     supplier,
+    ...(supplierText ? { supplierText } : {}),
     billNo: draft.bill_no ?? '',
     businessDate: draft.bill_date ?? today,
     discount: '',

@@ -17,6 +17,16 @@ function editDistance(a: string, b: string): number {
   return row[b.length];
 }
 
+/** The ONE party with exactly this name (case, spaces and dots ignored); null when none or several match. */
+export function partyNamed<T extends { name: string }>(
+  name: string,
+  parties: readonly T[],
+): T | null {
+  const n = normalizePartyName(name);
+  const hits = n ? parties.filter((p) => normalizePartyName(p.name) === n) : [];
+  return hits.length === 1 ? hits[0]! : null;
+}
+
 /** An existing party whose name is the same or a near-typo of `name` (a warning only, never a block). */
 export function findSimilarParty<T extends { name: string }>(
   name: string,
