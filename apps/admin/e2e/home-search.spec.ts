@@ -40,3 +40,34 @@ test('Home search answers in place; an item opens over the results and Back retu
   await page.getByLabel('Clear search').click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
+
+// Owner's recording, 22 Dec: on a phone line Home rebuilt itself a moment after it opened, so the keyboard closed, and
+// a word picked from the phone's suggestions did nothing.
+test('the cursor stays in the search box while Home finishes loading, and a suggested word searches at once', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await setupPosShop(page, 'home-steady');
+  await page.route(/\/(rest|auth)\/v1\//, async (r) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await r.continue().catch(() => undefined);
+  });
+  await page.goto('/settings');
+  await page.getByRole('link', { name: 'Home', exact: true }).last().click();
+  const box = page.getByLabel('Search everything');
+  await box.click();
+  await box.evaluate((el) => ((window as unknown as { first: Element }).first = el));
+  await page.waitForTimeout(3500); // session confirmed, tiles and notices loaded
+  await expect(box).toBeFocused();
+  expect(await box.evaluate((el) => (window as unknown as { first: Element }).first === el)).toBe(
+    true,
+  );
+  // One change of the whole value, without keys or Enter.
+  await box.evaluate((el: HTMLInputElement) => {
+    el.value = 'Basmati';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(
+    page.getByRole('region', { name: 'Search results' }).getByRole('link', { name: /Basmati/ }),
+  ).toBeVisible();
+});

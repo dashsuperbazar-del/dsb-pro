@@ -121,11 +121,6 @@ export function HomeOverview(props: {
   const money = (v: number | bigint | null) => (v === null ? '…' : rupees(v.toString()));
   return (
     <section class="home-overview" aria-label="Shop overview">
-      {recover !== null && (
-        <a class="home-recover" href={appRoute.settings} data-testid="home-recover">
-          ↺ Recover old data ({recover} day{recover === 1 ? '' : 's'} left) ›
-        </a>
-      )}
       <HomeSearch
         onActive={(on) => {
           setSearching(on);
@@ -133,6 +128,12 @@ export function HomeOverview(props: {
         }}
       />
       <div class="home-body" hidden={searching}>
+        {/* Below the search box: it arrives late, and above it the box moved away under the finger (owner, 22 Dec). */}
+        {recover !== null && (
+          <a class="home-recover" href={appRoute.settings} data-testid="home-recover">
+            ↺ Recover old data ({recover} day{recover === 1 ? '' : 's'} left) ›
+          </a>
+        )}
         <StatGrid>
           <StatTile
             label="Total outstanding"
