@@ -103,9 +103,9 @@ RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artif
 - One PR, `claude/db-hardening` (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly;
   readable export takes every table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof
   fixture (red weekly since 25 Oct); storage asked to persist; Sign out = this phone only; Sign out and Reset never
-  read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI photo copies dropped; space gauge.
-- Known limit: a draft with several AI photos hands only the newest to New Bill (0098); the older ones are kept.
-  Total bundle 386.6 of 390 KiB: the next feature needs a trim first.
+  read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI photo copies dropped; space
+  gauge; security headers on the public shop page. Bundle 386.6 of 390 KiB: the next feature needs a trim first.
+- Known limit: a draft with several AI photos hands only the newest to New Bill (0098).
 - Open for the owner: how many nightly backups to keep (never pruned); repo private or not (private = 2,000 free CI
   minutes a month, then the backup stops); in-app Scan bill (paid API key); clear the supplier after every post;
   Supabase password length, open sign-up, MFA, plan; paper copy of the age key.

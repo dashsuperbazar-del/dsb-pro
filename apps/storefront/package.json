@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node ../../scripts/gen-storefront-headers.mjs",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "test": "vitest run src"
