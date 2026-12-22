@@ -201,7 +201,7 @@ export {
 } from './reports';
 
 export type { BackupHealth } from './health';
-export { getLatestBackupHealth } from './health';
+export { getLatestBackupHealth, getSpaceUsage } from './health';
 export type {
   ReturnType,
   ReturnDisposition,

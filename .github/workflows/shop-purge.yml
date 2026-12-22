@@ -114,3 +114,13 @@ jobs:
             gh api -X PUT "$API/$ID/enable" --silent </dev/null
             echo "on: $FILE"
           done
+      # Safe on any night: it only drops an AI photo copy whose bill has its own photo in Storage (MIG 0103). It runs
+      # after the erasure above, so a problem here can never hold that up.
+      - name: Drop AI photo copies the bills no longer need
+        if: always()
+        run: |
+          psql "${{ secrets.SUPABASE_DB_URL }}" -v ON_ERROR_STOP=1 -At <<'SQL'
+          select case when to_regprocedure('public.purge_ai_draft_photos()') is null then 'select ''not installed yet'''
+                      else 'select public.purge_ai_draft_photos()' end
+          \gexec
+          SQL
