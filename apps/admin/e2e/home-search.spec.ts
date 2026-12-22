@@ -1,5 +1,23 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { setupPosShop } from './pos-shop-setup';
+
+/** How many sale prices this device holds. */
+const savedPrices = (page: Page) =>
+  page.evaluate(async () => {
+    const name = (await indexedDB.databases()).find((d) => d.name?.startsWith('dsb-pro-sync-'));
+    if (!name?.name) return 0;
+    return new Promise<number>((done, fail) => {
+      const open = indexedDB.open(name.name!);
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const count = open.result.transaction('prices').objectStore('prices').count();
+        count.onsuccess = () => {
+          open.result.close();
+          done(count.result);
+        };
+      };
+    });
+  });
 
 test('Home search answers in place; an item opens over the results and Back returns to them, offline too', async ({
   page,
@@ -27,7 +45,9 @@ test('Home search answers in place; an item opens over the results and Back retu
   await expect(box).toHaveValue('1kg basmati');
   await expect(hit).toBeVisible();
 
-  // No signal: the list saved on the phone still answers.
+  // No signal: the list saved on the phone still answers. Its price must have been downloaded first (stock and
+  // prices arrive side by side, so the stock being there does not mean the price is).
+  await expect.poll(() => savedPrices(page)).toBeGreaterThan(0);
   await context.setOffline(true);
   await box.fill('basmati');
   await expect(hit).toContainText('40 piece');

@@ -289,15 +289,22 @@ export function ItemPopup(props: {
         () => on && setLive('failed'),
       );
     else setLive('failed');
-    const slow = setTimeout(() => setLive((v) => v ?? 'failed'), SLOW_MS);
+    // Said at once without signal, and after a few seconds on a weak line; an answer that still comes replaces it.
+    const noPrices = () =>
+      on && setPrices((p) => (p.state === 'loading' ? { rows: [], state: 'failed' } : p));
+    const slow = setTimeout(() => {
+      setLive((v) => v ?? 'failed');
+      noPrices();
+    }, SLOW_MS);
     // This shop's prices saved on the phone at once (said so), then the server's own.
     void (async () => {
       const saved = (await getDevicePrices([item.id]).catch(() => [])) as unknown as ItemPrice[];
       if (on && saved.length) setPrices({ rows: saved, state: 'saved' });
+      else if (!navigator.onLine) noPrices();
       const rows = await listCurrentPrices(item.id).catch(() => null);
       if (!on) return;
       if (rows) setPrices({ rows, state: 'ok' });
-      else if (!saved.length) setPrices({ rows: [], state: 'failed' });
+      else noPrices();
     })();
     getShopBusinessDate(shopId).then(
       (d) => on && setToday(d),

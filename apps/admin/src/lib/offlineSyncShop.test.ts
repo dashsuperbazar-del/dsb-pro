@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   meta: [] as Array<[string, unknown]>,
   disk: new Map<string, unknown>(),
   wake: (() => undefined) as () => void,
+  newItems: [] as unknown[],
+  slow: null as Promise<void> | null, // every table but the items waits for this
 }));
 const fakeDb = { outbox: { orderBy: () => ({ toArray: async () => [] }) } };
 vi.mock('@dsb-pro/sync', async (orig) => ({
@@ -37,7 +39,9 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
   ensureFreshSession: async () => ({ user: { id: 'u1' } }),
   pullSyncTable: async (a: { table: string; shopId: string }) => {
     h.pulls.push({ table: a.table, shopId: a.shopId });
-    return { items: [], barcodes: [], prices: [], customers: [], stock: [] };
+    if (a.table !== 'items') await h.slow;
+    const items = a.table === 'items' ? h.newItems.splice(0) : [];
+    return { items, barcodes: [], prices: [], customers: [], stock: [] };
   },
   pullReturnSources: async () => [],
   ackSync: async () => undefined,
@@ -120,4 +124,34 @@ test('audit, 22 Dec: a cycle begun within that second of our own write is not ta
   const now = Date.now();
   expect(await getSyncedOfflineCatalog({ notBefore: now - 500 })).toBeNull();
   expect(await getSyncedOfflineCatalog({ notBefore: now - 5000 })).not.toBeNull();
+});
+
+test('22 Dec: new items on the phone are announced at once, not after the slower tables behind them', async () => {
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  const said: string[] = [];
+  const hear = () => said.push(h.pulls.map((p) => p.table)[0] ?? 'start');
+  window.addEventListener('dsb-sync-state', hear);
+  let go = () => undefined as void;
+  const run = () => {
+    h.pulls.length = said.length = 0;
+    h.slow = new Promise<void>((done) => (go = done));
+    return runSyncNow();
+  };
+  try {
+    h.newItems = [{ id: 'i1' }];
+    let cycle = run();
+    await vi.waitFor(() => expect(h.pulls).toHaveLength(5)); // prices, stock … still on their way
+    expect(said).toEqual(['start', 'items']);
+    go();
+    await cycle;
+    // Nothing new: no extra signal for the screens to read again.
+    cycle = run();
+    await vi.waitFor(() => expect(h.pulls).toHaveLength(5));
+    expect(said).toEqual(['start']);
+    go();
+    await cycle;
+  } finally {
+    h.slow = null;
+    window.removeEventListener('dsb-sync-state', hear);
+  }
 });

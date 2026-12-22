@@ -621,9 +621,11 @@ async function processOutbox(rt: Runtime) {
   throw new Error('Sync outbox safety limit reached.');
 }
 
-async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string) {
+/** Returns how many rows arrived. */
+async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string): Promise<number> {
+  let rows = 0;
   for (let page = 0; page < 100; page++) {
-    if (runtime !== rt) return; // replaced: stop pulling for a runtime that is gone
+    if (runtime !== rt) return rows; // replaced: stop pulling for a runtime that is gone
     const cursors = await getSyncCursors(rt.db);
     const pulled = await pullSyncTable({
       table,
@@ -631,9 +633,10 @@ async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string)
       shopId,
       cursors,
     });
-    if (runtime !== rt) return;
+    if (runtime !== rt) return rows;
     await applySyncPull(rt.db, asPull(pulled));
-    if (pulled[table].length < SYNC_PULL_LIMITS[table]) return;
+    rows += pulled[table].length;
+    if (pulled[table].length < SYNC_PULL_LIMITS[table]) return rows;
   }
   throw new Error(`Sync pull safety limit reached before ${table} pages were drained.`);
 }
@@ -655,7 +658,8 @@ async function pullAllPages(rt: Runtime) {
     await setMeta(rt.db, 'cursorShop', shopId);
     rt.cursorShopId = shopId;
   }
-  await pullTablePages(rt, 'items', shopId);
+  // Announced now: on a weak line the tables below can take long, and search would keep saying "No matches".
+  if ((await pullTablePages(rt, 'items', shopId)) > 0 && runtime === rt) emit();
   const remaining = (Object.keys(SYNC_PULL_LIMITS) as SyncPullTable[]).filter(
     (table) => table !== 'items',
   );

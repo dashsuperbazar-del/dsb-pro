@@ -251,3 +251,39 @@ test('review, 22 Dec: a new phone never says "No matches" while the items are st
   await flush();
   expect(host.textContent).toContain('Tea 00');
 });
+
+test('22 Dec: a sale price the phone does not hold says so, at once without signal and after 3 seconds on a weak line', async () => {
+  vi.mocked((await import('../lib/offlineSync')).getDevicePrices).mockResolvedValue([]);
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  let answer: (v: unknown) => void = () => undefined;
+  api.listCurrentPrices.mockImplementation(() => new Promise((r) => (answer = r)));
+  const openTea = async () => {
+    await act(async () => render(<SearchScreen />, host));
+    await flush();
+    const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+    await act(async () => {
+      box.value = 'tea 07';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+    await act(async () => (host.querySelector('a.result-row') as HTMLAnchorElement).click());
+    await flush();
+    return () => host.querySelector('[aria-label="Sale prices"]')?.textContent;
+  };
+  let prices = await openTea();
+  expect(prices()).toContain('Unavailable. Check the connection.');
+  render(null, host);
+
+  online.mockReturnValue(true);
+  prices = await openTea();
+  expect(prices()).toContain('Loading…');
+  await act(async () => void (await new Promise((r) => setTimeout(r, 3000))));
+  expect(prices()).toContain('Unavailable. Check the connection.');
+  // The answer still counts when it comes.
+  await act(async () =>
+    answer([{ item_id: 'i7', shop_id: null, kind: 'retail', unit_level: 1, price_paise: 4500 }]),
+  );
+  await flush();
+  expect(prices()).toContain('₹45.00');
+  api.listCurrentPrices.mockResolvedValue([]);
+}, 15000);
