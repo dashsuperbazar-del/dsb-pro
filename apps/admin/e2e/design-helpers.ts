@@ -95,3 +95,10 @@ export async function closeBillSheet(page: Page) {
   const close = page.getByRole('button', { name: 'Close detail' });
   if (await close.isVisible()) await close.click();
 }
+
+/** The bills of these tests have no supplier: say yes to that question only; any other dialog is the test's own. */
+export function acceptNoSupplier(page: Page): void {
+  page.on('dialog', (d) => {
+    if (d.message().startsWith('No supplier is chosen')) void d.accept();
+  });
+}

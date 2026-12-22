@@ -2746,6 +2746,7 @@ export type Database = {
           deleted_at: number | null
           id: string
           paid_cash_marked: boolean
+          photo_hashes: string[]
           photo_path: string | null
           printed_total_paise: number | null
           proposed_supplier_name: string | null
@@ -2773,6 +2774,7 @@ export type Database = {
           deleted_at?: number | null
           id?: string
           paid_cash_marked?: boolean
+          photo_hashes?: string[]
           photo_path?: string | null
           printed_total_paise?: number | null
           proposed_supplier_name?: string | null
@@ -2800,6 +2802,7 @@ export type Database = {
           deleted_at?: number | null
           id?: string
           paid_cash_marked?: boolean
+          photo_hashes?: string[]
           photo_path?: string | null
           printed_total_paise?: number | null
           proposed_supplier_name?: string | null
@@ -6176,6 +6179,10 @@ export type Database = {
         Args: { p_draft_id: string }
         Returns: Json
       }
+      purchase_draft_photos_kept: {
+        Args: { p_draft_id: string; p_photo_ids: string[] }
+        Returns: undefined
+      }
       purge_ai_draft_photos: { Args: never; Returns: Json }
       purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
@@ -6258,6 +6265,7 @@ export type Database = {
         Args: { p_allocation_id: string; p_client_id: string; p_reason: string }
         Returns: string
       }
+      remove_bill_scan: { Args: { p_draft_id: string }; Returns: undefined }
       remove_item_alias: { Args: { p_alias_id: string }; Returns: undefined }
       remove_supplier_payment_schedule: {
         Args: { p_schedule_id: string }

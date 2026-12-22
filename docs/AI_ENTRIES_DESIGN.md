@@ -119,5 +119,7 @@ Bills → 📷 Scan · AI bills → Scan bill: all pages of one bill are sent to
 `scan` (no lines, no key, no money or stock). A Claude session in the environment that holds the AI key reads them on
 the owner's own plan ("read bills" → `.claude/skills/read-bills`), so there is no paid API key. Filling uses the same draft id, so one
 scan can only become one bill. New for the key: `scans`, `scan-photo` (only pages of bills still waiting, only its own shop)
-and `unreadable` (the reason is shown in the app; the bill stays until a person removes it). The same photo sent twice answers
-with the first bill. Limits: 6 pages a bill, 100 bills a day, 150 MB of draft photos in all; photos are dropped 7 days after posting (0103).
+and `unreadable` (the reason is shown in the app; the bill stays until a person removes it). A photo of an earlier
+bill is refused, also after its picture is cleaned up (the hash stays); the photo of a voided bill is accepted. Limits: 6 pages a bill, 100 bills a day, 150 MB of draft photos in all; photos the device
+said it kept (`purchase_draft_photos_kept`) are dropped 7 days after posting (0103); a page that could not be attached stays and stops
+the posting until it is added by hand.

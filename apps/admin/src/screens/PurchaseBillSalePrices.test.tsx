@@ -602,7 +602,7 @@ test('Retry of a failed write asks too when the price was changed since the bill
   await post();
   await vi.waitFor(() => expect(host.textContent).toContain('Sale price not updated for Biscuit'));
   changedTo1100();
-  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const ask = vi.spyOn(window, 'confirm').mockClear().mockReturnValue(false);
   await click(retryButton());
   await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
   expect(ask.mock.calls[0]![0]).toContain('Now ₹11.00. Replace with ₹12.50?');
@@ -627,7 +627,7 @@ test('a bill confirmed after a reload does not write a price changed since; it a
   );
   expect(api.setItemPrice).not.toHaveBeenCalled();
   expect(priceKeys()).toHaveLength(1);
-  const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const ask = vi.spyOn(window, 'confirm').mockClear().mockReturnValue(true);
   await click(retryButton());
   await vi.waitFor(() => expect(host.textContent).toContain('Sale price updated for Biscuit.'));
   expect(ask.mock.calls[0]![0]).toContain('Now ₹11.00. Replace with ₹12.50?');

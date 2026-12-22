@@ -6,6 +6,7 @@ import {
   openItemMore,
   openPurchaseFilter,
   openVoidPanel,
+  acceptNoSupplier,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 
@@ -39,6 +40,7 @@ async function createItem(page: import('@playwright/test').Page, name: string) {
 }
 
 test('a single supplier bill carries several items, each an editable card', async ({ page }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Bill Item A');
@@ -90,6 +92,7 @@ test('a single supplier bill carries several items, each an editable card', asyn
 test('a new item is created inside a bill card, chosen there, findable in other cards, then posted', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Card Known Item');
@@ -141,6 +144,7 @@ test('a new item is created inside a bill card, chosen there, findable in other 
 test('a card-created three-unit item posted in its second unit is stocked in the smallest unit', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await stockTask(page, 'Purchases');
@@ -180,6 +184,7 @@ test('a card-created three-unit item posted in its second unit is stocked in the
 test('a bill card shows the unit conversion and sets a retail price that POS then uses', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await page.goto('/inventory');
@@ -258,6 +263,7 @@ test('a bill card shows the unit conversion and sets a retail price that POS the
 test('a purchase whose answer is lost is retried as the same bill, never posted twice', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Retry Item');
@@ -806,6 +812,7 @@ test('a repeated supplier bill number asks before posting, and global search ope
 test('with "Open the bill after posting" ticked, posting opens the saved bill to check it', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Open After Item');

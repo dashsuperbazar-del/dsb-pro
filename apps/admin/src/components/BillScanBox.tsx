@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { listBillScans, rejectAiDraft, sendBillScan, type BillScan } from '@dsb-pro/adapters';
+import { listBillScans, removeBillScan, sendBillScan, type BillScan } from '@dsb-pro/adapters';
 import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { blobBase64 } from '../lib/aiDraftPhoto';
 
@@ -26,7 +26,8 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
   const [tick, setTick] = useState(0);
   // One id per set of pages: a retry after a lost answer is the same scan, a changed set is a new one.
   const clientId = useRef('');
-  const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const seen = useRef<string[]>([]);
   const onRead = useRef(props.onRead);
   onRead.current = props.onRead;
@@ -101,15 +102,23 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
     try {
       const body = [];
       for (const p of pages) body.push({ mime: p.blob.type, data: await blobBase64(p.blob) });
-      const sent = await sendBillScan(props.shopId, clientId.current, body);
-      clear();
-      setMessage(
-        !sent.already
-          ? 'Sent. Tell Claude “read bills”; the bill then appears below, ready to check.'
-          : sent.status === 'posted'
-            ? 'This photo was already sent, and its bill is posted. Nothing was added.'
-            : 'This photo was already sent. To add a page, remove that bill here first, then send all its pages together.',
-      );
+      let sent = await sendBillScan(props.shopId, clientId.current, body);
+      // The first try had arrived after all, and was removed since: this is a new send.
+      if (sent.match === 'send' && sent.status === 'rejected') {
+        clientId.current = crypto.randomUUID();
+        sent = await sendBillScan(props.shopId, clientId.current, body);
+      }
+      if (sent.match === 'photo') {
+        // Nothing was stored, so the photos stay here: one of them may exist nowhere else.
+        setError(
+          sent.status === 'posted'
+            ? 'Not sent: a photo here belongs to a bill that is already posted. Tap Cancel if this is that bill.'
+            : 'Not sent: a photo here belongs to a bill sent earlier. Tap Cancel if this is that bill. To add a page to it, remove the earlier one first, then send all pages together.',
+        );
+      } else {
+        clear();
+        setMessage('Sent. Tell Claude “read bills”; the bill then appears below, ready to check.');
+      }
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Not sent: ${(e as Error).message}. Your photos are still here; try again.`);
@@ -123,31 +132,43 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
     setBusy(scan.id);
     setError('');
     try {
-      await rejectAiDraft(scan.id, 'Removed before reading');
+      await removeBillScan(scan.id);
       seen.current = seen.current.filter((id) => id !== scan.id);
       setTick((t) => t + 1);
     } catch (e) {
-      setError(`Could not remove: ${(e as Error).message}`);
+      setError(`Not removed: ${(e as Error).message}`);
+      setTick((t) => t + 1);
     } finally {
       setBusy('');
     }
   }
 
   const off = props.disabled || !!busy;
+  const full = pages.length >= MAX_PAGES;
+  const choose = (e: { currentTarget: HTMLInputElement }) => {
+    const files = [...(e.currentTarget.files ?? [])];
+    e.currentTarget.value = '';
+    void add(files);
+  };
   return (
     <section class="card drafts-space bill-scan" aria-label="Scan bill">
       <input
-        ref={picker}
+        hidden
+        ref={camera}
         type="file"
+        aria-label="Photograph a bill page"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        onChange={choose}
+      />
+      <input
+        hidden
+        ref={gallery}
+        type="file"
+        aria-label="Bill photos"
         accept="image/jpeg,image/png,image/webp"
         multiple
-        hidden
-        aria-label="Bill photos"
-        onChange={(e) => {
-          const files = [...(e.currentTarget.files ?? [])];
-          e.currentTarget.value = '';
-          void add(files);
-        }}
+        onChange={choose}
       />
       {pages.length > 0 && (
         <div class="bill-scan-pages">
@@ -160,10 +181,13 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
         <button
           type="button"
           class={pages.length ? '' : 'primary'}
-          disabled={off || pages.length >= MAX_PAGES}
-          onClick={() => picker.current?.click()}
+          disabled={off || full}
+          onClick={() => camera.current?.click()}
         >
-          {busy === 'add' ? 'Preparing…' : pages.length ? '+ Add page' : '📷 Scan bill'}
+          {busy === 'add' ? 'Preparing…' : pages.length ? '📷 Add page' : '📷 Scan bill'}
+        </button>
+        <button type="button" disabled={off || full} onClick={() => gallery.current?.click()}>
+          Gallery
         </button>
         {pages.length > 0 && (
           <>

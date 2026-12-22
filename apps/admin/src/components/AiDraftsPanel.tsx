@@ -10,6 +10,7 @@ import {
   type Item,
   type Party,
   getAiDraftPhotos,
+  keptAiDraftPhotos,
 } from '@dsb-pro/adapters';
 import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
@@ -146,24 +147,33 @@ export function AiDraftsPanel(props: {
         props.today,
         Date.now(),
       );
-      // The bill's photos come along as normal New Bill photos. A photo problem never blocks the draft.
-      let photoNote = '';
+      // The bill's photos come along as normal New Bill photos. A photo problem never blocks opening the draft.
+      const kept: string[] = [];
+      let missing = '';
       try {
-        for (const photo of await getAiDraftPhotos(d.id)) {
-          const doc = await aiPhotoToBillDocument(photo, {
-            tenantId: d.tenant_id,
-            shopId: d.shop_id,
-            clientId: d.id,
-            scope: props.draftPrefix,
-          });
-          draft.documents = [...(draft.documents ?? []), doc];
-          draft.document ??= doc;
-        }
+        for (const photo of await getAiDraftPhotos(d.id))
+          try {
+            const doc = await aiPhotoToBillDocument(photo, {
+              tenantId: d.tenant_id,
+              shopId: d.shop_id,
+              clientId: d.id,
+              scope: props.draftPrefix,
+            });
+            draft.documents = [...(draft.documents ?? []), doc];
+            draft.document ??= doc;
+            kept.push(photo.id);
+          } catch (e) {
+            missing = (e as Error).message;
+          }
       } catch (e) {
-        photoNote = `Not every bill photo could be attached (${(e as Error).message}); check them and add the missing ones by hand.`;
+        missing = (e as Error).message;
       }
+      // Shown in New Bill, where it stops the posting until the photo is added: this list is gone by then.
+      if (missing)
+        draft.documentIssue = `Not every photo of this bill could be attached (${missing}). Add the missing one by hand.`;
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
-      if (photoNote) setError(photoNote);
+      // Unanswered, the server simply keeps its copies.
+      if (kept.length) void keptAiDraftPhotos(d.id, kept).catch(() => undefined);
       show({ key, draft }, lists);
       setTick((t) => t + 1);
     } catch (e) {

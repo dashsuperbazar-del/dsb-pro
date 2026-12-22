@@ -1,3 +1,4 @@
+import { acceptNoSupplier } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import { setupPosShop } from './pos-shop-setup';
 import { swReady } from './sw-ready';
@@ -66,6 +67,7 @@ test('quick entry order, negative flow on a neutral panel, refresh, offline save
   page,
   context,
 }, info) => {
+  acceptNoSupplier(page);
   test.setTimeout(240000);
   await setupPosShop(page, 'd8');
   await page.goto('/');

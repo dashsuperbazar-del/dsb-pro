@@ -50,6 +50,7 @@ const api = vi.hoisted(() => ({
   startAiDraftReview: vi.fn().mockResolvedValue(2),
   getAiDraftPhotos: vi.fn().mockResolvedValue([]),
   listBillScans: vi.fn().mockResolvedValue([]),
+  keptAiDraftPhotos: vi.fn().mockResolvedValue(undefined),
   findBillForDraft: vi.fn().mockResolvedValue(null),
   createParty: vi.fn(),
   listItemPurchasePrices: vi.fn().mockResolvedValue([]),
@@ -1179,9 +1180,12 @@ test('P06: a quick bill checks items against its paper total before posting and 
         .requestSubmit(host.querySelector<HTMLButtonElement>('.bill-bar button.primary'));
     });
   // Declining the mismatch posts nothing and leaves no pending request behind.
-  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  // (The bill has no supplier either: that question comes first and is accepted here.)
+  const confirmSpy = vi
+    .spyOn(window, 'confirm')
+    .mockImplementation((m) => String(m).startsWith('No supplier'));
   await submit();
-  expect(confirmSpy).toHaveBeenCalledTimes(1);
+  expect(confirmSpy).toHaveBeenCalledTimes(2);
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
   expect(localStorage.getItem('dsb-pending-purchase:shop')).toBeNull();
   // An unknown outcome locks the request; the retry resends it without asking again.
@@ -1189,11 +1193,11 @@ test('P06: a quick bill checks items against its paper total before posting and 
   api.postPurchaseV2Outcome.mockResolvedValueOnce({ kind: 'unknown', message: 'network' });
   await submit();
   await vi.waitFor(() => expect(host.textContent).toContain('Not confirmed'));
-  expect(confirmSpy).toHaveBeenCalledTimes(2);
+  expect(confirmSpy).toHaveBeenCalledTimes(4);
   api.postPurchaseV2Outcome.mockResolvedValueOnce({ kind: 'committed', value: COMMITTED_CREDIT });
   await submit();
   await vi.waitFor(() => expect(host.textContent).toContain('Purchase posted'));
-  expect(confirmSpy).toHaveBeenCalledTimes(2);
+  expect(confirmSpy).toHaveBeenCalledTimes(4);
   expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(2);
   // The next purchase carries no paper total, on screen or in its autosaved draft.
   expect(host.querySelector('[data-testid="paper-total"]')).toBeNull();
@@ -1908,5 +1912,24 @@ test('owner, 22 Dec: leaving the AI list while a draft loads never replaces the 
   } finally {
     api.listAiDrafts.mockResolvedValue([]);
     api.listAiDraftLines.mockResolvedValue([]);
+  }
+});
+
+test('review, 22 Dec: a bill page that cannot be attached is said in New Bill and stops the posting', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  // Not a picture: preparing it fails, as a full phone or a damaged photo would.
+  api.getAiDraftPhotos.mockResolvedValue([{ id: 'ph1', mime: 'image/jpeg', data: 'AAAA' }]);
+  api.keptAiDraftPhotos.mockClear();
+  try {
+    await openAiDraft();
+    expect(host.textContent).toContain('Not every photo of this bill could be attached');
+    const post = host.querySelector<HTMLButtonElement>('.bill-bar button.primary')!;
+    expect(post.disabled).toBe(true);
+    // The server is not told that the photo is safe here, so its copy is never cleaned up.
+    expect(api.keptAiDraftPhotos).not.toHaveBeenCalled();
+  } finally {
+    api.listAiDrafts.mockResolvedValue([]);
+    api.getAiDraftPhotos.mockResolvedValue([]);
   }
 });

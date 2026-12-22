@@ -4,6 +4,7 @@ import {
   addCustomerForm,
   fillBillItem,
   openAllScreens,
+  acceptNoSupplier,
 } from './design-helpers';
 // V002 verifier findings VF-005/006/007: a write whose outcome is unknown is stored on the device
 // before it is sent, survives reload, is retried with the same request id, and is never replaced by
@@ -146,6 +147,7 @@ test('stock count: answer lost after posting; the retry after reload never appli
 test('purchase: a crash after commit keeps the bill locked; the retry posts it once', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await addItemForm(page);
@@ -440,6 +442,7 @@ test('customer receipt: finishing customer A’s receipt after switching to B ne
 test('purchase without a supplier: a 502 after commit is retried in the same window and posts once (V4 review)', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.goto('/inventory');
   await addItemForm(page);

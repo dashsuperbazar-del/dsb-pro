@@ -1,4 +1,10 @@
-import { stockTask, addItemForm, reviewPayment, fillBillItem } from './design-helpers';
+import {
+  stockTask,
+  addItemForm,
+  reviewPayment,
+  fillBillItem,
+  acceptNoSupplier,
+} from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
 
@@ -22,6 +28,7 @@ async function createOwnerShop(page: import('@playwright/test').Page) {
 test('owner can edit shop profile and it survives a reload, and the invoice prefix reaches a real sale', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await createOwnerShop(page);
   await page.getByText('Shop management', { exact: true }).click();
   await page.getByRole('link', { name: 'Settings' }).click();

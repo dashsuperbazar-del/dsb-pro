@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   openBillOptions,
+  acceptNoSupplier,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -59,6 +60,7 @@ async function createItemWithStock(
 test('cart lines edit in place, and a held cart survives being parked and comes back finalizable', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await page.setViewportSize({ width: 390, height: 844 });
   await createOwnerShop(page);
@@ -154,6 +156,7 @@ test('cart lines edit in place, and a held cart survives being parked and comes 
 test('an online sale finalized during an in-flight sync cycle is posted, not left saved locally', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await page.goto('/inventory');

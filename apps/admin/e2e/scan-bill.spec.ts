@@ -90,7 +90,9 @@ test('a bill scanned in the app is read and posted once, with both pages', async
   // The same photo again never becomes a second bill.
   await input.setInputFiles(await file(1));
   await box.getByRole('button', { name: 'Send this bill (1 page)' }).click();
-  await expect(box.getByRole('status')).toContainText('already sent');
+  await expect(box.getByRole('alert')).toContainText('belongs to a bill sent earlier');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  await expect(box.getByRole('img')).toHaveCount(0);
 
   const scans = ai('scans') as { id: string; pages: string[] }[];
   expect(scans).toHaveLength(1);
@@ -132,4 +134,6 @@ test('a bill scanned in the app is read and posted once, with both pages', async
   ).toBeVisible();
   const bills = (await staff('purchase_bills?select=client_id,total_paise')) as unknown[];
   expect(bills).toEqual([{ client_id: scans[0]!.id, total_paise: 50000 }]);
+  // The posted bill itself holds both pages, not only the form before it.
+  expect(await staff('purchase_bill_images?select=sort_order')).toHaveLength(2);
 });

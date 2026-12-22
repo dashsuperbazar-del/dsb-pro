@@ -2325,12 +2325,13 @@ export function InventoryScreen({
       return;
     }
     // A bill posted without its supplier reaches nobody's account, so the name on the paper is asked about.
+    // Owner, 22 Dec: the supplier is cleared after every post, so an empty one is asked about on every new bill.
     if (
       !purchaseLocked &&
       !fresh.partyId &&
-      supplierOnBill &&
+      (supplierOnBill || !purchaseEditOf) &&
       !confirm(
-        `The bill says “${supplierOnBill}” but no supplier is chosen, so it will not be in any supplier's account. Post anyway?`,
+        `${supplierOnBill ? `The bill says “${supplierOnBill}” but no` : 'No'} supplier is chosen, so it will not be in any supplier's account. Post anyway?`,
       )
     )
       return;

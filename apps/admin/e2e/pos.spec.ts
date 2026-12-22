@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   openAllScreens,
+  acceptNoSupplier,
 } from './design-helpers';
 import { swReady } from './sw-ready';
 import { test, expect } from '@playwright/test';
@@ -44,6 +45,7 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
   page,
   context,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await page.goto('/inventory');
@@ -386,6 +388,7 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
 test('bill total rounds to the nearest rupee while the item keeps exact paise (R0)', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await page.goto('/inventory');

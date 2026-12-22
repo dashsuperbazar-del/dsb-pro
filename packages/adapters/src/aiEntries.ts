@@ -167,22 +167,43 @@ export async function getAiDraftPhotos(draftId: string): Promise<AiDraftPhoto[]>
   return (data ?? []) as AiDraftPhoto[];
 }
 
+/** These photos are saved on this device with the bill: the server may drop its copies once the bill is posted. */
+export async function keptAiDraftPhotos(draftId: string, photoIds: string[]): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('purchase_draft_photos_kept', {
+    p_draft_id: draftId,
+    p_photo_ids: photoIds,
+  });
+  if (error) throw new Error(friendly(error));
+}
+
 /** 0104: a bill photographed in the app, waiting to be read (scan_problem: why it could not be). */
 export type BillScan = { id: string; created_at: string; scan_problem: string | null };
 
-/** Sends all pages of one bill together. The same clientId, or a photo already sent, answers with that bill. */
+/**
+ * What became of a send: 'none' = stored now; 'send' = this very send (same clientId) had arrived before;
+ * 'photo' = one of its photos belongs to an earlier bill (`status`), and nothing was stored.
+ */
+export type BillScanSent = { id: string; status: AiDraftStatus; match: 'none' | 'send' | 'photo' };
+
+/** Sends all pages of one bill together, or none. */
 export async function sendBillScan(
   shopId: string,
   clientId: string,
   pages: { mime: string; data: string }[],
-): Promise<{ id: string; already: boolean; status: AiDraftStatus }> {
+): Promise<BillScanSent> {
   const { data, error } = await getSupabaseClient().rpc('send_bill_scan', {
     p_shop_id: shopId,
     p_client_id: clientId,
     p_pages: pages,
   });
   if (error) throw new Error(friendly(error));
-  return data as { id: string; already: boolean; status: AiDraftStatus };
+  return data as BillScanSent;
+}
+
+/** Takes back a bill nobody has read yet; one that was read meanwhile is refused and left alone. */
+export async function removeBillScan(scanId: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('remove_bill_scan', { p_draft_id: scanId });
+  if (error) throw new Error(friendly(error));
 }
 
 export async function listBillScans(shopId: string): Promise<BillScan[]> {

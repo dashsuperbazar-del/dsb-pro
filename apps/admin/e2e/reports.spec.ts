@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   openAllScreens,
+  acceptNoSupplier,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -64,6 +65,7 @@ test('Phase 6 reports and recovery surface loads and invariant check passes', as
 test('the missing reports show real low stock, item-wise sales, purchase register and customer aging data', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await page.goto('/inventory');

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(39);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -48,13 +48,14 @@ grant execute on function pg_temp.line() to anon;
 select set_config('ai.s',send_bill_scan(pg_temp.id('shop'),'c1',jsonb_build_array(pg_temp.pg('image/png','a'),pg_temp.pg('image/jpeg','b')))->>'id',false);
 select is((select status||':'||coalesce(ai_key_id::text,'none') from purchase_drafts where id=pg_temp.id('s')),'scan:none','a sent bill waits, with no AI key yet');
 select is(send_bill_scan(pg_temp.id('shop'),'c1',jsonb_build_array(pg_temp.pg('image/png','a'))),
-  jsonb_build_object('id',pg_temp.id('s'),'already',true,'status','scan'),'a retry of the same send is the same scan');
-select is(send_bill_scan(pg_temp.id('shop'),'c2',jsonb_build_array(pg_temp.pg('image/jpeg','b')))->>'id',current_setting('ai.s'),'a photo already waiting never makes a second bill');
+  jsonb_build_object('id',pg_temp.id('s'),'status','scan','match','send'),'a retry of the same send is the same scan');
+select is(send_bill_scan(pg_temp.id('shop'),'c2',jsonb_build_array(pg_temp.pg('image/jpeg','c'),pg_temp.pg('image/jpeg','b'))),
+  jsonb_build_object('id',pg_temp.id('s'),'status','scan','match','photo'),'a photo already waiting never makes a second bill, and the answer says so');
 select is((select count(*) from purchase_drafts where tenant_id=pg_temp.id('tenant')),1::bigint,'and leaves nothing behind');
 select throws_like($$select send_bill_scan(pg_temp.id('shop'),'c3',jsonb_build_array(pg_temp.pg('image/jpeg','c'),pg_temp.pg('image/jpeg','a')))$$,'%not a image/jpeg%','one bad page refuses the bill');
 select is((select count(*) from purchase_drafts where tenant_id=pg_temp.id('tenant')),1::bigint,'no half-sent bill stays');
 select throws_like($$select send_bill_scan(pg_temp.id('shop'),'c4','[]')$$,'%1 to 6 photos%','a bill needs a photo');
-select throws_like($$select send_bill_scan(pg_temp.id('oshop'),'c5',jsonb_build_array(pg_temp.pg('image/jpeg','c')))$$,'%','not into another tenant''s shop');
+select throws_like($$select send_bill_scan(pg_temp.id('oshop'),'c5',jsonb_build_array(pg_temp.pg('image/jpeg','c')))$$,'%shop%','not into another tenant''s shop');
 select pg_temp.act('4');
 select throws_like($$select send_bill_scan(pg_temp.id('shop'),'c6',jsonb_build_array(pg_temp.pg('image/jpeg','c')))$$,'%not permitted%','staff cannot send bills');
 select pg_temp.act('1');
@@ -98,15 +99,46 @@ select pg_temp.act('1');
 
 -- Removing, then sending the same photo again
 select set_config('ai.r',send_bill_scan(pg_temp.id('shop'),'c7',jsonb_build_array(pg_temp.pg('image/jpeg','c')))->>'id',false);
-select lives_ok($$select reject_purchase_draft(pg_temp.id('r'),'Removed')$$,'a waiting bill can be removed');
+select lives_ok($$select remove_bill_scan(pg_temp.id('r'))$$,'a waiting bill can be removed');
+select is(send_bill_scan(pg_temp.id('shop'),'c7',jsonb_build_array(pg_temp.pg('image/jpeg','c')))->>'status','rejected','sending that same bill again says it was removed');
+select throws_like($$select remove_bill_scan(pg_temp.id('s'))$$,'%has just been read%','Remove never touches a bill that was read');
 select isnt(send_bill_scan(pg_temp.id('shop'),'c8',jsonb_build_array(pg_temp.pg('image/jpeg','c')))->>'id',current_setting('ai.r'),'and the photo sent again as a new one');
 
--- Cleaning up
+-- Cleaning up: posted 8 days ago, the bill holds two pictures, but the device kept only page 1 of this draft
+select set_config('ai.p2',(select e->>'id' from jsonb_array_elements(purchase_draft_photo_pages(pg_temp.id('s'))) with ordinality x(e,n) where n=2),false);
+select purchase_draft_photos_kept(pg_temp.id('s'),array[pg_temp.id('p1')]);
+select pg_temp.act('3');
+select throws_like($$select purchase_draft_photos_kept(pg_temp.id('s'),array[pg_temp.id('p2')])$$,'%draft not found%','another tenant cannot mark photos');
 reset role;
-select is((select count(*) from purchase_draft_photos where draft_id=pg_temp.id('s') and handed_at is not null),2::bigint,'both pages are marked as given to the app');
-select is((purge_ai_draft_photos()->>'photos')::int,0,'nothing recent is cleaned');
+set session_replication_role=replica;
+insert into purchase_bills(id,tenant_id,shop_id,business_date,subtotal_paise,total_paise,client_id,bill_code,created_by)
+ values ('a1000000-0000-0000-0000-0000000000b1',pg_temp.id('tenant'),pg_temp.id('shop'),current_date,0,0,current_setting('ai.s'),'37XA-MMUP','a1000000-0000-0000-0000-000000000001');
+update purchase_drafts set status='posted',purchase_bill_id='a1000000-0000-0000-0000-0000000000b1',updated_at=(extract(epoch from now())*1000)::bigint-8*86400000::bigint where id=pg_temp.id('s');
+insert into purchase_bill_images(tenant_id,shop_id,purchase_bill_id,sort_order,storage_path,created_by,client_id)
+ select pg_temp.id('tenant'),pg_temp.id('shop'),'a1000000-0000-0000-0000-0000000000b1',n,concat_ws('/',current_setting('ai.tenant'),current_setting('ai.shop'),current_setting('ai.s'),current_setting('ai.s')||case n when 1 then '.webp' else '.pdf' end),
+  'a1000000-0000-0000-0000-000000000001','bsi-'||n from generate_series(1,2) n;
+insert into storage.objects(bucket_id,name) select 'bill-documents',storage_path from purchase_bill_images where client_id like 'bsi-%';
+set session_replication_role=origin;
+select is((purge_ai_draft_photos()->>'photos')::int,1,'only the page the device kept is dropped');
+select is((select id from purchase_draft_photos where draft_id=pg_temp.id('s')),pg_temp.id('p2'),'the page the bill never got stays, however many pictures the bill has');
+update purchase_draft_photos set handed_at=now() where id=pg_temp.id('p2');
+set session_replication_role=replica;
+update purchase_drafts set updated_at=(extract(epoch from now())*1000)::bigint-8*86400000::bigint where id=pg_temp.id('s');
+set session_replication_role=origin;
+select is((purge_ai_draft_photos()->>'photos')::int,1,'once both are kept, both are dropped');
+set role authenticated;
+select pg_temp.act('1');
+select is(send_bill_scan(pg_temp.id('shop'),'c9',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','photo','the photo of a posted bill is still known after its picture is gone');
+reset role;
+set session_replication_role=replica;
+update purchase_bills set voided_at=now() where id='a1000000-0000-0000-0000-0000000000b1';
+set session_replication_role=origin;
+set role authenticated;
+select pg_temp.act('1');
+select is(send_bill_scan(pg_temp.id('shop'),'c10',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','none','a voided bill can be scanned again');
+reset role;
 select throws_like($$update purchase_drafts set ai_key_id=null where id=pg_temp.id('s')$$,'%purchase_drafts_ai_key_check%','only an unread scan may lack its key');
-select is((select count(*) from purchase_bills where tenant_id=pg_temp.id('tenant'))+(select count(*) from stock_movements where tenant_id=pg_temp.id('tenant')),0::bigint,'no bill and no stock from any of this');
+select is((select count(*) from stock_movements where tenant_id=pg_temp.id('tenant')),0::bigint,'no stock moves from any of this');
 select ok(not has_function_privilege('authenticated','ai_scans()','execute') and not has_function_privilege('anon','send_bill_scan(uuid,text,jsonb)','execute'),'each side only has its own functions');
 select * from finish();
 rollback;

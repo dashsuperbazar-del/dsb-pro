@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils';
 
 const api = vi.hoisted(() => ({
   listBillScans: vi.fn(),
-  rejectAiDraft: vi.fn(),
+  removeBillScan: vi.fn(),
   sendBillScan: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
@@ -25,7 +25,7 @@ const press = async (start: string) => {
   await vi.waitFor(() => expect(button('Sending…')).toBeUndefined());
 };
 async function pick(...files: File[]) {
-  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Bill photos"]')!;
   Object.defineProperty(input, 'files', { configurable: true, value: files });
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -43,7 +43,7 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => `blob:${Math.random()}`);
   URL.revokeObjectURL = vi.fn();
   api.listBillScans.mockResolvedValue([]);
-  api.sendBillScan.mockResolvedValue({ id: 's1', already: false, status: 'scan' });
+  api.sendBillScan.mockResolvedValue({ id: 's1', status: 'scan', match: 'none' });
 });
 afterEach(() => {
   render(null, host);
@@ -81,16 +81,34 @@ test('a failed send keeps the photos; trying again is the same bill, a changed s
   expect(ids[2]).not.toBe(ids[0]);
 });
 
-test('a photo sent before says so instead of claiming it was sent', async () => {
+test('a photo of an earlier bill: nothing was stored, so the photos stay until Cancel', async () => {
+  await mount();
+  await pick(photo('one'), photo('new page'));
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'scan', match: 'photo' });
+  await press('Send this bill');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('a bill sent earlier');
+  expect(host.querySelectorAll('img')).toHaveLength(2);
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'posted', match: 'photo' });
+  await press('Send this bill');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('already posted');
+  await act(async () => button('Cancel')!.click());
+  expect(host.querySelectorAll('img')).toHaveLength(0);
+});
+
+test('a lost answer: the retry counts as sent, or is sent anew when that bill was removed meanwhile', async () => {
   await mount();
   await pick(photo('one'));
-  api.sendBillScan.mockResolvedValueOnce({ id: 's1', already: true, status: 'scan' });
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'scan', match: 'send' });
   await press('Send this bill');
-  expect(host.querySelector('[role="status"]')!.textContent).toContain('already sent');
-  await pick(photo('one'));
-  api.sendBillScan.mockResolvedValueOnce({ id: 's1', already: true, status: 'posted' });
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
+  expect(api.sendBillScan).toHaveBeenCalledTimes(1);
+  await pick(photo('two'));
+  api.sendBillScan.mockResolvedValueOnce({ id: 's2', status: 'rejected', match: 'send' });
   await press('Send this bill');
-  expect(host.querySelector('[role="status"]')!.textContent).toContain('its bill is posted');
+  const ids = api.sendBillScan.mock.calls.map((c) => c[1]);
+  expect(ids).toHaveLength(3);
+  expect(ids[2]).not.toBe(ids[1]);
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
 });
 
 test('waiting bills are listed, a problem is shown, and a bill that was read refreshes the drafts', async () => {

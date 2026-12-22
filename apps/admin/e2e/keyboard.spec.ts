@@ -1,4 +1,4 @@
-import { stockTask, addItemForm, fillBillItem } from './design-helpers';
+import { stockTask, addItemForm, fillBillItem, acceptNoSupplier } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 
 const PASSWORD = 'TestOnly-2026!pw';
@@ -47,6 +47,7 @@ async function createItemWithStock(page: Page, name: string, price: string, qty:
 test('POS is operable from the keyboard and no shortcut posts a sale by itself', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(90000);
   await createOwnerShop(page);
   await page.goto('/inventory');
@@ -121,6 +122,7 @@ test('POS is operable from the keyboard and no shortcut posts a sale by itself',
 test('purchase entry: arrows pick a match, F2 adds an item, F4 only moves to Post', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(90000);
   await createOwnerShop(page);
   await page.goto('/inventory');

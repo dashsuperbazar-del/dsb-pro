@@ -9,6 +9,7 @@ import {
   fillBillItem,
   reviewPayment,
   stockTask,
+  acceptNoSupplier,
 } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';
@@ -104,6 +105,7 @@ async function joinAs(browser: Browser, owner: Page, role: 'cashier' | 'manager'
 test('owner prices an unpriced item and saves it, overrides a list price, and posts a GST-extra invoice', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(120000);
   await createOwnerShop(page);
   const name = unique('Loose Tea');
@@ -205,6 +207,7 @@ test('owner prices an unpriced item and saves it, overrides a list price, and po
 test('a credit sale over the customer limit warns, is blocked, and posts with the owner override', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(120000);
   await createOwnerShop(page);
   const name = unique('Rice Bag');
@@ -272,6 +275,7 @@ test('a cashier cannot sell an unpriced item and cannot change a price; a manage
   page,
   browser,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(150000);
   await createOwnerShop(page);
   const unpriced = unique('No Price Soap');

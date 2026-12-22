@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   openAllScreens,
+  acceptNoSupplier,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -28,6 +29,7 @@ async function createOwnerShop(page: import('@playwright/test').Page) {
 test('a voided sale is hidden by default, shown with Show voided, and never deleted', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(90000);
   await createOwnerShop(page);
   await page.goto('/inventory');

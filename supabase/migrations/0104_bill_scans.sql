@@ -4,7 +4,9 @@
 -- becomes an ordinary AI draft (0097) once it is read.
 -- Silent-corruption risks handled here:
 --  * a bill of several pages read with a page missing: all pages arrive in one transaction, or none;
---  * one photo sent twice becoming two bills: the same photo of an open or posted draft answers with that draft;
+--  * one photo sent twice becoming two bills: the same photo of an open or posted draft answers with that draft, also after
+--    the picture itself has been cleaned up (its hash stays); a voided bill's photo may be sent again;
+--  * a page that never reached the bill being cleaned up: only photos the device says it has kept may go;
 --  * a retry after a lost answer: same client_id, same scan;
 --  * a photo that cannot be read vanishing: it stays listed with the reason until a person removes it.
 
@@ -15,9 +17,14 @@ alter table purchase_drafts add constraint purchase_drafts_status_check
  check(status in ('scan','ai_draft','in_review','posted','rejected'));
 -- Only a scan nobody has read yet (or one removed unread) has no AI key.
 alter table purchase_drafts add constraint purchase_drafts_ai_key_check check(ai_key_id is not null or status in ('scan','rejected'));
+-- What was photographed, kept when the pictures themselves are cleaned up.
+alter table purchase_drafts add column photo_hashes text[] not null default '{}' check(cardinality(photo_hashes)<=10);
 alter table purchase_draft_photos add column page smallint not null default 1 check(page between 1 and 10);
--- Set when the app has been given this photo for the bill: only such photos may be cleaned up after posting.
+-- Set when the device says it has kept this photo for the bill: only such photos may be cleaned up after posting.
 alter table purchase_draft_photos add column handed_at timestamptz;
+-- Until now the app was given exactly the photo in photo_path when a draft was opened.
+update purchase_draft_photos p set handed_at=now() from purchase_drafts d
+ where d.id=p.draft_id and d.tenant_id=p.tenant_id and d.status in ('in_review','posted') and d.photo_path='db:'||p.id;
 
 -- The one place that decides what a bill photo is. Returns the bytes or raises.
 create or replace function dsb_bill_photo_bytes(p_mime text,p_base64 text) returns bytea
@@ -37,10 +44,11 @@ begin
 end $$;
 revoke all on function dsb_bill_photo_bytes(text,text) from public,anon,authenticated;
 
--- Owner/manager: send one bill (1 to 6 pages, [{mime,data}]) to be read. Returns {id, already, status}.
+-- Owner/manager: send one bill (1 to 6 pages, [{mime,data}]) to be read. Returns {id, status, match}: match 'none' = stored now,
+-- 'send' = this very send had arrived before, 'photo' = one of its photos belongs to an earlier bill and NOTHING was stored.
 create or replace function send_bill_scan(p_shop_id uuid,p_client_id text,p_pages jsonb) returns jsonb
 language plpgsql security definer set search_path=public as $$
-declare v_tenant uuid; v_client text; v_id uuid; v_photo uuid; v_first uuid; v_p jsonb; v_n int:=0; v_bytes bytea; v_sha text; v_size bigint:=0;
+declare v_tenant uuid; v_client text; v_id uuid; v_photo uuid; v_first uuid; v_p jsonb; v_n int:=0; v_bytes bytea; v_sha text; v_hashes text[]:='{}';
 begin
  if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
  v_tenant:=phase3_assert_shop(p_shop_id);
@@ -51,7 +59,7 @@ begin
  -- One at a time per shop, so two taps cannot both pass the checks below.
  perform pg_advisory_xact_lock(hashtextextended('bill-scan:'||p_shop_id,0));
  select id into v_id from purchase_drafts where tenant_id=v_tenant and client_id='scan:'||v_client;
- if found then return (select jsonb_build_object('id',id,'already',true,'status',status) from purchase_drafts where id=v_id); end if;
+ if found then return (select jsonb_build_object('id',id,'status',status,'match','send') from purchase_drafts where id=v_id); end if;
  if (select count(*) from purchase_drafts where shop_id=p_shop_id and client_id like 'scan:%' and created_at>now()-interval '1 day')>=100
  then raise exception 'DSB_SCAN_LIMIT: 100 scanned bills a day'; end if;
  insert into purchase_drafts(tenant_id,shop_id,status,client_id) values (v_tenant,p_shop_id,'scan','scan:'||v_client) returning id into v_id;
@@ -60,35 +68,62 @@ begin
    v_bytes:=dsb_bill_photo_bytes(v_p->>'mime',v_p->>'data');
    v_sha:=encode(extensions.digest(v_bytes,'sha256'),'hex');
    -- The same photo is already waiting, open or posted: answer with that draft and store nothing.
-   select d.id into v_photo from purchase_draft_photos p join purchase_drafts d on d.id=p.draft_id
-    where p.tenant_id=v_tenant and p.sha256=v_sha and d.shop_id=p_shop_id and d.status<>'rejected' and d.id<>v_id limit 1;
+   -- A bill that was voided and not replaced does not count: its paper bill may be entered again.
+   select d.id into v_photo from purchase_drafts d
+    where d.tenant_id=v_tenant and d.shop_id=p_shop_id and d.status<>'rejected' and d.id<>v_id
+     and (d.photo_hashes @> array[v_sha] or exists(select 1 from purchase_draft_photos p where p.draft_id=d.id and p.sha256=v_sha))
+     and not exists(select 1 from purchase_bills b where b.id=d.purchase_bill_id and b.voided_at is not null and b.replaced_by_id is null) limit 1;
    if found then raise exception using errcode='P0D01',message=v_photo::text; end if;
-   v_size:=v_size+octet_length(v_bytes);
    insert into purchase_draft_photos(tenant_id,draft_id,mime,bytes,sha256,page,client_id)
    values (v_tenant,v_id,v_p->>'mime',v_bytes,v_sha,v_n,'scan:'||v_id||':'||v_n) returning id into v_photo;
-   v_first:=coalesce(v_first,v_photo);
+   v_first:=coalesce(v_first,v_photo); v_hashes:=v_hashes||v_sha;
  end loop;
  if (select coalesce(sum(octet_length(p.bytes)),0) from purchase_draft_photos p where p.tenant_id=v_tenant)>150000000
- then raise exception 'DSB_SCAN_LIMIT: photos waiting in drafts take too much space. Post or reject older drafts first'; end if;
- update purchase_drafts set photo_path='db:'||v_first where id=v_id;
- return jsonb_build_object('id',v_id,'already',false,'status','scan');
+ then raise exception 'DSB_SCAN_LIMIT: the space for bill photos is full (150 MB). It frees up 7 days after bills are posted; until then enter this bill by hand'; end if;
+ update purchase_drafts set photo_path='db:'||v_first,photo_hashes=v_hashes where id=v_id;
+ return jsonb_build_object('id',v_id,'status','scan','match','none');
 exception when sqlstate 'P0D01' then
- return (select jsonb_build_object('id',id,'already',true,'status',status) from purchase_drafts where id=sqlerrm::uuid);
+ return (select jsonb_build_object('id',id,'status',status,'match','photo') from purchase_drafts where id=sqlerrm::uuid);
 end $$;
 
 -- Owner/manager: every photo of a draft, in page order, for the New Bill screen.
 create or replace function purchase_draft_photo_pages(p_draft_id uuid) returns jsonb
-language plpgsql security definer set search_path=public as $$
+language plpgsql stable security definer set search_path=public as $$
 declare v_d purchase_drafts%rowtype; v_out jsonb;
 begin
  if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
  select * into v_d from purchase_drafts where id=p_draft_id and tenant_id=current_tenant_id();
  if not found then raise exception 'draft not found'; end if;
  perform phase3_assert_shop(v_d.shop_id);
- update purchase_draft_photos set handed_at=now() where draft_id=v_d.id and deleted_at is null and handed_at is null;
  select coalesce(jsonb_agg(jsonb_build_object('id',id,'mime',mime,'sha256',sha256,'data',encode(bytes,'base64')) order by page,created_at,id),'[]')
   into v_out from purchase_draft_photos where draft_id=v_d.id and deleted_at is null;
  return v_out;
+end $$;
+
+-- Owner/manager: these photos are now kept on the device with the bill. Only they may be cleaned up after posting.
+create or replace function purchase_draft_photos_kept(p_draft_id uuid,p_photo_ids uuid[]) returns void
+language plpgsql security definer set search_path=public as $$
+declare v_d purchase_drafts%rowtype;
+begin
+ if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
+ select * into v_d from purchase_drafts where id=p_draft_id and tenant_id=current_tenant_id();
+ if not found then raise exception 'draft not found'; end if;
+ perform phase3_assert_shop(v_d.shop_id);
+ update purchase_draft_photos set handed_at=now() where draft_id=v_d.id and id=any(p_photo_ids) and handed_at is null;
+end $$;
+
+-- Owner/manager: take back a bill that has not been read. One that was read meanwhile is left alone.
+create or replace function remove_bill_scan(p_draft_id uuid) returns void
+language plpgsql security definer set search_path=public as $$
+declare v_d purchase_drafts%rowtype;
+begin
+ if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
+ select * into v_d from purchase_drafts where id=p_draft_id and tenant_id=current_tenant_id() for update;
+ if not found then raise exception 'draft not found'; end if;
+ perform phase3_assert_shop(v_d.shop_id);
+ if v_d.status='rejected' then return; end if;
+ if v_d.status<>'scan' then raise exception 'DSB_SCAN_READ: this bill has just been read; it is under AI drafts now'; end if;
+ update purchase_drafts set status='rejected',reviewer_id=auth.uid(),review_note='Removed before reading' where id=v_d.id;
 end $$;
 
 -- AI: bills waiting to be read, oldest first. Only this key's shop.
@@ -192,23 +227,7 @@ begin
  end;
 end $$;
 
--- Re-issued from 0097: a waiting scan can be removed, and cannot be opened before it is read.
-create or replace function reject_purchase_draft(p_draft_id uuid,p_note text) returns void
-language plpgsql security definer set search_path=public as $$
-declare v_d purchase_drafts%rowtype;
-begin
- if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
- if char_length(btrim(coalesce(p_note,''))) not between 1 and 1000 then raise exception 'DSB_DRAFT_NOTE_REQUIRED: say why'; end if;
- select * into v_d from purchase_drafts where id=p_draft_id and tenant_id=current_tenant_id() for update;
- if not found then raise exception 'draft not found'; end if;
- perform phase3_assert_shop(v_d.shop_id);
- if v_d.status='rejected' then return; end if;
- if v_d.status not in ('scan','ai_draft','in_review') then raise exception 'DSB_DRAFT_CLOSED: already posted'; end if;
- if exists(select 1 from purchase_bills where tenant_id=v_d.tenant_id and client_id=v_d.id::text)
- then raise exception 'DSB_DRAFT_CLOSED: a bill was already recorded from this draft'; end if;
- update purchase_drafts set status='rejected',reviewer_id=auth.uid(),review_note=btrim(p_note) where id=v_d.id;
-end $$;
-
+-- Re-issued from 0097: a waiting scan cannot be opened before it is read.
 create or replace function start_purchase_draft_review(p_draft_id uuid) returns integer
 language plpgsql security definer set search_path=public as $$
 declare v_d purchase_drafts%rowtype;
@@ -222,7 +241,7 @@ begin
  return v_d.version;
 end $$;
 
--- Re-issued from 0103: every photo the app was given is dropped after posting, not only the newest.
+-- Re-issued from 0103: every photo the device kept for the bill is dropped after posting, and no other.
 create or replace function purge_ai_draft_photos() returns jsonb
 language plpgsql security definer set search_path=public as $$
 declare v_now bigint:=(extract(epoch from now())*1000)::bigint; v_rows int; v_bytes bigint;
@@ -232,7 +251,7 @@ begin
    where d.id=p.draft_id and d.tenant_id=p.tenant_id and (
      (d.status='rejected' and d.updated_at<v_now-30*86400000::bigint
        and not exists(select 1 from purchase_bills b where b.tenant_id=d.tenant_id and b.client_id=d.id::text))
-     or (d.status='posted' and (p.handed_at is not null or d.photo_path='db:'||p.id) and d.updated_at<v_now-7*86400000::bigint
+     or (d.status='posted' and p.handed_at is not null and d.updated_at<v_now-7*86400000::bigint
        and (select count(*) from purchase_bill_images i
             where i.purchase_bill_id=d.purchase_bill_id and i.tenant_id=d.tenant_id and i.deleted_at is null
               and exists(select 1 from storage.objects o where o.bucket_id='bill-documents' and o.name=i.storage_path))
@@ -244,7 +263,8 @@ end $$;
 revoke all on function purge_ai_draft_photos() from public,anon,authenticated;
 
 do $$ declare f text; begin
- foreach f in array array['send_bill_scan(uuid,text,jsonb)','purchase_draft_photo_pages(uuid)','start_purchase_draft_review(uuid)','reject_purchase_draft(uuid,text)'] loop
+ foreach f in array array['send_bill_scan(uuid,text,jsonb)','purchase_draft_photo_pages(uuid)','purchase_draft_photos_kept(uuid,uuid[])',
+   'remove_bill_scan(uuid)','start_purchase_draft_review(uuid)'] loop
    execute format('revoke all on function %s from public,anon',f);
    execute format('grant execute on function %s to authenticated',f);
  end loop;
