@@ -5,6 +5,7 @@ import {
   fillBillItem,
   openBillOptions,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -42,7 +43,7 @@ async function createItemWithStock(
       .first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill(priceRupees);
   await page.getByRole('button', { name: 'Set price' }).click();

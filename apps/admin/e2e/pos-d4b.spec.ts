@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
 import { setupPosShop, toPayment } from './pos-shop-setup';
-import { addItemForm } from './design-helpers';
+import { addItemForm, openItem } from './design-helpers';
 // D4b "tappable result list": the POS item picker is a search box with result rows (tap = add one, tap again
 // = one more), unit chips, stock chips, recent items, a no-match state, offline add and the barcode box.
 // Money behaviour is unchanged: the row price, the cart price and the total are the same figure.
@@ -146,7 +146,7 @@ test.describe('phone', () => {
     test.setTimeout(120000);
     await setupPosShop(page, 'd4b-barcode');
     await page.goto('/inventory');
-    await page.getByLabel('Item details').selectOption({ label: NAME });
+    await openItem(page, NAME);
     await page.getByPlaceholder('Barcode').fill('8901234500017');
     await page.getByRole('button', { name: 'Link barcode' }).click();
     await expect(page.getByText('Barcode linked to item.')).toBeVisible();
@@ -197,7 +197,7 @@ test.describe('desktop keyboard and scanner', () => {
     test.setTimeout(120000);
     await setupPosShop(page, 'd4b-enter');
     await page.goto('/inventory');
-    await page.getByLabel('Item details').selectOption({ label: NAME });
+    await openItem(page, NAME);
     await page.getByPlaceholder('Barcode').fill('8901234500024');
     await page.getByRole('button', { name: 'Link barcode' }).click();
     await expect(page.getByText('Barcode linked to item.')).toBeVisible();

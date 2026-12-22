@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
 import { addByTap } from './pos-shop-setup';
-import { addItemForm, stockTask, fillBillItem } from './design-helpers';
+import { addItemForm, stockTask, fillBillItem, openItem } from './design-helpers';
 // D2 counter screens: POS (empty, cart, payment) and purchase bill entry (empty, filled, offline
 // queued) at phone and desktop size, light and dark. Screenshots go to DESIGN_SHOTS_DIR (default:
 // the test output folder). The one behaviour check: on a phone the purchase total/Post bar is fully
@@ -35,7 +35,7 @@ async function setup(page: Page) {
   await page.getByPlaceholder('Big unit (e.g. case)').fill('piece');
   await page.getByRole('button', { name: 'Create item' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Created' }).first()).toBeVisible();
-  await page.getByLabel('Item details').selectOption({ label: 'Basmati rice 1kg' });
+  await openItem(page, 'Basmati rice 1kg');
   const price = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await price.locator('input[name="price"]').fill('120');
   await page.getByRole('button', { name: 'Set price' }).click();

@@ -14,6 +14,7 @@ import {
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { oldestUnpaidDays } from '../lib/partyNames';
+import { HomeSearch } from './HomeSearch';
 import { DocCard, SectionTitle, StatGrid, StatTile } from './Kit';
 
 /** Old-DSB home (L2): six tiles, recent bills, top outstanding. Display only; every figure comes from the
@@ -55,7 +56,13 @@ function shortDate(d: string) {
   });
 }
 
-export function HomeOverview({ rev }: { rev: number }) {
+export function HomeOverview(props: {
+  rev: number;
+  /** Results are showing: the rest of Home steps aside. */
+  onSearch: (active: boolean) => void;
+}) {
+  const { rev } = props;
+  const [searching, setSearching] = useState(false);
   const [d, setD] = useState<Data>(EMPTY);
   const [toolsOpen, setToolsOpen] = useState(false);
   // Owner only (the server refuses others): old data that can still be recovered after a reset.
@@ -119,143 +126,135 @@ export function HomeOverview({ rev }: { rev: number }) {
           ↺ Recover old data ({recover} day{recover === 1 ? '' : 's'} left) ›
         </a>
       )}
-      <form
-        class="home-search"
-        role="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const q = new FormData(e.currentTarget).get('q');
-          window.location.href = appRoute.search + (q ? `?q=${encodeURIComponent(String(q))}` : '');
+      <HomeSearch
+        onActive={(on) => {
+          setSearching(on);
+          props.onSearch(on);
         }}
-      >
-        <input
-          name="q"
-          type="search"
-          aria-label="Search everything"
-          placeholder="Search everything — bills, parties, items…"
-        />
-      </form>
-      <StatGrid>
-        <StatTile
-          label="Total outstanding"
-          value={money(d.outstanding)}
-          tone="danger"
-          testId="tile-outstanding"
-        />
-        <StatTile label="This month bills" value={money(d.monthBills)} tone="brand" />
-        <StatTile label="Total parties" value={d.parties ?? '…'} />
-        <StatTile label="Bills today" value={money(d.todayBills)} />
-        <StatTile label="Sales today" value={money(d.todaySales)} tone="success" />
-        <StatTile label="This month sales" value={money(d.monthSales)} tone="success" />
-      </StatGrid>
-      <div class="home-actions">
-        <a class="kit-btn primary" href={appRoute.purchases + '?new=1'}>
-          📦 New Bill
+      />
+      <div class="home-body" hidden={searching}>
+        <StatGrid>
+          <StatTile
+            label="Total outstanding"
+            value={money(d.outstanding)}
+            tone="danger"
+            testId="tile-outstanding"
+          />
+          <StatTile label="This month bills" value={money(d.monthBills)} tone="brand" />
+          <StatTile label="Total parties" value={d.parties ?? '…'} />
+          <StatTile label="Bills today" value={money(d.todayBills)} />
+          <StatTile label="Sales today" value={money(d.todaySales)} tone="success" />
+          <StatTile label="This month sales" value={money(d.monthSales)} tone="success" />
+        </StatGrid>
+        <div class="home-actions">
+          <a class="kit-btn primary" href={appRoute.purchases + '?new=1'}>
+            📦 New Bill
+          </a>
+          <a class="kit-btn" href={appRoute.pos}>
+            ⚡ Walk-in Sale
+          </a>
+          <button
+            type="button"
+            class="kit-btn"
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((o) => !o)}
+          >
+            🛠 Tools ▾
+          </button>
+        </div>
+        {toolsOpen && (
+          <nav class="home-tools" aria-label="Tools">
+            <a class="kit-btn small primary" href={appRoute.inventory}>
+              📦 Stock
+            </a>
+            <a class="kit-btn small" href={appRoute.onlineShop}>
+              🛒 Shop Listing
+            </a>
+            <a class="kit-btn small" href={appRoute.expenses}>
+              💸 Add Expense
+            </a>
+            <a class="kit-btn small" href={appRoute.purchases + '?new=1'}>
+              ⚡ Batch Bills
+            </a>
+            <a class="kit-btn small" href={appRoute.returns}>
+              ↩ Returns
+            </a>
+            <a class="kit-btn small" href={appRoute.stockAdjust}>
+              ⚖ Stock Count
+            </a>
+            <a class="kit-btn small" href={appRoute.reports}>
+              📊 Reports
+            </a>
+            <a class="kit-btn small" href={appRoute.sync}>
+              🔄 Sync
+            </a>
+            <a class="kit-btn small" href={appRoute.settings}>
+              ⚙ Settings
+            </a>
+            <a class="kit-btn small" href={appRoute.more}>
+              ☰ All tools
+            </a>
+          </nav>
+        )}
+        <a class="kit-btn wide" href={appRoute.daybook}>
+          📒 Day Book — Today's Summary
         </a>
-        <a class="kit-btn" href={appRoute.pos}>
-          ⚡ Walk-in Sale
+        <a class="kit-btn wide" href={appRoute.profit}>
+          📈 Profit Report
         </a>
-        <button
-          type="button"
-          class="kit-btn"
-          aria-expanded={toolsOpen}
-          onClick={() => setToolsOpen((o) => !o)}
-        >
-          🛠 Tools ▾
-        </button>
-      </div>
-      {toolsOpen && (
-        <nav class="home-tools" aria-label="Tools">
-          <a class="kit-btn small primary" href={appRoute.inventory}>
-            📦 Stock
-          </a>
-          <a class="kit-btn small" href={appRoute.onlineShop}>
-            🛒 Shop Listing
-          </a>
-          <a class="kit-btn small" href={appRoute.expenses}>
-            💸 Add Expense
-          </a>
-          <a class="kit-btn small" href={appRoute.purchases + '?new=1'}>
-            ⚡ Batch Bills
-          </a>
-          <a class="kit-btn small" href={appRoute.returns}>
-            ↩ Returns
-          </a>
-          <a class="kit-btn small" href={appRoute.stockAdjust}>
-            ⚖ Stock Count
-          </a>
-          <a class="kit-btn small" href={appRoute.reports}>
-            📊 Reports
-          </a>
-          <a class="kit-btn small" href={appRoute.sync}>
-            🔄 Sync
-          </a>
-          <a class="kit-btn small" href={appRoute.settings}>
-            ⚙ Settings
-          </a>
-          <a class="kit-btn small" href={appRoute.more}>
-            ☰ All tools
-          </a>
-        </nav>
-      )}
-      <a class="kit-btn wide" href={appRoute.daybook}>
-        📒 Day Book — Today's Summary
-      </a>
-      <a class="kit-btn wide" href={appRoute.profit}>
-        📈 Profit Report
-      </a>
-      {d.recent.length > 0 && (
-        <>
-          <SectionTitle>Recent bills</SectionTitle>
-          {d.recent.map((b) => (
-            <DocCard
-              key={b.id}
-              party={(b.party_id && d.names.get(b.party_id)) || 'No supplier'}
-              docNo={b.bill_code || b.bill_no || 'Bill'}
-              date={shortDate(b.business_date)}
-              amount={rupees(b.total_paise)}
-              status={b.status === 'VOID' ? 'void' : undefined}
-              onOpen={() => (window.location.href = `${appRoute.purchases}?bill=${b.id}`)}
-            />
-          ))}
-        </>
-      )}
-      {d.top.length > 0 && (
-        <>
-          <SectionTitle>Top outstanding</SectionTitle>
-          <ul class="home-owed">
-            {d.top.map((r) => {
-              const age = d.age.get(r.partyId);
-              return (
-                <li key={r.partyId}>
-                  <span class="home-owed-avatar" aria-hidden="true">
-                    {r.partyName.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span class="home-owed-name">
-                    <strong>{r.partyName}</strong>
-                    {age !== undefined && age > 0 && (
-                      <span
-                        class={`kit-badge ${age > 120 ? 'credit' : age > 60 ? 'partial' : 'void'}`}
+        {d.recent.length > 0 && (
+          <>
+            <SectionTitle>Recent bills</SectionTitle>
+            {d.recent.map((b) => (
+              <DocCard
+                key={b.id}
+                party={(b.party_id && d.names.get(b.party_id)) || 'No supplier'}
+                docNo={b.bill_code || b.bill_no || 'Bill'}
+                date={shortDate(b.business_date)}
+                amount={rupees(b.total_paise)}
+                status={b.status === 'VOID' ? 'void' : undefined}
+                onOpen={() => (window.location.href = `${appRoute.purchases}?bill=${b.id}`)}
+              />
+            ))}
+          </>
+        )}
+        {d.top.length > 0 && (
+          <>
+            <SectionTitle>Top outstanding</SectionTitle>
+            <ul class="home-owed">
+              {d.top.map((r) => {
+                const age = d.age.get(r.partyId);
+                return (
+                  <li key={r.partyId}>
+                    <span class="home-owed-avatar" aria-hidden="true">
+                      {r.partyName.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span class="home-owed-name">
+                      <strong>{r.partyName}</strong>
+                      {age !== undefined && age > 0 && (
+                        <span
+                          class={`kit-badge ${age > 120 ? 'credit' : age > 60 ? 'partial' : 'void'}`}
+                        >
+                          {age}d unpaid
+                        </span>
+                      )}
+                    </span>
+                    <span class="home-owed-side">
+                      <strong class="num money-negative">{rupees(r.netLedgerBalance)}</strong>
+                      <a
+                        class="kit-btn small primary"
+                        href={`${appRoute.suppliers}?supplier=${r.partyId}&view=payment`}
                       >
-                        {age}d unpaid
-                      </span>
-                    )}
-                  </span>
-                  <span class="home-owed-side">
-                    <strong class="num money-negative">{rupees(r.netLedgerBalance)}</strong>
-                    <a
-                      class="kit-btn small primary"
-                      href={`${appRoute.suppliers}?supplier=${r.partyId}&view=payment`}
-                    >
-                      Pay
-                    </a>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+                        Pay
+                      </a>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
     </section>
   );
 }

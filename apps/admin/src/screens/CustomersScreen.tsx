@@ -1,6 +1,7 @@
 import { StatGrid, StatTile } from '../components/Kit';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { withAccountLock } from '../lib/accountLock';
+import { takeParam } from '../lib/backClose';
 import {
   createCustomer,
   updateCustomer,
@@ -90,11 +91,12 @@ export function CustomersScreen() {
   const [search, setSearch] = useState('');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
-  const [selected, setSelected] = useState('');
+  // ?customer=<id> (from search) opens that customer.
+  const [selected, setSelected] = useState(() => takeParam('customer'));
   // The customer the screen shows right now. An action that finishes after the user switched customer
   // must never repaint or act on the old customer (V003 VF-007): every refresh and ledger action is
   // checked against this, not against the `selected` captured when the action started.
-  const selectedRef = useRef('');
+  const selectedRef = useRef(selected);
   const selectCustomer = (id: string) => {
     selectedRef.current = id;
     setSelected(id);

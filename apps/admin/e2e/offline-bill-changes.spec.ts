@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
-import { addItemForm, fillBillItem, stockTask, openVoidPanel } from './design-helpers';
+import { addItemForm, fillBillItem, stockTask, openVoidPanel, openItem } from './design-helpers';
 
 // Offline bill edit / void (mig 0072): saved on the device with the bill's version, applied on reconnect only
 // if the bill is unchanged; a bill changed elsewhere meanwhile is refused and shown with the full form.
@@ -63,7 +63,7 @@ async function syncAll(page: Page) {
 async function stock(page: Page) {
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Change Rice' });
+  await openItem(page, 'Change Rice');
   return page.getByLabel('item peek');
 }
 

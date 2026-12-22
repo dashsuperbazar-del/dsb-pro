@@ -1,4 +1,4 @@
-import { stockTask, addItemForm } from './design-helpers';
+import { stockTask, addItemForm, openItem } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 
 const PASSWORD = 'TestOnly-2026!pw';
@@ -40,7 +40,7 @@ test('owner sees price changes in the read-only audit log, filtered, with markup
       .first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('42');
   await page.getByRole('button', { name: 'Set price' }).click();

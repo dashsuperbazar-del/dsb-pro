@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Router, Route } from 'preact-router';
 import { SignOutButton } from './components/SignOutButton';
 import { useSession } from './lib/useSession';
@@ -191,17 +191,7 @@ export function App() {
         </div>
       )}
       <Router onChange={(event) => setCurrentPath(event.url.split(/[?#]/)[0])}>
-        <Route
-          path={appRoute.more}
-          component={() => (
-            <MoreScreen
-              role={session.status === 'active' ? session.membership.role : null}
-              stockAdjustReady={
-                session.status === 'active' && (session.verified || session.offline)
-              }
-            />
-          )}
-        />
+        <Route path={appRoute.more} component={MoreRoute} session={session} />
         <Route path={appRoute.signup} component={SignupScreen} />
         <Route path={appRoute.join} component={JoinInviteScreen} />
         <Route path={appRoute.team} component={TeamScreen} />
@@ -219,27 +209,8 @@ export function App() {
         <Route path={appRoute.settings} component={SettingsScreen} />
         <Route path={appRoute.suppliers} component={SuppliersScreen} />
         <Route path={appRoute.expenses} component={ExpensesScreen} />
-        <Route
-          path={appRoute.stockAdjust}
-          component={() =>
-            session.status === 'active' && !(session.verified || session.offline) ? (
-              <p>Loading…</p>
-            ) : (
-              <StockAdjustScreen />
-            )
-          }
-        />
-        <Route
-          path={appRoute.stockClose}
-          component={() =>
-            session.status === 'active' &&
-            ['owner', 'manager'].includes(session.membership.role) ? (
-              <StockCloseScreen />
-            ) : (
-              <p>Owner or manager only.</p>
-            )
-          }
-        />
+        <Route path={appRoute.stockAdjust} component={StockAdjustRoute} session={session} />
+        <Route path={appRoute.stockClose} component={StockCloseRoute} session={session} />
         <Route path={appRoute.openings} component={OpeningsScreen} />
         <Route path={appRoute.search} component={SearchScreen} />
         <Route path={appRoute.auditLog} component={AuditLogScreen} />
@@ -251,7 +222,9 @@ export function App() {
         <Route path={appRoute.calculator} component={CalculatorScreen} />
         <Route
           default
-          component={() => (isHomePath(currentPath) ? <Home session={session} /> : <NotFound />)}
+          component={HomeOrNotFound}
+          session={session}
+          home={isHomePath(currentPath)}
         />
       </Router>
       {session.status === 'active' && (
@@ -289,8 +262,54 @@ function ShopName({ session }: { session: ReturnType<typeof useSession> }) {
   );
 }
 
+// Fixed components, never inline ones: App renders again on every order poll (30 s), and an inline component would be
+// rebuilt each time. That dropped a search being typed, and would drop a stock count or its chosen item.
+type SessionProps = { session: ReturnType<typeof useSession> };
+function MoreRoute({ session }: SessionProps) {
+  const active = session.status === 'active';
+  return (
+    <MoreScreen
+      role={active ? session.membership.role : null}
+      stockAdjustReady={active && (session.verified || session.offline)}
+    />
+  );
+}
+function StockAdjustRoute({ session }: SessionProps) {
+  return session.status === 'active' && !(session.verified || session.offline) ? (
+    <p>Loading…</p>
+  ) : (
+    <StockAdjustScreen />
+  );
+}
+function StockCloseRoute({ session }: SessionProps) {
+  return session.status === 'active' && ['owner', 'manager'].includes(session.membership.role) ? (
+    <StockCloseScreen />
+  ) : (
+    <p>Owner or manager only.</p>
+  );
+}
+function HomeOrNotFound(props: { session: ReturnType<typeof useSession>; home: boolean }) {
+  return props.home ? <Home session={props.session} /> : <NotFound />;
+}
+
 function Home({ session }: { session: ReturnType<typeof useSession> }) {
   const [rev, setRev] = useState(0);
+  const [searching, setSearching] = useState(false);
+  // The figures are read again when the app comes back to the front, and every 2 minutes while it stays there.
+  const quiet = useRef(false);
+  quiet.current = searching;
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine && !quiet.current)
+        setRev((n) => n + 1);
+    };
+    const t = setInterval(again, 120000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, []);
   if (session.status === 'loading') return <p>Loading…</p>;
   if (session.status === 'error')
     return (
@@ -310,7 +329,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
   return (
     <>
       <VerificationBanner session={session.session} />
-      <main class="dashboard">
+      <main class={`dashboard${searching ? ' searching' : ''}`}>
         <div class="dashboard-heading">
           <h1>Overview</h1>
           {['owner', 'manager'].includes(session.membership.role) && (
@@ -342,7 +361,9 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
             later.
           </p>
         )}
-        {session.membership.role !== 'cashier' && <HomeOverview rev={rev} />}
+        {session.membership.role !== 'cashier' && (
+          <HomeOverview rev={rev} onSearch={setSearching} />
+        )}
         {session.membership.role !== 'cashier' && (
           <DayBookTile rev={rev} onRefresh={() => setRev((n) => n + 1)} />
         )}

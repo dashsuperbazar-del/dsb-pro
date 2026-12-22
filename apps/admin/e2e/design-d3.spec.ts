@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { addItemForm, stockTask, fillBillItem } from './design-helpers';
+import { addItemForm, stockTask, fillBillItem, openItem } from './design-helpers';
 // D3 design evidence: Search (empty, grouped results, no results), Inventory, Suppliers, Purchases,
 // Reports, Settings and More at phone and desktop size, light and dark. Screenshots only; the
 // assertions are page-load waits. Set DESIGN_SHOTS_DIR to collect the PNGs in one folder.
@@ -30,7 +30,7 @@ async function createItem(page: Page, name: string, price: string) {
   await page.getByPlaceholder('Big unit (e.g. case)').fill('piece');
   await page.getByRole('button', { name: 'Create item' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Created' }).first()).toBeVisible();
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   const form = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await form.locator('input[name="price"]').fill(price);
   await page.getByRole('button', { name: 'Set price' }).click();
@@ -111,11 +111,11 @@ test('design screenshots: D3 screens, phone + desktop, light + dark', async ({ p
       await expect(page.getByText('No matches.')).toBeVisible();
       await shot(`03-search-none-${tag}`);
       await page.goto('/inventory');
-      await expect(page.getByRole('heading', { name: 'Inventory & purchases' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Items & stock' })).toBeVisible();
       await page.waitForTimeout(800);
       await shot(`04-inventory-${tag}`);
       await stockTask(page, 'Items');
-      await page.getByLabel('Item details').selectOption({ label: 'Basmati rice 1kg' });
+      await openItem(page, 'Basmati rice 1kg');
       await shot(`05-inventory-detail-${tag}`);
       await stockTask(page, 'Suppliers');
       await page.waitForTimeout(600);

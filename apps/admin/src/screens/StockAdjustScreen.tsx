@@ -7,6 +7,7 @@ import {
   postStockCountOutcome,
   type Item,
 } from '@dsb-pro/adapters';
+import { takeParam } from '../lib/backClose';
 import { appRoute } from '../lib/paths';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 
@@ -19,7 +20,8 @@ export function StockAdjustScreen() {
   const [date, setDate] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [qty, setQty] = useState<Record<string, number>>({});
-  const [item, setItem] = useState('');
+  // ?item=<id> (from the item's sheet) chooses that item.
+  const [item, setItem] = useState(() => takeParam('item'));
   const [counted, setCounted] = useState('');
   const [reason, setReason] = useState(REASONS[0]);
   // Kept until the adjustment is confirmed, so a retry never creates a second count document.

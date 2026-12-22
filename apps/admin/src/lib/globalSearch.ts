@@ -23,14 +23,16 @@ export type SearchResult = {
   customersTotal: number;
   suppliersTotal: number;
 };
+const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const digits = (s: string) => s.replace(/\D/g, '');
 // Bounded, in-memory search over the lists the screens already hold. Names that start with the
-// query rank first. Phone numbers match on digits only, so "98765 43210" is found by "98765".
+// query rank first, then names holding it, then names holding every word in any order. Phone numbers match on digits only, so "98765 43210" is found by "98765".
 function rank<T extends Named & { sku?: string | null; phone?: string | null }>(
   list: T[],
   q: string,
 ): T[] {
   const qd = digits(q);
+  const words = q.split(/\s+/);
   const scored: Array<[number, T]> = [];
   for (const row of list) {
     const name = row.name.toLowerCase();
@@ -38,10 +40,13 @@ function rank<T extends Named & { sku?: string | null; phone?: string | null }>(
     let score = -1;
     if (name.startsWith(q) || (sku && sku.startsWith(q))) score = 0;
     else if (name.includes(q) || (sku && sku.includes(q))) score = 1;
-    else if (qd.length >= 3 && row.phone && digits(row.phone).includes(qd)) score = 2;
+    else if (words.length > 1 && words.every((w) => name.includes(w) || sku.includes(w))) score = 2;
+    else if (qd.length >= 3 && row.phone && digits(row.phone).includes(qd)) score = 3;
     if (score >= 0) scored.push([score, row]);
   }
-  return scored.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, r]) => r);
+  return scored
+    .sort((a, b) => a[0] - b[0] || order.compare(a[1].name, b[1].name))
+    .map(([, r]) => r);
 }
 export function searchEverything(
   query: string,

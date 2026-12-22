@@ -294,14 +294,39 @@ export async function startOfflineSync(input: {
   runtime.timer = window.setInterval(() => {
     void runSyncNow();
   }, 30000);
-  runtime.unsubscribeRealtime = subscribeSyncWakeup(() => {
-    void runSyncNow();
-  });
+  runtime.unsubscribeRealtime = subscribeSyncWakeup(wakeupAfterCutoff(runtime));
   window.addEventListener('online', onlineHandler);
   window.addEventListener('offline', offlineHandler);
   resolveWaiters();
   emit();
   await runSyncNow();
+}
+/** The server leaves rows written in the last second out of a pull (0041: a transaction may still be finishing). */
+const PULL_CUTOFF_MS = 1000;
+/**
+ * A change on the server wakes a sync once that second is over. Started at once, the cycle would miss the very row
+ * that woke it, and the phone would show old stock (or lack a new item) until the next cycle 30 s later. Changes that
+ * come while one is waiting get a cycle of their own after it.
+ */
+function wakeupAfterCutoff(rt: Runtime): () => void {
+  let waiting = false;
+  let again = false;
+  const wake = () => {
+    if (waiting) {
+      again = true;
+      return;
+    }
+    waiting = true;
+    setTimeout(() => {
+      waiting = false;
+      void Promise.resolve(rt.running).then(() => (runtime === rt ? runSyncNow() : undefined));
+      if (again) {
+        again = false;
+        wake();
+      }
+    }, PULL_CUTOFF_MS + 200);
+  };
+  return wake;
 }
 function onlineHandler() {
   emit();
@@ -621,10 +646,13 @@ async function pullAllPages(rt: Runtime) {
   // One shop for the whole cycle. When the shop changed since the last cycle, start every table from the
   // beginning so rows scoped to the new shop (prices, stock) are not skipped by the old shop's cursors.
   const shopId = rt.identity.shopId;
+  // After a restart the shop is read back from the device: moved to another shop while the app was closed counts too.
+  rt.cursorShopId ??= (await getMeta<string>(rt.db, 'cursorShop')) ?? null;
   if (rt.cursorShopId !== shopId) {
     if (rt.cursorShopId !== null)
       for (const table of Object.keys(SYNC_PULL_LIMITS))
         await setMeta(rt.db, `cursor:${table}`, { updatedAt: 0, id: '' });
+    await setMeta(rt.db, 'cursorShop', shopId);
     rt.cursorShopId = shopId;
   }
   await pullTablePages(rt, 'items', shopId);
@@ -660,6 +688,10 @@ export async function runSyncNow(): Promise<void> {
       await ackSync({ deviceId: rt.identity.deviceId, cursors: nextCursors });
       rt.syncedOnce = true;
       rt.lastGoodCycleStartedAt = startedAt;
+      // Kept on the device: after a restart, screens may show this shop's saved copy at once (display only).
+      await setMeta(rt.db, 'fullSync', { shopId: rt.cursorShopId, at: startedAt }).catch(
+        () => undefined,
+      );
       state = { ...state, lastCycleAt: Date.now(), lastError: null };
     } catch (error) {
       state = { ...state, lastError: reason(error) };
@@ -990,7 +1022,8 @@ export async function getSyncedOfflineCatalog(input: { notBefore?: number } = {}
 } | null> {
   const rt = runtime;
   if (!rt || !rt.syncedOnce) return null;
-  if (input.notBefore && rt.lastGoodCycleStartedAt < input.notBefore) return null;
+  // A cycle that began less than the pull's cut-off after our write can have missed it.
+  if (input.notBefore && rt.lastGoodCycleStartedAt < input.notBefore + PULL_CUTOFF_MS) return null;
   const items = await getCachedItems(rt.db);
   if (rt !== runtime) return null;
   const { tenantId, userId, shopId, deviceId } = rt.identity;
@@ -1017,6 +1050,62 @@ export async function getSyncedPriceCatalog(): Promise<{
       (p.shop_id === shopId || p.shop_id === null),
   );
   return { items, prices };
+}
+export type DeviceItems = {
+  key: string;
+  tenantId: string;
+  userId: string;
+  shopId: string;
+  role: SyncIdentity['role'];
+  items: SyncedItem[];
+  /** item id → on-hand quantity in the smallest unit; no entry = never stocked. */
+  stock: Map<string, number>;
+  /** When this copy was last complete. `fresh` = a full cycle finished since the app was opened. */
+  at: number;
+  fresh: boolean;
+  /** Changes whenever the item or stock rows on the device changed. */
+  version: string;
+};
+/**
+ * DISPLAY ONLY: the item list with stock from this device, available at once after a restart. Null until a full
+ * sync of this shop has ever completed here, so a half-downloaded catalog is never shown as the whole one.
+ * `prev` is returned unchanged (only its freshness updated) when nothing on the device changed since.
+ */
+export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceItems | null> {
+  const rt = runtime;
+  if (!rt) return null;
+  const { tenantId, userId, shopId, deviceId, role } = rt.identity;
+  const saved = await getMeta<{ shopId: string; at: number }>(rt.db, 'fullSync');
+  if (!saved || saved.shopId !== shopId) return null;
+  const key = `${tenantId}:${userId}:${shopId}:${deviceId}`;
+  const cursors = await getSyncCursors(rt.db);
+  const version = JSON.stringify([cursors.items, cursors.stock]);
+  const head = { key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version };
+  if (prev && prev.key === key && prev.version === version)
+    return runtime === rt ? { ...prev, ...head } : null;
+  const [items, rows] = await Promise.all([
+    getCachedItems(rt.db),
+    rt.db.stock.where('shop_id').equals(shopId).toArray(),
+  ]);
+  if (rt !== runtime) return null;
+  return {
+    ...head,
+    items,
+    stock: new Map(
+      rows.filter((r) => r.deleted_at === null).map((r) => [r.item_id, Number(r.qty_base)]),
+    ),
+  };
+}
+/** This shop's current prices of a few items from the device copy (no network). Display only. */
+export async function getDevicePrices(itemIds: string[]): Promise<SyncedPrice[]> {
+  const rt = requireRuntime();
+  const { shopId } = rt.identity;
+  return (await rt.db.prices.where('item_id').anyOf(itemIds).toArray()).filter(
+    (p) =>
+      p.deleted_at === null &&
+      p.effective_to === null &&
+      (p.shop_id === shopId || p.shop_id === null),
+  );
 }
 export async function getOfflineItemCount(): Promise<number> {
   return requireRuntime().db.items.count();

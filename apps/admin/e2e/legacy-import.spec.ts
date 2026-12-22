@@ -1,4 +1,4 @@
-import { stockTask, reviewPayment } from './design-helpers';
+import { stockTask, reviewPayment, openItem, itemRow } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
 
@@ -97,10 +97,10 @@ test('owner can import a legacy DSB backup into an empty shop and sell imported 
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  await expect(page.getByLabel('Item details').locator('option')).toHaveCount(2);
+  await expect(itemRow(page, 'Imported Biscuit')).toHaveCount(1);
 
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Imported Biscuit' });
+  await openItem(page, 'Imported Biscuit');
   await expect(page.getByLabel('item peek')).toContainText('Stock 12 Pcs');
 
   await page.goto('/pos');

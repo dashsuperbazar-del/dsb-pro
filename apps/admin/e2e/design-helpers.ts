@@ -1,5 +1,24 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+// The item sheet covers the Items page; close it before using anything behind it (nothing open: no-op).
+export async function closeItem(page: Page) {
+  const peek = page.getByRole('dialog').filter({ has: page.getByLabel('item peek') });
+  if (await peek.count()) {
+    await peek.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(peek).toHaveCount(0);
+  }
+}
+export const itemRow = (page: Page, name: string) =>
+  page.locator('.item-row').filter({ has: page.getByText(name, { exact: true }) });
+// Items page: search for the item, tap it, and unfold its edit forms.
+export async function openItem(page: Page, name: string) {
+  await closeItem(page);
+  await page.getByLabel('Find stock item').fill(name);
+  await itemRow(page, name).click();
+  const edit = page.getByRole('dialog').getByRole('button', { name: '✎ Edit item' });
+  if ((await edit.getAttribute('aria-expanded')) !== 'true') await edit.click();
+}
 export async function stockTask(page: Page, name: string) {
+  await closeItem(page);
   await page
     .getByRole('navigation', { name: 'Stock tasks' })
     .getByRole('button', { name, exact: true })

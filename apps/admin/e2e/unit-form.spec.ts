@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { addItemForm, fillBillItem, stockTask, acceptNoSupplier } from './design-helpers';
+import { addItemForm, fillBillItem, stockTask, acceptNoSupplier, openItem } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';
 
@@ -19,7 +19,7 @@ async function createOwnerShop(page: Page) {
 }
 
 async function peek(page: Page, name: string) {
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   return page.getByLabel('item peek');
 }
 
@@ -158,6 +158,6 @@ test('bill rows still in the new-item state are counted, refused on post, then s
   await purchase.getByRole('button', { name: 'Post purchase' }).click();
   await expect(page.getByRole('status')).toContainText('Purchase posted (5 items)');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Fresh Five' });
+  await openItem(page, 'Fresh Five');
   await expect(page.getByLabel('item peek')).toContainText('Stock 5 kg');
 });

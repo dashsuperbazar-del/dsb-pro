@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+import { setupPosShop } from './pos-shop-setup';
+
+test('Home search answers in place; an item opens over the results and Back returns to them, offline too', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90000);
+  await setupPosShop(page, 'home-search');
+  await page.goto('/');
+  const box = page.getByLabel('Search everything');
+  // Words in any order; figures are the server's own: 40 in stock, ₹1,200 retail, ₹950 cost.
+  await box.fill('1kg basmati');
+  const results = page.getByRole('region', { name: 'Search results' });
+  const hit = results.getByRole('link', { name: /Basmati rice 1kg/ });
+  await expect(hit).toContainText('40 piece');
+  await expect(page).toHaveURL(/\/\?q=1kg/);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeHidden();
+
+  await hit.click();
+  const sheet = page.getByRole('dialog', { name: 'Basmati rice 1kg' });
+  await expect(sheet.getByLabel('item peek')).toContainText('Stock 40 piece');
+  await expect(sheet).toContainText('₹1,200.00');
+  await expect(sheet.getByTestId('item-rate')).toHaveText('₹950.00');
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(box).toHaveValue('1kg basmati');
+  await expect(hit).toBeVisible();
+
+  // No signal: the list saved on the phone still answers.
+  await context.setOffline(true);
+  await box.fill('basmati');
+  await expect(hit).toContainText('40 piece');
+  await hit.click();
+  await expect(sheet.getByLabel('item peek')).toContainText('Stock 40 piece');
+  await expect(sheet).toContainText('₹1,200.00');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await context.setOffline(false);
+
+  await page.getByLabel('Clear search').click();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+});

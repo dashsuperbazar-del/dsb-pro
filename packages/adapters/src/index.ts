@@ -72,6 +72,7 @@ export {
   addItemBarcode,
   findItemByBarcode,
   listStock,
+  listStockOf,
   listBelowZeroStock,
   getShopBusinessDate,
   postPurchase,
@@ -286,8 +287,8 @@ export {
 export type { SupplierSchedule, SupplierPaymentDue } from './supplierSchedule';
 export { mergeParties, listSupplierDuplicateBills, getPartyMergePreview } from './partyMerge';
 export type { DuplicateBillGroup, MergePreview } from './partyMerge';
-export { listItemPurchasePrices, listLastPurchaseCosts } from './priceHistory';
-export type { ItemPurchasePrice } from './priceHistory';
+export { listItemPurchasePrices, listLastPurchaseCosts, listLastPurchases } from './priceHistory';
+export type { ItemPurchasePrice, LastPurchase } from './priceHistory';
 export { listItemSaleMovements } from './demand';
 export type { ItemSaleMovements, SaleMovement } from './demand';
 export type {

@@ -5,7 +5,7 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 ## Live (22 Dec 2026)
 
-- Database: migrations through **0102** live (repackfifo 0101 + stockclose 0102 applied 19 Dec, owner-approved, post-check nothing pending; itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
+- Database: migrations through **0104** live (dbguard 0103 + billscan 0104 applied 22 Dec; repackfifo 0101 + stockclose 0102 applied 19 Dec, all owner-approved; itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
   - Shop app (staff): https://dsb-pro.pages.dev/ (GitHub Pages fallback https://dashsuperbazar-del.github.io/dsb-pro/)
   - Public shop: https://dsb-shop.pages.dev/?shop=<slug> (project `dsb-shop`, `apps/storefront`)
@@ -92,21 +92,21 @@ deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the 
 
 ## Dec 19–20 UX batch (all live, #274–#280)
 
-Stock close (MIG 0102: summary sale, not cash/GST/day book), simple Record payment (blocked while an UNKNOWN payment
-exists), wholesale auto-fill, bill-list remarks, line cost in every unit, open bill after post (`dsb:open-bill-after-post`).
+Stock close (0102: summary sale, not cash/GST/day book), simple Record payment (blocked while one is UNKNOWN), wholesale auto-fill,
+bill-list remarks, line cost in every unit, open bill after post (`dsb:open-bill-after-post`).
 
 ## Full audit 22 Dec (owner: "full-time app, secured for long use")
 
-Live: #281–#284. Sound: no direct write right on any bill/payment/stock table; every money function checks the role;
-RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
+Live: #281–#286. Sound: no direct write right on any bill/payment/stock table; every money function checks the role; RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
 
 - #285 (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly; readable export takes every
-  table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof fixture (red since 25 Oct); Sign out =
-  this phone only; Sign out and Reset never read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI
-  photo copies dropped; space gauge; security headers on the shop page. Bundle 388.2 of 390 KiB: trim before the next feature.
-- Next PR, `claude/scan-bill` (MIG 0104 `billscan`; owner, 22 Dec: no paid AI key): Scan bill in the app → draft with
-  status `scan` → a Claude session with the AI key reads it (skill `read-bills`) → same draft, every page in New Bill.
-  Supplier cleared after every post, an empty one is asked about. Online shop form locked until loaded.
+  table; scheduled jobs kept on (GitHub stops them after 60 idle days); Sign out = this phone only, and neither it nor Reset
+  reads a closed phone store as "nothing unsent"; no API role can TRUNCATE; space gauge; shop page security headers.
+- #286 (MIG 0104 `billscan`; no paid AI key): Scan bill → draft with status `scan` → a Claude session with the AI key reads it
+  (skill `read-bills`) → same draft in New Bill. Supplier cleared after every post. Online shop form locked until loaded.
+- `claude/items-redesign` (owner, 22 Dec: search lags, Items looks old): Home search answers in place from the device copy
+  (`fullSync` meta = one complete sync of this shop; display only, never for posting); an item opens as a sheet (Back closes
+  it); Items list like old DSB. On-demand bundle limit 390 → 400 KiB (399.1 used: trim before the next feature), first load still 220 KiB. Matched items' stock and price are confirmed with the server; if it does not answer in 3 s the copy's age is shown. Same PR, live bugs found by the audit: App re-rendered every 30 s and rebuilt inline routes, so Stock close lost typed counts (now fixed routes + counts kept on the phone, `dsb-stock-close-draft:<shop>`); a bill posted between counting and posting could be recorded as SOLD (each count keeps the stock figure AND row stamp `updated_at` it was made against; held back when either moved; stock is re-read before posting; posted lines are cleared from the stored draft itself); damaged without a count was dropped silently; a server change woke the sync inside the pull's 1 s cut-off, so the phone missed it for 30 s (wake-ups now wait 1.2 s) and a just-created item was "unavailable" in Edit/Repeat bill (server asked first); returning to the app closed Stock adjust (a confirmed session is re-checked in place); floating photo off-screen after turning the phone; per-kg guess from names like "10g x 24"; a shop change while the app was closed kept the old shop's sync cursors (`cursorShop`). Never: inline route components in App.tsx; `takeParam('edit')` on the purchase form (it is the bill id).
 - Open for the owner: backups to keep (never pruned); repo private or not (private = 2,000 free CI minutes a month, then
   the backup stops); Supabase password length, open sign-up, MFA, plan; paper copy of the age key.
 

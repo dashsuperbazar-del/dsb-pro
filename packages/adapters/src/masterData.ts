@@ -22,7 +22,14 @@ export type Party = {
   gstin: string | null;
   address?: string | null;
 };
-export type StockRow = { tenant_id: string; shop_id: string; item_id: string; qty_base: number };
+export type StockRow = {
+  tenant_id: string;
+  shop_id: string;
+  item_id: string;
+  qty_base: number;
+  /** Changes with every stock movement, even one that brings the figure back to the same number. */
+  updated_at?: number;
+};
 export type PurchaseLine = {
   itemId: string;
   unitLevel: 1 | 2 | 3;
@@ -230,13 +237,27 @@ export async function listStock(shopId: string): Promise<StockRow[]> {
   return collectPaginatedRows<StockRow>(async (from, to) => {
     const { data, error } = await client
       .from('stock_current')
-      .select('tenant_id,shop_id,item_id,qty_base')
+      .select('tenant_id,shop_id,item_id,qty_base,updated_at')
       .eq('shop_id', shopId)
       .order('item_id')
       .range(from, to);
     if (error) throw new Error(friendly(error));
     return (data ?? []) as StockRow[];
   });
+}
+/** On-hand of a few items straight from the server; an item with no row was never stocked. Display only. */
+export async function listStockOf(shopId: string, itemIds: string[]): Promise<StockRow[]> {
+  const out: StockRow[] = [];
+  for (let i = 0; i < itemIds.length; i += 100) {
+    const { data, error } = await getSupabaseClient()
+      .from('stock_current')
+      .select('tenant_id,shop_id,item_id,qty_base')
+      .eq('shop_id', shopId)
+      .in('item_id', itemIds.slice(i, i + 100));
+    if (error) throw new Error(friendly(error));
+    out.push(...((data ?? []) as StockRow[]));
+  }
+  return out;
 }
 // N1: only below-zero rows, filtered by the server (no row cap issue on large catalogs).
 export async function listBelowZeroStock(shopId: string): Promise<StockRow[]> {

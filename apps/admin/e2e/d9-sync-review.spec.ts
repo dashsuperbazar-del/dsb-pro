@@ -8,7 +8,7 @@ import {
   seedLocalConflict,
   seedRefusedItem,
 } from './d9-helpers';
-import { stockTask } from './design-helpers';
+import { stockTask, itemRow } from './design-helpers';
 import type { Page } from '@playwright/test';
 
 // D9: the Sync screen shows ONE card per refused/changed event (device alert + shop record merged), with
@@ -141,9 +141,7 @@ test('Rename and create: one new item, the held bill waits for it, then posts', 
   expect(new Set(renamed.map((b) => JSON.parse(b).p_client_id ?? b)).size).toBe(1);
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await expect(
-    page.getByLabel('Item details').locator('option', { hasText: 'Camel match box 12 pcs' }),
-  ).toHaveCount(1);
+  await expect(itemRow(page, 'Camel match box 12 pcs')).toHaveCount(1);
   await page.goto('/purchases?new=1');
   await page.getByRole('link', { name: 'Bill list', exact: true }).click();
   await expect(page.getByRole('button', { name: /Item Supplier.*BAD-12/ })).toHaveCount(1);

@@ -7,6 +7,9 @@
   align-items: flex-end;
   background: var(--scrim);
 }
+.kit-sheet:focus {
+  outline: none;
+}
 .kit-sheet {
   position: relative;
   width: 100%;
@@ -1061,6 +1064,13 @@ select.ss-native {
 .home-search input {
   border-radius: var(--radius);
 }
+.home-body {
+  display: contents;
+}
+.home-body[hidden],
+.dashboard.searching > :not(.home-overview):not(.banner) {
+  display: none;
+}
 /* R8 Orders: title + refresh, underline tabs, centred empty state. */
 .orders-head {
   display: flex;
@@ -1077,16 +1087,6 @@ select.ss-native {
 .orders-empty p {
   margin: 4px 0 0;
 }
-/* R9 Stock list: old-DSB item cards. */
-section[aria-label='Stock items'] .record-list > button {
-  margin-bottom: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-
 /* R10: every task/party tab menu as old-DSB underline tabs. */
 .task-tabs,
 .party-tabs {

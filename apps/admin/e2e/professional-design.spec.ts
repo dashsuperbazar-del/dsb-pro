@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
-import { addItemForm, reviewPayment, stockTask, fillBillItem } from './design-helpers';
+import { addItemForm, reviewPayment, stockTask, fillBillItem, openItem } from './design-helpers';
 test('professional phone workspace preserves drafts across task views and has reachable controls', async ({
   page,
 }, testInfo) => {
@@ -46,7 +46,7 @@ test('professional phone workspace preserves drafts across task views and has re
   await expect(
     page.getByRole('status').filter({ hasText: 'Created Daily rice' }).first(),
   ).toBeVisible();
-  await page.getByLabel('Item details').selectOption({ label: 'Daily rice' });
+  await openItem(page, 'Daily rice');
   const price = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await price.locator('input[name="price"]').fill('20');
   await page.getByRole('button', { name: 'Set price' }).click();
@@ -125,9 +125,13 @@ test('professional phone workspace preserves drafts across task views and has re
     .getByRole('button', { name: /Daily rice/ })
     .first()
     .click();
-  await expect(page.getByLabel('Item details')).toHaveValue(/.+/);
-  await expect(page.getByRole('heading', { name: 'Item setup', exact: true })).toBeInViewport();
-  await page.getByRole('button', { name: 'New item', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Daily rice' });
+  await expect(sheet.getByLabel('item peek')).toBeInViewport();
+  await capture('06b-item-phone');
+  await page.goBack(); // the phone's Back closes the item, it does not leave Stock
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(/\/inventory$/);
+  await addItemForm(page);
   await expect(page.getByPlaceholder('Item name', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Shop tools' }).click();
   await capture('07-more-phone');

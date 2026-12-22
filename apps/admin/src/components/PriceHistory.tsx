@@ -3,6 +3,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { listItemPurchasePrices, type ItemPurchasePrice, type Party } from '@dsb-pro/adapters';
 import { chartPoints, pricePoints, priceSummary } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
+import { dayText } from '../lib/itemView';
+import { appRoute } from '../lib/paths';
 
 // I08: recent purchase cost of an item, per base unit, with a small trend line. Read-only.
 export function PriceHistory(props: {
@@ -28,18 +30,40 @@ export function PriceHistory(props: {
     };
   }, [shopId, itemId]);
 
-  if (error) return <p class="muted">Purchase price history is unavailable right now.</p>;
+  return (
+    <PriceHistoryView
+      rows={rows}
+      failed={error !== ''}
+      baseUnit={props.baseUnit}
+      names={new Map(props.parties.map((p) => [p.id, p.name]))}
+    />
+  );
+}
+
+/** The same history for a screen that already read the purchases. */
+export function PriceHistoryView(props: {
+  rows: ItemPurchasePrice[] | null;
+  failed: boolean;
+  baseUnit: string;
+  names: Map<string, string>;
+  /** Opens the bill of a purchase; without it the rows are plain text. */
+  onOpen?: (href: string) => (e: Event) => void;
+}) {
+  const { rows, baseUnit, onOpen } = props;
+  const [all, setAll] = useState(false);
+  if (props.failed) return <p class="muted">Purchase price history is unavailable right now.</p>;
   if (rows === null) return <p class="muted">Loading purchase prices…</p>;
   const points = pricePoints(rows);
   const summary = priceSummary(points);
   if (!summary) return <p class="muted">No purchases of this item yet.</p>;
   const pts = chartPoints(points);
   const name = (id: string | null) =>
-    id === null ? 'No supplier' : (props.parties.find((p) => p.id === id)?.name ?? 'Supplier');
+    id === null ? 'No supplier' : (props.names.get(id) ?? 'Supplier');
+  const newest = [...points].reverse();
   return (
     <section aria-label="Purchase price history" class="price-history">
       <p>
-        Last purchase price {rupees(summary.last)} per {props.baseUnit}
+        Last purchase price {rupees(summary.last)} per {baseUnit}
         {summary.changeFromPrevious !== null && summary.changeFromPrevious !== 0 && (
           <>
             {' '}
@@ -49,7 +73,6 @@ export function PriceHistory(props: {
         )}{' '}
         · range {rupees(summary.min)}–{rupees(summary.max)}
       </p>
-      <p class="hint field">Item prices before any bill discount, extra charges or round-off.</p>
       {pts.length > 1 && (
         <svg viewBox="0 0 320 100" role="img" aria-label="Purchase cost trend" class="price-chart">
           <polyline
@@ -67,23 +90,52 @@ export function PriceHistory(props: {
               fill="currentColor"
             >
               <title>
-                {p.point.date}: {rupees(p.point.perBasePaise)} per {props.baseUnit}
+                {p.point.date}: {rupees(p.point.perBasePaise)} per {baseUnit}
               </title>
             </circle>
           ))}
         </svg>
       )}
-      <ul>
-        {[...points]
-          .reverse()
-          .slice(0, 5)
-          .map((p) => (
+      <ul class="buy-list">
+        {newest.slice(0, all ? undefined : 5).map((p) => {
+          const href = `${appRoute.purchases}?bill=${encodeURIComponent(p.row.billId)}`;
+          return (
             <li key={`${p.row.billId}:${p.row.lineNo}`}>
-              {p.date} · {name(p.row.partyId)} · {formatQuantity(p.row.qty)} {p.row.unitName} at{' '}
-              {rupees(p.row.unitPricePaise)} = {rupees(p.perBasePaise)} per {props.baseUnit}
+              <span>
+                <strong>{name(p.row.partyId)}</strong>
+                <small>
+                  {dayText(p.date)}
+                  {onOpen && (
+                    <>
+                      {' · '}
+                      <a href={href} onClick={onOpen(href)}>
+                        Open bill
+                      </a>
+                    </>
+                  )}
+                </small>
+              </span>
+              <span class="buy-side num">
+                <strong>{rupees(p.row.lineTotalPaise)}</strong>
+                <small>
+                  {formatQuantity(p.row.qty)} {p.row.unitName} × {rupees(p.row.unitPricePaise)}
+                </small>
+                {p.row.unitName !== baseUnit && (
+                  <small>
+                    {rupees(p.perBasePaise)} per {baseUnit}
+                  </small>
+                )}
+              </span>
             </li>
-          ))}
+          );
+        })}
       </ul>
+      {newest.length > 5 && !all && (
+        <button type="button" class="kit-btn small" onClick={() => setAll(true)}>
+          Show {newest.length - 5} more
+        </button>
+      )}
+      <p class="hint field">Item prices before any bill discount, extra charges or round-off.</p>
     </section>
   );
 }

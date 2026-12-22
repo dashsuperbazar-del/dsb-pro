@@ -5,6 +5,7 @@ import {
   fillBillItem,
   openAllScreens,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { swReady } from './sw-ready';
 import { test, expect } from '@playwright/test';
@@ -59,7 +60,7 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
   ).toBeVisible();
 
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'POS E2E Item' });
+  await openItem(page, 'POS E2E Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();
@@ -294,7 +295,7 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
   await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'POS E2E Item' });
+  await openItem(page, 'POS E2E Item');
   await expect(page.locator('[aria-label="item peek"]')).toContainText('Stock 5 piece');
   // Exercise the actual counter void path, not just the sync helper. Lose the
   // response after commit, restart offline, then replay and save reversed stock.
@@ -400,7 +401,7 @@ test('bill total rounds to the nearest rupee while the item keeps exact paise (R
     page.getByRole('status').filter({ hasText: 'Created Round Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Round Item' });
+  await openItem(page, 'Round Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10.49');
   await page.getByRole('button', { name: 'Set price' }).click();

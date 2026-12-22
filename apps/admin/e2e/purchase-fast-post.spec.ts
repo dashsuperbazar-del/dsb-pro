@@ -1,4 +1,4 @@
-import { stockTask, addItemForm, fillBillItem, acceptNoSupplier } from './design-helpers';
+import { stockTask, addItemForm, fillBillItem, acceptNoSupplier, openItem } from './design-helpers';
 import { test, expect } from '@playwright/test';
 
 // A confirmed bill frees the form at once; the stock reload that follows may be slow and finishes later.
@@ -66,6 +66,6 @@ test('Post is free and the bill is announced while the stock reload is still hel
   await expect(status).not.toContainText('Updating stock');
 
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Fast Item' });
+  await openItem(page, 'Fast Item');
   await expect(page.getByLabel('item peek')).toContainText('Stock 4 piece');
 });

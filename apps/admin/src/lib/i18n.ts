@@ -17,7 +17,7 @@ const messages: Record<Locale, Record<MessageKey, string>> = {
     salesPos: 'Sales POS',
     customersLedger: 'Customers & ledger',
     salesHistory: 'Sales history',
-    inventoryPurchases: 'Inventory & purchases',
+    inventoryPurchases: 'Items & stock',
     home: 'Home',
     printA4: 'Print A4',
     printThermal: 'Print thermal',

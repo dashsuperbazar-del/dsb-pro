@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openItem } from './design-helpers';
 import { setupPosShop } from './pos-shop-setup';
 // Owner decision 4 Dec 2026: Retail / Wholesale applies to the whole bill. Lines re-price both ways; a typed
 // price never changes.
@@ -8,7 +9,7 @@ test('switching the bill to Wholesale re-prices the cart, and back to Retail', a
   test.setTimeout(150000);
   await setupPosShop(page, 'billkind');
   await page.goto('/inventory');
-  await page.getByLabel('Item details').selectOption({ label: NAME });
+  await openItem(page, NAME);
   const price = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await price.locator('select[name="kind"]').selectOption('wholesale');
   await price.locator('input[name="price"]').fill('1100');

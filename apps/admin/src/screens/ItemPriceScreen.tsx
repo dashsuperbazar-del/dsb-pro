@@ -451,7 +451,7 @@ export function ItemPriceScreen() {
             <input type="file" accept="image/*" onChange={(e) => void changePhoto(e)} />
           </label>
           <p>
-            <a href={`${appRoute.inventory}?item=${encodeURIComponent(itemId)}#item-details`}>
+            <a href={`${appRoute.inventory}?item=${encodeURIComponent(itemId)}&edit=1`}>
               Remove this item (archive)
             </a>
           </p>

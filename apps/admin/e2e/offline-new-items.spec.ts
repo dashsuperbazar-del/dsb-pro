@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
-import { fillBillItem, stockTask } from './design-helpers';
+import { fillBillItem, stockTask, openItem, itemRow, closeItem } from './design-helpers';
 
 // Offline new items (mig 0071): an item created in a bill card while offline is saved on the device under
 // a device id, synced BEFORE the bill that uses it, and the bill posts exactly once against it. An item the
@@ -175,9 +175,10 @@ test('offline new items: created on the device, synced before their bill, posted
   // Stock and catalog: the new item exists once on the server with the bill's quantity; the refused one never.
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Offline New Atta' });
+  await openItem(page, 'Offline New Atta');
   await expect(page.getByLabel('item peek')).toContainText('Stock 4 bag');
-  await expect(
-    page.getByLabel('Item details').locator('option', { hasText: 'Offline Bad Dal' }),
-  ).toHaveCount(0);
+  await closeItem(page);
+  await page.getByLabel('Find stock item').fill('Offline');
+  await expect(itemRow(page, 'Offline New Atta')).toHaveCount(1);
+  await expect(itemRow(page, 'Offline Bad Dal')).toHaveCount(0);
 });
