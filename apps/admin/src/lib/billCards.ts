@@ -328,7 +328,9 @@ export function cardsFromDraft(d: {
   costMode?: CostMode;
   editingLine: number | null;
 }): BillCard[] {
-  if (d.cards) return d.cards.map((c) => ({ ...c, key: newKey() }));
+  // A chosen item always shows its own name (AI drafts saved before 22 Dec stored a blank name box).
+  if (d.cards)
+    return d.cards.map((c) => ({ ...c, search: c.item?.name ?? c.search, key: newKey() }));
   const cards = d.cart.map(cardFromLine);
   const pending: BillCard = {
     key: newKey(),

@@ -45,6 +45,12 @@ const api = vi.hoisted(() => ({
     images: [],
     settlement: { status: 'unpaid' },
   }),
+  listAiDrafts: vi.fn().mockResolvedValue([]),
+  listAiDraftLines: vi.fn().mockResolvedValue([]),
+  startAiDraftReview: vi.fn().mockResolvedValue(2),
+  getAiDraftPhoto: vi.fn().mockResolvedValue(null),
+  findBillForDraft: vi.fn().mockResolvedValue(null),
+  createParty: vi.fn(),
   listItemPurchasePrices: vi.fn().mockResolvedValue([]),
   listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
 }));
@@ -1613,4 +1619,293 @@ test('owner, 19 Dec: saved drafts live on the Draft bills page, not at the foot 
   });
   expect(host.querySelector('[aria-label="Saved purchase drafts"]')).toBeNull();
   expect(host.querySelector('.purchase-entry')?.classList.contains('drafts-only')).toBe(false);
+});
+
+const AI_ID = '11111111-1111-4111-8111-111111111111';
+const aiDraft = (over: Record<string, unknown> = {}) => ({
+  id: AI_ID,
+  tenant_id: 'tenant',
+  shop_id: 'shop',
+  supplier_id: null,
+  proposed_supplier_name: 'X Traders',
+  bill_no: 'AI-1',
+  bill_date: '2026-10-11',
+  printed_total_paise: 20000,
+  paid_cash_marked: false,
+  ai_note: null,
+  status: 'ai_draft',
+  version: 1,
+  purchase_bill_id: null,
+  review_note: null,
+  created_at: '',
+  ...over,
+});
+const aiLine = (over: Record<string, unknown> = {}) => ({
+  id: 'l',
+  draft_id: AI_ID,
+  draft_version: 2,
+  line_no: 1,
+  item_id: 'a',
+  proposed_item_name: null,
+  unit_level: 1,
+  qty: 2,
+  unit_price_paise: 10000,
+  printed_line_total_paise: null,
+  source_text: null,
+  confidence: 90,
+  flags: [],
+  received_qty: null,
+  proposed_item: null,
+  ...over,
+});
+const button = (text: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+    b.textContent?.trim().startsWith(text),
+  )!;
+async function openAiDraft() {
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="ai" />, host);
+  });
+  await vi.waitFor(() => expect(button('Open in New Bill')?.disabled).toBe(false));
+  await act(async () => button('Open in New Bill').click());
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')?.value).toBe('AI-1'),
+  );
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly />, host);
+  });
+}
+const supplierValue = () => host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value;
+
+test('owner, 22 Dec: an AI bill of a new party shows its name, item names stay, and one tap adds the party', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  api.createParty.mockImplementation(async (p: { name: string }) => {
+    api.listParties.mockResolvedValue([{ id: 'p-new', name: p.name }]);
+    return { id: 'p-new', name: p.name };
+  });
+  try {
+    await openAiDraft();
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Item 1 name"]')?.value).toBe(
+      'Item A',
+    );
+    const onBill = host.querySelector('[data-testid="supplier-on-bill"]')!;
+    expect(onBill.textContent).toContain('X Traders');
+    // The saved drafts list names the party too.
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
+    });
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly />, host);
+    });
+    await act(async () => button('+ Add X Traders').click());
+    await vi.waitFor(() => expect(supplierValue()).toBe('p-new'));
+    expect(api.createParty).toHaveBeenCalledTimes(1);
+    expect(api.createParty.mock.calls[0]![0]).toMatchObject({
+      tenantId: 'tenant',
+      name: 'X Traders',
+    });
+    expect(host.querySelector('[data-testid="supplier-on-bill"]')).toBeNull();
+  } finally {
+    api.listParties.mockResolvedValue([]);
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: the saved draft of a new party is listed under that name, not "no supplier"', async () => {
+  localStorage.setItem(
+    'dsb-purchase-draft:user:shop:named-client:writer',
+    JSON.stringify({
+      version: 2,
+      clientId: 'named-client',
+      savedAt: 1,
+      supplier: '',
+      supplierText: 'X Traders',
+      billNo: 'NAMED-1',
+      businessDate: '2026-10-01',
+      discount: '',
+      extra: '',
+      search: '',
+      lineItem: null,
+      unitLevel: 1,
+      qty: '',
+      price: '',
+      editingLine: null,
+      cart: [],
+    }),
+  );
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
+  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[aria-label="Saved purchase drafts"]')?.textContent).toContain(
+      'X Traders (not in your list yet)',
+    ),
+  );
+});
+
+test('owner, 22 Dec: a party added after this page loaded is fetched, named and chosen', async () => {
+  api.listAiDrafts.mockResolvedValue([
+    aiDraft({ supplier_id: 'p9', proposed_supplier_name: null }),
+  ]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  api.listParties.mockResolvedValueOnce([]).mockResolvedValue([{ id: 'p9', name: 'Fresh Party' }]);
+  try {
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseDraftsView="ai" />, host);
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector('[aria-label="AI drafts"]')?.textContent).toContain('Fresh Party'),
+    );
+    await openAiDraft();
+    expect(supplierValue()).toBe('p9');
+  } finally {
+    api.listParties.mockResolvedValue([]);
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: posting without a supplier asks when the bill names one', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  try {
+    await openAiDraft();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const post = host.querySelector<HTMLButtonElement>('.bill-bar button.primary')!;
+    await act(async () => post.form!.requestSubmit(post));
+    await vi.waitFor(() =>
+      expect(ask.mock.calls.map((c) => c[0]).join(' ')).toContain('X Traders'),
+    );
+    expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  } finally {
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: an AI bill opened before the fix gets its party name back, and a near name is offered', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft({ status: 'in_review' })]);
+  api.listParties.mockResolvedValue([{ id: 'p1', name: 'X Trader' }]);
+  localStorage.setItem(
+    `dsb-purchase-draft:user:shop:${AI_ID}:ai-draft`,
+    JSON.stringify({
+      version: 2,
+      clientId: AI_ID,
+      savedAt: 1,
+      supplier: '',
+      billNo: 'AI-1',
+      businessDate: '2026-10-01',
+      discount: '',
+      extra: '',
+      search: '',
+      lineItem: null,
+      unitLevel: 1,
+      qty: '',
+      price: '',
+      editingLine: null,
+      cart: [],
+      cards: [
+        {
+          item: { id: 'a', name: 'Item A', unit1: 'piece' },
+          search: '',
+          unitLevel: 1,
+          qty: '7',
+          price: '10',
+          costMode: 'unit',
+        },
+      ],
+    }),
+  );
+  try {
+    await openAiDraft();
+    expect(api.startAiDraftReview).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Item 1 name"]')?.value).toBe(
+      'Item A',
+    );
+    expect(host.querySelector('[data-testid="supplier-on-bill"]')?.textContent).toContain(
+      'X Traders',
+    );
+    expect(supplierValue()).toBe('');
+    await act(async () => button('Did you mean X Trader?').click());
+    expect(supplierValue()).toBe('p1');
+    expect(api.createParty).not.toHaveBeenCalled();
+  } finally {
+    api.listParties.mockResolvedValue([]);
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: "+ Add" re-reads the list first, so a party just added elsewhere is offered, not doubled', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  try {
+    await openAiDraft();
+    api.listParties.mockResolvedValue([{ id: 'other', name: 'X Traders' }]);
+    await act(async () => button('+ Add X Traders').click());
+    await vi.waitFor(() => expect(button('Use X Traders')).toBeTruthy());
+    expect(api.createParty).not.toHaveBeenCalled();
+    expect(button('+ Add X Traders')).toBeUndefined();
+  } finally {
+    api.listParties.mockResolvedValue([]);
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: a bill cannot post while its supplier is being added; the request id is the bill', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  let finish!: (p: unknown) => void;
+  api.createParty.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+  try {
+    await openAiDraft();
+    await act(async () => button('+ Add X Traders').click());
+    await vi.waitFor(() => expect(api.createParty).toHaveBeenCalledTimes(1));
+    expect(api.createParty.mock.calls[0]![0].clientId).toBe(`ai-party:${AI_ID}`);
+    const post = host.querySelector<HTMLButtonElement>('.bill-bar button.primary')!;
+    await act(async () => post.form!.requestSubmit(post));
+    expect(host.textContent).toContain('supplier is still being added');
+    expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+    api.listParties.mockResolvedValue([{ id: 'p-new', name: 'X Traders' }]);
+    await act(async () => finish({ id: 'p-new', name: 'X Traders' }));
+    await vi.waitFor(() => expect(supplierValue()).toBe('p-new'));
+  } finally {
+    api.listParties.mockResolvedValue([]);
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
+test('owner, 22 Dec: leaving the AI list while a draft loads never replaces the bill being typed', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft()]);
+  let finish!: (rows: unknown[]) => void;
+  api.listAiDraftLines.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+  try {
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseDraftsView="ai" />, host);
+    });
+    await vi.waitFor(() => expect(button('Open in New Bill')?.disabled).toBe(false));
+    await act(async () => button('Open in New Bill').click());
+    await vi.waitFor(() => expect(api.listAiDraftLines).toHaveBeenCalled());
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly />, host);
+    });
+    const billNo = host.querySelector<HTMLInputElement>('input[name="billNo"]')!;
+    await act(async () => {
+      billNo.value = 'TYPED-1';
+      billNo.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      finish([aiLine()]);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('TYPED-1');
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
+    });
+    // The opened AI bill is not lost: it waits under saved drafts.
+    expect(host.querySelector('[aria-label="Saved purchase drafts"]')?.textContent).toContain(
+      'AI-1',
+    );
+  } finally {
+    api.listAiDrafts.mockResolvedValue([]);
+    api.listAiDraftLines.mockResolvedValue([]);
+  }
 });

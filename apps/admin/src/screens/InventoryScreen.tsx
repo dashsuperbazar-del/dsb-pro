@@ -1,5 +1,5 @@
 import { Tabs } from '../components/Kit';
-import { confirmNewPartyName } from '../lib/partyNames';
+import { confirmNewPartyName, partyNamed, partyOffer } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity, purchaseBillTotals } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
@@ -490,6 +490,12 @@ export function InventoryScreen({
   const aiNoteForBill = savedDrafts.find(
     (d) => d.draft.clientId === purchaseClientId && d.draft.aiNote,
   )?.draft.aiNote;
+  // The supplier name written on that bill: shown (and one tap to add) while no supplier is chosen.
+  const supplierOnBill = savedDrafts.find(
+    (d) => d.draft.clientId === purchaseClientId && d.draft.supplierText,
+  )?.draft.supplierText;
+  const [addingSupplier, setAddingSupplier] = useState(false);
+  const addingSupplierRef = useRef(false);
   const purchaseClientRef = useRef(purchaseClientId);
   purchaseClientRef.current = purchaseClientId;
   // After a failure whose outcome is unknown (offline/server), the bill may already be posted. The
@@ -1377,11 +1383,14 @@ export function InventoryScreen({
   // A refused post's reason, shown next to the Post button until the items change.
   const [barProblem, setBarProblem] = useState('');
   useEffect(() => setBarProblem(''), [purchaseCards]);
+  const supplierOffer =
+    supplierOnBill && !purchaseSupplier ? partyOffer(supplierOnBill, parties) : null;
   const draftSnapshot: PurchaseDraft = {
     version: 2,
     clientId: purchaseClientId,
     // The editor's own snapshot keeps the AI note too, so it outlives the AI's first copy.
     ...(aiNoteForBill ? { aiNote: aiNoteForBill } : {}),
+    ...(supplierOnBill ? { supplierText: supplierOnBill } : {}),
     savedAt: Date.now(),
     supplier: purchaseSupplier,
     billNo: purchaseBillNo,
@@ -1470,7 +1479,66 @@ export function InventoryScreen({
     billDocuments,
     documentSaveError,
   ]);
-  function resumeDraft(saved: SavedPurchaseDraft) {
+  /** Fresh items and suppliers for an AI draft that names one this page has not loaded. Items are only
+   * added, so new items still queued on this device stay in the list. */
+  async function reloadLists(): Promise<{ items: Item[]; parties: Party[] }> {
+    const [i, p] = await Promise.all([listItems(), listParties()]);
+    const merge = (now: Item[]) => {
+      const added = i.filter((x) => !now.some((n) => n.id === x.id));
+      return added.length
+        ? [...now, ...added].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        : now;
+    };
+    const lists = { items: merge(itemsRef.current), parties: p };
+    setItems(merge);
+    setParties(p);
+    return lists;
+  }
+  /** Adds the supplier named on the AI bill and chooses it for this bill. */
+  async function addSupplierOnBill(name: string) {
+    if (!tenantId || addingSupplierRef.current) return;
+    const bill = purchaseClientId;
+    addingSupplierRef.current = true;
+    setAddingSupplier(true);
+    setError('');
+    try {
+      // This list may be hours old: a party another phone added since is offered, never made twice.
+      const fresh = await reloadLists();
+      if (!partyOffer(name, fresh.parties).canAdd) {
+        setMessage(`${name} is already in your supplier list. Choose it for this bill.`);
+        return;
+      }
+      if (!confirmNewPartyName(name, fresh.parties)) return;
+      let party: Party;
+      try {
+        // The request id is the AI bill's own id, the same on every phone and every retry, so the server
+        // refuses a second party for this bill.
+        party = await createParty({ tenantId, name, clientId: `ai-party:${bill}` });
+      } catch (e) {
+        // The answer may be lost after the server saved it: the fresh list then offers the party by name.
+        await reloadLists().catch(() => {});
+        throw e;
+      }
+      setParties((now) =>
+        now.some((p) => p.id === party.id)
+          ? now
+          : [...now, party].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      // Still the same bill, not sent yet, and nobody chose another supplier meanwhile.
+      if (purchaseClientRef.current === bill && !lockedPurchase.current) {
+        setPurchaseSupplier((now) => now || party.id);
+        setDraftTouched(true);
+      }
+      setMessage(`Created supplier ${party.name}.`);
+      void refresh(true).catch(() => {});
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      addingSupplierRef.current = false;
+      setAddingSupplier(false);
+    }
+  }
+  function resumeDraft(saved: SavedPurchaseDraft, lists = { items, parties }) {
     if (
       lockedPurchase.current ||
       purchaseBusy ||
@@ -1487,7 +1555,7 @@ export function InventoryScreen({
     )
       return;
     try {
-      const d = restorePurchaseDraft(saved.draft, items, parties);
+      const d = restorePurchaseDraft(saved.draft, lists.items, lists.parties);
       contextApplied.current = purchaseSupplierId + ':' + purchaseRepeatId + ':' + purchaseEditId;
       // A restored draft is always a new bill.
       setPurchaseEditOf('');
@@ -2080,6 +2148,10 @@ export function InventoryScreen({
     if (purchaseBusy || contextBusy || (!purchaseLocked && !purchaseContextReady) || accountChanged)
       return;
     setError('');
+    if (addingSupplierRef.current) {
+      setError('This bill’s supplier is still being added. Post it in a moment.');
+      return;
+    }
     // A bill that uses a new item still waiting on this device is saved on the device too (even online):
     // the outbox sends the item first, then the bill.
     const usesQueuedItem =
@@ -2253,6 +2325,16 @@ export function InventoryScreen({
       setError(purchaseStorageBlocked);
       return;
     }
+    // A bill posted without its supplier reaches nobody's account, so the name on the paper is asked about.
+    if (
+      !purchaseLocked &&
+      !fresh.partyId &&
+      supplierOnBill &&
+      !confirm(
+        `The bill says “${supplierOnBill}” but no supplier is chosen, so it will not be in any supplier's account. Post anyway?`,
+      )
+    )
+      return;
     // P06: a quick bill's items must add up to its paper total, or the user says so explicitly.
     if (!purchaseLocked) {
       const check = paperTotalCheck(purchaseExpectedTotal, payablePaise);
@@ -3534,9 +3616,11 @@ export function InventoryScreen({
               accountChanged ||
               !catalogLoaded
             }
-            onOpen={(saved) => {
+            onReload={reloadLists}
+            onSaved={refreshDrafts}
+            onOpen={(saved, lists) => {
               refreshDrafts();
-              resumeDraft(saved);
+              resumeDraft(saved, lists);
             }}
           />
         )}
@@ -3593,8 +3677,11 @@ export function InventoryScreen({
                   <span>
                     {s.draft.expectedTotalPaise ? 'Quick bill ' : ''}
                     {s.draft.billNo || 'Untitled purchase'} ·{' '}
-                    {parties.find((p) => p.id === s.draft.supplier)?.name ?? 'no supplier'} ·{' '}
-                    {s.draft.businessDate} ·{' '}
+                    {parties.find((p) => p.id === s.draft.supplier)?.name ??
+                      (s.draft.supplierText
+                        ? `${s.draft.supplierText}${partyNamed(s.draft.supplierText, parties) ? '' : ' (not in your list yet)'}`
+                        : 'no supplier')}{' '}
+                    · {s.draft.businessDate} ·{' '}
                     {s.draft.expectedTotalPaise
                       ? `paper total ${rupees(s.draft.expectedTotalPaise)} · `
                       : ''}
@@ -3678,6 +3765,35 @@ export function InventoryScreen({
                 ))}
               </select>
             </label>
+            {purchaseOnly && supplierOnBill && supplierOffer && (
+              <div class="supplier-on-bill" data-testid="supplier-on-bill">
+                <span>
+                  On the bill: <strong>{supplierOnBill}</strong>
+                </span>
+                {supplierOffer.party && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPurchaseSupplier(supplierOffer.party!.id);
+                      setDraftTouched(true);
+                    }}
+                  >
+                    {supplierOffer.exact
+                      ? `Use ${supplierOffer.party.name}`
+                      : `Did you mean ${supplierOffer.party.name}?`}
+                  </button>
+                )}
+                {supplierOffer.canAdd && (
+                  <button
+                    type="button"
+                    disabled={addingSupplier || !online}
+                    onClick={() => void addSupplierOnBill(supplierOnBill)}
+                  >
+                    {addingSupplier ? 'Adding…' : `+ Add ${supplierOnBill}`}
+                  </button>
+                )}
+              </div>
+            )}
             {purchaseOnly && aiNoteForBill && (
               <details class="ai-note">
                 <summary>AI note</summary>

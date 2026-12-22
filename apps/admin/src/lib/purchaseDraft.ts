@@ -40,6 +40,8 @@ export type PurchaseDraft = {
   documents?: BillDocument[];
   /** AI Entries: what the AI noticed while reading the photo. Shown folded in New Bill, never posted. */
   aiNote?: string;
+  /** AI Entries: the supplier name written on the bill, kept so a party not in the list yet is still named. */
+  supplierText?: string;
 };
 export type SavedPurchaseDraft = { key: string; draft: PurchaseDraft };
 /** N08: the purchase editor holds typed input (a preselected supplier alone does not count). */
@@ -98,6 +100,8 @@ export function purchaseDraftPrefix(userId: string, shopId: string) {
 function checked(value: unknown): PurchaseDraft {
   const d = value as PurchaseDraft | null;
   if (d && d.aiNote !== undefined && typeof d.aiNote !== 'string')
+    throw new Error('This saved draft is unreadable on this device.');
+  if (d && d.supplierText !== undefined && typeof d.supplierText !== 'string')
     throw new Error('This saved draft is unreadable on this device.');
   if (
     !d ||

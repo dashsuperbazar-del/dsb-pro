@@ -1,6 +1,10 @@
-/** Letters and digits only, lower case: "M. B lal Hindustan" and "M.b lal Hindustan" compare equal. */
+/** Letters and digits only, lower case: "M. B lal Hindustan" and "M.b lal Hindustan" compare equal. Marks
+ * stay: Hindi and Odia vowel signs are marks, and without them two different names look the same. */
 export function normalizePartyName(name: string): string {
-  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return name
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 }
 
 function editDistance(a: string, b: string): number {
@@ -16,6 +20,35 @@ function editDistance(a: string, b: string): number {
   }
   return row[b.length];
 }
+
+/** The ONE party with exactly this name (case, spaces and dots ignored); null when none or several match. */
+export function partyNamed<T extends { name: string }>(
+  name: string,
+  parties: readonly T[],
+): T | null {
+  const n = normalizePartyName(name);
+  const hits = n ? parties.filter((p) => normalizePartyName(p.name) === n) : [];
+  return hits.length === 1 ? hits[0]! : null;
+}
+
+/**
+ * What to offer for a name read from a bill: the exact party, else one that is a single letter off (as a
+ * question). Two parties with that very name: neither is offered, and a third is never made.
+ */
+export function partyOffer<T extends { name: string }>(
+  name: string,
+  parties: readonly T[],
+): { party: T | null; exact: boolean; canAdd: boolean } {
+  const n = normalizePartyName(name);
+  if (!n) return { party: null, exact: false, canAdd: false };
+  const same = parties.filter((p) => normalizePartyName(p.name) === n);
+  if (same.length)
+    return { party: same.length === 1 ? same[0]! : null, exact: same.length === 1, canAdd: false };
+  const near = n.length < 5 ? [] : parties.filter((p) => isOneEdit(normalizePartyName(p.name), n));
+  return { party: near.length === 1 ? near[0]! : null, exact: false, canAdd: true };
+}
+const isOneEdit = (a: string, b: string) =>
+  Math.abs(a.length - b.length) <= 1 && editDistance(a, b) === 1;
 
 /** An existing party whose name is the same or a near-typo of `name` (a warning only, never a block). */
 export function findSimilarParty<T extends { name: string }>(
