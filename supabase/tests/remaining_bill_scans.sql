@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(40);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -131,11 +131,21 @@ select pg_temp.act('1');
 select is(send_bill_scan(pg_temp.id('shop'),'c9',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','photo','the photo of a posted bill is still known after its picture is gone');
 reset role;
 set session_replication_role=replica;
-update purchase_bills set voided_at=now() where id='a1000000-0000-0000-0000-0000000000b1';
+insert into purchase_bills(id,tenant_id,shop_id,business_date,subtotal_paise,total_paise,client_id,bill_code,created_by,edited_from_id)
+ values ('a1000000-0000-0000-0000-0000000000b2',pg_temp.id('tenant'),pg_temp.id('shop'),current_date,0,0,'bs-corrected','38XA-MMUP','a1000000-0000-0000-0000-000000000001','a1000000-0000-0000-0000-0000000000b1');
+update purchase_bills set status='VOID',voided_at=now(),replaced_by_id='a1000000-0000-0000-0000-0000000000b2' where id='a1000000-0000-0000-0000-0000000000b1';
 set session_replication_role=origin;
 set role authenticated;
 select pg_temp.act('1');
-select is(send_bill_scan(pg_temp.id('shop'),'c10',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','none','a voided bill can be scanned again');
+select is(send_bill_scan(pg_temp.id('shop'),'c11',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','photo','a corrected bill still counts: its photo is refused');
+reset role;
+set session_replication_role=replica;
+update purchase_bills set status='VOID',voided_at=now() where id='a1000000-0000-0000-0000-0000000000b2';
+update purchase_drafts set status='in_review',purchase_bill_id=null where id=pg_temp.id('s');
+set session_replication_role=origin;
+set role authenticated;
+select pg_temp.act('1');
+select is(send_bill_scan(pg_temp.id('shop'),'c10',jsonb_build_array(pg_temp.pg('image/png','a')))->>'match','none','once the correction is voided too, it can be scanned again, linked to its draft or not');
 reset role;
 select throws_like($$update purchase_drafts set ai_key_id=null where id=pg_temp.id('s')$$,'%purchase_drafts_ai_key_check%','only an unread scan may lack its key');
 select is((select count(*) from stock_movements where tenant_id=pg_temp.id('tenant')),0::bigint,'no stock moves from any of this');

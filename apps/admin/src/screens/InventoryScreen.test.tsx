@@ -1933,3 +1933,43 @@ test('review, 22 Dec: a bill page that cannot be attached is said in New Bill an
     api.getAiDraftPhotos.mockResolvedValue([]);
   }
 });
+
+test('review, 22 Dec: one page attached and one missing: the notice outlives the upload until the owner confirms', async () => {
+  const tenant = 'a0000000-0000-0000-0000-000000000001',
+    shop = 'a0000000-0000-0000-0000-000000000002';
+  api.listAiDrafts.mockResolvedValue([aiDraft({ tenant_id: tenant, shop_id: shop })]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  // A saved attachment needs real ids in its path.
+  api.getCurrentMembership.mockResolvedValue({ tenantId: tenant, role: 'owner' });
+  api.getDefaultShopId.mockResolvedValue(shop);
+  // jsdom cannot decode pictures: a PDF stands in for the page that works.
+  api.getAiDraftPhotos.mockResolvedValue([
+    { id: 'ph1', mime: 'application/pdf', data: btoa('%PDF-1.4 page one') },
+    { id: 'ph2', mime: 'image/jpeg', data: 'AAAA' },
+  ]);
+  api.uploadBillDocument.mockReset().mockResolvedValue(undefined);
+  api.keptAiDraftPhotos.mockClear();
+  const post = () => host.querySelector<HTMLButtonElement>('.bill-bar button.primary')!;
+  try {
+    await openAiDraft();
+    await vi.waitFor(() => expect(host.textContent).toContain('Upload confirmed'));
+    expect(host.textContent).toContain('Not every photo of this bill could be attached');
+    expect(host.textContent).toContain('1 came along');
+    expect(post().disabled).toBe(true);
+    // Only the page that is here may ever be cleaned up on the server.
+    expect(api.keptAiDraftPhotos.mock.calls.map((c) => c[1])).toEqual([['ph1']]);
+    // Opening the picker and going back does not take the notice away.
+    await act(async () => {
+      host
+        .querySelector('input[aria-label^="Choose bill image"]')!
+        .dispatchEvent(new Event('cancel', { bubbles: true }));
+    });
+    expect(host.textContent).toContain('Not every photo of this bill could be attached');
+    await act(async () => button('All pages are here now').click());
+    expect(host.textContent).not.toContain('Not every photo of this bill');
+    await vi.waitFor(() => expect(post().disabled).toBe(false));
+  } finally {
+    api.listAiDrafts.mockResolvedValue([]);
+    api.getAiDraftPhotos.mockResolvedValue([]);
+  }
+});

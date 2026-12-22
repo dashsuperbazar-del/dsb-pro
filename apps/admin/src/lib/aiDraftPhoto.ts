@@ -10,6 +10,9 @@ export function base64Bytes(data: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** Starts the notice that a page of the bill is missing. It stays until the owner says all pages are there. */
+export const MISSING_PHOTOS = 'Not every photo of this bill';
+
 /** Bytes → base64 without line breaks, in steps a phone can hold on its stack. */
 export async function blobBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await documentBytes(blob));

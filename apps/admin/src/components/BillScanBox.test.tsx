@@ -93,6 +93,7 @@ test('a photo of an earlier bill: nothing was stored, so the photos stay until C
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('already posted');
   await act(async () => button('Cancel')!.click());
   expect(host.querySelectorAll('img')).toHaveLength(0);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 test('a lost answer: the retry counts as sent, or is sent anew when that bill was removed meanwhile', async () => {

@@ -68,11 +68,15 @@ begin
    v_bytes:=dsb_bill_photo_bytes(v_p->>'mime',v_p->>'data');
    v_sha:=encode(extensions.digest(v_bytes,'sha256'),'hex');
    -- The same photo is already waiting, open or posted: answer with that draft and store nothing.
-   -- A bill that was voided and not replaced does not count: its paper bill may be entered again.
+   -- A bill that was voided does not count (followed through its corrections, linked to the draft or not yet): its
+   -- paper bill may be entered again. The bill of a draft always carries the draft's id as its client_id (0097).
    select d.id into v_photo from purchase_drafts d
     where d.tenant_id=v_tenant and d.shop_id=p_shop_id and d.status<>'rejected' and d.id<>v_id
      and (d.photo_hashes @> array[v_sha] or exists(select 1 from purchase_draft_photos p where p.draft_id=d.id and p.sha256=v_sha))
-     and not exists(select 1 from purchase_bills b where b.id=d.purchase_bill_id and b.voided_at is not null and b.replaced_by_id is null) limit 1;
+     and not exists(with recursive chain as (
+        select b.id,b.voided_at,b.replaced_by_id from purchase_bills b where b.tenant_id=v_tenant and b.client_id=d.id::text
+        union select n.id,n.voided_at,n.replaced_by_id from chain c join purchase_bills n on n.id=c.replaced_by_id and n.tenant_id=v_tenant)
+       select 1 from chain where voided_at is not null and replaced_by_id is null) limit 1;
    if found then raise exception using errcode='P0D01',message=v_photo::text; end if;
    insert into purchase_draft_photos(tenant_id,draft_id,mime,bytes,sha256,page,client_id)
    values (v_tenant,v_id,v_p->>'mime',v_bytes,v_sha,v_n,'scan:'||v_id||':'||v_n) returning id into v_photo;

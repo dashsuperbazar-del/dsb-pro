@@ -156,6 +156,7 @@ import { removeLocalDocument } from '../lib/billDocumentStore';
 import { TaskTabs } from '../components/TaskTabs';
 import { appRoute } from '../lib/paths';
 import { route } from 'preact-router';
+import { MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
   duplicateMessage,
@@ -325,6 +326,11 @@ export function InventoryScreen({
   const [billDocuments, setBillDocuments] = useState<BillDocument[]>([]);
   const [documentBusy, setDocumentBusy] = useState(false);
   const [documentSaveError, setDocumentSaveError] = useState('');
+  // An upload, a picked file or a cancelled picker never takes away the notice that a page is missing.
+  const keepMissing = (message: string) =>
+    documentSaveError.startsWith(MISSING_PHOTOS)
+      ? [documentSaveError.split('\n')[0], message].filter(Boolean).join('\n')
+      : message;
   const [businessDate, setBusinessDate] = useState('');
   // The shop's own date, never changed by the purchase form or a resumed draft (limits batch entry dates).
   const [shopToday, setShopToday] = useState('');
@@ -3855,7 +3861,8 @@ export function InventoryScreen({
               deferNote="Kept on this device; uploads when the bill syncs"
               disabled={purchaseLocked || contextBusy || !purchaseContextReady || accountChanged}
               onProblem={(message) => {
-                if (purchaseClientRef.current === purchaseClientId) setDocumentSaveError(message);
+                if (purchaseClientRef.current === purchaseClientId)
+                  setDocumentSaveError(keepMissing(message));
               }}
               onBusy={(busy) => {
                 if (purchaseClientRef.current === purchaseClientId) setDocumentBusy(busy);
@@ -3874,14 +3881,16 @@ export function InventoryScreen({
                     'Document selection needs review. Select the file again, or explicitly continue with the current attachment.';
                   savePurchaseDraft(draftPrefix, draftWriter.current, {
                     ...draftSnapshot,
-                    documentIssue: notice,
+                    documentIssue: keepMissing(notice),
                     savedAt: Date.now(),
                   });
-                  setDocumentSaveError(notice);
+                  setDocumentSaveError(keepMissing(notice));
                   return true;
                 } catch (e) {
                   setDocumentSaveError(
-                    `Draft could not be kept before opening the picker: ${errorText(e)}`,
+                    keepMissing(
+                      `Draft could not be kept before opening the picker: ${errorText(e)}`,
+                    ),
                   );
                   return false;
                 }
@@ -3894,14 +3903,14 @@ export function InventoryScreen({
                     ...draftSnapshot,
                     document: docs[0] ?? null,
                     documents: docs,
-                    documentIssue: '',
+                    documentIssue: keepMissing(''),
                     savedAt: Date.now(),
                   });
                   setBillDocuments(docs);
                   setDraftTouched(true);
-                  setDocumentSaveError('');
+                  setDocumentSaveError(keepMissing(''));
                 } catch (e) {
-                  setDocumentSaveError(errorText(e));
+                  setDocumentSaveError(keepMissing(errorText(e)));
                   throw e;
                 }
               }}
@@ -4164,7 +4173,11 @@ export function InventoryScreen({
                 disabled={purchaseLocked || documentBusy}
                 onClick={() => setDocumentSaveError('')}
               >
-                {billDocuments.length ? 'Keep current attachment' : 'Continue without attachment'}
+                {documentSaveError.startsWith(MISSING_PHOTOS)
+                  ? 'All pages are here now'
+                  : billDocuments.length
+                    ? 'Keep current attachment'
+                    : 'Continue without attachment'}
               </button>
             </div>
           )}

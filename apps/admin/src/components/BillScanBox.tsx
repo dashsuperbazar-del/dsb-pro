@@ -68,6 +68,7 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
   function clear() {
     pages.forEach((p) => URL.revokeObjectURL(p.url));
     setPages([]);
+    setError('');
     clientId.current = '';
   }
 

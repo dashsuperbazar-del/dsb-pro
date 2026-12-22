@@ -12,7 +12,7 @@ import {
   getAiDraftPhotos,
   keptAiDraftPhotos,
 } from '@dsb-pro/adapters';
-import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
+import { aiPhotoToBillDocument, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
 import { BillScanBox } from './BillScanBox';
 import { partyNamed } from '../lib/partyNames';
@@ -170,7 +170,7 @@ export function AiDraftsPanel(props: {
       }
       // Shown in New Bill, where it stops the posting until the photo is added: this list is gone by then.
       if (missing)
-        draft.documentIssue = `Not every photo of this bill could be attached (${missing}). Add the missing one by hand.`;
+        draft.documentIssue = `${MISSING_PHOTOS} could be attached (${missing.replace(/\s+/g, ' ')}); ${kept.length} came along. Check the paper bill and add the rest by hand.`;
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
       // Unanswered, the server simply keeps its copies.
       if (kept.length) void keptAiDraftPhotos(d.id, kept).catch(() => undefined);
