@@ -37,9 +37,23 @@ export function AiDraftsPanel(props: {
   /** Re-reads items and suppliers: a party or item added after this page loaded is otherwise unknown here. */
   onReload: () => Promise<Lists>;
   onOpen: (saved: SavedPurchaseDraft, lists: Lists) => void;
+  /** An opened draft was saved, but this list was left before it could be shown: it waits in saved drafts. */
+  onSaved: () => void;
 }) {
   const latest = useRef(props);
   latest.current = props;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  // Loading takes a moment: never swap the form under someone who has gone on to type another bill.
+  function show(saved: SavedPurchaseDraft, lists: Lists) {
+    if (mounted.current) latest.current.onOpen(saved, lists);
+    else latest.current.onSaved();
+  }
   const [drafts, setDrafts] = useState<AiDraft[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -115,11 +129,8 @@ export function AiDraftsPanel(props: {
         const name = d.proposed_supplier_name?.trim();
         if (name && !mine.draft.supplierText) {
           const draft = { ...mine.draft, supplierText: name };
-          props.onOpen(
-            { key: savePurchaseDraft(props.draftPrefix, 'ai-draft', draft), draft },
-            lists,
-          );
-        } else props.onOpen(mine, lists);
+          show({ key: savePurchaseDraft(props.draftPrefix, 'ai-draft', draft), draft }, lists);
+        } else show(mine, lists);
         return;
       }
       const version = await startAiDraftReview(d.id);
@@ -155,7 +166,7 @@ export function AiDraftsPanel(props: {
       }
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
       if (photoNote) setError(photoNote);
-      props.onOpen({ key, draft }, lists);
+      show({ key, draft }, lists);
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Could not open the draft: ${(e as Error).message}`);

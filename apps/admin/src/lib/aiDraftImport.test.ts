@@ -100,6 +100,8 @@ describe('aiDraftToPurchaseDraft', () => {
     const pick = (parties: Party[]) =>
       aiDraftToPurchaseDraft(named, [line({})], [item], parties, 't', 1).supplier;
     expect(pick([party, p('p2', 'M.b Lal traders')])).toBe('p2');
+    const byName = aiDraftToPurchaseDraft(named, [], [], [p('p2', 'M.b Lal traders')], 't', 1);
+    expect(byName.aiNote).toContain('Supplier on bill: M. B lal Traders');
     expect(pick([party, p('p2', 'M B lal Trader')])).toBe('');
     expect(pick([p('p2', 'M.b Lal traders'), p('p3', 'MB Lal Traders')])).toBe('');
   });

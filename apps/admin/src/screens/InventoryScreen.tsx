@@ -1,5 +1,5 @@
 import { Tabs } from '../components/Kit';
-import { confirmNewPartyName, findSimilarParty, partyNamed } from '../lib/partyNames';
+import { confirmNewPartyName, partyNamed, partyOffer } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity, purchaseBillTotals } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
@@ -495,7 +495,7 @@ export function InventoryScreen({
     (d) => d.draft.clientId === purchaseClientId && d.draft.supplierText,
   )?.draft.supplierText;
   const [addingSupplier, setAddingSupplier] = useState(false);
-  const supplierRequest = useRef<{ bill: string; name: string; clientId: string } | null>(null);
+  const addingSupplierRef = useRef(false);
   const purchaseClientRef = useRef(purchaseClientId);
   purchaseClientRef.current = purchaseClientId;
   // After a failure whose outcome is unknown (offline/server), the bill may already be posted. The
@@ -1383,8 +1383,8 @@ export function InventoryScreen({
   // A refused post's reason, shown next to the Post button until the items change.
   const [barProblem, setBarProblem] = useState('');
   useEffect(() => setBarProblem(''), [purchaseCards]);
-  const similarSupplier =
-    supplierOnBill && !purchaseSupplier ? findSimilarParty(supplierOnBill, parties) : null;
+  const supplierOffer =
+    supplierOnBill && !purchaseSupplier ? partyOffer(supplierOnBill, parties) : null;
   const draftSnapshot: PurchaseDraft = {
     version: 2,
     clientId: purchaseClientId,
@@ -1496,27 +1496,36 @@ export function InventoryScreen({
   }
   /** Adds the supplier named on the AI bill and chooses it for this bill. */
   async function addSupplierOnBill(name: string) {
-    if (!tenantId || addingSupplier) return;
-    if (!confirmNewPartyName(name, parties)) return;
+    if (!tenantId || addingSupplierRef.current) return;
     const bill = purchaseClientId;
-    // One request id per bill and name: a retry after a lost answer can never make a second party.
-    const last = supplierRequest.current;
-    const request =
-      last && last.bill === bill && last.name === name
-        ? last
-        : { bill, name, clientId: crypto.randomUUID() };
-    supplierRequest.current = request;
+    addingSupplierRef.current = true;
     setAddingSupplier(true);
     setError('');
     try {
-      const party = await createParty({ tenantId, name, clientId: request.clientId });
+      // This list may be hours old: a party another phone added since is offered, never made twice.
+      const fresh = await reloadLists();
+      if (!partyOffer(name, fresh.parties).canAdd) {
+        setMessage(`${name} is already in your supplier list. Choose it for this bill.`);
+        return;
+      }
+      if (!confirmNewPartyName(name, fresh.parties)) return;
+      let party: Party;
+      try {
+        // The request id is the AI bill's own id, the same on every phone and every retry, so the server
+        // refuses a second party for this bill.
+        party = await createParty({ tenantId, name, clientId: `ai-party:${bill}` });
+      } catch (e) {
+        // The answer may be lost after the server saved it: the fresh list then offers the party by name.
+        await reloadLists().catch(() => {});
+        throw e;
+      }
       setParties((now) =>
         now.some((p) => p.id === party.id)
           ? now
           : [...now, party].sort((a, b) => a.name.localeCompare(b.name)),
       );
-      // Still the same bill, and nobody chose another supplier meanwhile.
-      if (purchaseClientRef.current === bill) {
+      // Still the same bill, not sent yet, and nobody chose another supplier meanwhile.
+      if (purchaseClientRef.current === bill && !lockedPurchase.current) {
         setPurchaseSupplier((now) => now || party.id);
         setDraftTouched(true);
       }
@@ -1524,9 +1533,8 @@ export function InventoryScreen({
       void refresh(true).catch(() => {});
     } catch (e) {
       setError(errorText(e));
-      // The answer may be lost after the server saved it: a fresh list then offers the party by name.
-      void reloadLists().catch(() => {});
     } finally {
+      addingSupplierRef.current = false;
       setAddingSupplier(false);
     }
   }
@@ -2140,6 +2148,10 @@ export function InventoryScreen({
     if (purchaseBusy || contextBusy || (!purchaseLocked && !purchaseContextReady) || accountChanged)
       return;
     setError('');
+    if (addingSupplierRef.current) {
+      setError('This bill’s supplier is still being added. Post it in a moment.');
+      return;
+    }
     // A bill that uses a new item still waiting on this device is saved on the device too (even online):
     // the outbox sends the item first, then the bill.
     const usesQueuedItem =
@@ -3605,6 +3617,7 @@ export function InventoryScreen({
               !catalogLoaded
             }
             onReload={reloadLists}
+            onSaved={refreshDrafts}
             onOpen={(saved, lists) => {
               refreshDrafts();
               resumeDraft(saved, lists);
@@ -3752,23 +3765,25 @@ export function InventoryScreen({
                 ))}
               </select>
             </label>
-            {purchaseOnly && supplierOnBill && !purchaseSupplier && (
+            {purchaseOnly && supplierOnBill && supplierOffer && (
               <div class="supplier-on-bill" data-testid="supplier-on-bill">
                 <span>
                   On the bill: <strong>{supplierOnBill}</strong>
                 </span>
-                {similarSupplier && (
+                {supplierOffer.party && (
                   <button
                     type="button"
                     onClick={() => {
-                      setPurchaseSupplier(similarSupplier.id);
+                      setPurchaseSupplier(supplierOffer.party!.id);
                       setDraftTouched(true);
                     }}
                   >
-                    Use {similarSupplier.name}
+                    {supplierOffer.exact
+                      ? `Use ${supplierOffer.party.name}`
+                      : `Did you mean ${supplierOffer.party.name}?`}
                   </button>
                 )}
-                {!partyNamed(supplierOnBill, parties) && (
+                {supplierOffer.canAdd && (
                   <button
                     type="button"
                     disabled={addingSupplier || !online}

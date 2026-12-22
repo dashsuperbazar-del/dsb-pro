@@ -70,7 +70,7 @@ export function aiDraftToPurchaseDraft(
       ? draft.supplier_id
       : ''
     : (partyNamed(supplierText, parties)?.id ?? '');
-  if (!supplier && supplierText) notes.unshift(`Supplier on bill: ${supplierText}`);
+  if (supplierText) notes.unshift(`Supplier on bill: ${supplierText}`);
   if (!supplier && draft.supplier_id)
     notes.unshift('The supplier chosen for this bill is no longer in your supplier list');
   if (draft.paid_cash_marked) notes.unshift('Bill marked paid in cash');
