@@ -693,9 +693,11 @@ export async function runSyncNow(): Promise<void> {
       rt.syncedOnce = true;
       rt.lastGoodCycleStartedAt = startedAt;
       // Kept on the device: after a restart, screens may show this shop's saved copy at once (display only).
-      await setMeta(rt.db, 'fullSync', { shopId: rt.cursorShopId, at: startedAt }).catch(
-        () => undefined,
-      );
+      await setMeta(rt.db, 'fullSync', {
+        shopId: rt.cursorShopId,
+        at: startedAt,
+        items: nextCursors.items,
+      }).catch(() => undefined);
       state = { ...state, lastCycleAt: Date.now(), lastError: null };
     } catch (error) {
       state = { ...state, lastError: reason(error) };
@@ -1069,6 +1071,10 @@ export type DeviceItems = {
   fresh: boolean;
   /** Changes whenever the item or stock rows on the device changed. */
   version: string;
+  /** Changes whenever the stock rows did. */
+  stockVersion: string;
+  /** Item rows newer than the last full cycle are here, their stock and prices maybe not: no row = not known. */
+  incomplete: boolean;
 };
 /**
  * DISPLAY ONLY: the item list with stock from this device, available at once after a restart. Null until a full
@@ -1079,12 +1085,18 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
   const rt = runtime;
   if (!rt) return null;
   const { tenantId, userId, shopId, deviceId, role } = rt.identity;
-  const saved = await getMeta<{ shopId: string; at: number }>(rt.db, 'fullSync');
+  const saved = await getMeta<{ shopId: string; at: number; items?: unknown }>(rt.db, 'fullSync');
   if (!saved || saved.shopId !== shopId) return null;
   const key = `${tenantId}:${userId}:${shopId}:${deviceId}`;
   const cursors = await getSyncCursors(rt.db);
   const version = JSON.stringify([cursors.items, cursors.stock]);
-  const head = { key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version };
+  const head = {
+    ...{ key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version },
+    stockVersion: JSON.stringify(cursors.stock),
+    // A copy saved before this was recorded counts as complete, as it did then.
+    incomplete:
+      Boolean(saved.items) && JSON.stringify(saved.items) !== JSON.stringify(cursors.items),
+  };
   if (prev && prev.key === key && prev.version === version)
     return runtime === rt ? { ...prev, ...head } : null;
   const [items, rows] = await Promise.all([

@@ -325,7 +325,9 @@ export function ItemPopup(props: {
         live === 'failed' &&
         props.savedAt && (
           <p class="muted" data-testid="sheet-saved-note">
-            No answer from the server: stock as saved on this phone at {savedTime(props.savedAt)}.
+            {props.stock === null
+              ? 'No answer from the server: the stock is not known yet.'
+              : `No answer from the server: stock as saved on this phone at ${savedTime(props.savedAt)}.`}
           </p>
         )
       }

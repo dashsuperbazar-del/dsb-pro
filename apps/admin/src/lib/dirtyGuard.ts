@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
 // N08 dirty-entry guard (old DSB guardedCloseBill/guardedCloseInvoice). Entry editors register while they
 // hold typed input that is not yet saved as a draft. While any is dirty, closing the tab or following an in-app
@@ -53,5 +53,5 @@ export function useDirtyGuard(isDirty: boolean) {
   useLayoutEffect(() => {
     setDirty(key, isDirty);
   }, [isDirty]);
-  useEffect(() => () => setDirty(key, false), []);
+  useLayoutEffect(() => () => setDirty(key, false), []);
 }

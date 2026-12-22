@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 // The saved item list shown at once after a restart: only a complete copy, only of this shop and user.
-const h = vi.hoisted(() => ({ fail: false, user: 'u1' }));
+const h = vi.hoisted(() => ({ fail: false, user: 'u1', added: false }));
 vi.mock('@dsb-pro/adapters', async (orig) => ({
   ...(await orig<typeof import('@dsb-pro/adapters')>()),
   getOrCreateDeviceId: () => 'dev-1',
@@ -18,7 +18,19 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
       items:
         a.table === 'items' && first
           ? [{ ...base, id: 'i1', name: 'Atta', unit1: 'Bag', min_stock: 0, is_active: true }]
-          : [],
+          : a.table === 'items' && h.added && a.cursors.items.updatedAt < 5
+            ? [
+                {
+                  ...base,
+                  updated_at: 5,
+                  id: 'i2',
+                  name: 'Besan',
+                  unit1: 'Bag',
+                  min_stock: 0,
+                  is_active: true,
+                },
+              ]
+            : [],
       barcodes: [],
       prices: [],
       customers: [],
@@ -87,4 +99,24 @@ test('stock is this shop’s only, and another shop or user never sees this copy
   h.user = 'u2';
   await start('shop-a');
   expect(await getDeviceItems(mine)).toBeNull();
+});
+test('22 Dec: a copy holding items newer than the last full sync says its figures are incomplete, also after a restart', async () => {
+  h.user = 'u3';
+  await start('shop-a');
+  await runSyncNow();
+  const full = await getDeviceItems();
+  expect(full?.incomplete).toBe(false);
+  h.added = true; // another phone adds an item; the line drops before its stock and price
+  h.fail = true;
+  await runSyncNow().catch(() => undefined);
+  const partial = await getDeviceItems(full);
+  expect(partial?.items).toHaveLength(2);
+  expect(partial?.incomplete).toBe(true);
+  stopOfflineSync();
+  await start('shop-a');
+  expect((await getDeviceItems())?.incomplete).toBe(true);
+  h.fail = false;
+  await runSyncNow();
+  expect((await getDeviceItems(partial))?.incomplete).toBe(false);
+  h.added = false;
 });

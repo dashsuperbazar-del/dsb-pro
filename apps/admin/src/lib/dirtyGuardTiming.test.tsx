@@ -25,3 +25,9 @@ test('the leave warning goes on and off together with what the screen says, not 
   expect(host.textContent).toBe('Saved');
   expect(leaveIsBlocked()).toBe(false);
 });
+
+test('a form closed in the same moment it became unsaved leaves no warning behind', () => {
+  render(<Form unsaved />, host);
+  render(null, host);
+  expect(leaveIsBlocked()).toBe(false);
+});

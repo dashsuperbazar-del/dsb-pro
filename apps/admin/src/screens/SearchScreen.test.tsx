@@ -197,6 +197,8 @@ test('review, 22 Dec: the phone’s copy shows first, then the server’s own st
         at: Date.now(),
         fresh: true,
         version: String(copy),
+        stockVersion: String(copy),
+        incomplete: false,
       }) as never,
   );
   let answer: (v: unknown) => void = () => undefined;
@@ -286,4 +288,79 @@ test('22 Dec: a sale price the phone does not hold says so, at once without sign
   await flush();
   expect(prices()).toContain('₹45.00');
   api.listCurrentPrices.mockResolvedValue([]);
+}, 15000);
+
+test('review, 22 Dec: until the sync behind a new item ends, its stock and price stay blank and confirmed figures stay', async () => {
+  const sync = await import('../lib/offlineSync');
+  vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue({
+    tenantId: 't',
+    userId: 'u1',
+    shopId: 's1',
+    deviceId: 'd',
+  } as never);
+  const price = (item_id: string, price_paise: number) => ({
+    item_id,
+    shop_id: null,
+    kind: 'retail',
+    unit_level: 1,
+    price_paise,
+  });
+  const copy = (n: number, stock: Array<[string, number]>, incomplete: boolean) =>
+    vi.mocked(sync.getDeviceItems).mockResolvedValue({
+      key: 't:u1:s1:d',
+      items: items.slice(0, n),
+      stock: new Map(stock),
+      at: Date.now(),
+      fresh: true,
+      incomplete,
+      version: `${n}/${stock.length}`,
+      stockVersion: String(stock.length),
+    } as never);
+  const row = (name: string) =>
+    [...host.querySelectorAll('a.result-row')].find((a) => a.textContent?.includes(name))
+      ?.textContent ?? '';
+  const synced = () =>
+    act(async () => void window.dispatchEvent(new CustomEvent('dsb-sync-state')));
+
+  copy(1, [['i0', 40]], false);
+  vi.mocked(sync.getDevicePrices).mockResolvedValue([price('i0', 4000)] as never);
+  api.listStockOf.mockResolvedValue([{ item_id: 'i0', qty_base: 38 }]);
+  api.listRetailPrices.mockResolvedValue([price('i0', 4500)]);
+  await act(async () => render(<SearchScreen />, host));
+  await flush();
+  const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+  await act(async () => {
+    box.value = 'tea';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+  await flush();
+  expect(row('Tea 00')).toContain('38 packet');
+  expect(row('Tea 00')).toContain('₹45.00');
+
+  // A second item lands; its stock and price are still on their way, and the server does not answer yet.
+  api.listStockOf.mockImplementation(() => new Promise(() => undefined));
+  api.listRetailPrices.mockImplementation(() => new Promise(() => undefined));
+  copy(2, [['i0', 40]], true);
+  await synced();
+  await flush();
+  expect(row('Tea 01')).not.toBe('');
+  expect(row('Tea 01')).not.toMatch(/in stock|No price set|Low stock/);
+  expect(row('Tea 00')).toContain('38 packet');
+  expect(row('Tea 00')).toContain('₹45.00');
+
+  // The sync ends: a never-stocked item brings no stock row, so only the flag changed. Zero is now true.
+  copy(2, [['i0', 40]], false);
+  vi.mocked(sync.getDevicePrices).mockResolvedValue([
+    price('i0', 4500),
+    price('i1', 5000),
+  ] as never);
+  await synced();
+  await flush();
+  await flush();
+  expect(row('Tea 01')).toContain('0 packet');
+  expect(row('Tea 01')).toContain('₹50.00');
+  vi.mocked(sync.getDeviceItems).mockResolvedValue(null);
+  vi.mocked(sync.getDevicePrices).mockResolvedValue([]);
+  vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue(null as never);
 }, 15000);
