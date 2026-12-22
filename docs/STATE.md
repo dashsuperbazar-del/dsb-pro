@@ -3,7 +3,7 @@
 Process: `docs/SINGLE_BUILDER_PLAN.md` v2.0. Design/invariants: `docs/COMPLETE_REMAINING_BUILD_PLAN.md` v1.1.
 Never trust a SHA written here: check `git log origin/main -1`. Keep this file under 120 lines; put detail in PRs.
 
-## Live (20 Dec 2026)
+## Live (22 Dec 2026)
 
 - Database: migrations through **0102** live (repackfifo 0101 + stockclose 0102 applied 19 Dec, owner-approved, post-check nothing pending; itemalias + aientries 18 Dec, aiphoto 19 Dec, owner-approved); (quickedit applied 7 Dec; quickbill 6 Dec, user-approved; post-preflight shows nothing pending).
 - Apps (Cloudflare Pages, deployed by `ci.yml` operation `deploy_production` from main):
@@ -28,10 +28,8 @@ Never trust a SHA written here: check `git log origin/main -1`. Keep this file u
 
 Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit: `components/Kit.tsx`, `kit.css`.
 
-- Nav Home/Bills/Sales/Ledger/Orders (cashier: More, Sales=POS). Sales tab opens the invoices page.
-- Popups (slide-up sheets): New Bill (`main.bill-sheet`), bill/invoice detail (`.doc-sheet`), supplier/customer
-  (`.party-sheet`, role=dialog — NOT a section, tests scope sections by heading), + Payment / Bulk Pay.
-- Home: search, 6 tiles, New Bill / Walk-in / Tools ▾ row, Day Book (/daybook), Profit Report (/profit).
+- Nav Home/Bills/Sales/Ledger/Orders (cashier: More, Sales=POS). Popups: New Bill (`main.bill-sheet`), bill detail
+  (`.doc-sheet`), supplier/customer (`.party-sheet`, role=dialog, NOT a section: tests scope sections by heading).
 - `lib/searchSelect.ts`: party/customer/item <select>s become type-to-search boxes; the real select stays
   (visually hidden, FIRST control in its label) so `selectOption` tests still work.
 - `lib/infoNotes.ts`: `p.hint` / `small.hint field` hidden; ⓘ on the heading/field shows a floating note.
@@ -54,12 +52,11 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 - POLICY (owner, Dec 2026, 0086): one stock per product. A counter sale may sell stock held for an online
   order (checked against stock on hand + the negative-stock setting); the hold stays, so handing over an order
   whose stock was sold is refused unless negative stock is allowed. Counts/adjustments still cannot go below held.
-- Stock counts keep the 0042 rule (cannot go below what is held).
 - Online payment: free UPI deep link only (owner, 9 Nov); staff verify in their UPI app before hand-over as UPI.
 - Customer messages: one-tap WhatsApp from the staff phone (owner, 9 Nov); no Business API / SMS.
 - Item photos are public only for published items; the tracking link shows order/status, never contact data.
 - Bundle gates (`scripts/check-bundle-size.mjs`): initial ≤ 220 KiB gz (was 260; Inventory/Suppliers moved to the
-  on-demand `workScreens` chunk), total ≤ 330 KiB. Rare screens live in `rareScreens`.
+  on-demand `workScreens` chunk), total ≤ 390 KiB. Rare screens live in `rareScreens`.
 - Old DSB is retired: no legacy import, no shadow run.
 - Owner 5 Dec: purchase price ignored for sale checks (0088); staff cannot sell an item with no sale price (0089).
 - Owner 5 Dec: legal checks are WARN ONLY — B2C bill ≥ ₹50,000, cash ≥ ₹2 lakh (per bill, not per day), above MRP.
@@ -88,31 +85,34 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
 ## Open (owner)
 
 - Open the shop: Online shop settings → publish items → tick open; set UPI ID; shop page details.
-- Real-phone checks: speed of first open, offline sale/purchase, camera/photo upload, printer, an online order
-  end-to-end (place → alert → confirm → pack → ready → hand over), shared tracking link; shop name "Dsb"; Backup.
+- Real-phone checks: first open, offline sale/purchase, camera, printer, an online order end-to-end, Backup.
 
 ## Not built (by choice)
 
 Payment gateway auto-confirmation, WhatsApp Business API / SMS, delivery distance zones, other-shop
 deployments/superadmin/SaaS, two-column desktop POS, link-preview image for the shop.
 
-## Dec 19–20 UX batch (all live)
+## Dec 19–20 UX batch (all live, #274–#280)
 
-#274 Stock close (MIG 0102: summary sale, not cash/GST/day book), #275 test fixes, #276 simple Record payment
-(old form only for legacy drafts; blocked while an UNKNOWN payment exists), #277 wholesale auto-fill + archive link,
-#278 bill-list remarks with tick-to-settle (⚡ badge only for quick bills), #279 bill line cost in every unit,
-#280 open bill after post (pref `dsb:open-bill-after-post`, default on; off in e2e storage state; not quick bills).
+Stock close (MIG 0102: summary sale, not cash/GST/day book), simple Record payment (blocked while an UNKNOWN payment
+exists), wholesale auto-fill, bill-list remarks, line cost in every unit, open bill after post (`dsb:open-bill-after-post`).
 
-## Quick Bill programme — ALL DONE 4 Dec (Q2 #209, Q3+4 #211, Q5+6 #212, Q7+8 #213, Q9 #214)
+## Full audit 22 Dec (owner: "full-time app, secured for long use")
 
-Plan: `docs/QUICK_BILL_BUILD_PLAN.md` (resume protocol §0). Decisions: `docs/QUICK_BILL_DESIGN.md`.
+Live: #281–#284. Sound: no direct write right on any bill/payment/stock table; every money function checks the role;
+RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
 
-| Q1 core | Q2 held carts+switch | Q3 full-screen+icons | Q4 Quick Bill | Q5 Calculator | Q6 items/CSV | Q7 Price Desk | Q8 item page | Q9 MIG 0087 pricecheck |
-| ------- | -------------------- | -------------------- | ------------- | ------------- | ------------ | ------------- | ------------ | ---------------------- |
-| done    | done                 | done                 | done          | done          | done         | done          | done         | done (live)            |
+- PR A `claude/ai-new-items` (no migration): AI new items saved in one tap; item photos backed up nightly; readable
+  export takes every table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof fixture (red
+  weekly since 25 Oct); storage asked to persist; Sign out = this phone only + unsent warning.
+- PR B `claude/db-hardening` (MIG 0103 `dbguard`): no API role can TRUNCATE; old AI photo copies dropped; space gauge.
+- Open for the owner: how many nightly backups to keep (never pruned); repo private or not (private = 2,000 free CI
+  minutes a month, then the backup stops); in-app Scan bill (paid API key); clear the supplier after every post;
+  Supabase password length, open sign-up, MFA, plan; paper copy of the age key.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
 
+Quick Bill Q1–Q9 done 4 Dec (#209–#214, MIG 0087): `docs/QUICK_BILL_DESIGN.md`.
 Done 5 Dec: Q10 #216, Q11 #217, Q12 #218, Q13 #219, K1+K3a #220, K3b/c #221, K2 #223, K4 #224, K5 #225,
 K6 DPDP erase #227 (MIG 0090), K7 expiry #229 (MIG 0091), U3 #228, U2 #230, U1 #231.
 K8 GSTR-1 #233 (MIG 0092), U4 unit prices #234, U6 bill unit toggle #235, U5 cost-change prompt #236. U7 new pack item #238, K9 voice EN/हि #239, K10 reorder #240, K11 repack #241 (MIG 0093).
