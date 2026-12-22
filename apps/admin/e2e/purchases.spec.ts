@@ -618,10 +618,9 @@ test('fast bill: the supplier is remembered, its usual items are added in one go
   await post.click();
   await expect(posted).toBeVisible();
   await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue('');
-  // The next bill starts with the same supplier.
-  await expect(purchase.locator('select[name="partyId"] option:checked')).toHaveText(
-    'Usual Traders',
-  );
+  // Owner, 22 Dec: posting clears the supplier; the next bill never lands on the last party by itself.
+  await expect(purchase.locator('select[name="partyId"]')).toHaveValue('');
+  await purchase.locator('select[name="partyId"]').selectOption({ label: 'Usual Traders' });
   await typeBill([
     ['Usual Sugar', '4', '43'],
     ['Usual Salt', '20', '18'],

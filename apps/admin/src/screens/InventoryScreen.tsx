@@ -22,7 +22,6 @@ import { UsualItems, type UsualLoad } from '../components/UsualItems';
 import {
   cardsFromUsual,
   itemsOnBill,
-  lastSupplierStorageKey,
   sameUnitAsLast,
   usualItems,
   type UsualItem,
@@ -2515,13 +2514,6 @@ export function InventoryScreen({
           : '';
       // Only a purchase built from this cart (it carries the cart's id) clears the cart when it posts;
       // a restored entry from another window leaves the user's cart intact (Codex P2).
-      // The next new bill on this device starts with this supplier (shown, changeable).
-      if (request.partyId && saleUser)
-        try {
-          localStorage.setItem(lastSupplierStorageKey(saleUser, request.shopId), request.partyId);
-        } catch {
-          // A convenience only: a new bill then starts without a supplier.
-        }
       if (request.clientId === purchaseClientId) {
         setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
@@ -2530,6 +2522,8 @@ export function InventoryScreen({
         setDocumentSaveError('');
         setPurchaseCards([emptyCard()]);
         setPurchaseExpectedTotal(undefined);
+        // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
+        setPurchaseSupplier('');
         setPurchaseBillNo('');
         setPurchaseDiscount('');
         setPurchaseCharges([]);
@@ -2648,6 +2642,7 @@ export function InventoryScreen({
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
         setBillDocuments([]);
         setQuickTotal('');
+        setPurchaseSupplier('');
         setPurchaseBillNo('');
         setPurchasePaymentType('credit');
         setPurchaseNotes('');
@@ -2722,6 +2717,7 @@ export function InventoryScreen({
     setPurchaseClientId(crypto.randomUUID());
     setPurchaseCards([emptyCard()]);
     setPurchaseExpectedTotal(undefined);
+    setPurchaseSupplier('');
     setPurchaseBillNo('');
     setPurchaseDiscount('');
     setPurchaseCharges([]);
@@ -2777,12 +2773,6 @@ export function InventoryScreen({
       setPurchaseBusy(false);
       return;
     }
-    if (request.partyId && saleUser)
-      try {
-        localStorage.setItem(lastSupplierStorageKey(saleUser, request.shopId), request.partyId);
-      } catch {
-        // A convenience only.
-      }
     try {
       clearPurchaseDrafts(draftPrefix, request.clientId);
       refreshDrafts();
@@ -2796,6 +2786,7 @@ export function InventoryScreen({
     setDocumentSaveError('');
     setPurchaseCards([emptyCard()]);
     setPurchaseExpectedTotal(undefined);
+    setPurchaseSupplier('');
     setPurchaseBillNo('');
     setPurchaseDiscount('');
     setPurchaseCharges([]);

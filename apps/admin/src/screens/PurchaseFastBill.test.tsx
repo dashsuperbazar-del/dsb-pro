@@ -400,7 +400,7 @@ test('usual items: a supplier switch during the read adds nothing; a failed read
   expect(rows()).toHaveLength(1);
 });
 
-test('the supplier of the last posted bill starts the next bill; Cash keeps its post button text', async () => {
+test('posting clears the supplier too (owner, 22 Dec); Cash keeps its post button text', async () => {
   await mountEditor();
   expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('');
   await setField('select[name="partyId"]', 'p2', 'change');
@@ -424,9 +424,9 @@ test('the supplier of the last posted bill starts the next bill; Cash keeps its 
   });
   await tap(postButton());
   await vi.waitFor(() => expect(host.textContent).toContain('Purchase posted (1 item)'));
-  expect(localStorage.getItem(LAST)).toBe('p2');
+  // The next bill can never land on the last party by itself.
   await vi.waitFor(() =>
-    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('p2'),
+    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe(''),
   );
 });
 
