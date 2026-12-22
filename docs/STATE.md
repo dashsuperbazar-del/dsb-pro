@@ -100,16 +100,15 @@ exists), wholesale auto-fill, bill-list remarks, line cost in every unit, open b
 Live: #281–#284. Sound: no direct write right on any bill/payment/stock table; every money function checks the role;
 RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
 
-- One PR, `claude/db-hardening` (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly;
-  readable export takes every table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof
-  fixture (red weekly since 25 Oct); storage asked to persist; Sign out = this phone only; Sign out and Reset never
-  read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI photo copies dropped; space
-  gauge; security headers on the public shop page. Bundle 388.2 of 390 KiB: trim before the next feature.
+- #285 (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly; readable export takes every
+  table; scheduled jobs kept on (GitHub stops them after 60 idle days); recovery-proof fixture (red since 25 Oct); Sign out =
+  this phone only; Sign out and Reset never read a closed phone store as "nothing unsent"; no API role can TRUNCATE; old AI
+  photo copies dropped; space gauge; security headers on the shop page. Bundle 388.2 of 390 KiB: trim before the next feature.
 - Next PR, `claude/scan-bill` (MIG 0104 `billscan`; owner, 22 Dec: no paid AI key): Scan bill in the app → draft with
   status `scan` → a Claude session with the AI key reads it (skill `read-bills`) → same draft, every page in New Bill.
   Supplier cleared after every post, an empty one is asked about. Online shop form locked until loaded.
-- Open for the owner: how many nightly backups to keep (never pruned); repo private or not (private = 2,000 free CI
-  minutes a month, then the backup stops); Supabase password length, open sign-up, MFA, plan; paper copy of the age key.
+- Open for the owner: backups to keep (never pruned); repo private or not (private = 2,000 free CI minutes a month, then
+  the backup stops); Supabase password length, open sign-up, MFA, plan; paper copy of the age key.
 
 ## K programme (research `reports/Kirana billing app gap research.md`, on branch ccr-7b9faef8-gjg110)
 
