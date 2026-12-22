@@ -301,6 +301,17 @@ export async function startOfflineSync(input: {
   emit();
   await runSyncNow();
 }
+/**
+ * Send what was just queued. A cycle already running has sent its queue before this entry came: joining it would leave
+ * the entry waiting for the next timed cycle, so a new one starts after it.
+ */
+function sendQueued() {
+  const rt = runtime;
+  void Promise.resolve(rt?.running)
+    .catch(() => undefined)
+    .then(() => (rt && runtime === rt ? runSyncNow() : undefined))
+    .catch(() => undefined);
+}
 /** The server leaves rows written in the last second out of a pull (0041: a transaction may still be finishing). */
 const PULL_CUTOFF_MS = 1000;
 /**
@@ -1073,6 +1084,8 @@ export type DeviceItems = {
   version: string;
   /** Changes whenever the stock rows did. */
   stockVersion: string;
+  /** Changes whenever the price rows did. */
+  pricesVersion: string;
   /** Item rows newer than the last full cycle are here, their stock and prices maybe not: no row = not known. */
   incomplete: boolean;
 };
@@ -1093,6 +1106,7 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
   const head = {
     ...{ key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version },
     stockVersion: JSON.stringify(cursors.stock),
+    pricesVersion: JSON.stringify(cursors.prices),
     // A copy saved before this was recorded counts as complete, as it did then.
     incomplete:
       Boolean(saved.items) && JSON.stringify(saved.items) !== JSON.stringify(cursors.items),
@@ -1355,7 +1369,7 @@ export async function useExistingItem(
       window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
     }
     emit();
-    if (done.requeued.length) void runSyncNow().catch(() => undefined);
+    if (done.requeued.length) sendQueued();
   }
   return done;
 }
@@ -1372,7 +1386,7 @@ export async function renameAndCreateItem(
     window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
   }
   emit();
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return { held: done.held };
 }
 
@@ -1425,7 +1439,7 @@ export async function queuePurchaseOffline(
 ): Promise<OfflinePurchaseRecord> {
   const record = await queueOfflinePurchase(requireRuntime().db, input);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflinePurchases(shopId: string): Promise<OfflinePurchaseRecord[]> {
@@ -1474,7 +1488,7 @@ export async function queueItemOffline(input: {
   const rt = requireRuntime();
   const record = await queueOfflineItem(rt.db, { ...input, tenantId: rt.identity.tenantId });
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-items'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineItems(): Promise<OfflineItemRecord[]> {
@@ -1490,7 +1504,7 @@ export async function queueBillChangeOffline(
 ): Promise<OfflineBillChangeRecord> {
   const record = await queueOfflineBillChange(requireRuntime().db, input);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineBillChanges(shopId: string): Promise<OfflineBillChangeRecord[]> {
@@ -1518,7 +1532,7 @@ export async function queueSupplierPaymentOffline(
 ): Promise<OfflineSupplierPaymentRecord> {
   const record = await queueOfflineSupplierPayment(requireRuntime().db, input);
   supplierPaymentsChanged();
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineSupplierPayments(

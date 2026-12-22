@@ -106,6 +106,7 @@ test('22 Dec: a copy holding items newer than the last full sync says its figure
   await runSyncNow();
   const full = await getDeviceItems();
   expect(full?.incomplete).toBe(false);
+  expect(full?.pricesVersion).toBeTruthy(); // an open search reads prices again when it changes
   h.added = true; // another phone adds an item; the line drops before its stock and price
   h.fail = true;
   await runSyncNow().catch(() => undefined);

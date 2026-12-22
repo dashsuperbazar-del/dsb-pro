@@ -414,7 +414,7 @@ export function SearchResults(props: {
       on = false;
       clearTimeout(slow || undefined);
     };
-  }, [itemIdsKey, shopId, lookup?.version, incomplete]);
+  }, [itemIdsKey, shopId, lookup?.version, lookup?.pricesVersion, incomplete]);
   useEffect(() => {
     if (!shopId || !searched) return;
     if (hasCustomers && !figureKinds.current.has('customers')) {

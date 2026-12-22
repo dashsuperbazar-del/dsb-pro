@@ -305,7 +305,12 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
     unit_level: 1,
     price_paise,
   });
-  const copy = (n: number, stock: Array<[string, number]>, incomplete: boolean) =>
+  const copy = (
+    n: number,
+    stock: Array<[string, number]>,
+    incomplete: boolean,
+    pricesVersion = '1',
+  ) =>
     vi.mocked(sync.getDeviceItems).mockResolvedValue({
       key: 't:u1:s1:d',
       items: items.slice(0, n),
@@ -315,6 +320,7 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
       incomplete,
       version: `${n}/${stock.length}`,
       stockVersion: String(stock.length),
+      pricesVersion,
     } as never);
   const row = (name: string) =>
     [...host.querySelectorAll('a.result-row')].find((a) => a.textContent?.includes(name))
@@ -344,6 +350,7 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
   copy(2, [['i0', 40]], true);
   await synced();
   await flush();
+  await flush();
   expect(row('Tea 01')).not.toBe('');
   expect(row('Tea 01')).not.toMatch(/in stock|No price set|Low stock/);
   expect(row('Tea 00')).toContain('38 packet');
@@ -360,6 +367,17 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
   await flush();
   expect(row('Tea 01')).toContain('0 packet');
   expect(row('Tea 01')).toContain('₹50.00');
+
+  // Another phone changes only a price: an open search shows it too, not the old one.
+  copy(2, [['i0', 40]], false, '2');
+  vi.mocked(sync.getDevicePrices).mockResolvedValue([
+    price('i0', 4500),
+    price('i1', 5500),
+  ] as never);
+  await synced();
+  await flush();
+  await flush();
+  expect(row('Tea 01')).toContain('₹55.00');
   vi.mocked(sync.getDeviceItems).mockResolvedValue(null);
   vi.mocked(sync.getDevicePrices).mockResolvedValue([]);
   vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue(null as never);

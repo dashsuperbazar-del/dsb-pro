@@ -27,6 +27,12 @@ vi.mock('@dsb-pro/sync', async (orig) => ({
   },
   getMeta: async (_db: unknown, key: string) => h.disk.get(key),
   getCachedItems: async () => [],
+  queueOfflinePurchase: async () => ({}),
+  queueOfflineItem: async () => ({}),
+  queueOfflineBillChange: async () => ({}),
+  queueOfflineSupplierPayment: async () => ({}),
+  renameRefusedItem: async () => ({ held: [] }),
+  useExistingItemForRefused: async () => ({ kind: 'done', requeued: ['bill'] }),
 }));
 vi.mock('@dsb-pro/adapters', async (orig) => ({
   ...(await orig<typeof import('@dsb-pro/adapters')>()),
@@ -49,9 +55,15 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
 
 import {
   getSyncedOfflineCatalog,
+  queueBillChangeOffline,
+  queueItemOffline,
+  queuePurchaseOffline,
+  queueSupplierPaymentOffline,
+  renameAndCreateItem,
   runSyncNow,
   startOfflineSync,
   stopOfflineSync,
+  useExistingItem,
 } from './offlineSync';
 
 const resets = () =>
@@ -155,3 +167,30 @@ test('22 Dec: new items on the phone are announced at once, not after the slower
     window.removeEventListener('dsb-sync-state', hear);
   }
 });
+
+test.each([
+  ['a purchase', () => queuePurchaseOffline({} as never)],
+  ['a new item', () => queueItemOffline({} as never)],
+  ['a bill change', () => queueBillChangeOffline({} as never)],
+  ['a supplier payment', () => queueSupplierPaymentOffline({} as never)],
+  ['a refused item, renamed', () => renameAndCreateItem('c', {} as never)],
+  ['a refused item, existing one used', () => useExistingItem('c', {} as never, true)],
+])(
+  '22 Dec: %s queued while a sync is running is sent right after it, not 30 seconds later',
+  async (_what, queue) => {
+    await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+    h.pulls.length = 0;
+    let go = () => undefined as void;
+    h.slow = new Promise<void>((done) => (go = done));
+    try {
+      const cycle = runSyncNow();
+      await vi.waitFor(() => expect(h.pulls).toHaveLength(5)); // this cycle has already sent what was waiting
+      await queue();
+      go();
+      await cycle;
+      await vi.waitFor(() => expect(h.pulls.filter((p) => p.table === 'items')).toHaveLength(2));
+    } finally {
+      h.slow = null;
+    }
+  },
+);
