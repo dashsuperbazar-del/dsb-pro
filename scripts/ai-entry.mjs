@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0099.
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0104.
 // The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
 // injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
 // public (it ships in the app). Nothing here can post a bill, pay, or read stock.
@@ -11,7 +11,10 @@
 //   node scripts/ai-entry.mjs learned "banti"        what the owner taught + what posted drafts became (MIG 0099)
 //   node scripts/ai-entry.mjs hint "<supplier>" "<written>" "<means>"   save what the owner said (supplier may be "")
 //   node scripts/ai-entry.mjs photo <draft-id> bill.jpg   attach the bill photo (jpeg/png/webp, ≤4 MB; MIG 0098)
-import { readFileSync, realpathSync } from 'node:fs';
+//   node scripts/ai-entry.mjs scans                       bills photographed in the app, waiting to be read (MIG 0104)
+//   node scripts/ai-entry.mjs scan-photo <photo-id> out   save one waiting page as out.webp/.jpg/.png
+//   node scripts/ai-entry.mjs unreadable <scan-id> "<why>"   the photo cannot be read; the owner sees why
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_URL = 'https://zmtvvdgsbdwhowrzkcwr.supabase.co';
@@ -59,6 +62,15 @@ const CALLS = {
     if (!written || !means) throw new Error('hint needs "<supplier>" "<written>" "<means>"');
     return ['ai_hint_save', { p_hint: { supplier: supplier ?? '', written, means } }];
   },
+  scans: () => ['ai_scans', {}],
+  'scan-photo': (a, read, out) => {
+    if (!a || !out) throw new Error('scan-photo needs a photo id and a file name to save to');
+    return ['ai_scan_photo', { p_photo_id: a }];
+  },
+  unreadable: (a, read, why) => {
+    if (!a || !why?.trim()) throw new Error('unreadable needs a scan id and "<why>"');
+    return ['ai_scan_problem', { p_draft_id: a, p_reason: why.trim() }];
+  },
   photo: (a, read, file, readBin) => {
     if (!a || !file) throw new Error('photo needs a draft id and an image file');
     const ext = file.toLowerCase().split('.').pop();
@@ -84,7 +96,7 @@ export function buildRequest(
   const make = CALLS[cmd];
   if (!make)
     throw new Error(
-      `unknown command "${cmd}" (catalog | suppliers | draft | mine | photo | learned | hint)`,
+      `unknown command "${cmd}" (catalog | suppliers | draft | mine | photo | learned | hint | scans | scan-photo | unreadable)`,
     );
   const [fn, body] = make(arg, read, arg2, readBin, arg3);
   const url = (env.DSB_SUPABASE_URL || DEFAULT_URL).replace(/\/$/, '');
@@ -104,7 +116,7 @@ export function buildRequest(
   };
 }
 
-export async function run(argv, env = process.env, fetchImpl = fetch) {
+export async function run(argv, env = process.env, fetchImpl = fetch, write = writeFileSync) {
   const [cmd, arg, arg2, arg3] = argv;
   const { url, init } = buildRequest(cmd, arg, env, undefined, arg2, undefined, arg3);
   const res = await fetchImpl(url, init);
@@ -120,6 +132,13 @@ export async function run(argv, env = process.env, fetchImpl = fetch) {
   // The ai_* functions return {error} instead of raising, so the call is still counted.
   if (out && typeof out === 'object' && !Array.isArray(out) && out.error)
     throw new Error(String(out.error));
+  if (cmd === 'scan-photo') {
+    const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[out.mime];
+    if (!ext) throw new Error('unexpected photo type');
+    const file = `${arg2.replace(/\.(jpe?g|png|webp)$/i, '')}.${ext}`;
+    write(file, Buffer.from(out.data, 'base64'));
+    return { saved: file, page: out.page };
+  }
   return out;
 }
 

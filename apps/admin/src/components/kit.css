@@ -1285,6 +1285,16 @@ details.ai-note > summary {
   cursor: pointer;
 }
 
+.bill-scan-pages {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.bill-scan-pages img {
+  height: 120px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
 /* Owner, 22 Dec: the supplier named on an AI-read bill, while none is chosen. */
 .supplier-on-bill {
   display: flex;

@@ -1,4 +1,10 @@
-import { stockTask, addItemForm, reviewPayment, fillBillItem } from './design-helpers';
+import {
+  stockTask,
+  addItemForm,
+  reviewPayment,
+  fillBillItem,
+  acceptNoSupplier,
+} from './design-helpers';
 import { swReady } from './sw-ready';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -67,6 +73,7 @@ test('chaos: airplane mode + app restart + logical one-hour outage preserves and
   page,
   context,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(60000);
   await createOwnerShop(page);
   await seedOfflineItem(page);

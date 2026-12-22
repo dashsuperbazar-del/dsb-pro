@@ -400,7 +400,7 @@ test('usual items: a supplier switch during the read adds nothing; a failed read
   expect(rows()).toHaveLength(1);
 });
 
-test('the supplier of the last posted bill starts the next bill; Cash keeps its post button text', async () => {
+test('posting clears the supplier too (owner, 22 Dec); Cash keeps its post button text', async () => {
   await mountEditor();
   expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('');
   await setField('select[name="partyId"]', 'p2', 'change');
@@ -424,10 +424,28 @@ test('the supplier of the last posted bill starts the next bill; Cash keeps its 
   });
   await tap(postButton());
   await vi.waitFor(() => expect(host.textContent).toContain('Purchase posted (1 item)'));
-  expect(localStorage.getItem(LAST)).toBe('p2');
+  // The next bill can never land on the last party by itself.
   await vi.waitFor(() =>
-    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe('p2'),
+    expect(host.querySelector<HTMLSelectElement>('select[name="partyId"]')!.value).toBe(''),
   );
+});
+
+test('a new bill with no supplier is asked about; one with a supplier is not (22 Dec)', async () => {
+  await mountEditor();
+  const ask = vi.spyOn(window, 'confirm').mockClear().mockReturnValue(false);
+  await setField(label('Item 1 name'), 'Oil 1L');
+  await tap(button('Oil 1L', field<HTMLElement>('Matches for item 1')));
+  await setField(label('Item 1 quantity'), '2');
+  await setField(label('Item 1 rate ₹'), '50');
+  const before = api.postPurchaseV2Outcome.mock.calls.length;
+  await tap(postButton());
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(ask.mock.calls[0]![0]).toContain('No supplier is chosen');
+  expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(before);
+  await setField('select[name="partyId"]', 'p2', 'change');
+  await tap(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(before + 1));
+  expect(ask).toHaveBeenCalledTimes(1);
 });
 
 const enterIn = (labelText: string) =>

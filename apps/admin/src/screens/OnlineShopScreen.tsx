@@ -48,6 +48,8 @@ const money = (p: number | null) => (p === null ? '' : paiseToRupeesText(BigInt(
 export function OnlineShopScreen() {
   const [shopId, setShopId] = useState('');
   const [canEdit, setCanEdit] = useState(false);
+  // Until the saved settings are shown, typing would be overwritten by them and Save would blank them.
+  const [loaded, setLoaded] = useState(false);
   const [s, setS] = useState<StorefrontSettings>(blank);
   const [fee, setFee] = useState('0.00');
   const [minOrder, setMinOrder] = useState('0.00');
@@ -91,7 +93,7 @@ export function OnlineShopScreen() {
         setFreeAbove(money(v.freeDeliveryAbovePaise));
         setSlots(v.deliverySlots.join('\n'));
         setUpiId(v.upiId ?? '');
-        const ex = cfg ? await getStorefrontExtras(shop).catch(() => null) : null;
+        const ex = cfg ? await getStorefrontExtras(shop) : null;
         if (ex) {
           setX(ex);
           setMinDel(ex.minDeliveryPaise === null ? '' : money(ex.minDeliveryPaise));
@@ -99,6 +101,7 @@ export function OnlineShopScreen() {
         setUpiName(v.upiName ?? '');
         setItems(list);
         setPublished(new Map(pub.map((p) => [p.itemId, p.published])));
+        setLoaded(true);
       } catch (e) {
         setError(errorText(e));
       }
@@ -234,7 +237,7 @@ export function OnlineShopScreen() {
     });
   }
 
-  const ro = !canEdit || busy;
+  const ro = !canEdit || busy || !loaded;
   return (
     <main class="page wide" data-testid="online-shop">
       <p>

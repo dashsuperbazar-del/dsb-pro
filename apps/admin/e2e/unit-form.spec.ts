@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { addItemForm, fillBillItem, stockTask } from './design-helpers';
+import { addItemForm, fillBillItem, stockTask, acceptNoSupplier } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';
 
@@ -83,6 +83,7 @@ test('new item: a preset, manual units and the piece-unit fold at phone width', 
 test('bill rows still in the new-item state are counted, refused on post, then saved together', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(120000);
   await createOwnerShop(page);
   await page.goto('/inventory');

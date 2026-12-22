@@ -48,6 +48,8 @@ insert into purchase_draft_photos(tenant_id,draft_id,mime,bytes,sha256,client_id
  from (values (1,1),(2,1),(3,1),(4,1),(5,1),(6,1),(6,2),(7,1),(7,2),(8,1)) v(n,k);
 update purchase_drafts d set photo_path='db:'||(select p.id from purchase_draft_photos p where p.draft_id=d.id order by p.client_id desc limit 1)
  where d.tenant_id=current_setting('dg.t')::uuid;
+-- Since 0104 the device says which photo it kept (here: the one in photo_path).
+update purchase_draft_photos p set handed_at=now() from purchase_drafts d where d.id=p.draft_id and d.photo_path='db:'||p.id;
 insert into purchase_bill_images(tenant_id,shop_id,purchase_bill_id,sort_order,storage_path,created_by,client_id)
  select current_setting('dg.t')::uuid,current_setting('dg.s')::uuid,pg_temp.b(n),1,pg_temp.f(n),'ec300000-0000-0000-0000-000000000001','dgi-'||n
  from generate_series(1,8) n where n in (1,2,3,6,7);

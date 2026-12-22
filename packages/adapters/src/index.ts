@@ -422,7 +422,15 @@ export {
 } from './quickPurchase';
 export type { ItemAlias } from './itemAliases';
 export { listItemAliases, saveItemAlias, removeItemAlias } from './itemAliases';
-export type { AiDraft, AiDraftLine, AiDraftStatus, AiKey } from './aiEntries';
+export type {
+  AiDraft,
+  AiDraftLine,
+  AiDraftPhoto,
+  AiDraftStatus,
+  AiKey,
+  BillScan,
+  BillScanSent,
+} from './aiEntries';
 export {
   listAiDrafts,
   listAiDraftLines,
@@ -433,6 +441,10 @@ export {
   listAiKeys,
   createAiKey,
   revokeAiKey,
-  getAiDraftPhoto,
+  getAiDraftPhotos,
+  keptAiDraftPhotos,
+  listBillScans,
+  removeBillScan,
+  sendBillScan,
 } from './aiEntries';
 export * from './stockClose';

@@ -121,8 +121,3 @@ export function cardsFromUsual(
   }
   return { cards, skipped };
 }
-
-/** Device storage of the last supplier this user posted a bill to in this shop (a convenience). */
-export function lastSupplierStorageKey(userId: string, shopId: string): string {
-  return `dsb-last-supplier:${userId}:${shopId}`;
-}

@@ -748,9 +748,7 @@ test('a bill posted while the last bill is being read: nothing is copied into th
   await vi.waitFor(() => expect(host.textContent).toContain('Purchase posted (1 item)'));
   await act(async () => release(extrasOf()));
   await vi.waitFor(() =>
-    expect(host.textContent).toContain(
-      'The bill changed while the last bill was being read — not copied.',
-    ),
+    expect(host.textContent).toContain('Shop or supplier changed — not copied.'),
   );
   expect(host.querySelector<HTMLInputElement>(label('Item 1 GST %'))?.value ?? '').toBe('');
 });

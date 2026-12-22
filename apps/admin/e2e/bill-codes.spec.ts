@@ -1,4 +1,10 @@
-import { stockTask, addItemForm, fillBillItem, reviewPayment } from './design-helpers';
+import {
+  stockTask,
+  addItemForm,
+  fillBillItem,
+  reviewPayment,
+  acceptNoSupplier,
+} from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
 
@@ -24,6 +30,7 @@ test('a purchase bill and a sale invoice get a bill code that search, copy and t
   page,
   context,
 }) => {
+  acceptNoSupplier(page);
   test.setTimeout(120000);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await createOwnerShop(page);

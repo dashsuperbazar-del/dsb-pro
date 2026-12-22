@@ -22,7 +22,6 @@ import { UsualItems, type UsualLoad } from '../components/UsualItems';
 import {
   cardsFromUsual,
   itemsOnBill,
-  lastSupplierStorageKey,
   sameUnitAsLast,
   usualItems,
   type UsualItem,
@@ -157,6 +156,7 @@ import { removeLocalDocument } from '../lib/billDocumentStore';
 import { TaskTabs } from '../components/TaskTabs';
 import { appRoute } from '../lib/paths';
 import { route } from 'preact-router';
+import { MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
   duplicateMessage,
@@ -326,6 +326,11 @@ export function InventoryScreen({
   const [billDocuments, setBillDocuments] = useState<BillDocument[]>([]);
   const [documentBusy, setDocumentBusy] = useState(false);
   const [documentSaveError, setDocumentSaveError] = useState('');
+  // An upload, a picked file or a cancelled picker never takes away the notice that a page is missing.
+  const keepMissing = (message: string) =>
+    documentSaveError.startsWith(MISSING_PHOTOS)
+      ? [documentSaveError.split('\n')[0], message].filter(Boolean).join('\n')
+      : message;
   const [businessDate, setBusinessDate] = useState('');
   // The shop's own date, never changed by the purchase form or a resumed draft (limits batch entry dates).
   const [shopToday, setShopToday] = useState('');
@@ -2326,12 +2331,13 @@ export function InventoryScreen({
       return;
     }
     // A bill posted without its supplier reaches nobody's account, so the name on the paper is asked about.
+    // Owner, 22 Dec: the supplier is cleared after every post, so an empty one is asked about on every new bill.
     if (
       !purchaseLocked &&
       !fresh.partyId &&
-      supplierOnBill &&
+      (supplierOnBill || !purchaseEditOf) &&
       !confirm(
-        `The bill says “${supplierOnBill}” but no supplier is chosen, so it will not be in any supplier's account. Post anyway?`,
+        `${supplierOnBill ? `The bill says “${supplierOnBill}” but no` : 'No'} supplier is chosen, so it will not be in any supplier's account. Post anyway?`,
       )
     )
       return;
@@ -2515,13 +2521,6 @@ export function InventoryScreen({
           : '';
       // Only a purchase built from this cart (it carries the cart's id) clears the cart when it posts;
       // a restored entry from another window leaves the user's cart intact (Codex P2).
-      // The next new bill on this device starts with this supplier (shown, changeable).
-      if (request.partyId && saleUser)
-        try {
-          localStorage.setItem(lastSupplierStorageKey(saleUser, request.shopId), request.partyId);
-        } catch {
-          // A convenience only: a new bill then starts without a supplier.
-        }
       if (request.clientId === purchaseClientId) {
         setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
@@ -2530,6 +2529,8 @@ export function InventoryScreen({
         setDocumentSaveError('');
         setPurchaseCards([emptyCard()]);
         setPurchaseExpectedTotal(undefined);
+        // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
+        setPurchaseSupplier('');
         setPurchaseBillNo('');
         setPurchaseDiscount('');
         setPurchaseCharges([]);
@@ -2648,6 +2649,7 @@ export function InventoryScreen({
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
         setBillDocuments([]);
         setQuickTotal('');
+        setPurchaseSupplier('');
         setPurchaseBillNo('');
         setPurchasePaymentType('credit');
         setPurchaseNotes('');
@@ -2722,6 +2724,7 @@ export function InventoryScreen({
     setPurchaseClientId(crypto.randomUUID());
     setPurchaseCards([emptyCard()]);
     setPurchaseExpectedTotal(undefined);
+    setPurchaseSupplier('');
     setPurchaseBillNo('');
     setPurchaseDiscount('');
     setPurchaseCharges([]);
@@ -2777,12 +2780,6 @@ export function InventoryScreen({
       setPurchaseBusy(false);
       return;
     }
-    if (request.partyId && saleUser)
-      try {
-        localStorage.setItem(lastSupplierStorageKey(saleUser, request.shopId), request.partyId);
-      } catch {
-        // A convenience only.
-      }
     try {
       clearPurchaseDrafts(draftPrefix, request.clientId);
       refreshDrafts();
@@ -2796,6 +2793,7 @@ export function InventoryScreen({
     setDocumentSaveError('');
     setPurchaseCards([emptyCard()]);
     setPurchaseExpectedTotal(undefined);
+    setPurchaseSupplier('');
     setPurchaseBillNo('');
     setPurchaseDiscount('');
     setPurchaseCharges([]);
@@ -3863,7 +3861,8 @@ export function InventoryScreen({
               deferNote="Kept on this device; uploads when the bill syncs"
               disabled={purchaseLocked || contextBusy || !purchaseContextReady || accountChanged}
               onProblem={(message) => {
-                if (purchaseClientRef.current === purchaseClientId) setDocumentSaveError(message);
+                if (purchaseClientRef.current === purchaseClientId)
+                  setDocumentSaveError(keepMissing(message));
               }}
               onBusy={(busy) => {
                 if (purchaseClientRef.current === purchaseClientId) setDocumentBusy(busy);
@@ -3882,14 +3881,16 @@ export function InventoryScreen({
                     'Document selection needs review. Select the file again, or explicitly continue with the current attachment.';
                   savePurchaseDraft(draftPrefix, draftWriter.current, {
                     ...draftSnapshot,
-                    documentIssue: notice,
+                    documentIssue: keepMissing(notice),
                     savedAt: Date.now(),
                   });
-                  setDocumentSaveError(notice);
+                  setDocumentSaveError(keepMissing(notice));
                   return true;
                 } catch (e) {
                   setDocumentSaveError(
-                    `Draft could not be kept before opening the picker: ${errorText(e)}`,
+                    keepMissing(
+                      `Draft could not be kept before opening the picker: ${errorText(e)}`,
+                    ),
                   );
                   return false;
                 }
@@ -3902,14 +3903,14 @@ export function InventoryScreen({
                     ...draftSnapshot,
                     document: docs[0] ?? null,
                     documents: docs,
-                    documentIssue: '',
+                    documentIssue: keepMissing(''),
                     savedAt: Date.now(),
                   });
                   setBillDocuments(docs);
                   setDraftTouched(true);
-                  setDocumentSaveError('');
+                  setDocumentSaveError(keepMissing(''));
                 } catch (e) {
-                  setDocumentSaveError(errorText(e));
+                  setDocumentSaveError(keepMissing(errorText(e)));
                   throw e;
                 }
               }}
@@ -4172,7 +4173,11 @@ export function InventoryScreen({
                 disabled={purchaseLocked || documentBusy}
                 onClick={() => setDocumentSaveError('')}
               >
-                {billDocuments.length ? 'Keep current attachment' : 'Continue without attachment'}
+                {documentSaveError.startsWith(MISSING_PHOTOS)
+                  ? 'All pages are here now'
+                  : billDocuments.length
+                    ? 'Keep current attachment'
+                    : 'Continue without attachment'}
               </button>
             </div>
           )}

@@ -1,4 +1,4 @@
-import { stockTask, addItemForm, fillBillItem } from './design-helpers';
+import { stockTask, addItemForm, fillBillItem, acceptNoSupplier } from './design-helpers';
 import { test, expect } from '@playwright/test';
 
 // A confirmed bill frees the form at once; the stock reload that follows may be slow and finishes later.
@@ -10,6 +10,7 @@ function uniqueEmail() {
 test('Post is free and the bill is announced while the stock reload is still held back; stock is right once it ends', async ({
   page,
 }) => {
+  acceptNoSupplier(page);
   await page.goto('/signup');
   await page.getByLabel('Email').fill(uniqueEmail());
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);

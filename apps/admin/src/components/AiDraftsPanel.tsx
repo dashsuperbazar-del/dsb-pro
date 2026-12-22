@@ -9,10 +9,12 @@ import {
   type AiDraft,
   type Item,
   type Party,
-  getAiDraftPhoto,
+  getAiDraftPhotos,
+  keptAiDraftPhotos,
 } from '@dsb-pro/adapters';
-import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
+import { aiPhotoToBillDocument, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
+import { BillScanBox } from './BillScanBox';
 import { partyNamed } from '../lib/partyNames';
 import { savePurchaseDraft, type SavedPurchaseDraft } from '../lib/purchaseDraft';
 
@@ -101,8 +103,6 @@ export function AiDraftsPanel(props: {
     };
   }, [props.shopId, props.isOwner, tick]);
 
-  if (!drafts.length && !error) return null;
-
   // The lists to open a draft with: read again only when the draft names something they do not hold.
   async function listsFor(supplierId: string | null, itemIds: (string | null)[]): Promise<Lists> {
     const { items, parties } = latest.current;
@@ -147,25 +147,33 @@ export function AiDraftsPanel(props: {
         props.today,
         Date.now(),
       );
-      // The AI's bill photo comes along as a normal New Bill photo. A photo problem never blocks the draft.
-      let photoNote = '';
+      // The bill's photos come along as normal New Bill photos. A photo problem never blocks opening the draft.
+      const kept: string[] = [];
+      let missing = '';
       try {
-        const photo = await getAiDraftPhoto(d.id);
-        if (photo) {
-          const doc = await aiPhotoToBillDocument(photo, {
-            tenantId: d.tenant_id,
-            shopId: d.shop_id,
-            clientId: d.id,
-            scope: props.draftPrefix,
-          });
-          draft.documents = [doc];
-          draft.document = doc;
-        }
+        for (const photo of await getAiDraftPhotos(d.id))
+          try {
+            const doc = await aiPhotoToBillDocument(photo, {
+              tenantId: d.tenant_id,
+              shopId: d.shop_id,
+              clientId: d.id,
+              scope: props.draftPrefix,
+            });
+            draft.documents = [...(draft.documents ?? []), doc];
+            draft.document ??= doc;
+            kept.push(photo.id);
+          } catch (e) {
+            missing = (e as Error).message;
+          }
       } catch (e) {
-        photoNote = `The bill photo could not be attached (${(e as Error).message}); add it by hand.`;
+        missing = (e as Error).message;
       }
+      // Shown in New Bill, where it stops the posting until the photo is added: this list is gone by then.
+      if (missing)
+        draft.documentIssue = `${MISSING_PHOTOS} could be attached (${missing.replace(/\s+/g, ' ')}); ${kept.length} came along. Check the paper bill and add the rest by hand.`;
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
-      if (photoNote) setError(photoNote);
+      // Unanswered, the server simply keeps its copies.
+      if (kept.length) void keptAiDraftPhotos(d.id, kept).catch(() => undefined);
       show({ key, draft }, lists);
       setTick((t) => t + 1);
     } catch (e) {
@@ -189,39 +197,54 @@ export function AiDraftsPanel(props: {
     }
   }
 
+  const scan = (
+    <BillScanBox
+      shopId={props.shopId}
+      disabled={props.disabled}
+      onRead={() => setTick((t) => t + 1)}
+    />
+  );
+  if (!drafts.length && !error) return scan;
   return (
-    <details class="card drafts-space" aria-label="AI drafts" open>
-      <summary>AI drafts ({drafts.length})</summary>
-      <p class="hint">
-        Bills read by the AI. Open one in New Bill to check every item and price, then post it.
-        Nothing is recorded until you post.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {drafts.map((d) => (
-        <div class="context-actions" key={d.id}>
-          <span>
-            {d.status === 'in_review' ? 'In review · ' : ''}
-            {props.parties.find((p) => p.id === d.supplier_id)?.name ??
-              (d.proposed_supplier_name
-                ? `${d.proposed_supplier_name}${partyNamed(d.proposed_supplier_name, props.parties) ? '' : ' (not in your list yet)'}`
-                : d.supplier_id
-                  ? 'supplier not in your list'
-                  : 'no supplier')}{' '}
-            · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
-            {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
-          </span>
-          <button
-            type="button"
-            disabled={props.disabled || !!busy || !props.draftPrefix}
-            onClick={() => void open(d)}
-          >
-            Open in New Bill
-          </button>
-          <button type="button" disabled={props.disabled || !!busy} onClick={() => void reject(d)}>
-            Reject
-          </button>
-        </div>
-      ))}
-    </details>
+    <>
+      {scan}
+      <details class="card drafts-space" aria-label="AI drafts" open>
+        <summary>AI drafts ({drafts.length})</summary>
+        <p class="hint">
+          Bills read by the AI. Open one in New Bill to check every item and price, then post it.
+          Nothing is recorded until you post.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        {drafts.map((d) => (
+          <div class="context-actions" key={d.id}>
+            <span>
+              {d.status === 'in_review' ? 'In review · ' : ''}
+              {props.parties.find((p) => p.id === d.supplier_id)?.name ??
+                (d.proposed_supplier_name
+                  ? `${d.proposed_supplier_name}${partyNamed(d.proposed_supplier_name, props.parties) ? '' : ' (not in your list yet)'}`
+                  : d.supplier_id
+                    ? 'supplier not in your list'
+                    : 'no supplier')}{' '}
+              · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
+              {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
+            </span>
+            <button
+              type="button"
+              disabled={props.disabled || !!busy || !props.draftPrefix}
+              onClick={() => void open(d)}
+            >
+              Open in New Bill
+            </button>
+            <button
+              type="button"
+              disabled={props.disabled || !!busy}
+              onClick={() => void reject(d)}
+            >
+              Reject
+            </button>
+          </div>
+        ))}
+      </details>
+    </>
   );
 }

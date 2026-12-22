@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { render } from 'preact';
+import { act } from 'preact/test-utils';
+
+const api = vi.hoisted(() => ({
+  listBillScans: vi.fn(),
+  removeBillScan: vi.fn(),
+  sendBillScan: vi.fn(),
+}));
+vi.mock('@dsb-pro/adapters', () => api);
+vi.mock('../lib/prepareBillDocument', () => ({
+  prepareBillDocument: vi.fn(async (f: File) => new Blob([f.name], { type: 'image/webp' })),
+}));
+vi.mock('../lib/aiDraftPhoto', () => ({ blobBase64: async (b: Blob) => `b64:${b.size}` }));
+const { BillScanBox } = await import('./BillScanBox');
+
+const host = document.createElement('div');
+const onRead = vi.fn();
+const photo = (name: string) => new File([name], name, { type: 'image/jpeg' });
+const button = (start: string) =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent!.trim().startsWith(start));
+const press = async (start: string) => {
+  await act(async () => button(start)!.click());
+  await vi.waitFor(() => expect(button('Sending…')).toBeUndefined());
+};
+async function pick(...files: File[]) {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Bill photos"]')!;
+  Object.defineProperty(input, 'files', { configurable: true, value: files });
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(button('Preparing…')).toBeUndefined());
+}
+async function mount() {
+  await act(async () => {
+    render(<BillScanBox shopId="shop" disabled={false} onRead={onRead} />, host);
+  });
+}
+beforeEach(() => {
+  document.body.append(host);
+  vi.clearAllMocks();
+  URL.createObjectURL = vi.fn(() => `blob:${Math.random()}`);
+  URL.revokeObjectURL = vi.fn();
+  api.listBillScans.mockResolvedValue([]);
+  api.sendBillScan.mockResolvedValue({ id: 's1', status: 'scan', match: 'none' });
+});
+afterEach(() => {
+  render(null, host);
+  host.remove();
+});
+
+test('all pages of a bill go in one send, in order', async () => {
+  await mount();
+  await pick(photo('one'));
+  await pick(photo('second'));
+  await press('Send this bill (2 pages)');
+  expect(api.sendBillScan).toHaveBeenCalledTimes(1);
+  expect(api.sendBillScan.mock.calls[0]![2]).toEqual([
+    { mime: 'image/webp', data: 'b64:3' },
+    { mime: 'image/webp', data: 'b64:6' },
+  ]);
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
+  expect(button('📷 Scan bill')).toBeDefined();
+});
+
+test('a failed send keeps the photos; trying again is the same bill, a changed set is a new one', async () => {
+  await mount();
+  await pick(photo('one'));
+  api.sendBillScan.mockRejectedValueOnce(new Error('offline'));
+  await press('Send this bill (1 page)');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('Your photos are still here');
+  api.sendBillScan.mockRejectedValueOnce(new Error('offline'));
+  await press('Send this bill (1 page)');
+  await pick(photo('two'));
+  await press('Send this bill (2 pages)');
+  const ids = api.sendBillScan.mock.calls.map((c) => c[1]);
+  expect(ids[0]).toBeTruthy();
+  expect(ids[1]).toBe(ids[0]);
+  // The server answers a known id with the first bill: a page added later must not be dropped that way.
+  expect(ids[2]).not.toBe(ids[0]);
+});
+
+test('a photo of an earlier bill: nothing was stored, so the photos stay until Cancel', async () => {
+  await mount();
+  await pick(photo('one'), photo('new page'));
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'scan', match: 'photo' });
+  await press('Send this bill');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('a bill sent earlier');
+  expect(host.querySelectorAll('img')).toHaveLength(2);
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'posted', match: 'photo' });
+  await press('Send this bill');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('already posted');
+  await act(async () => button('Cancel')!.click());
+  expect(host.querySelectorAll('img')).toHaveLength(0);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+test('a lost answer: the retry counts as sent, or is sent anew when that bill was removed meanwhile', async () => {
+  await mount();
+  await pick(photo('one'));
+  api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'scan', match: 'send' });
+  await press('Send this bill');
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
+  expect(api.sendBillScan).toHaveBeenCalledTimes(1);
+  await pick(photo('two'));
+  api.sendBillScan.mockResolvedValueOnce({ id: 's2', status: 'rejected', match: 'send' });
+  await press('Send this bill');
+  const ids = api.sendBillScan.mock.calls.map((c) => c[1]);
+  expect(ids).toHaveLength(3);
+  expect(ids[2]).not.toBe(ids[1]);
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
+});
+
+test('waiting bills are listed, a problem is shown, and a bill that was read refreshes the drafts', async () => {
+  api.listBillScans.mockResolvedValue([
+    { id: 's1', created_at: '2026-12-22T05:00:00Z', scan_problem: null },
+    { id: 's2', created_at: '2026-12-22T04:00:00Z', scan_problem: 'Too dark' },
+  ]);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('Waiting to be read'));
+  expect(host.textContent).toContain('Could not be read: Too dark');
+  expect(onRead).not.toHaveBeenCalled();
+  api.listBillScans.mockResolvedValue([
+    { id: 's2', created_at: '2026-12-22T04:00:00Z', scan_problem: 'Too dark' },
+  ]);
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await vi.waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+  expect(host.textContent).not.toContain('Waiting to be read');
+});
+
+test('more than six photos, or a file that is not a photo, is refused before anything is sent', async () => {
+  await mount();
+  await pick(...['1', '2', '3', '4', '5', '6', '7'].map(photo));
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('up to 6 photos');
+  await pick(new File(['x'], 'bill.pdf', { type: 'application/pdf' }));
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('Choose photos');
+  expect(button('Send this bill')).toBeUndefined();
+});
