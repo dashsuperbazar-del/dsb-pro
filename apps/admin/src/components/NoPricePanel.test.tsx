@@ -47,10 +47,11 @@ test('waits for the first sync, then lists unpriced items from the device copy (
     items: [item('a', 'Atta'), item('b', 'Bread')],
     prices: [{ item_id: 'a', kind: 'retail', unit_level: 1, price_paise: 5000 }],
   });
-  window.dispatchEvent(new CustomEvent('dsb-sync-state'));
-  // wait for the result, not a fixed time (the full suite runs in parallel and can be slow)
+  // Wait for the result, not a fixed time (the full suite runs in parallel and can be slow). The app says this
+  // after every sync, so it is said again here: one sent before the panel listens would be lost.
   await vi.waitFor(
     async () => {
+      window.dispatchEvent(new CustomEvent('dsb-sync-state'));
       await flush();
       expect(host.textContent).toContain('No sale price (1)');
     },

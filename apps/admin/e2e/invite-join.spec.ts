@@ -78,6 +78,8 @@ test('invalid invite remains a user-facing error after signed-out signup', async
   await page.getByRole('button', { name: 'Create your shop' }).click();
   await expect(page.getByText(/Overview/)).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
+  // Signed out once the login screen shows: leaving the page before that would keep the session.
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 
   await page.goto('/join/not-a-real-token');
   await fillSignup(page, uniqueEmail());

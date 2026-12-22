@@ -11,7 +11,7 @@ export function SignOutButton() {
     setBusy(true);
     setError('');
     try {
-      const work = await countUnsentWork().catch(() => null);
+      const work = await countUnsentWork(4000).catch(() => null);
       const n = work ? work.pending + work.conflicts : 0;
       const warning = !work
         ? 'This phone could not check whether saved entries are still waiting to be sent. If there are any, they ' +
@@ -31,7 +31,7 @@ export function SignOutButton() {
   return (
     <>
       <button type="button" disabled={busy} onClick={() => void leave()}>
-        Sign out
+        {busy ? 'Signing out…' : 'Sign out'}
       </button>
       {error && (
         <p role="alert" class="alert">
