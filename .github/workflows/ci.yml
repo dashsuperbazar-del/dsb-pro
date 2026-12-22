@@ -82,7 +82,7 @@ jobs:
       - name: D3b exact JSON and target guards
         run: node --test scripts/restore-business-json.test.mjs
       - name: Shop reset purge script tests
-        run: node --test scripts/shop-purge-storage.test.mjs
+        run: node --test scripts/shop-purge-storage.test.mjs scripts/item-image-backup.test.mjs scripts/item-images-function.test.mjs scripts/gen-storefront-headers.test.mjs
       - name: SP0 measurement integrity and disposable-target guards
         run: node --test scripts/navigation-baseline.test.mjs
       - name: AI entries client (header-only key, ai_* RPCs only)
@@ -135,6 +135,8 @@ jobs:
         run: node scripts/test-fixed-point-parity.mjs
       - name: Prove D3b business JSON restore (real-RPC shop -> empty target, exact rows, replay)
         run: node scripts/test-restore-business-json.mjs
+      - name: Prove the nightly export of every table (row counts, a table added later, a non-empty target refused)
+        run: scripts/test-export-all-tables.sh postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
   document_backup_proof:
     # Synthetic data only. A second loopback target proves actual bytes, Auth and
@@ -1822,8 +1824,27 @@ jobs:
           psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "grant execute on function public.post_stock_close(uuid,jsonb,text,text) to anon;"
           if scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL"; then echo 'Anonymous stockclose access accepted'; exit 1; fi
           psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "revoke execute on function public.post_stock_close(uuid,jsonb,text,text) from anon;"
-          grep -Fx 'needs_upgrade=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
+          grep -Fx 'needs_stockclose=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
           echo 'DISPOSABLE STOCKCLOSE UPGRADE: PASS'
+      - name: Prove dbguard upgrade (Database guard; apply, no-op, tamper/partial refusal)
+        env:
+          PROOF_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          grep -Fx 'needs_dbguard=true' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
+          scripts/apply-phase6-upgrade.sh "$PROOF_DB_URL" dbguard
+          grep -Fx 'needs_dbguard=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
+          grep -Fx 'needs_stockclose=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
+          scripts/apply-phase6-upgrade.sh "$PROOF_DB_URL" dbguard
+          expected_checksum=$(sha256sum supabase/migrations/0103_db_guard.sql | cut -d' ' -f1)
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "update app_migration_receipts set checksum_sha256=repeat('0',64) where version='0103'"
+          if scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL"; then echo '0103 tamper accepted'; exit 1; fi
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "update app_migration_receipts set checksum_sha256='$expected_checksum' where version='0103'"
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "grant execute on function public.purge_ai_draft_photos() to anon;"
+          if scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL"; then echo 'Anonymous dbguard access accepted'; exit 1; fi
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "revoke execute on function public.purge_ai_draft_photos() from anon;"
+          grep -Fx 'needs_upgrade=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
+          echo 'DISPOSABLE DBGUARD UPGRADE: PASS'
       - name: Stop and erase the disposable target
         if: always()
         run: supabase stop --workdir "$PROOF_ROOT" --no-backup
@@ -1855,13 +1876,8 @@ jobs:
       - run: supabase db reset
       - run: pnpm --filter @dsb-pro/admin run build
       - name: Install Playwright Chromium and OS dependencies
-        run: |
-          # GitHub's Ubuntu image carries a Google Chrome apt source that
-          # Playwright does not need. During repository metadata rotations it
-          # can return a transient Hash Sum mismatch and prevent the E2E suite
-          # from even starting. Playwright downloads its own Chromium build.
-          bash scripts/remove-chrome-apt-source.sh
-          pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
+        timeout-minutes: 15
+        run: scripts/install-e2e-browser.sh
       - run: pnpm --filter @dsb-pro/admin run e2e
       - name: Upload actual design screenshots
         if: always()
@@ -2754,6 +2770,11 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: scripts/apply-phase6-upgrade.sh "$SUPABASE_DB_URL" stockclose
+      - name: Apply dbguard (Database guard) atomically
+        if: steps.preflight.outputs.needs_dbguard == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: scripts/apply-phase6-upgrade.sh "$SUPABASE_DB_URL" dbguard
       - name: Verify live Batch B contract
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

@@ -283,3 +283,16 @@ test('a saved card that lost its item name shows the item name again', () => {
   });
   expect(restored).toMatchObject({ item: A, search: 'Item A', qty: '2', price: '10' });
 });
+
+test('an AI item: its figures decide the unit while they are there; once cleared, the unit asked for counts', () => {
+  const proposed = { unit1: 'box', unit2: 'pack', conv1: '12', level: 2 as const };
+  const ai = card({ search: 'Item C', unitLevel: 2, qty: '12', price: '230.5', proposed });
+  expect(withItem(ai, C, 1)).toMatchObject({ unitLevel: 2, qty: '12', price: '230.5' });
+  // "2 box 2300" said on the emptied card must never become 2 packs.
+  expect(withItem({ ...ai, qty: '', price: '' }, C, 1)).toMatchObject({ unitLevel: 1 });
+  // A pack count the owner corrected is the one compared with the listed item.
+  const typed = { unit1: 'box', unit2: 'pack', conv1: '24', unit3: '', conv2: '' };
+  expect(withItem({ ...ai, proposed: { ...proposed, typed } }, C, 1)).toMatchObject({ qty: '' });
+  const fixed = { ...ai, proposed: { ...proposed, conv1: '10', typed: { ...typed, conv1: '12' } } };
+  expect(withItem(fixed, C, 1)).toMatchObject({ unitLevel: 2, qty: '12' });
+});

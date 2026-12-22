@@ -5,7 +5,13 @@ import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import type { Item } from '@dsb-pro/adapters';
 import { PurchaseBillCards } from './PurchaseBillCards';
-import { billFromCards, emptyCard, type BillCard } from '../lib/billCards';
+import {
+  billFromCards,
+  cardDrafts,
+  emptyCard,
+  type BillCard,
+  type BillCardDraft,
+} from '../lib/billCards';
 import { ITEM_FIELD_LABELS, ITEM_UNITS_HINT, type NewItemFields } from '../lib/newItem';
 
 vi.mock('@dsb-pro/adapters', () => ({ listItemPurchasePrices: vi.fn().mockResolvedValue([]) }));
@@ -800,4 +806,173 @@ test('typed total names the unit and the small-unit cost (1 box = 12 pack)', asy
   expect(q('[data-testid="cost-derivation"]').textContent).toContain(
     '₹390.00 per box · ₹32.50 per pack',
   );
+});
+
+const proposal = (name: string, o: Partial<BillCard> = {}): BillCard => ({
+  ...emptyCard(),
+  search: name,
+  unitLevel: 2,
+  qty: '12',
+  price: '230.5',
+  sale: { level: 2, retail: '260' },
+  proposed: { unit1: 'Bag', unit2: 'Pkt', conv1: '10', level: 2 },
+  ...o,
+});
+const settle = (ms = 250) =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+
+test('new items read by the AI are saved in one tap and keep their unit, quantity, rate and sale price', async () => {
+  const create = vi.fn(async (f: NewItemFields) => ({
+    ...created(f),
+    id: `id-${f.name}`,
+    unit2: f.unit2,
+    conv1: Number(f.conv1),
+  })) as unknown as (f: NewItemFields) => Promise<Item>;
+  await mount([proposal('Sarvottam Atta 5kg'), proposal('Tata Salt 1kg')], create);
+  await settle(0);
+  // Nothing to type: one line per item with its units, and one button for all.
+  expect(host.textContent).toContain('Bag; 10 Pkt per Bag');
+  expect(host.querySelector('[aria-label="Item 1 big unit"]')).toBeNull();
+  await click(button('Save all new items (2)'));
+  await settle();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(current[0]).toMatchObject({
+    item: { id: 'id-Sarvottam Atta 5kg' },
+    unitLevel: 2,
+    qty: '12',
+    price: '230.5',
+    sale: { level: 2, retail: '260' },
+  });
+  expect(current[0]!.proposed).toBeUndefined();
+});
+
+test('a new item like one already in the list is never saved by Save all: the owner picks', async () => {
+  const create = vi.fn(async (f: NewItemFields) => ({ ...created(f), id: f.name }));
+  // "Item A" is in the list; the AI read it as a new "Item A Loose".
+  await mount([proposal('A Item'), proposal('Tata Salt 1kg')], create);
+  await settle(0);
+  await click(button('Save all new items (2)'));
+  await settle();
+  expect(create.mock.calls.map((c) => c[0].name)).toEqual(['Tata Salt 1kg']);
+  expect(host.textContent).toContain('looks like “Item A”');
+  // Choosing the listed item: its units differ, so the figures read for another unit are not kept.
+  await click(
+    host.querySelector<HTMLButtonElement>('[aria-label="Similar items for item 1"] button')!,
+  );
+  expect(current[0]).toMatchObject({ item: { id: 'a' }, unitLevel: 1, qty: '', price: '' });
+  expect(current[0]!.sale).toBeUndefined();
+});
+
+test('changing the unit the bill line was read in drops the figures; a corrected pack count keeps them', async () => {
+  const create = vi.fn(
+    async (f: NewItemFields) =>
+      ({ ...created(f), id: f.name, unit2: f.unit2, conv1: Number(f.conv1) }) as Item,
+  );
+  await mount([proposal('Alpha Atta'), proposal('Beta Salt')], create);
+  await settle(0);
+  const change = () =>
+    [...host.querySelectorAll('button')].filter((b) => b.textContent === 'Change');
+  await click(change()[0]!);
+  await type('Item 1 small units per big', '12');
+  await click(change()[0]!);
+  await type('Item 2 small unit', 'Kg');
+  await click(button('Save all new items (2)'));
+  await settle();
+  expect(current[0]).toMatchObject({
+    item: { conv1: 12 },
+    unitLevel: 2,
+    qty: '12',
+    price: '230.5',
+  });
+  expect(current[1]).toMatchObject({ item: { unit2: 'Kg' }, unitLevel: 1, qty: '', price: '' });
+});
+
+test('an AI item says which unit its figures are in, and Save all still stops at a look-alike after Change', async () => {
+  const create = vi.fn(async (f: NewItemFields) => ({ ...created(f), id: f.name }));
+  await mount([proposal('Item A Loose'), proposal('Tata Salt 1kg')], create);
+  await settle(0);
+  const label = (aria: string) =>
+    host.querySelector(`[aria-label="${aria}"]`)!.closest('label')!.textContent;
+  expect(label('Item 1 quantity')).toContain('Qty · Pkt');
+  expect(label('Item 1 rate ₹')).toContain('Rate ₹ per Pkt');
+  await click(button('Change'));
+  expect(host.querySelector('[aria-label="Similar items for item 1"]')).not.toBeNull();
+  await click(button('Save all new items (2)'));
+  await settle();
+  expect(create.mock.calls.map((c) => c[0].name)).toEqual(['Tata Salt 1kg']);
+  expect(host.textContent).toContain('looks like “Item A”');
+  // Another name is another question: the note goes, and the row's name box follows the form.
+  await type('Item 1 new item name', 'Rin Bar 250g');
+  expect(host.textContent).not.toContain('looks like');
+  expect(current[0]!.search).toBe('Rin Bar 250g');
+});
+
+test('what the owner corrected in an AI item is still there when the bill is opened again', async () => {
+  const create = vi.fn(
+    async (f: NewItemFields) =>
+      ({ ...created(f), id: f.name, unit2: f.unit2, conv1: Number(f.conv1) }) as Item,
+  );
+  await mount([proposal('Alpha Atta'), proposal('Beta Salt')], create);
+  await settle(0);
+  await click(button('Change'));
+  await type('Item 1 small units per big', '24');
+  await type('Item 1 new item name', 'Alpha Atta 5kg');
+  // Left and opened again from what was saved.
+  const saved = JSON.parse(JSON.stringify(cardDrafts(current))) as BillCardDraft[];
+  act(() => render(null, host));
+  await mount(
+    saved.map((c, i) => ({ ...c, key: `again-${i}` })),
+    create,
+  );
+  await settle(0);
+  expect(
+    host.querySelector<HTMLInputElement>('[aria-label="Item 1 small units per big"]')!.value,
+  ).toBe('24');
+  await click(button('Save all new items (2)'));
+  await settle();
+  expect(create.mock.calls[0]![0]).toMatchObject({ name: 'Alpha Atta 5kg', conv1: '24' });
+  expect(current[0]).toMatchObject({
+    item: { conv1: 24 },
+    unitLevel: 2,
+    qty: '12',
+    price: '230.5',
+  });
+});
+
+test('a unit quick setup on an AI item is kept whole: no big unit from the AI with a pack count from the setup', async () => {
+  await mount([proposal('Loose Dal')], vi.fn());
+  await settle(0);
+  await click(button('Change'));
+  await click(button('Kg / Gms'));
+  const typed = current[0]!.proposed!.typed!;
+  expect([typed.unit1, typed.unit2, typed.conv1]).toEqual(['Kg', 'Gms', '1000']);
+});
+
+test('speaking another item on an AI row drops the units and price read for the first one', async () => {
+  let rec!: { onresult: (e: unknown) => void; onend: () => void };
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        rec = this as never;
+      }
+    },
+  );
+  await mount([proposal('Haldi Powder', { qty: '', price: '' })], vi.fn());
+  await settle(0);
+  expect(host.textContent).toContain('Bag; 10 Pkt per Bag');
+  await click(host.querySelector('[aria-label="Speak item 1"]')!);
+  await act(async () => {
+    rec.onresult({ results: [[{ transcript: 'Dhania Powder 6' }]] });
+    rec.onend();
+  });
+  await settle(0);
+  expect(current[0]!.search).toBe('Dhania Powder');
+  expect(current[0]!.proposed).toBeUndefined();
+  expect(current[0]!.sale).toBeUndefined();
+  expect(host.textContent).not.toContain('Bag; 10 Pkt per Bag');
 });

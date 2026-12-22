@@ -12,7 +12,7 @@ export function NoTenantScreen() {
     <main>
       <h1>Welcome</h1>
       <p>
-        <button type="button" onClick={() => void signOut()}>
+        <button type="button" onClick={() => void signOut('local')}>
           Sign out
         </button>
       </p>

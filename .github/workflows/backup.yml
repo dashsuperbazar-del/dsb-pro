@@ -176,12 +176,35 @@ jobs:
                  manifest       = :'manifest'::jsonb || jsonb_build_object('artifactSet',:'backup_name')
            where id = :'run_id';
           SQL
+      # After the money backup is safe and recorded, so a photo problem can never cost a night of it. A failure
+      # here still turns the run red, which also stops the shop purge from deleting older copies.
+      - name: Copy, encrypt and upload the item photos
+        timeout-minutes: 15
+        env:
+          ITEM_IMAGE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ITEM_IMAGE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://zmtvvdgsbdwhowrzkcwr.supabase.co' }}
+          ITEM_IMAGE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RUN_ID: ${{ steps.start.outputs.run_id }}
+          NAME: itemphotos-${{ steps.checksum.outputs.name }}.tar.gz.age
+        run: |
+          set -euo pipefail
+          node scripts/item-image-backup.mjs backup item-photos
+          tar -czf item-photos.tar.gz -C item-photos .
+          age -r "${{ vars.AGE_PUBLIC_KEY }}" -o item-photos.tar.gz.age item-photos.tar.gz
+          SHA=$(sha256sum item-photos.tar.gz.age|cut -d' ' -f1)
+          for BUCKET in b2:APD-BB r2:apd-dsb; do
+            rclone copyto item-photos.tar.gz.age "$BUCKET/$NAME"
+            test "$(rclone cat "$BUCKET/$NAME"|sha256sum|cut -d' ' -f1)" = "$SHA"
+          done
+          psql "$ITEM_IMAGE_DB_URL" -v ON_ERROR_STOP=1 -v run_id="$RUN_ID" -v file="$NAME" -v sha="$SHA" <<'SQL'
+          update backup_runs set manifest=coalesce(manifest,'{}'::jsonb)||jsonb_build_object('itemPhotos',jsonb_build_object('file',:'file','sha256',:'sha')) where id=:'run_id';
+          SQL
       - name: Mark backup failed
         if: failure()
         run: |
-          psql "${{ secrets.SUPABASE_DB_URL }}" -c "update backup_runs set finished_at=now(),status='failed',error='CI job failed — see Actions run ${{ github.run_id }}' where id='${{ steps.start.outputs.run_id }}';" || true
+          psql "${{ secrets.SUPABASE_DB_URL }}" -c "update backup_runs set finished_at=now(),status='failed',error='CI job failed — see Actions run ${{ github.run_id }}' where id='${{ steps.start.outputs.run_id }}' and status='running';" || true
       - name: Remove plaintext business/Auth/document files
         if: always()
         run: |
-          rm -f public.pgcustom auth.pgcustom documents.tar.gz backup-record.json
-          rm -rf document-backup
+          rm -f public.pgcustom auth.pgcustom documents.tar.gz item-photos.tar.gz backup-record.json
+          rm -rf document-backup item-photos

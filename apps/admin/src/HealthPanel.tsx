@@ -4,6 +4,7 @@ import {
   getDefaultShopId,
   getLatestBackupHealth,
   getShopSettings,
+  getSpaceUsage,
   listItems,
   listBelowZeroStock,
   type BackupHealth,
@@ -12,6 +13,14 @@ import { appRoute } from './lib/paths';
 import { invariantLabel, invariantRows } from './lib/invariants';
 
 // D4a: every invariant check is listed by name; a failed check is UNKNOWN, never a stale green.
+
+// The nightly job is started by GitHub, often hours late: good nights finished up to 30 hours apart (Dec 2026),
+// so 24 hours cried wolf. A missed night shows during the next day.
+const BACKUP_MAX_AGE_MS = 36 * 60 * 60 * 1000;
+// Supabase's free plan includes 500 MB of database (daily average over the month, all projects of the account
+// together). Above it, after a notice, every request can be refused: say so well before.
+const DATABASE_WARN_BYTES = 400 * 1024 * 1024;
+const megabytes = (n: number) => `${Math.max(1, Math.round(n / (1024 * 1024)))} MB`;
 
 type Integrity = { ok: boolean; rows: { code: string; count: number }[]; checkedAt: Date };
 
@@ -36,6 +45,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
   const [integrity, setIntegrity] = useState<Integrity | null | undefined>(undefined);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [integrityError, setIntegrityError] = useState<string | null>(null);
+  const [space, setSpace] = useState<{ databaseBytes: number; fileBytes: number } | null>(null);
   // N1: items below zero that the shop's policy allows are not invariant failures, but still need a
   // recount; list them as a warning (invariants already flag below-zero stock when not allowed).
   const [belowZero, setBelowZero] = useState<string[] | 'error' | null>(null);
@@ -69,6 +79,13 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
     })().catch(() => setBelowZero('error'));
   }, [checksReady]);
   useEffect(() => {
+    // Owner and manager only (the server refuses others); a gauge that cannot be read is simply not shown.
+    if (checksReady && props.canAdjustStock && !props.quiet)
+      void getSpaceUsage()
+        .then(setSpace)
+        .catch(() => setSpace(null));
+  }, [checksReady, props.canAdjustStock, props.quiet]);
+  useEffect(() => {
     if (!checksReady) return;
     void getLatestBackupHealth()
       .then(setBackup)
@@ -97,7 +114,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
   const backupOk =
     backup?.status === 'success' &&
     backupAgeMs >= 0 &&
-    backupAgeMs <= 24 * 60 * 60 * 1000 &&
+    backupAgeMs <= BACKUP_MAX_AGE_MS &&
     backup.destinations.length >= 2 &&
     backup.destinations.every((d) => d.verified);
   // A new problem reveals its warning. A later healthy response must not erase
@@ -108,6 +125,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
   // A check that only could not run while offline is calm (D7); a FAIL is never calm.
   const integrityRealFail = integrity !== undefined && integrity !== null && !integrity.ok;
   const offlineCalm = offline && !integrityRealFail;
+  const spaceLow = !!space && space.databaseBytes >= DATABASE_WARN_BYTES;
   useEffect(() => {
     if (integrityFailed && !offlineCalm) setExpanded(true);
   }, [integrityFailed, offlineCalm]);
@@ -133,7 +151,11 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
           <span class="health-title">System health</span>{' '}
           {backup === undefined || integrity === undefined || belowZero === null ? (
             <span class="badge">Checking…</span>
-          ) : backupOk && integrity?.ok && Array.isArray(belowZero) && !belowZero.length ? (
+          ) : backupOk &&
+            integrity?.ok &&
+            !spaceLow &&
+            Array.isArray(belowZero) &&
+            !belowZero.length ? (
             <span class="badge success">All clear</span>
           ) : offlineCalm ? (
             <span class="badge" data-testid="health-offline-badge">
@@ -185,7 +207,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
             <p class={backupOk ? 'success' : 'alert'}>
               <strong>Backup:</strong> {backupOk ? 'PASS' : 'ATTENTION'} · {backup.status} ·{' '}
               {backup.finished_at ?? 'never'}
-              {backupAgeMs > 24 * 60 * 60 * 1000 ? ' · older than 24 hours' : ''}
+              {backupAgeMs > BACKUP_MAX_AGE_MS ? ' · last night was missed' : ''}
             </p>
             <p>
               Destinations:{' '}
@@ -196,6 +218,14 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
                 : 'none'}
             </p>
           </>
+        )}
+        {space && (
+          <p class={spaceLow ? 'alert' : undefined} data-testid="space-used">
+            <strong>Space used:</strong> database {megabytes(space.databaseBytes)}, photos{' '}
+            {megabytes(space.fileBytes)}
+            {spaceLow &&
+              '. Supabase’s free plan includes 500 MB. Above that it can block the app: upgrade the plan or free space before then.'}
+          </p>
         )}
         {integrity === undefined ? (
           <p>Loading invariant health…</p>

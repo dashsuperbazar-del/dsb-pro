@@ -8,6 +8,7 @@ import {
 import type { Item } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import { deriveUnitCostFromTotal } from './purchaseCost';
+import { sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
 
@@ -40,7 +41,28 @@ export type BillCardDraft = {
   /** The rate was filled from the supplier's last bill (usual items): shown as a suggestion while the
    * rate is still that figure. Display only; never posted. */
   suggested?: { date: string; price: string };
+  /** A new item the AI read from the bill photo: its units, and the one the quantity and rate are in.
+   * Nothing is saved until the owner says so; it is dropped once the card has an item. */
+  proposed?: ProposedUnits;
 };
+export type ProposedUnits = {
+  unit1: string;
+  unit2?: string;
+  conv1?: string;
+  unit3?: string;
+  conv2?: string;
+  level: 1 | 2 | 3;
+  /** The units as the owner corrected them. Kept apart: the figures were read in the unit above. */
+  typed?: Record<'unit1' | 'unit2' | 'conv1' | 'unit3' | 'conv2', string>;
+};
+/** The unit's name at a level ('' when there is none). */
+export const unitNameAt = (
+  u: { unit1: string; unit2?: string | null; unit3?: string | null },
+  level: 1 | 2 | 3,
+) => [u.unit1, u.unit2, u.unit3][level - 1]?.trim() ?? '';
+const sameUnitName = (item: Item, p: ProposedUnits) =>
+  !!unitNameAt(p, p.level) &&
+  unitNameAt(item, p.level).toLowerCase() === unitNameAt(p, p.level).toLowerCase();
 /** Typed sale price box fields; a field left undefined shows the item's current price. */
 export type CardSale = {
   level: 1 | 2 | 3;
@@ -103,6 +125,32 @@ export function isUntouchedCard(c: BillCardDraft): boolean {
 /** Put an item (and unit) on a card. A different item or unit clears quantity and cost, because they were
  * entered for the old one ("2 x Rs 1800" per carton must never become 2 pieces at Rs 1800). */
 export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3 = 1): T {
+  // Figures the AI read are in the new item's unit: an existing item keeps them only when its units are the
+  // same, otherwise "2 bags at ₹480" could become 2 packets at ₹480.
+  if (!c.item && c.proposed) {
+    const { proposed, ...rest } = c;
+    const same =
+      sameUnits(item, { name: item.name, ...(proposed.typed ?? proposed) }) &&
+      sameUnitName(item, proposed);
+    // With no figures left on the card, a scanned or spoken unit is the one that counts.
+    const figures = !!c.qty.trim() || !!c.price.trim();
+    return {
+      ...(rest as T),
+      item,
+      search: item.name,
+      unitLevel: same && figures ? proposed.level : unitLevel,
+      ...(same
+        ? {}
+        : {
+            qty: '',
+            price: '',
+            costMode: defaultCostMode(),
+            sale: undefined,
+            unitHint: undefined,
+          }),
+      proposed: undefined,
+    };
+  }
   // Choosing the first item keeps a quantity typed before it; only a change of item or unit clears.
   if (!c.item || (c.item.id === item.id && c.unitLevel === unitLevel))
     return { ...c, item, search: item.name, unitLevel };
@@ -124,6 +172,23 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
     unitHint: undefined,
     // A rate suggested for the old item or unit no longer applies.
     suggested: undefined,
+  };
+}
+
+/** Put an item just created from the card's own form on it. The AI's figures stay when the unit they were read
+ * in is still there under the same name (a corrected pack count does not change "12 Pkt at ₹230"). */
+export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepTyped: boolean): T {
+  const p = c.proposed;
+  const same = !!p && sameUnitName(item, p);
+  return {
+    ...c,
+    item,
+    search: item.name,
+    unitLevel: same ? p.level : 1,
+    ...(same || (keepTyped && !p) ? {} : { qty: '', price: '', costMode: defaultCostMode() }),
+    unitHint: undefined,
+    sale: same ? c.sale : undefined,
+    proposed: undefined,
   };
 }
 
@@ -361,6 +426,7 @@ export function cardDrafts(cards: BillCard[]): BillCardDraft[] {
     ...(c.discount ? { discount: c.discount } : {}),
     ...(c.gst ? { gst: c.gst } : {}),
     ...(c.suggested ? { suggested: c.suggested } : {}),
+    ...(c.proposed ? { proposed: c.proposed } : {}),
   }));
 }
 

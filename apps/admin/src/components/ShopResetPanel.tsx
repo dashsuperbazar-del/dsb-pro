@@ -16,7 +16,7 @@ import {
 import { buildBusinessExportArchive } from '@dsb-pro/core';
 import { clearCachedOfflineMembership } from '@dsb-pro/sync';
 import { getSupabaseClient } from '@dsb-pro/adapters';
-import { getLocalSyncSummary } from '../lib/offlineSync';
+import { countUnsentWork } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
 
 /** Owner only (Settings). Reset everything, and the 30-day restore points. Every rule is checked again by
@@ -99,7 +99,7 @@ function Confirm({
 export function ShopResetPanel() {
   const [pre, setPre] = useState<ResetPreflight | null>(null);
   const [points, setPoints] = useState<ResetPoint[]>([]);
-  const [unsent, setUnsent] = useState<number | null>(null);
+  const [unsent, setUnsent] = useState<number | 'unknown' | null>(null);
   const [step, setStep] = useState<'idle' | 'caution'>('idle');
   const [backup, setBackup] = useState<'' | 'saved' | 'skip'>('');
   // After 30 days: also erase the old cloud backups (gone forever) or keep them (restorable from backups).
@@ -119,10 +119,11 @@ export function ShopResetPanel() {
       setError(e instanceof Error ? e.message : String(e));
     }
     try {
-      const s = await getLocalSyncSummary();
-      setUnsent(s.pending + s.conflicts);
+      // Entries still on this phone would be lost by a reset, so "not known" blocks it like a real count.
+      const s = await countUnsentWork();
+      setUnsent(s ? s.pending + s.conflicts : 'unknown');
     } catch {
-      setUnsent(null);
+      setUnsent('unknown');
     }
   };
   useEffect(() => {
@@ -165,7 +166,7 @@ export function ShopResetPanel() {
   }
 
   const c = pre?.counts;
-  const blocked = (c?.openOrders ?? 0) > 0 || (unsent ?? 0) > 0 || unsent === null;
+  const blocked = (c?.openOrders ?? 0) > 0 || unsent !== 0;
   return (
     <section class="shop-reset" aria-label="Reset everything">
       <h2>Recover old data</h2>
@@ -262,6 +263,11 @@ export function ShopResetPanel() {
           )}
           {unsent === null ? (
             <p class="alert">Checking this phone for unsent entries…</p>
+          ) : unsent === 'unknown' ? (
+            <p class="alert" data-testid="reset-unsent-unknown">
+              This phone could not be checked for unsent entries. Close the app, open it again and
+              come back here.
+            </p>
           ) : unsent > 0 ? (
             <p class="alert" role="alert">
               This phone has {unsent} entr{unsent === 1 ? 'y' : 'ies'} not yet sent. Go online and

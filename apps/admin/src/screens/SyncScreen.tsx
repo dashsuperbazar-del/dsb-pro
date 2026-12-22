@@ -19,6 +19,7 @@ import {
   forceRetryNow,
   getOfflineItems,
   getSyncDashboard,
+  isStorageKept,
   markReviewed,
   renameAndCreateItem,
   runSyncNow,
@@ -252,6 +253,13 @@ export function SyncScreen() {
             aria-label="Sync health"
           >
             <h2 data-testid="sync-headline">{headline}</h2>
+            {isStorageKept() === false && (
+              <p class="alert" data-testid="storage-not-kept">
+                This phone may clear unsent entries when it runs out of space. Send everything
+                first, then install the app (browser menu → Add to Home screen) and use it from
+                there: an installed app may not show entries still waiting here.
+              </p>
+            )}
             <div class="sync-chips">
               <span class={`badge ${online ? 'success' : 'warning'}`}>
                 {online ? 'Online' : 'Offline'}

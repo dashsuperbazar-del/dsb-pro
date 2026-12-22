@@ -1826,8 +1826,22 @@ body {
 .bill-card-new > small,
 .bill-card-new-name,
 .bill-card-new-error,
-.bill-card-new-actions {
+.bill-card-new-actions,
+.bill-card-like {
   grid-column: 1 / -1;
+}
+p.bill-card-new-name {
+  display: grid;
+  margin: 0;
+}
+.bill-card-like {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bill-card-like button {
+  min-height: var(--touch);
 }
 .bill-card-new-error {
   margin: 0;

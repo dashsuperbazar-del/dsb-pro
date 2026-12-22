@@ -72,3 +72,4 @@
 0100 ailearnedit supabase/migrations/0100_ai_learning_follows_edits.sql
 0101 repackfifo supabase/migrations/0101_repack_fifo_cost.sql
 0102 stockclose supabase/migrations/0102_stock_close.sql
+0103 dbguard supabase/migrations/0103_db_guard.sql

@@ -5656,6 +5656,7 @@ export type Database = {
         Args: { p_business_date: string; p_shop_id: string }
         Returns: Json
       }
+      get_space_usage: { Args: never; Returns: Json }
       get_stock_valuation: {
         Args: { p_shop_id: string }
         Returns: {
@@ -6152,6 +6153,7 @@ export type Database = {
       }
       public_storefront: { Args: { p_slug: string }; Returns: Json }
       purchase_draft_photo: { Args: { p_draft_id: string }; Returns: Json }
+      purge_ai_draft_photos: { Args: never; Returns: Json }
       purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
       r0_sync_post_sale: {

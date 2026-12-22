@@ -24,6 +24,18 @@ unproven until attended evidence. Full contract: [BILL_DOCUMENT_BACKUP.md](../do
 8. Compare sale invoice count/sum, payment count/sum, purchase count/sum and stock-movement count with the backup manifest.
 9. Measure RPO from source backup timestamp to drill point and RTO from drill start until preview passes.
 
+## Readable copy of every table
+
+`exports/export-<date>.tar.gz.age` holds one `<table>.ndjson` per table (a JSON object per line, all from the same
+moment) and `manifest.json` with the row counts. It needs no Supabase or PostgreSQL tool to read. Restore from the
+main dump above; use this copy when that one cannot be read, or to look something up.
+
+## Item photos
+
+`itemphotos-<set>.tar.gz.age` (from 23 Dec 2026) holds the item photos and their checksums. Decrypt and unpack it,
+then `ITEM_IMAGE_URL=… ITEM_IMAGE_KEY=… node scripts/item-image-backup.mjs restore <dir>`. It refuses a damaged
+copy and never overwrites a photo that is already there. Restore the database first: photo paths live there.
+
 ## Restore into local Docker Postgres
 
 1. Start Postgres 17.

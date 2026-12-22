@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   getLatestBackupHealth: vi.fn(),
   getDefaultShopId: vi.fn().mockResolvedValue('shop'),
   getShopSettings: vi.fn().mockResolvedValue({ allowNegativeStock: false }),
+  getSpaceUsage: vi.fn().mockResolvedValue(null),
   listItems: vi.fn(),
   listBelowZeroStock: vi.fn(),
 }));
@@ -170,4 +171,39 @@ test('offline: a cached FAILED financial check is never calm', async () => {
   await settle();
   expect(host.querySelector('[data-testid="health-offline"]')).toBeNull();
   expect(host.textContent).toContain('Stop financial posting');
+});
+
+test('a backup that started a few hours late is fine; a missed night needs attention', async () => {
+  api.checkInvariants.mockResolvedValue({ ok: true, saleTotalViolations: 0 });
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  for (const [h, chip] of [
+    [30, 'All clear'],
+    [40, 'Needs attention'],
+  ] as const) {
+    api.getLatestBackupHealth.mockResolvedValue({ ...healthyBackup, finished_at: hoursAgo(h) });
+    await act(async () => render(<HealthPanel />, host));
+    await settle();
+    expect(host.textContent).toContain(chip);
+    act(() => render(null, host));
+  }
+  // Someone who may not see it is never asked for.
+  expect(api.getSpaceUsage).not.toHaveBeenCalled();
+});
+
+test('the owner sees the space used, and is warned before the free plan fills', async () => {
+  api.checkInvariants.mockResolvedValue({ ok: true, saleTotalViolations: 0 });
+  api.getLatestBackupHealth.mockResolvedValue(healthyBackup);
+  const mb = 1024 * 1024;
+  api.getSpaceUsage.mockResolvedValueOnce({ databaseBytes: 84 * mb, fileBytes: 120 * mb });
+  await act(async () => render(<HealthPanel canAdjustStock />, host));
+  await settle();
+  const line = () => host.querySelector('[data-testid="space-used"]')?.textContent ?? '';
+  expect(line()).toBe('Space used: database 84 MB, photos 120 MB');
+  expect(host.textContent).toContain('All clear');
+  act(() => render(null, host));
+  api.getSpaceUsage.mockResolvedValueOnce({ databaseBytes: 410 * mb, fileBytes: 0 });
+  await act(async () => render(<HealthPanel canAdjustStock />, host));
+  await settle();
+  expect(line()).toContain('includes 500 MB');
+  expect(host.textContent).toContain('Needs attention');
 });

@@ -37,6 +37,7 @@ import {
 import { buildReviewCards } from './syncReview';
 import { readLocalDocument, removeLocalDocument } from './billDocumentStore';
 import { syncQueuedSupplierPayment } from './offlineSupplierPaymentSync';
+import { keepStorage } from './keepStorage';
 import { syncQueuedPurchase } from './offlinePurchaseSync';
 import { syncQueuedItem } from './offlineItemSync';
 import { syncQueuedBillChange } from './offlineBillChangeSync';
@@ -252,6 +253,7 @@ export async function startOfflineSync(input: {
   stopOfflineSync();
   startGeneration = generation; // stopOfflineSync bumps it; this start is still the current one
   const superseded = () => generation !== startGeneration;
+  void keepStorage().then((kept) => (storageKept = kept));
   const db = await openSyncDb(identity);
   if (superseded()) {
     return;
@@ -763,6 +765,9 @@ export async function finalizeSaleResilient(input: {
   return { kind: 'queued', provisionalDocNo: record.provisionalDocNo };
 }
 
+/** false = the browser may clear unsent work when the phone is full; null = not known. */
+let storageKept: boolean | null = null;
+export const isStorageKept = () => storageKept;
 export function getOfflineRuntimeState(): PublicState {
   return { ...state };
 }
@@ -792,6 +797,15 @@ export async function getLocalSyncSummary(): Promise<LocalSyncSummary> {
     /* keep the plain count */
   }
   return { online, running: state.running, pending: health.outboxCount, conflicts };
+}
+/** Work that exists only on this phone. null = its store did not open in time: never to be read as "nothing". */
+export async function countUnsentWork(
+  waitMs = 8000,
+): Promise<{ pending: number; conflicts: number } | null> {
+  if (!runtime) await waitForOfflineRuntime(waitMs).catch(() => undefined);
+  if (!runtime) return null;
+  const { pending, conflicts } = await getLocalSyncSummary();
+  return runtime ? { pending, conflicts } : null;
 }
 export async function refreshOfflineReturnSources(): Promise<void> {
   const rt = requireRuntime();

@@ -238,7 +238,9 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
   // but this till still believes it is available. Server rejection must retain
   // the document as a conflict and undo only its provisional stock projection.
   await swReady(page);
-  await context.setOffline(true);
+  // The app must not be running while its local copy is changed: a sync already on its way would put the server's
+  // true figures back (nothing left to return) and the box would rightly stay closed.
+  await page.goto('/favicon.svg');
   await page.evaluate(async () => {
     const name = (await indexedDB.databases()).find((db) =>
       db.name?.startsWith('dsb-pro-sync-'),
@@ -271,6 +273,7 @@ test('real browser money path posts stock then finalizes a paid sale', async ({
       };
     });
   });
+  await context.setOffline(true);
   await page.goto('/returns');
   await expect(page.getByLabel('Source document').locator('option')).toHaveCount(2);
   await page.getByLabel('Source document').selectOption({ index: 1 });

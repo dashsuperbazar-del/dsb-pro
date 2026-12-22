@@ -94,6 +94,7 @@ const GROUP_ORDER = [
   'ailearnedit',
   'repackfifo',
   'stockclose',
+  'dbguard',
 ];
 
 /**

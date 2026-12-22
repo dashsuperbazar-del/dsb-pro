@@ -68,9 +68,8 @@ jobs:
       - run: supabase db reset
       - run: pnpm --filter @dsb-pro/admin run build
       - name: Install Playwright Chromium and OS dependencies
-        run: |
-          bash scripts/remove-chrome-apt-source.sh
-          pnpm --filter @dsb-pro/admin exec playwright install --with-deps chromium
+        timeout-minutes: 15
+        run: scripts/install-e2e-browser.sh
       - name: Repeat the money path
         env:
           REPS: ${{ inputs.repetitions || '10' }}

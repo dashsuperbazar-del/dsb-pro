@@ -90,6 +90,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'ailearnedit',
   'repackfifo',
   'stockclose',
+  'dbguard',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -303,6 +304,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0100': ['ailearnedit', 'supabase/migrations/0100_ai_learning_follows_edits.sql'],
   '0101': ['repackfifo', 'supabase/migrations/0101_repack_fifo_cost.sql'],
   '0102': ['stockclose', 'supabase/migrations/0102_stock_close.sql'],
+  '0103': ['dbguard', 'supabase/migrations/0103_db_guard.sql'],
 });
 
 /**

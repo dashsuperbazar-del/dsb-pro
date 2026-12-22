@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Router, Route } from 'preact-router';
-import { signOut } from '@dsb-pro/adapters';
+import { SignOutButton } from './components/SignOutButton';
 import { useSession } from './lib/useSession';
 import { HealthPanel } from './HealthPanel';
 import { LoginScreen } from './screens/LoginScreen';
@@ -431,7 +431,7 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
         </details>
         <div class="account-row">
           <span class="muted">Signed in · {session.membership.role}</span>
-          <button onClick={() => void signOut()}>Sign out</button>
+          <SignOutButton />
         </div>
       </main>
     </>
