@@ -1,6 +1,6 @@
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import type { PurchaseDraft } from './purchaseDraft';
-import type { BillCardDraft, ProposedUnits } from './billCards';
+import { unitNameAt, type BillCardDraft, type ProposedUnits } from './billCards';
 import { newItemProblem } from './newItem';
 import { partyNamed } from './partyNames';
 
@@ -52,26 +52,36 @@ export function aiDraftToPurchaseDraft(
     const unitOk =
       item && (l.unit_level === 1 ? item.unit1 : l.unit_level === 2 ? item.unit2 : item.unit3);
     const proposed = !item && !l.item_id ? proposedUnits(l, name) : null;
+    const known = !!unitOk || !!proposed;
+    const p = l.proposed_item ?? {};
+    const retail = text(p.retail_paise ?? p.retailPaise);
+    const ws = text(p.wholesale_paise ?? p.wholesalePaise);
+    // Prices are per the line's unit: with that unit unknown they are only told, never filled in (a pack's
+    // ₹260 would become the bag's price).
+    const told = known
+      ? ''
+      : `${retail ? `, sale price ₹${retail}` : ''}${ws ? `, wholesale ₹${ws}` : ''}`;
     const received = l.received_qty != null && l.received_qty < l.qty ? l.received_qty : null;
     if (received != null)
       notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
     // Matched by the AI but missing here (archived, or merged): calling it "new" would invite a duplicate.
     if (!item && l.item_id)
-      notes.push(`${name}: the matched item is no longer in your list, pick the right one`);
-    else if (proposed) notes.push(`${name}: new item, check it and save it`);
+      notes.push(
+        `${name}: the matched item is no longer in your list, billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}${told}, pick the right one`,
+      );
+    else if (proposed)
+      notes.push(
+        `${name}: new item, billed ${qtyText(l.qty)} ${unitNameAt(proposed, proposed.level)} at ₹${paiseText(l.unit_price_paise)}, check it and save it`,
+      );
     else if (!item)
       notes.push(
-        `${name}: new item, billed ${qtyText(l.qty)} at ₹${paiseText(l.unit_price_paise)}, pick or create it`,
+        `${name}: new item, billed ${qtyText(l.qty)} at ₹${paiseText(l.unit_price_paise)}${told}, pick or create it`,
       );
     else if (!unitOk)
       notes.push(
-        `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}, enter qty and rate`,
+        `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}${told}, enter qty and rate`,
       );
     if (l.flags.length) notes.push(`${name}: ${l.flags.join(', ')}`);
-    const p = l.proposed_item ?? {};
-    const retail = unitOk || !item ? text(p.retail_paise ?? p.retailPaise) : '';
-    const ws = unitOk || !item ? text(p.wholesale_paise ?? p.wholesalePaise) : '';
-    const known = !!unitOk || !!proposed;
     const level = (known ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
@@ -81,7 +91,7 @@ export function aiDraftToPurchaseDraft(
       qty: known ? qtyText(received ?? l.qty) : '',
       price: known ? paiseText(l.unit_price_paise) : '',
       costMode: 'unit',
-      ...(retail || ws
+      ...(known && (retail || ws)
         ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }
         : {}),
       ...(proposed ? { proposed } : {}),

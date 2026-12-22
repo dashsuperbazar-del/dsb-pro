@@ -20,3 +20,15 @@ test('the same thing written another way is found; another size or product is no
   expect(names('आटा सर्वोत्तम 5 kg')).toEqual(['सर्वोत्तम आटा 5kg']);
   expect(names('')).toEqual([]);
 });
+
+test('a short name with one word more, or written together, is the same thing; one word shared is not', () => {
+  const like = (listed: string, n: string) => similarItems([{ name: listed }], n).length === 1;
+  expect(like('Maggi 70g', 'Maggi Noodles 70g')).toBe(true);
+  expect(like('Lux Soap 100g', 'Lux 100g')).toBe(true);
+  expect(like('Dettol 75g', 'Dettol Soap 75gm')).toBe(true);
+  expect(like('Sugar 50kg', 'Sugar Loose 50kg')).toBe(true);
+  expect(like('Parle-G 50g', 'ParleG 50g')).toBe(true);
+  expect(like('Tata Salt Lite 1kg', 'Tata Salt 1kg')).toBe(true);
+  expect(like('Maggi 70g', 'Maggi Noodles 140g')).toBe(false);
+  expect(like('Tata Tea 1kg', 'Tata Salt 1kg')).toBe(false);
+});

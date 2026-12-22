@@ -1,9 +1,9 @@
-// "Do I already have this?" for a new item: the same words in any order, one word more or less, with the
-// same pack size (or a size missing on one side). A second copy of an item splits its stock and prices
+// "Do I already have this?" for a new item: the same words in any order, one word more or less, or the same
+// name with other spacing, with the same pack size (or, when most words agree, a size missing on one side). A second copy of an item splits its stock and prices
 // without any error, so a look-alike is always shown and never saved in bulk.
 const SIZE = /(\d+(?:\.\d+)?)\s*(kgs?|gms?|grams?|g|ltrs?|litres?|liters?|l|ml)(?![\p{L}\p{M}])/giu;
 
-function parts(name: string): { words: Set<string>; sizes: Set<string> } {
+function parts(name: string): { words: Set<string>; joined: string; sizes: Set<string> } {
   const sizes = new Set<string>();
   const rest = name
     .normalize('NFC')
@@ -14,7 +14,8 @@ function parts(name: string): { words: Set<string>; sizes: Set<string> } {
       sizes.add(`${Number(((small ? 1 : 1000) * Number(n)).toFixed(3))}${mass ? 'g' : 'ml'}`);
       return ' ';
     });
-  return { words: new Set(rest.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []), sizes };
+  const words = rest.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  return { words: new Set(words), joined: words.join(''), sizes };
 }
 
 // Parsed once per item: this runs on every keystroke of a bill against the whole item list.
@@ -36,7 +37,15 @@ export function similarItems<T extends { name: string }>(items: T[], name: strin
     if (mine.sizes.size && other.sizes.size && ![...mine.sizes].some((s) => other.sizes.has(s)))
       continue;
     const both = [...mine.words].filter((w) => other.words.has(w)).length;
-    const score = both / (mine.words.size + other.words.size - both);
+    let score = both / (mine.words.size + other.words.size - both);
+    if (mine.joined === other.joined) score = 1;
+    // "Maggi 70g" and "Maggi Noodles 70g": every word of one is in the other, and both name the size or neither.
+    else if (
+      both > 0 &&
+      both === Math.min(mine.words.size, other.words.size) &&
+      !mine.sizes.size === !other.sizes.size
+    )
+      score = Math.max(score, 0.6);
     if (score >= 0.6) hits.push({ item, score });
   }
   return hits

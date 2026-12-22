@@ -11,13 +11,28 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const BUCKET = 'item-images';
-const PATH = /^[0-9a-f-]{36}\/items\/[A-Za-z0-9._/-]+$/;
 const MIME = { webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+// The bucket's rule only fixes the first folder (the shop), so any file name is taken as long as it stays
+// inside the backup folder: one odd name must not cost the other photos their copy.
 const checkedPath = (name) => {
-  if (!PATH.test(name) || name.includes('..')) throw new Error(`Unexpected photo path: ${name}`);
+  if (/[\\\0]/.test(name) || name.split('/').some((s) => s === '' || s === '.' || s === '..'))
+    throw new Error(`Unexpected photo path: ${name}`);
   return name;
 };
+/** Three tries: a busy storage server or a dropped connection is no reason to lose the night's copy. */
+async function fetchTwiceMore(request, url, init, wait) {
+  for (let turn = 1; ; turn++) {
+    try {
+      const res = await request(url, { ...init, signal: AbortSignal.timeout(60000) });
+      if (turn === 3 || (res.status < 500 && res.status !== 429)) return res;
+    } catch (e) {
+      if (turn === 3) throw e;
+    }
+    await wait(turn * 2000);
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const objectUrl = (base, name) =>
   `${new URL(base).origin}/storage/v1/object/${BUCKET}/${name.split('/').map(encodeURIComponent).join('/')}`;
 const auth = (key) => ({ apikey: key, Authorization: `Bearer ${key}` });
@@ -31,17 +46,26 @@ export async function listPhotos(db) {
 }
 
 /** Saves every photo and a manifest with its checksum. A photo removed while this ran is left out. */
-export async function backupPhotos({ db, base, key, dir, request = globalThis.fetch }) {
+export async function backupPhotos({
+  db,
+  base,
+  key,
+  dir,
+  request = globalThis.fetch,
+  wait = sleep,
+}) {
   const names = await listPhotos(db);
   const files = [];
   const missing = [];
   for (let i = 0; i < names.length; i += 8)
     await Promise.all(
       names.slice(i, i + 8).map(async (name) => {
-        const res = await request(objectUrl(base, name), {
-          headers: auth(key),
-          signal: AbortSignal.timeout(60000),
-        });
+        const res = await fetchTwiceMore(
+          request,
+          objectUrl(base, name),
+          { headers: auth(key) },
+          wait,
+        );
         if (!res.ok) return void missing.push({ name, status: res.status });
         const bytes = Buffer.from(await res.arrayBuffer());
         const to = join(dir, 'files', name);

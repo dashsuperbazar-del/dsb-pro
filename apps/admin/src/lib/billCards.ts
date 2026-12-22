@@ -52,7 +52,17 @@ export type ProposedUnits = {
   unit3?: string;
   conv2?: string;
   level: 1 | 2 | 3;
+  /** The units as the owner corrected them. Kept apart: the figures were read in the unit above. */
+  typed?: Record<'unit1' | 'unit2' | 'conv1' | 'unit3' | 'conv2', string>;
 };
+/** The unit's name at a level ('' when there is none). */
+export const unitNameAt = (
+  u: { unit1: string; unit2?: string | null; unit3?: string | null },
+  level: 1 | 2 | 3,
+) => [u.unit1, u.unit2, u.unit3][level - 1]?.trim() ?? '';
+const sameUnitName = (item: Item, p: ProposedUnits) =>
+  !!unitNameAt(p, p.level) &&
+  unitNameAt(item, p.level).toLowerCase() === unitNameAt(p, p.level).toLowerCase();
 /** Typed sale price box fields; a field left undefined shows the item's current price. */
 export type CardSale = {
   level: 1 | 2 | 3;
@@ -119,12 +129,16 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
   // same, otherwise "2 bags at ₹480" could become 2 packets at ₹480.
   if (!c.item && c.proposed) {
     const { proposed, ...rest } = c;
-    const same = sameUnits(item, { name: item.name, ...proposed });
+    const same =
+      sameUnits(item, { name: item.name, ...(proposed.typed ?? proposed) }) &&
+      sameUnitName(item, proposed);
+    // With no figures left on the card, a scanned or spoken unit is the one that counts.
+    const figures = !!c.qty.trim() || !!c.price.trim();
     return {
       ...(rest as T),
       item,
       search: item.name,
-      unitLevel: same ? proposed.level : unitLevel,
+      unitLevel: same && figures ? proposed.level : unitLevel,
       ...(same
         ? {}
         : {
@@ -165,9 +179,7 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
  * in is still there under the same name (a corrected pack count does not change "12 Pkt at ₹230"). */
 export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepTyped: boolean): T {
   const p = c.proposed;
-  const unitAt = (u: Pick<Item, 'unit1'> & { unit2?: string | null; unit3?: string | null }) =>
-    [u.unit1, u.unit2, u.unit3][(p?.level ?? 1) - 1]?.trim().toLowerCase();
-  const same = !!p && !!unitAt(p) && unitAt(item) === unitAt(p);
+  const same = !!p && sameUnitName(item, p);
   return {
     ...c,
     item,

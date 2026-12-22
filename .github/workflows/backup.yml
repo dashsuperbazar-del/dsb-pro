@@ -68,15 +68,6 @@ jobs:
           node scripts/bill-document-backup-cli.mjs verify document-backup public.pgcustom
           test "$(stat -c%s public.pgcustom)" -ge 1000
           tar -czf documents.tar.gz -C document-backup .
-      - name: Copy the item photos
-        env:
-          ITEM_IMAGE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          ITEM_IMAGE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://zmtvvdgsbdwhowrzkcwr.supabase.co' }}
-          ITEM_IMAGE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          node scripts/item-image-backup.mjs backup item-photos
-          tar -czf item-photos.tar.gz -C item-photos .
       - name: Dump Supabase Auth separately
         run: |
           # Supabase Auth sign-in state spans the auth schema (including users,
@@ -85,14 +76,12 @@ jobs:
           docker run --rm -v "$PWD:/dump" postgres:17 pg_dump --format=custom --data-only --schema=auth "${{ secrets.SUPABASE_DB_URL }}" -f /dump/auth.pgcustom
           sudo chown "$(id -u):$(id -g)" auth.pgcustom
           test "$(stat -c%s auth.pgcustom)" -ge 500
-      - name: Encrypt and checksum all four layers
+      - name: Encrypt and checksum all three layers
         id: checksum
         run: |
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o public.pgcustom.age public.pgcustom
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o auth.pgcustom.age auth.pgcustom
           age -r "${{ vars.AGE_PUBLIC_KEY }}" -o documents.tar.gz.age documents.tar.gz
-          age -r "${{ vars.AGE_PUBLIC_KEY }}" -o item-photos.tar.gz.age item-photos.tar.gz
-          echo "photos_sha=$(sha256sum item-photos.tar.gz.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "public_sha=$(sha256sum public.pgcustom.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "auth_sha=$(sha256sum auth.pgcustom.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "documents_sha=$(sha256sum documents.tar.gz.age|cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -128,11 +117,11 @@ jobs:
           const m=JSON.parse(readFileSync('document-backup/manifest.json','utf8'));
           writeFileSync('backup-record.json',JSON.stringify({...m.summary,liveInvariants:'pass',documents:{installed:m.installed,count:m.objects.length,references:m.references.length,unusedRetained:m.unusedUploads.length,publicDumpSha256:m.publicDumpSha256}}),{mode:0o600});
           JS
-      - name: Upload all four artifacts to B2 and R2 and verify
+      - name: Upload all three artifacts to B2 and R2 and verify
         run: |
           set -euo pipefail
           SET_NAME="${{ steps.checksum.outputs.name }}"
-          for pair in "public.pgcustom.age:backup-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.public_sha }}" "auth.pgcustom.age:auth-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.auth_sha }}" "documents.tar.gz.age:documents-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.documents_sha }}" "item-photos.tar.gz.age:itemphotos-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.photos_sha }}"; do
+          for pair in "public.pgcustom.age:backup-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.public_sha }}" "auth.pgcustom.age:auth-$SET_NAME.pgcustom.age:${{ steps.checksum.outputs.auth_sha }}" "documents.tar.gz.age:documents-$SET_NAME.tar.gz.age:${{ steps.checksum.outputs.documents_sha }}"; do
             IFS=: read SRC NAME SHA <<< "$pair"
             rclone copyto "$SRC" "b2:APD-BB/$NAME"
             test "$(rclone cat "b2:APD-BB/$NAME"|sha256sum|cut -d' ' -f1)" = "$SHA"
@@ -187,10 +176,33 @@ jobs:
                  manifest       = :'manifest'::jsonb || jsonb_build_object('artifactSet',:'backup_name')
            where id = :'run_id';
           SQL
+      # After the money backup is safe and recorded, so a photo problem can never cost a night of it. A failure
+      # here still turns the run red, which also stops the shop purge from deleting older copies.
+      - name: Copy, encrypt and upload the item photos
+        timeout-minutes: 15
+        env:
+          ITEM_IMAGE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ITEM_IMAGE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://zmtvvdgsbdwhowrzkcwr.supabase.co' }}
+          ITEM_IMAGE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RUN_ID: ${{ steps.start.outputs.run_id }}
+          NAME: itemphotos-${{ steps.checksum.outputs.name }}.tar.gz.age
+        run: |
+          set -euo pipefail
+          node scripts/item-image-backup.mjs backup item-photos
+          tar -czf item-photos.tar.gz -C item-photos .
+          age -r "${{ vars.AGE_PUBLIC_KEY }}" -o item-photos.tar.gz.age item-photos.tar.gz
+          SHA=$(sha256sum item-photos.tar.gz.age|cut -d' ' -f1)
+          for BUCKET in b2:APD-BB r2:apd-dsb; do
+            rclone copyto item-photos.tar.gz.age "$BUCKET/$NAME"
+            test "$(rclone cat "$BUCKET/$NAME"|sha256sum|cut -d' ' -f1)" = "$SHA"
+          done
+          psql "$ITEM_IMAGE_DB_URL" -v ON_ERROR_STOP=1 -v run_id="$RUN_ID" -v file="$NAME" -v sha="$SHA" <<'SQL'
+          update backup_runs set manifest=coalesce(manifest,'{}'::jsonb)||jsonb_build_object('itemPhotos',jsonb_build_object('file',:'file','sha256',:'sha')) where id=:'run_id';
+          SQL
       - name: Mark backup failed
         if: failure()
         run: |
-          psql "${{ secrets.SUPABASE_DB_URL }}" -c "update backup_runs set finished_at=now(),status='failed',error='CI job failed — see Actions run ${{ github.run_id }}' where id='${{ steps.start.outputs.run_id }}';" || true
+          psql "${{ secrets.SUPABASE_DB_URL }}" -c "update backup_runs set finished_at=now(),status='failed',error='CI job failed — see Actions run ${{ github.run_id }}' where id='${{ steps.start.outputs.run_id }}' and status='running';" || true
       - name: Remove plaintext business/Auth/document files
         if: always()
         run: |

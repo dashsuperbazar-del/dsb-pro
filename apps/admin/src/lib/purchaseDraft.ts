@@ -161,7 +161,12 @@ function checked(value: unknown): PurchaseDraft {
               typeof c.proposed.unit1 === 'string' &&
               (['unit2', 'conv1', 'unit3', 'conv2'] as const).every(
                 (k) => c.proposed![k] === undefined || typeof c.proposed![k] === 'string',
-              ))) &&
+              ) &&
+              (c.proposed.typed === undefined ||
+                (!!c.proposed.typed &&
+                  (['unit1', 'unit2', 'conv1', 'unit3', 'conv2'] as const).every(
+                    (k) => typeof c.proposed!.typed![k] === 'string',
+                  ))))) &&
           (c.sale === undefined ||
             (!!c.sale &&
               [1, 2, 3].includes(c.sale.level) &&

@@ -64,5 +64,32 @@ test('a photo deleted meanwhile is left out; one that is there but unreadable fa
   assert.equal(JSON.parse(await readFile(join(to, 'manifest.json'), 'utf8')).files.length, 1);
   await assert.rejects(run(fakeDb([name('a'), name('b')])), /could not be read \(HTTP 404\)/);
   await assert.rejects(run(fakeDb([`${T}/items/../../x`])), /Unexpected photo path/);
+  // A file the app did not name is saved too, not a reason to stop.
+  assert.equal(await run(fakeDb([`${T}/.emptyFolderPlaceholder`, `${T}/a c.webp`])), 2);
   assert.equal(await run(fakeDb([])), 0);
+});
+
+test('a busy server or a dropped connection is tried again before the photo counts as unreadable', async () => {
+  const waits = [];
+  const answers = [
+    () => Promise.reject(new Error('dropped')),
+    () => new Response('', { status: 503 }),
+    () => new Response('photo'),
+  ];
+  const once = { base, key: 'KEY', wait: async (ms) => void waits.push(ms) };
+  const request = async () => answers.shift()();
+  assert.equal(
+    await backupPhotos({ ...once, db: fakeDb([name('a')]), dir: await dir(), request }),
+    1,
+  );
+  assert.deepEqual(waits, [2000, 4000]);
+  await assert.rejects(
+    backupPhotos({
+      ...once,
+      db: fakeDb([name('a')]),
+      dir: await dir(),
+      request: async () => new Response('', { status: 503 }),
+    }),
+    /could not be read \(HTTP 503\)/,
+  );
 });

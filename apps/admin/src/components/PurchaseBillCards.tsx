@@ -14,6 +14,7 @@ import {
   switchCostMode,
   unitChoices,
   unitName,
+  unitNameAt,
   type BillCard,
   type ProposedUnits,
 } from '../lib/billCards';
@@ -82,13 +83,14 @@ const blankForm = (card: BillCard): NewItemForm => ({
   busy: false,
   attempted: false,
 });
-const unitFields = (p: ProposedUnits) => ({
-  unit1: p.unit1,
-  unit2: p.unit2 ?? '',
-  conv1: p.conv1 ?? '',
-  unit3: p.unit3 ?? '',
-  conv2: p.conv2 ?? '',
-});
+const unitFields = (p: ProposedUnits): NonNullable<ProposedUnits['typed']> =>
+  p.typed ?? {
+    unit1: p.unit1,
+    unit2: p.unit2 ?? '',
+    conv1: p.conv1 ?? '',
+    unit3: p.unit3 ?? '',
+    conv2: p.conv2 ?? '',
+  };
 const LOCKED_NOTE =
   ' The details are locked so a retry cannot save a different item; Cancel to change them.';
 // The Add item form's labels and constraint attributes (required name and big unit, conversions are
@@ -185,14 +187,18 @@ export function PurchaseBillCards(props: {
     });
   }, [cards]);
 
-  // A new item the AI read opens its form by itself, filled in and folded to one line.
+  // A new item the AI read opens its form by itself, filled in and folded to one line; one the owner had
+  // already corrected opens as it was left.
   useEffect(() => {
     if (!props.onCreateItem) return;
     const fresh = cards.filter((c) => c.proposed && !c.item && !formsRef.current[c.key]);
     if (fresh.length)
       setNewForms((forms) => ({
         ...Object.fromEntries(
-          fresh.map((c) => [c.key, { ...blankForm(c), ...unitFields(c.proposed!), folded: true }]),
+          fresh.map((c) => [
+            c.key,
+            { ...blankForm(c), ...unitFields(c.proposed!), folded: !c.proposed!.typed },
+          ]),
         ),
         ...forms,
       }));
@@ -202,6 +208,24 @@ export function PurchaseBillCards(props: {
     setNewForms((forms) =>
       forms[key] ? { ...forms, [key]: { ...forms[key]!, ...change } } : forms,
     );
+  }
+  // An AI item has one name (the row's name box and the form show the same) and keeps the owner's corrections
+  // in the saved bill: a reopened bill must never go back to the AI's pack count.
+  function editName(card: BillCard, name: string) {
+    updateForm(card.key, { name, error: '' });
+    if (card.proposed) patch(card.key, (c) => ({ ...c, search: name }));
+  }
+  function editUnits(card: BillCard, field: keyof ReturnType<typeof unitFields>, value: string) {
+    updateForm(card.key, { [field]: value });
+    if (card.proposed)
+      patch(card.key, (c) =>
+        c.proposed
+          ? {
+              ...c,
+              proposed: { ...c.proposed, typed: { ...unitFields(c.proposed), [field]: value } },
+            }
+          : c,
+      );
   }
   function closeForm(key: string) {
     setNewForms((forms) => {
@@ -355,7 +379,7 @@ export function PurchaseBillCards(props: {
             error: `“${existing.name}” already exists with other units. Choose it from the matches, or change the name.`,
           });
           stayed++;
-        } else if (form.folded && !form.attempted && likeListed(form.name)[0]) {
+        } else if (card.proposed && !form.attempted && likeListed(form.name)[0]) {
           // A second copy of an item splits its stock: the owner decides this one.
           updateForm(key, {
             error: `This looks like “${likeListed(form.name)[0]!.name}”. Choose it, or tap Save item if it is really new.`,
@@ -510,7 +534,28 @@ export function PurchaseBillCards(props: {
         const typedTotal = card.costMode === 'total' && card.qty.trim() && card.price.trim();
         const priceLabel = card.costMode === 'total' ? 'total ₹' : 'rate ₹';
         const newForm = newForms[card.key];
-        const similar = newForm?.folded && !item ? similarItems(items, newForm.name) : [];
+        const similar = newForm && card.proposed && !item ? similarItems(items, newForm.name) : [];
+        // The unit the quantity and rate are in, also before the new item is saved.
+        const figureUnit = item
+          ? unitName(item, card.unitLevel)
+          : card.proposed
+            ? unitNameAt(card.proposed, card.proposed.level)
+            : '';
+        const likeRow = similar.length > 0 && newForm && (
+          <div class="bill-card-like" role="group" aria-label={`Similar items for item ${n}`}>
+            <small>Already in your list?</small>
+            {similar.map((s) => (
+              <button
+                type="button"
+                key={s.id}
+                disabled={disabled || newForm.busy || newForm.attempted}
+                onClick={() => choose(card.key, s)}
+              >
+                {s.name}
+              </button>
+            ))}
+          </div>
+        );
         // One line to check, not a search: other matches show only when the name box finds any.
         const options = picker?.options.filter((m) => !similar.includes(m)) ?? [];
         const canCreate = !!props.onCreateItem && !newForm && !exactItemMatch(items, card.search);
@@ -571,7 +616,8 @@ export function PurchaseBillCards(props: {
                 }}
                 onInput={(e) => {
                   const search = e.currentTarget.value;
-                  if (newForm?.folded && !newForm.attempted) updateForm(card.key, { name: search });
+                  if (newForm && card.proposed && !newForm.attempted)
+                    updateForm(card.key, { name: search, error: '' });
                   // Typing over a chosen item drops it, with the quantity and cost entered for it.
                   patch(card.key, (c) =>
                     c.item && search !== c.item.name
@@ -674,7 +720,7 @@ export function PurchaseBillCards(props: {
                 Not added yet — tap Save item
               </p>
             )}
-            {picker && (!newForm?.folded || options.length > 0) && (
+            {picker && (!(newForm && card.proposed) || options.length > 0) && (
               <div
                 class="bill-card-matches"
                 role="group"
@@ -722,25 +768,7 @@ export function PurchaseBillCards(props: {
                     New item · {describeItemUnits(newItemInput(newForm) as Item)}
                   </small>
                 </p>
-                {similar.length > 0 && (
-                  <div
-                    class="bill-card-like"
-                    role="group"
-                    aria-label={`Similar items for item ${n}`}
-                  >
-                    <small>Already in your list?</small>
-                    {similar.map((s) => (
-                      <button
-                        type="button"
-                        key={s.id}
-                        disabled={disabled || newForm.busy || newForm.attempted}
-                        onClick={() => choose(card.key, s)}
-                      >
-                        {s.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {likeRow}
                 {newForm.error && (
                   <p role="alert" class="bill-card-new-error">
                     {newForm.error}
@@ -784,14 +812,14 @@ export function PurchaseBillCards(props: {
                     value={newForm.name}
                     readOnly={newForm.attempted}
                     disabled={disabled || newForm.busy}
-                    onInput={(e) => updateForm(card.key, { name: e.currentTarget.value })}
+                    onInput={(e) => editName(card, e.currentTarget.value)}
                   />
                 </label>
                 <UnitFields
                   learned={learnedUnitPresets}
                   controlled={{
                     values: newForm,
-                    onField: (key, value) => updateForm(card.key, { [key]: value }),
+                    onField: (key, value) => editUnits(card, key, value),
                     ariaPrefix: `Item ${n} `,
                     pieceId: `piece-${card.key}`,
                     listId: UNIT_LIST_ID,
@@ -799,6 +827,7 @@ export function PurchaseBillCards(props: {
                     disabled: disabled || newForm.busy,
                   }}
                 />
+                {likeRow}
                 {newForm.error && (
                   <p role="alert" class="bill-card-new-error">
                     {newForm.error}
@@ -842,7 +871,7 @@ export function PurchaseBillCards(props: {
             )}
             <div class="bill-row-figs">
               <label>
-                <small>Qty{item ? ` · ${unitName(item, card.unitLevel)}` : ''}</small>
+                <small>Qty{figureUnit ? ` · ${figureUnit}` : ''}</small>
                 <input
                   aria-label={`Item ${n} quantity`}
                   data-field="qty"
@@ -862,7 +891,9 @@ export function PurchaseBillCards(props: {
               </label>
               <label>
                 <small>
-                  {card.costMode === 'total' ? 'Total before discount/GST ₹' : 'Rate ₹'}
+                  {card.costMode === 'total'
+                    ? 'Total before discount/GST ₹'
+                    : `Rate ₹${!item && figureUnit ? ` per ${figureUnit}` : ''}`}
                 </small>
                 <input
                   aria-label={`Item ${n} ${priceLabel}`}

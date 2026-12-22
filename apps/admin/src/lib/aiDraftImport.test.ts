@@ -56,7 +56,7 @@ describe('aiDraftToPurchaseDraft', () => {
     expect(d.cards?.[0].qty).toBe('2');
     expect(d.aiNote).toContain('billed 3, received 2');
   });
-  it('leaves unknown items unpicked with the bill wording and suggested prices', () => {
+  it('leaves unknown items unpicked with the bill wording; prices of an unknown unit are told', () => {
     const d = aiDraftToPurchaseDraft(
       { ...draft, supplier_id: null, proposed_supplier_name: 'X Traders' },
       [
@@ -74,7 +74,8 @@ describe('aiDraftToPurchaseDraft', () => {
     );
     expect(d.supplier).toBe('');
     expect(d.cards?.[0]).toMatchObject({ item: null, search: 'Haldi 250g' });
-    expect(d.cards?.[0].sale).toMatchObject({ retail: '30', wsPrice: '28' });
+    expect(d.cards?.[0]!.sale).toBeUndefined();
+    expect(d.aiNote).toContain('sale price ₹30, wholesale ₹28');
     expect(d.cart).toHaveLength(0);
     expect(d.aiNote).toContain('X Traders');
   });
@@ -152,7 +153,7 @@ describe('unit the item lacks', () => {
       sale: { level: 2, retail: '260' },
       proposed: { unit1: 'Bag', unit2: 'Pkt', conv1: '10', level: 2 },
     });
-    expect(d.aiNote).toContain('Sarvottam Atta 5kg: new item, check it and save it');
+    expect(d.aiNote).toContain('Sarvottam Atta 5kg: new item, billed 12 Pkt at ₹230.5, check it');
   });
   it('units that do not hold together are never used; the billed figures are said in the note', () => {
     for (const bad of [
@@ -167,6 +168,15 @@ describe('unit the item lacks', () => {
       expect(c.cards?.[0]!.proposed).toBeUndefined();
       expect(c.aiNote).toContain('billed 12 at ₹230.5');
     }
+  });
+  it('a sale price read per an unknown unit is told, never filled in: a pack price is not the bag price', () => {
+    const lines = [
+      newLine({ unit1: 'Bag', retail_paise: 26000 }),
+      newLine({ retail_paise: 26000 }, { item_id: 'gone' }),
+    ];
+    const d = aiDraftToPurchaseDraft(draft, lines, [item], [party], 't', 1);
+    expect(d.cards?.map((c) => c.sale)).toEqual([undefined, undefined]);
+    expect(d.aiNote?.match(/sale price ₹260/g)).toHaveLength(2);
   });
   it('a matched item missing from the list is never offered as a new one', () => {
     const l = newLine({ unit1: 'Bag', unit2: 'Pkt', conv1: 10 }, { item_id: 'gone' });
