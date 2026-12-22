@@ -410,9 +410,14 @@ export function PurchaseBillCards(props: {
   const pendingNew = cards.filter((c) => !c.item && newForms[c.key]).length;
 
   // Always applies to the newest card list, so a slow scan or voice result cannot undo later typing.
-  function patch(key: string, change: (c: BillCard) => BillCard) {
-    const { cards: now, onChange } = latest.current;
-    onChange(now.map((c) => (c.key === key ? change(c) : c)));
+  // The new list is remembered at once: several changes from one tap (a unit quick setup fills three fields)
+  // run before the next render, and each must build on the one before it.
+  function change(next: BillCard[]) {
+    latest.current = { ...latest.current, cards: next };
+    latest.current.onChange(next);
+  }
+  function patch(key: string, edit: (c: BillCard) => BillCard) {
+    change(latest.current.cards.map((c) => (c.key === key ? edit(c) : c)));
   }
   function addCard() {
     const card = emptyCard();
@@ -439,15 +444,15 @@ export function PurchaseBillCards(props: {
   // otherwise open a new card, so a result never overwrites an item already on the bill. Returns the
   // 1-based item number used, or null when that card was removed meanwhile (nothing is changed then).
   function place(key: string, fill: (c: BillCard) => BillCard): number | null {
-    const { cards: now, onChange } = latest.current;
+    const now = latest.current.cards;
     const index = now.findIndex((c) => c.key === key);
     if (index < 0) return null;
     if (isUntouchedCard(now[index]!)) {
-      onChange(now.map((c, i) => (i === index ? fill(c) : c)));
+      change(now.map((c, i) => (i === index ? fill(c) : c)));
       return index + 1;
     }
     const card = fill(emptyCard());
-    onChange([...now, card]);
+    change([...now, card]);
     setFocusKey(card.key);
     return now.length + 1;
   }
@@ -481,14 +486,14 @@ export function PurchaseBillCards(props: {
   // Enter in the rate goes to the next item's name; after the last item a new row is added (only when
   // this one is started), so a bill is typed name, qty, rate, Enter… and posted only by the Post button.
   function rateEnter(card: BillCard) {
-    const { cards: now, onChange } = latest.current;
+    const now = latest.current.cards;
     const index = now.findIndex((c) => c.key === card.key);
     const next = now[index + 1];
     // A next row that already has its item (added from the usual items) waits for its quantity.
     if (next) return setFocusKey(`${next.key}|${next.item ? 'qty' : 'name'}`);
     if (isBlankCard(card)) return;
     const added = emptyCard();
-    onChange([...now, added]);
+    change([...now, added]);
     setFocusKey(`${added.key}|name`);
   }
   // Arrow keys walk the match list; Esc returns to the name box. Enter on a match uses the button's own click.
@@ -675,9 +680,14 @@ export function PurchaseBillCards(props: {
                   }
                   const hits = matchItems(latest.current.items, v.name);
                   if (hits.length !== 1) {
+                    // Another item was said: the units and sale price read for the first one go with its name.
+                    const said = latest.current.cards.find((c) => c.key === card.key);
+                    if (said?.proposed && isUntouchedCard(said)) closeForm(card.key);
                     const at = place(card.key, (c) => ({
                       ...c,
                       item: null,
+                      proposed: undefined,
+                      sale: undefined,
                       // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
                       search: titleCaseName(v.name),
                       unitLevel: 1,

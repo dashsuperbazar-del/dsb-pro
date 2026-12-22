@@ -178,6 +178,28 @@ describe('unit the item lacks', () => {
     expect(d.cards?.map((c) => c.sale)).toEqual([undefined, undefined]);
     expect(d.aiNote?.match(/sale price ₹260/g)).toHaveLength(2);
   });
+  it('a long bill keeps every billed figure, the printed total and the AI note: nothing is cut off', () => {
+    const lines = Array.from({ length: 60 }, (_, i) =>
+      line({
+        id: `l${i}`,
+        line_no: i + 1,
+        item_id: null,
+        proposed_item_name: `A new item with a long printed name number ${i + 1}`,
+        unit_price_paise: 9900,
+      }),
+    );
+    const out = aiDraftToPurchaseDraft(
+      { ...draft, ai_note: 'Last page was faint' },
+      lines,
+      [item],
+      [party],
+      '2026-12-18',
+      1,
+    );
+    expect(out.aiNote).toContain('number 60: new item, billed 3 at ₹99');
+    expect(out.aiNote).toContain('Bill total printed: ₹1250.5');
+    expect(out.aiNote).toContain('Last page was faint');
+  });
   it('a matched item missing from the list is never offered as a new one', () => {
     const l = newLine({ unit1: 'Bag', unit2: 'Pkt', conv1: 10 }, { item_id: 'gone' });
     const d = aiDraftToPurchaseDraft(draft, [l], [item], [party], 't', 1);

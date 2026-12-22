@@ -144,6 +144,7 @@ export function aiDraftToPurchaseDraft(
     paymentType: 'credit',
     // Owner, 19 Dec: the AI's notes stay out of the bill's own notes (shown folded while checking).
     notes: '',
-    aiNote: notes.join('. ').slice(0, 2000),
+    // Never shortened: for some lines the billed figures are written only here.
+    aiNote: notes.join('. '),
   };
 }

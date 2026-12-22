@@ -99,7 +99,8 @@ jobs:
             rclone delete "$R/exports" --min-age "$AGE" --include 'export-*'
           done
       # GitHub switches scheduled jobs off after 60 days without a commit to a public repository, the nightly backup
-      # included. Switching an active job on again restarts that count. A job someone turned off by hand stays off.
+      # included. Switching an active job on again should restart that count (GitHub does not document it), and it
+      # brings back a job that was stopped for inactivity. A job someone turned off by hand stays off.
       - name: Keep the scheduled jobs switched on
         if: always()
         env:

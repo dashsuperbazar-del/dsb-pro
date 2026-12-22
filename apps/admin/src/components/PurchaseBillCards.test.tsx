@@ -940,3 +940,39 @@ test('what the owner corrected in an AI item is still there when the bill is ope
     price: '230.5',
   });
 });
+
+test('a unit quick setup on an AI item is kept whole: no big unit from the AI with a pack count from the setup', async () => {
+  await mount([proposal('Loose Dal')], vi.fn());
+  await settle(0);
+  await click(button('Change'));
+  await click(button('Kg / Gms'));
+  const typed = current[0]!.proposed!.typed!;
+  expect([typed.unit1, typed.unit2, typed.conv1]).toEqual(['Kg', 'Gms', '1000']);
+});
+
+test('speaking another item on an AI row drops the units and price read for the first one', async () => {
+  let rec!: { onresult: (e: unknown) => void; onend: () => void };
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        rec = this as never;
+      }
+    },
+  );
+  await mount([proposal('Haldi Powder', { qty: '', price: '' })], vi.fn());
+  await settle(0);
+  expect(host.textContent).toContain('Bag; 10 Pkt per Bag');
+  await click(host.querySelector('[aria-label="Speak item 1"]')!);
+  await act(async () => {
+    rec.onresult({ results: [[{ transcript: 'Dhania Powder 6' }]] });
+    rec.onend();
+  });
+  await settle(0);
+  expect(current[0]!.search).toBe('Dhania Powder');
+  expect(current[0]!.proposed).toBeUndefined();
+  expect(current[0]!.sale).toBeUndefined();
+  expect(host.textContent).not.toContain('Bag; 10 Pkt per Bag');
+});

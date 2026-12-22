@@ -24,7 +24,12 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
   ensureFreshSession: vi.fn(async () => null),
 }));
 
-import { getOfflineRuntimeIdentity, startOfflineSync, stopOfflineSync } from './offlineSync';
+import {
+  countUnsentWork,
+  getOfflineRuntimeIdentity,
+  startOfflineSync,
+  stopOfflineSync,
+} from './offlineSync';
 
 const membership = (role: 'owner' | 'cashier', shopIds = ['shop-a']) => ({
   tenantId: 'tenant-1',
@@ -88,4 +93,8 @@ test('a reassigned shop updates the running identity in place', async () => {
 test('opening directly as a cashier restricts cost prices before the loop starts', async () => {
   await startOfflineSync({ userId: 'u1', membership: membership('cashier') });
   expect(h.restrict).toHaveBeenCalledTimes(1);
+});
+
+test('unsent work is "not known" while the phone store is closed, never zero', async () => {
+  expect(await countUnsentWork(10)).toBeNull();
 });

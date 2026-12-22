@@ -32,3 +32,9 @@ test('a short name with one word more, or written together, is the same thing; o
   expect(like('Maggi 70g', 'Maggi Noodles 140g')).toBe(false);
   expect(like('Tata Tea 1kg', 'Tata Salt 1kg')).toBe(false);
 });
+
+test('a short name is not every longer name that holds it: the warning must stay worth reading', () => {
+  const like = (listed: string, n: string) => similarItems([{ name: listed }], n).length === 1;
+  expect(like('Salt', 'Tata Rock Salt Premium Box')).toBe(false);
+  expect(like('Oil', 'Fortune Mustard Kachi Ghani Oil')).toBe(false);
+});

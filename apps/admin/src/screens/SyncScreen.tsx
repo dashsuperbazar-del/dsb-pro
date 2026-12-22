@@ -255,8 +255,9 @@ export function SyncScreen() {
             <h2 data-testid="sync-headline">{headline}</h2>
             {isStorageKept() === false && (
               <p class="alert" data-testid="storage-not-kept">
-                This phone may clear unsent entries when it runs out of space. Install the app
-                (browser menu → Add to Home screen) and open it from there, so they are kept.
+                This phone may clear unsent entries when it runs out of space. Send everything
+                first, then install the app (browser menu → Add to Home screen) and use it from
+                there: an installed app may not show entries still waiting here.
               </p>
             )}
             <div class="sync-chips">
