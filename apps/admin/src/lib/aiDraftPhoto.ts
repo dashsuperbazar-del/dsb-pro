@@ -1,6 +1,6 @@
 import { billDocumentHash, billDocumentPath, type BillDocument } from '@dsb-pro/adapters';
 import { prepareBillDocument } from './prepareBillDocument';
-import { saveLocalDocument } from './billDocumentStore';
+import { documentBytes, saveLocalDocument } from './billDocumentStore';
 
 /** Base64 (newlines allowed, as Postgres writes it) → bytes. */
 export function base64Bytes(data: string): Uint8Array<ArrayBuffer> {
@@ -8,6 +8,15 @@ export function base64Bytes(data: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(text.length));
   for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
   return out;
+}
+
+/** Bytes → base64 without line breaks, in steps a phone can hold on its stack. */
+export async function blobBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await documentBytes(blob));
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
 }
 
 /**

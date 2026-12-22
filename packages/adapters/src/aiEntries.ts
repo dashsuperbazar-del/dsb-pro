@@ -2,7 +2,7 @@ import { getSupabaseClient } from './client';
 import { classifyError, errorMessage } from './errors';
 
 /** 0097: a purchase bill read by the AI from a photo, waiting for the owner. Drafts touch no stock or money. */
-export type AiDraftStatus = 'ai_draft' | 'in_review' | 'posted' | 'rejected';
+export type AiDraftStatus = 'scan' | 'ai_draft' | 'in_review' | 'posted' | 'rejected';
 export type AiDraft = {
   id: string;
   tenant_id: string;
@@ -153,19 +153,47 @@ export async function revokeAiKey(keyId: string): Promise<void> {
   if (error) throw new Error(friendly(error));
 }
 
-/** 0098: the newest bill photo the AI attached to a draft (base64), or null. Owner/manager only. */
-export async function getAiDraftPhoto(
-  draftId: string,
-): Promise<{ id: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string } | null> {
-  const { data, error } = await getSupabaseClient().rpc('purchase_draft_photo', {
+export type AiDraftPhoto = {
+  id: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: string;
+};
+/** 0104: every bill photo of a draft (base64), in page order. Owner/manager only. */
+export async function getAiDraftPhotos(draftId: string): Promise<AiDraftPhoto[]> {
+  const { data, error } = await getSupabaseClient().rpc('purchase_draft_photo_pages', {
     p_draft_id: draftId,
   });
   if (error) throw new Error(friendly(error));
-  return (
-    (data as {
-      id: string;
-      mime: 'image/jpeg' | 'image/png' | 'image/webp';
-      data: string;
-    } | null) ?? null
-  );
+  return (data ?? []) as AiDraftPhoto[];
+}
+
+/** 0104: a bill photographed in the app, waiting to be read (scan_problem: why it could not be). */
+export type BillScan = { id: string; created_at: string; scan_problem: string | null };
+
+/** Sends all pages of one bill together. The same clientId, or a photo already sent, answers with that bill. */
+export async function sendBillScan(
+  shopId: string,
+  clientId: string,
+  pages: { mime: string; data: string }[],
+): Promise<{ id: string; already: boolean; status: AiDraftStatus }> {
+  const { data, error } = await getSupabaseClient().rpc('send_bill_scan', {
+    p_shop_id: shopId,
+    p_client_id: clientId,
+    p_pages: pages,
+  });
+  if (error) throw new Error(friendly(error));
+  return data as { id: string; already: boolean; status: AiDraftStatus };
+}
+
+export async function listBillScans(shopId: string): Promise<BillScan[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('purchase_drafts')
+    .select('id,created_at,scan_problem')
+    .eq('shop_id', shopId)
+    .eq('status', 'scan')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(friendly(error));
+  return (data ?? []) as BillScan[];
 }

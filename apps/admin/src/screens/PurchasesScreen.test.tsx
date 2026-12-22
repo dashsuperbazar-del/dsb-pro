@@ -612,7 +612,9 @@ test('owner, 19 Dec: the bill list has its own Draft bills and AI bills links wi
     render(<PurchasesScreen url="/purchases" />, host);
   });
   await vi.waitFor(() =>
-    expect(host.querySelector('nav.drafts-links')?.textContent).toBe('Draft bills (0)AI bills (2)'),
+    expect(host.querySelector('nav.drafts-links')?.textContent).toBe(
+      'Draft bills (0)📷 Scan · AI bills (2)',
+    ),
   );
   const links = [...host.querySelectorAll('nav.drafts-links a')].map((a) => a.getAttribute('href'));
   expect(links.map((h) => h?.replace(/^.*\/purchases/, '/purchases'))).toEqual([

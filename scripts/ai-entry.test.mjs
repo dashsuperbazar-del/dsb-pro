@@ -78,3 +78,26 @@ test('draft: a new item must come with its name and units, so the owner never ty
   send({ ...fresh, unit_level: 2, proposed_item: { unit1: 'Bag', unit2: 'Pkt', conv1: 10 } })();
   send({ item_id: 'i', qty: 1, unit_price_paise: 1 })();
 });
+
+test('scans: list, save a page as a file, and say why one cannot be read', async () => {
+  assert.match(buildRequest('scans', undefined, {}).url, /ai_scans$/);
+  assert.deepEqual(
+    JSON.parse(buildRequest('unreadable', 's1', {}, undefined, ' Too dark ').init.body),
+    {
+      p_draft_id: 's1',
+      p_reason: 'Too dark',
+    },
+  );
+  assert.throws(() => buildRequest('unreadable', 's1', {}), /why/);
+  assert.throws(() => buildRequest('scan-photo', 'p1', {}), /file name/);
+  const saved = [];
+  const reply = { mime: 'image/webp', page: 2, data: Buffer.from('photo').toString('base64') };
+  const out = await run(
+    ['scan-photo', 'p1', '/tmp/bill.jpg'],
+    {},
+    async () => ({ ok: true, status: 200, text: async () => JSON.stringify(reply) }),
+    (file, bytes) => saved.push([file, bytes.toString()]),
+  );
+  assert.deepEqual(out, { saved: '/tmp/bill.webp', page: 2 });
+  assert.deepEqual(saved, [['/tmp/bill.webp', 'photo']]);
+});

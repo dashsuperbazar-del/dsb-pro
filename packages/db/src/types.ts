@@ -2679,8 +2679,10 @@ export type Database = {
           created_by: string | null
           deleted_at: number | null
           draft_id: string
+          handed_at: string | null
           id: string
           mime: string
+          page: number
           sha256: string
           tenant_id: string
           updated_at: number
@@ -2692,8 +2694,10 @@ export type Database = {
           created_by?: string | null
           deleted_at?: number | null
           draft_id: string
+          handed_at?: string | null
           id?: string
           mime: string
+          page?: number
           sha256: string
           tenant_id: string
           updated_at?: number
@@ -2705,8 +2709,10 @@ export type Database = {
           created_by?: string | null
           deleted_at?: number | null
           draft_id?: string
+          handed_at?: string | null
           id?: string
           mime?: string
+          page?: number
           sha256?: string
           tenant_id?: string
           updated_at?: number
@@ -2730,7 +2736,7 @@ export type Database = {
       }
       purchase_drafts: {
         Row: {
-          ai_key_id: string
+          ai_key_id: string | null
           ai_note: string | null
           bill_date: string | null
           bill_no: string | null
@@ -2747,6 +2753,7 @@ export type Database = {
           review: Json | null
           review_note: string | null
           reviewer_id: string | null
+          scan_problem: string | null
           shop_id: string
           source: string
           status: string
@@ -2756,7 +2763,7 @@ export type Database = {
           version: number
         }
         Insert: {
-          ai_key_id: string
+          ai_key_id?: string | null
           ai_note?: string | null
           bill_date?: string | null
           bill_no?: string | null
@@ -2773,6 +2780,7 @@ export type Database = {
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
+          scan_problem?: string | null
           shop_id: string
           source?: string
           status?: string
@@ -2782,7 +2790,7 @@ export type Database = {
           version?: number
         }
         Update: {
-          ai_key_id?: string
+          ai_key_id?: string | null
           ai_note?: string | null
           bill_date?: string | null
           bill_no?: string | null
@@ -2799,6 +2807,7 @@ export type Database = {
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
+          scan_problem?: string | null
           shop_id?: string
           source?: string
           status?: string
@@ -5085,6 +5094,12 @@ export type Database = {
       ai_drafts_mine: { Args: { p_status: string }; Returns: Json }
       ai_hint_save: { Args: { p_hint: Json }; Returns: Json }
       ai_learned: { Args: { p_supplier: string }; Returns: Json }
+      ai_scan_photo: { Args: { p_photo_id: string }; Returns: Json }
+      ai_scan_problem: {
+        Args: { p_draft_id: string; p_reason: string }
+        Returns: Json
+      }
+      ai_scans: { Args: never; Returns: Json }
       ai_suppliers: { Args: { p_q: string }; Returns: Json }
       allocate_customer_payment_v2: {
         Args: { p_allocations: Json; p_client_id: string; p_payment_id: string }
@@ -5338,6 +5353,10 @@ export type Database = {
         Returns: undefined
       }
       dsb_bill_code_candidate: { Args: never; Returns: string }
+      dsb_bill_photo_bytes: {
+        Args: { p_base64: string; p_mime: string }
+        Returns: string
+      }
       dsb_customer_has_history: {
         Args: { p_customer_id: string }
         Returns: boolean
@@ -6153,6 +6172,10 @@ export type Database = {
       }
       public_storefront: { Args: { p_slug: string }; Returns: Json }
       purchase_draft_photo: { Args: { p_draft_id: string }; Returns: Json }
+      purchase_draft_photo_pages: {
+        Args: { p_draft_id: string }
+        Returns: Json
+      }
       purge_ai_draft_photos: { Args: never; Returns: Json }
       purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
@@ -6257,6 +6280,10 @@ export type Database = {
       save_item_alias: {
         Args: { p_alias: string; p_client_id: string; p_item_id: string }
         Returns: string
+      }
+      send_bill_scan: {
+        Args: { p_client_id: string; p_pages: Json; p_shop_id: string }
+        Returns: Json
       }
       set_device_label: {
         Args: { p_id: string; p_label: string }

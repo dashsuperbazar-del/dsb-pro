@@ -249,7 +249,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
       setAiCount(null);
       return;
     }
-    listAiDrafts(shop, ['ai_draft', 'in_review', 'rejected'])
+    listAiDrafts(shop, ['scan', 'ai_draft', 'in_review', 'rejected'])
       .then((l) => live && setAiCount(l.length))
       .catch(() => live && setAiCount(null));
     return () => {
@@ -747,7 +747,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
                 {draftCount === null ? 'Draft bills' : `Draft bills (${draftCount})`}
               </a>
               {aiCount !== null && (
-                <a href={appRoute.purchases + '?new=1&drafts=ai'}>AI bills ({aiCount})</a>
+                <a href={appRoute.purchases + '?new=1&drafts=ai'}>📷 Scan · AI bills ({aiCount})</a>
               )}
             </nav>
           )}

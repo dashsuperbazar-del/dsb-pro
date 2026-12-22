@@ -9,10 +9,11 @@ import {
   type AiDraft,
   type Item,
   type Party,
-  getAiDraftPhoto,
+  getAiDraftPhotos,
 } from '@dsb-pro/adapters';
 import { aiPhotoToBillDocument } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
+import { BillScanBox } from './BillScanBox';
 import { partyNamed } from '../lib/partyNames';
 import { savePurchaseDraft, type SavedPurchaseDraft } from '../lib/purchaseDraft';
 
@@ -101,8 +102,6 @@ export function AiDraftsPanel(props: {
     };
   }, [props.shopId, props.isOwner, tick]);
 
-  if (!drafts.length && !error) return null;
-
   // The lists to open a draft with: read again only when the draft names something they do not hold.
   async function listsFor(supplierId: string | null, itemIds: (string | null)[]): Promise<Lists> {
     const { items, parties } = latest.current;
@@ -147,22 +146,21 @@ export function AiDraftsPanel(props: {
         props.today,
         Date.now(),
       );
-      // The AI's bill photo comes along as a normal New Bill photo. A photo problem never blocks the draft.
+      // The bill's photos come along as normal New Bill photos. A photo problem never blocks the draft.
       let photoNote = '';
       try {
-        const photo = await getAiDraftPhoto(d.id);
-        if (photo) {
+        for (const photo of await getAiDraftPhotos(d.id)) {
           const doc = await aiPhotoToBillDocument(photo, {
             tenantId: d.tenant_id,
             shopId: d.shop_id,
             clientId: d.id,
             scope: props.draftPrefix,
           });
-          draft.documents = [doc];
-          draft.document = doc;
+          draft.documents = [...(draft.documents ?? []), doc];
+          draft.document ??= doc;
         }
       } catch (e) {
-        photoNote = `The bill photo could not be attached (${(e as Error).message}); add it by hand.`;
+        photoNote = `Not every bill photo could be attached (${(e as Error).message}); check them and add the missing ones by hand.`;
       }
       const key = savePurchaseDraft(props.draftPrefix, 'ai-draft', draft);
       if (photoNote) setError(photoNote);
@@ -189,39 +187,54 @@ export function AiDraftsPanel(props: {
     }
   }
 
+  const scan = (
+    <BillScanBox
+      shopId={props.shopId}
+      disabled={props.disabled}
+      onRead={() => setTick((t) => t + 1)}
+    />
+  );
+  if (!drafts.length && !error) return scan;
   return (
-    <details class="card drafts-space" aria-label="AI drafts" open>
-      <summary>AI drafts ({drafts.length})</summary>
-      <p class="hint">
-        Bills read by the AI. Open one in New Bill to check every item and price, then post it.
-        Nothing is recorded until you post.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {drafts.map((d) => (
-        <div class="context-actions" key={d.id}>
-          <span>
-            {d.status === 'in_review' ? 'In review · ' : ''}
-            {props.parties.find((p) => p.id === d.supplier_id)?.name ??
-              (d.proposed_supplier_name
-                ? `${d.proposed_supplier_name}${partyNamed(d.proposed_supplier_name, props.parties) ? '' : ' (not in your list yet)'}`
-                : d.supplier_id
-                  ? 'supplier not in your list'
-                  : 'no supplier')}{' '}
-            · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
-            {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
-          </span>
-          <button
-            type="button"
-            disabled={props.disabled || !!busy || !props.draftPrefix}
-            onClick={() => void open(d)}
-          >
-            Open in New Bill
-          </button>
-          <button type="button" disabled={props.disabled || !!busy} onClick={() => void reject(d)}>
-            Reject
-          </button>
-        </div>
-      ))}
-    </details>
+    <>
+      {scan}
+      <details class="card drafts-space" aria-label="AI drafts" open>
+        <summary>AI drafts ({drafts.length})</summary>
+        <p class="hint">
+          Bills read by the AI. Open one in New Bill to check every item and price, then post it.
+          Nothing is recorded until you post.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        {drafts.map((d) => (
+          <div class="context-actions" key={d.id}>
+            <span>
+              {d.status === 'in_review' ? 'In review · ' : ''}
+              {props.parties.find((p) => p.id === d.supplier_id)?.name ??
+                (d.proposed_supplier_name
+                  ? `${d.proposed_supplier_name}${partyNamed(d.proposed_supplier_name, props.parties) ? '' : ' (not in your list yet)'}`
+                  : d.supplier_id
+                    ? 'supplier not in your list'
+                    : 'no supplier')}{' '}
+              · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
+              {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
+            </span>
+            <button
+              type="button"
+              disabled={props.disabled || !!busy || !props.draftPrefix}
+              onClick={() => void open(d)}
+            >
+              Open in New Bill
+            </button>
+            <button
+              type="button"
+              disabled={props.disabled || !!busy}
+              onClick={() => void reject(d)}
+            >
+              Reject
+            </button>
+          </div>
+        ))}
+      </details>
+    </>
   );
 }
