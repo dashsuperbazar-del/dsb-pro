@@ -54,6 +54,8 @@ const api = vi.hoisted(() => ({
   findBillForDraft: vi.fn().mockResolvedValue(null),
   createParty: vi.fn(),
   listItemPurchasePrices: vi.fn().mockResolvedValue([]),
+  listLastPurchases: vi.fn().mockResolvedValue(new Map()),
+  listRetailPrices: vi.fn().mockResolvedValue([]),
   listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
@@ -85,6 +87,8 @@ const offline = vi.hoisted(() => ({
   getOfflineBusinessDate: vi.fn(async () => null),
   getOfflineRuntimeIdentity: vi.fn(() => null),
   waitForOfflineRuntime: vi.fn(async () => undefined),
+  getDeviceItems: vi.fn(async () => null),
+  getDevicePrices: vi.fn(async () => []),
 }));
 vi.mock('../lib/offlineSync', () => offline);
 const host = document.createElement('div');
@@ -104,6 +108,16 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
 });
+const row = (name: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>('.item-row')].find(
+    (r) => r.querySelector('strong')?.textContent === name,
+  );
+const sheet = () => host.querySelector('[role="dialog"]');
+/** Taps an item in the list: its sheet opens over the page. */
+const openItem = async (name: string) => {
+  await vi.waitFor(() => expect(row(name)).toBeTruthy());
+  await act(async () => row(name)!.click());
+};
 test('a late price response cannot relabel old prices as the newly selected item', async () => {
   let finish!: (rows: unknown[]) => void;
   api.listCurrentPrices.mockImplementation((id) =>
@@ -111,34 +125,22 @@ test('a late price response cannot relabel old prices as the newly selected item
       ? new Promise((resolve) => {
           finish = resolve;
         })
-      : Promise.resolve([{ kind: 'retail', price_paise: 2000 }]),
+      : Promise.resolve([{ kind: 'retail', unit_level: 1, shop_id: null, price_paise: 2000 }]),
   );
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('select option[value="b"]').length).toBeGreaterThan(0),
-  );
-  const picker = host.querySelector('select')!;
-  await act(async () => {
-    picker.value = 'a';
-    picker.dispatchEvent(new Event('change'));
-  });
+  await openItem('Item A');
   await vi.waitFor(() => expect(api.listCurrentPrices).toHaveBeenCalledWith('a'));
-  expect(host.querySelector('[aria-label="item peek"]')?.textContent).toContain('Loading…');
-  await act(async () => {
-    picker.value = 'b';
-    picker.dispatchEvent(new Event('change'));
-  });
-  await vi.waitFor(() =>
-    expect(host.querySelector('[aria-label="item peek"]')?.textContent).toContain('retail ₹20.00'),
-  );
+  expect(sheet()?.textContent).toContain('Loading…');
+  await openItem('Item B');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('₹20.00'));
   await act(async () => {
     finish([{ kind: 'retail', price_paise: 9900 }]);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(host.querySelector('[aria-label="item peek"]')?.textContent).toContain('Item B');
-  expect(host.querySelector('[aria-label="item peek"]')?.textContent).not.toContain('₹99.00');
+  expect(sheet()?.textContent).not.toContain('₹99.00');
 });
 test('item-specific price and barcode edits stay on the same item and cannot carry into another', async () => {
   let finish!: (rows: unknown[]) => void;
@@ -152,14 +154,7 @@ test('item-specific price and barcode edits stay on the same item and cannot car
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('select option[value="a"]').length).toBeGreaterThan(0),
-  );
-  const picker = host.querySelector('select')!;
-  await act(async () => {
-    picker.value = 'a';
-    picker.dispatchEvent(new Event('change'));
-  });
+  await openItem('Item A');
   await vi.waitFor(() => expect(api.listCurrentPrices).toHaveBeenCalledWith('a'));
   const price = host.querySelector<HTMLInputElement>('input[placeholder="₹ price"]')!;
   const barcode = host.querySelector<HTMLInputElement>('input[name="barcode"]')!;
@@ -172,10 +167,7 @@ test('item-specific price and barcode edits stay on the same item and cannot car
   expect(host.querySelector('input[placeholder="₹ price"]')).toBe(price);
   expect(price.value).toBe('42');
   expect(barcode.value).toBe('CODE-A');
-  await act(async () => {
-    picker.value = 'b';
-    picker.dispatchEvent(new Event('change'));
-  });
+  await openItem('Item B');
   await vi.waitFor(() =>
     expect(host.querySelector('[aria-label="item peek"]')?.textContent).toContain('Item B'),
   );
@@ -1001,7 +993,7 @@ const deviceItem = (id: string, name: string) => ({
   tax_rate_bp: 0,
   image_path: null,
 });
-const hasOption = (id: string) => host.querySelectorAll(`select option[value="${id}"]`).length > 0;
+const listed = (name: string) => row(name) !== undefined;
 
 test('SP1: after a completed device sync the catalog comes from the device and is not downloaded again', async () => {
   offline.getSyncedOfflineCatalog.mockResolvedValue({
@@ -1013,7 +1005,7 @@ test('SP1: after a completed device sync the catalog comes from the device and i
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() => expect(hasOption('d1')).toBe(true));
+  await vi.waitFor(() => expect(listed('Device One')).toBe(true));
   expect(api.listItems).not.toHaveBeenCalled();
   expect(offline.runSyncNow).toHaveBeenCalledTimes(1);
 });
@@ -1035,7 +1027,7 @@ test('SP1: a change synced from another device appears after the incremental cyc
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() => expect(hasOption('d2')).toBe(true));
+  await vi.waitFor(() => expect(listed('From Another Phone')).toBe(true));
   expect(api.listItems).not.toHaveBeenCalled();
 });
 
@@ -1060,15 +1052,15 @@ test('SP1: rows for a different identity are never applied to this screen', asyn
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(hasOption('a1')).toBe(true);
-  expect(hasOption('b1')).toBe(false);
+  expect(listed('User A Item')).toBe(true);
+  expect(listed('User B Item')).toBe(false);
 });
 
 test('SP1: a device cache that has not finished a sync falls back to the server catalog', async () => {
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() => expect(hasOption('a')).toBe(true));
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   expect(api.listItems).toHaveBeenCalledTimes(1);
   expect(offline.runSyncNow).not.toHaveBeenCalled();
 });
@@ -1083,8 +1075,8 @@ test('SP1: rows that belong to another user or tenant are not used even when a s
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() => expect(hasOption('a')).toBe(true));
-  expect(hasOption('x1')).toBe(false);
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
+  expect(listed('Foreign Item')).toBe(false);
   expect(api.listItems).toHaveBeenCalledTimes(1);
 });
 
@@ -1103,9 +1095,9 @@ test('SP1: after our own write the device copy is not trusted until a later sync
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() => expect(hasOption('a')).toBe(true));
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   expect(api.listItems).toHaveBeenCalledTimes(1);
-  expect(hasOption('d1')).toBe(false);
+  expect(listed('Stale Device')).toBe(false);
   resetCatalogDirtyForTests();
 });
 
@@ -1124,7 +1116,7 @@ test('SP1: a failing incremental sync leaves the device list in place and shows 
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(hasOption('d1')).toBe(true);
+  expect(listed('Device One')).toBe(true);
   expect(host.textContent).not.toContain('offline');
 });
 
@@ -1363,7 +1355,7 @@ test('P03: the Add item form uses the same labels, trimming and unit rules as th
     l.childNodes[0]!.textContent!.trim(),
   );
   for (const label of Object.values(ITEM_FIELD_LABELS)) expect(labels).toContain(label);
-  expect(host.querySelector('#stock-item-details')!.textContent).toContain(ITEM_UNITS_HINT);
+  expect(host.querySelector('#stock-add-item')!.textContent).toContain(ITEM_UNITS_HINT);
   const set = (name: string, value: string) => {
     form.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value = value;
   };
@@ -1507,17 +1499,13 @@ test('SP2b: a revisit of the stock screen lists the last catalogue at once; a wr
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('option[value="a"]').length).toBeGreaterThan(0),
-  );
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   await act(async () => render(null, host));
   api.listItems.mockReturnValueOnce(new Promise(() => {}));
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('option[value="a"]').length).toBeGreaterThan(0),
-  );
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   expect(host.querySelector('[data-testid="snapshot-note"]')?.textContent).toContain('refreshing');
   await act(async () => render(null, host));
   markCatalogDirty(Date.now() + 1000);
@@ -1526,7 +1514,7 @@ test('SP2b: a revisit of the stock screen lists the last catalogue at once; a wr
     render(<InventoryScreen />, host);
   });
   await new Promise((r) => setTimeout(r, 50));
-  expect(host.querySelectorAll('option[value="a"]').length).toBe(0);
+  expect(listed('Item A')).toBe(false);
 });
 
 test('SP4: after a cold start the stock screen lists the saved catalogue from disk, labelled, then refreshes', async () => {
@@ -1535,9 +1523,7 @@ test('SP4: after a cold start the stock screen lists the saved catalogue from di
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('option[value="a"]').length).toBeGreaterThan(0),
-  );
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   await act(async () => render(null, host));
   await rs.snapshotDiskIdle();
   rs.forgetSnapshotsInMemory(); // the tab was closed: only the disk copy is left
@@ -1546,9 +1532,7 @@ test('SP4: after a cold start the stock screen lists the saved catalogue from di
   await act(async () => {
     render(<InventoryScreen />, host);
   });
-  await vi.waitFor(() =>
-    expect(host.querySelectorAll('option[value="a"]').length).toBeGreaterThan(0),
-  );
+  await vi.waitFor(() => expect(listed('Item A')).toBe(true));
   expect(host.querySelector('[data-testid="snapshot-note"]')?.textContent).toContain('refreshing');
   await act(async () => finish([]));
   await vi.waitFor(() => expect(host.querySelector('[data-testid="snapshot-note"]')).toBeNull());
@@ -1965,6 +1949,8 @@ test('review, 22 Dec: one page attached and one missing: the notice outlives the
         .dispatchEvent(new Event('cancel', { bubbles: true }));
     });
     expect(host.textContent).toContain('Not every photo of this bill could be attached');
+    // The button waits until the upload has settled.
+    await vi.waitFor(() => expect(button('All pages are here now').disabled).toBe(false));
     await act(async () => button('All pages are here now').click());
     expect(host.textContent).not.toContain('Not every photo of this bill');
     await vi.waitFor(() => expect(post().disabled).toBe(false));
@@ -1972,4 +1958,58 @@ test('review, 22 Dec: one page attached and one missing: the notice outlives the
     api.listAiDrafts.mockResolvedValue([]);
     api.getAiDraftPhotos.mockResolvedValue([]);
   }
+});
+
+test('audit, 22 Dec: a bill whose item is too new for this phone’s copy still opens: the server is asked first', async () => {
+  offline.getSyncedOfflineCatalog.mockResolvedValue({
+    key: 'k1',
+    tenantId: 'tenant',
+    userId: 'user',
+    items: [deviceItem('d1', 'Device One')], // item "a" was created a second ago
+  });
+  api.getPurchaseDetail.mockResolvedValue({
+    bill: {
+      id: 'old',
+      status: 'POSTED',
+      party_id: null,
+      bill_no: 'NEWITEM',
+      business_date: '2026-01-01',
+      discount_paise: '0',
+      extra_charges_paise: '0',
+    },
+    lines: [
+      {
+        item_id: 'a',
+        item_name_snapshot: 'Item A',
+        unit_level: 1,
+        unit_name_snapshot: 'piece',
+        conv1_snapshot: null,
+        conv2_snapshot: null,
+        qty: '2',
+        unit_price_paise: '100',
+      },
+    ],
+  });
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseRepeatId="old" />, host);
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('Draft repeated from NEWITEM'));
+  expect(host.textContent).not.toContain('is unavailable');
+  expect(api.listItems).toHaveBeenCalledTimes(1);
+});
+
+test('review, 22 Dec: Edit bill keeps the bill in the address, so a reload never opens a blank new bill', async () => {
+  history.replaceState(null, '', '/purchases?new=1&edit=old');
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseEditId="old" />, host);
+  });
+  expect(window.location.search).toBe('?new=1&edit=old');
+  await act(async () => render(null, host));
+  // On the Items page the same word opens the edit forms once and leaves the address.
+  history.replaceState(null, '', '/inventory?item=a&edit=1');
+  await act(async () => {
+    render(<InventoryScreen />, host);
+  });
+  expect(window.location.search).toBe('');
+  history.replaceState(null, '', '/');
 });

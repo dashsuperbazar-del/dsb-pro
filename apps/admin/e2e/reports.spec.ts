@@ -5,6 +5,7 @@ import {
   fillBillItem,
   openAllScreens,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -77,7 +78,7 @@ test('the missing reports show real low stock, item-wise sales, purchase registe
     page.getByRole('status').filter({ hasText: 'Created Reports E2E Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Reports E2E Item' });
+  await openItem(page, 'Reports E2E Item');
 
   // The reorder threshold has never been settable from the UI before this.
   await page.getByLabel('Reorder threshold').fill('5');

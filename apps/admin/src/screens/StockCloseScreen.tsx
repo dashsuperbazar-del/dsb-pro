@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   getDefaultShopId,
   getShopBusinessDate,
@@ -11,6 +11,7 @@ import {
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
 import { appRoute } from '../lib/paths';
+import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 import {
@@ -25,16 +26,54 @@ import {
 // MIG 0102 (owner, 19 Dec): until sales billing goes live, a shelf count closes the period. Sold stock is
 // posted as one summary sale at the amounts below (out of cash, day book and GST; in profit). Plan:
 // docs/STOCK_CLOSE_PLAN.md.
-type Entry = { counted: string; damaged: string; amount: string };
+// `system` + `stamp` = the item's stock when it was counted: the figure, and the row's change stamp, which moves with
+// every bill, sale or close even when the figure comes back to the same number. If either has changed, that count is
+// held back until it is made again or confirmed: an old count against new stock would record a purchase as a sale.
+type Entry = {
+  counted: string;
+  damaged: string;
+  amount: string;
+  system?: number;
+  stamp?: number;
+  /** When it was counted, so an old draft is recognised. */
+  at?: number;
+};
+type Stock = { qty: number; stamp: number };
+type Draft = { entries: Record<string, Entry>; takings: string; notes: string };
+const EMPTY: Entry = { counted: '', damaged: '', amount: '' };
 type Frozen = { clientId: string; lines: StockCloseLine[]; notes: string };
 const pendingKey = (s: string) => `dsb-pending-stock-close:${s}`;
+// Counting a shop takes hours: every count is kept on this phone until it is posted.
+const draftKey = (s: string) => `dsb-stock-close-draft:${s}`;
 const num = (s: string) => (s.trim() === '' ? null : Number(s));
+const NO_STOCK: Stock = { qty: 0, stamp: 0 };
+const hasMoved = (e: Entry, now: Stock) =>
+  num(e.counted) !== null &&
+  e.system !== undefined &&
+  (e.system !== now.qty || (e.stamp ?? now.stamp) !== now.stamp);
+function readDraft(shop: string): Draft | null {
+  try {
+    return JSON.parse(localStorage.getItem(draftKey(shop)) ?? 'null') as Draft | null;
+  } catch {
+    return null; // unreadable: start empty
+  }
+}
+function writeDraft(shop: string, d: Draft): void {
+  if (!Object.keys(d.entries).length && !d.takings && !d.notes)
+    localStorage.removeItem(draftKey(shop));
+  else localStorage.setItem(draftKey(shop), JSON.stringify(d));
+}
+function without(entries: Record<string, Entry>, ids: string[]): Record<string, Entry> {
+  const left = { ...entries };
+  for (const id of ids) delete left[id];
+  return left;
+}
 
 export function StockCloseScreen() {
   const [shop, setShop] = useState('');
   const [date, setDate] = useState('');
   const [items, setItems] = useState<Item[]>([]);
-  const [stock, setStock] = useState<Record<string, number>>({});
+  const [stock, setStock] = useState<Record<string, Stock>>({});
   const [prices, setPrices] = useState<RetailPrice[]>([]);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [search, setSearch] = useState('');
@@ -46,14 +85,20 @@ export function StockCloseScreen() {
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
+  async function readStock(shopId: string): Promise<Record<string, Stock>> {
+    const rows = await listStock(shopId);
+    return Object.fromEntries(
+      rows.map((r) => [r.item_id, { qty: Number(r.qty_base), stamp: Number(r.updated_at ?? 0) }]),
+    );
+  }
   async function load(shopId: string) {
     const [i, s, p] = await Promise.all([
       listItems(),
-      listStock(shopId),
+      readStock(shopId),
       listAllCurrentPrices(shopId),
     ]);
     setItems(i);
-    setStock(Object.fromEntries(s.map((r) => [r.item_id, Number(r.qty_base)])));
+    setStock(s);
     setPrices(p as RetailPrice[]);
   }
   useEffect(() => {
@@ -61,7 +106,14 @@ export function StockCloseScreen() {
       try {
         const s = await getDefaultShopId();
         setShop(s);
-        setDate(await getShopBusinessDate(s));
+        // Before anything that can fail or be answered: a retried close must find the counts it has to clear.
+        const d = readDraft(s);
+        if (d) {
+          setEntries(d.entries);
+          setTakings(d.takings);
+          setNotes(d.notes);
+        }
+        setReady(true);
         const saved = loadPendingIntent<Frozen>(pendingKey(s));
         if (saved.ok && saved.value) {
           setFrozen(saved.value);
@@ -69,22 +121,54 @@ export function StockCloseScreen() {
             'An earlier stock close was not confirmed. Press Retry: it is sent once, never twice.',
           );
         }
+        setDate(await getShopBusinessDate(s));
         await load(s);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
   }, []);
+  const [ready, setReady] = useState(false);
+  const [draftFailed, setDraftFailed] = useState(false);
+  const saveDraft = useRef(() => {});
+  // Only what was typed here is saved: a second window left open must not write back counts posted from the first.
+  const typed = useRef(false);
+  saveDraft.current = () => {
+    if (!ready || !typed.current) return;
+    try {
+      writeDraft(shop, { entries, takings, notes });
+      typed.current = false;
+      setDraftFailed(false);
+    } catch {
+      setDraftFailed(true);
+    }
+  };
+  useEffect(() => {
+    const t = setTimeout(() => saveDraft.current(), 300);
+    return () => clearTimeout(t);
+  }, [entries, takings, notes, ready]);
+  // The last keystrokes too, when the phone hides or closes the app or another screen opens.
+  useEffect(() => {
+    const now = () => saveDraft.current();
+    window.addEventListener('pagehide', now);
+    document.addEventListener('visibilitychange', now);
+    return () => {
+      now();
+      window.removeEventListener('pagehide', now);
+      document.removeEventListener('visibilitychange', now);
+    };
+  }, []);
 
   // Every item with stock or an entry; search only narrows what is shown, never what is posted.
   const allRows = useMemo(() => {
     return items
-      .filter((i) => allItems || (stock[i.id] ?? 0) !== 0 || entries[i.id])
+      .filter((i) => allItems || (stock[i.id]?.qty ?? 0) !== 0 || entries[i.id])
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((item) => {
-        const e = entries[item.id] ?? { counted: '', damaged: '', amount: '' };
+        const e = entries[item.id] ?? EMPTY;
+        const now = stock[item.id] ?? NO_STOCK;
         const r = {
-          system: stock[item.id] ?? 0,
+          system: now.qty,
           counted: num(e.counted),
           damaged: num(e.damaged) ?? 0,
         };
@@ -96,6 +180,7 @@ export function StockCloseScreen() {
           e,
           r,
           sold,
+          moved: hasMoved(e, now),
           adj: adjustmentQty(r),
           suggested,
           amount,
@@ -113,14 +198,36 @@ export function StockCloseScreen() {
   const invalid = counted.filter(
     (x) => !(x.r.counted! >= 0) || !(x.r.damaged >= 0) || (x.amount !== null && !(x.amount >= 0)),
   );
+  const moved = counted.filter((x) => x.moved);
+  // Damaged goods typed without a count would not be sent, and the next close would record them as sold.
+  const damagedOnly = allRows.filter((x) => x.r.counted === null && x.e.damaged.trim() !== '');
+  const oldest = Math.min(...Object.values(entries).map((e) => e.at ?? Infinity));
   const takingsPaise = takings.trim() === '' ? null : Math.round(Number(takings) * 100);
 
-  function set(id: string, k: keyof Entry, v: string) {
-    setEntries((all) => ({
-      ...all,
-      [id]: { ...(all[id] ?? { counted: '', damaged: '', amount: '' }), [k]: v },
-    }));
+  function set(id: string, k: 'counted' | 'damaged' | 'amount', v: string) {
+    typed.current = true;
+    const now = stock[id] ?? NO_STOCK;
+    setEntries((all) => {
+      const e = all[id] ?? EMPTY;
+      const next: Entry = { ...e, [k]: v };
+      if (k === 'counted') {
+        // ₹ typed for the earlier stock figure was for another quantity.
+        if (hasMoved(e, now)) next.amount = '';
+        Object.assign(next, { system: now.qty, stamp: now.stamp, at: Date.now() });
+      }
+      return next.counted.trim() || next.damaged.trim() || next.amount.trim()
+        ? { ...all, [id]: next }
+        : without(all, [id]);
+    });
   }
+  function clearAll() {
+    if (!confirm('Clear every count on this screen? Nothing has been posted.')) return;
+    typed.current = true;
+    setEntries({});
+    setTakings('');
+    setNotes('');
+  }
+  const failed = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
 
   async function send(req: Frozen) {
     setBusy(true);
@@ -139,32 +246,51 @@ export function StockCloseScreen() {
       setMsg(`No confirmation yet (${out.message}). Press Retry: it is sent once, never twice.`);
       return;
     }
+    const posted = req.lines.map((l) => l.item_id);
+    const d = out.kind === 'committed' && readDraft(shop);
+    // Counts first, the unconfirmed record after, so a crash between the two cannot bring posted counts back. Straight
+    // from the phone's copy, not only from this screen: the answer may come after the screen was left.
+    if (d) writeDraft(shop, { entries: without(d.entries, posted), takings: '', notes: '' });
     clearPendingIntent(pendingKey(shop), req.clientId);
     setFrozen(null);
     if (out.kind === 'rejected') {
       setError(
         /DSB_STOCK_CHANGED/.test(out.message)
-          ? 'Stock changed while you were counting (a bill or sale was posted). The list is reloaded: check those items and post again.'
+          ? 'Stock changed while you were counting (a bill or sale was posted). The list is reloaded: the items marked below need counting again.'
           : /insufficient stock/i.test(out.message)
             ? 'Some of this stock is held for online orders. Finish or cancel those orders, then post again.'
             : out.message.replace(/^DSB_[A-Z_]+: /, ''),
       );
-      await load(shop);
+      await load(shop).catch(failed);
       return;
     }
-    setEntries({});
+    setEntries((all) => without(all, posted));
     setTakings('');
     setNotes('');
+    const sales = req.lines.reduce((s, l) => s + l.amount_paise, 0);
     setMsg(
       out.value.saleInvoiceId
-        ? `Stock close posted for ${date}: stock now matches your count, sales ${rupees(total)} recorded (not cash, not GST).`
-        : `Stock close posted for ${date}: stock now matches your count. Nothing was sold.`,
+        ? `Stock close posted${date ? ` for ${date}` : ''}: stock now matches your count, sales ${rupees(sales)} recorded (not cash, not GST).`
+        : `Stock close posted${date ? ` for ${date}` : ''}: stock now matches your count. Nothing was sold.`,
     );
-    await load(shop);
+    await load(shop).catch(failed);
   }
 
-  function post() {
-    if (!counted.length || missingAmount.length || invalid.length) return;
+  const blocked =
+    missingAmount.length > 0 || invalid.length > 0 || moved.length > 0 || damagedOnly.length > 0;
+  async function post() {
+    if (!counted.length || blocked) return;
+    // The list may have been open for hours: stock is read again before anything is recorded as sold.
+    setBusy(true);
+    setError('');
+    const now = await readStock(shop).catch((e: unknown) => {
+      failed(e);
+      return null;
+    });
+    setBusy(false);
+    if (!now) return;
+    setStock(now);
+    if (counted.some((x) => hasMoved(x.e, now[x.item.id] ?? NO_STOCK))) return;
     const lines: StockCloseLine[] = counted.map((x) => ({
       item_id: x.item.id,
       expected_base: x.r.system,
@@ -219,6 +345,14 @@ export function StockCloseScreen() {
               Show items with no stock
             </label>
           </div>
+          {Number.isFinite(oldest) && (
+            <p class="muted" data-testid="draft-age">
+              Counts not posted yet, the oldest from {savedTime(oldest)}.{' '}
+              <button type="button" class="kit-btn small" onClick={clearAll}>
+                Clear all
+              </button>
+            </p>
+          )}
           <div class="record-list close-list">
             {rows.map((x) => (
               <div class="close-row" key={x.item.id} data-item={x.item.name}>
@@ -250,7 +384,25 @@ export function StockCloseScreen() {
                     onInput={(e) => set(x.item.id, 'damaged', e.currentTarget.value)}
                   />
                 </label>
-                {x.r.counted !== null && (
+                {x.moved && (
+                  <p role="alert">
+                    {x.e.system === x.r.system
+                      ? `Stock moved after you counted (it is ${formatQuantity(x.r.system)} again). `
+                      : `Stock was ${formatQuantity(x.e.system!)} when you counted, now ${formatQuantity(x.r.system)}. `}
+                    Count again, or{' '}
+                    <button
+                      type="button"
+                      class="kit-btn small"
+                      onClick={() => set(x.item.id, 'counted', x.e.counted)}
+                    >
+                      Keep {x.e.counted}:{' '}
+                      {x.sold > 0
+                        ? `records ${formatQuantity(x.sold)} as sold`
+                        : 'records nothing as sold'}
+                    </button>
+                  </p>
+                )}
+                {x.r.counted !== null && !x.moved && (
                   <span class="close-result" data-testid="close-result">
                     {x.sold > 0 && `Sold ${formatQuantity(x.sold)} ${smallestUnit(x.item)} · `}
                     {x.adj < 0 && `Damaged ${formatQuantity(-x.adj)} · `}
@@ -292,7 +444,10 @@ export function StockCloseScreen() {
                 min="0"
                 step="0.01"
                 value={takings}
-                onInput={(e) => setTakings(e.currentTarget.value)}
+                onInput={(e) => {
+                  typed.current = true;
+                  setTakings(e.currentTarget.value);
+                }}
               />
             </label>
             {takingsPaise !== null && takingsPaise > 0 && (
@@ -309,9 +464,29 @@ export function StockCloseScreen() {
               <input
                 value={notes}
                 maxLength={200}
-                onInput={(e) => setNotes(e.currentTarget.value)}
+                onInput={(e) => {
+                  typed.current = true;
+                  setNotes(e.currentTarget.value);
+                }}
               />
             </label>
+            {draftFailed && (
+              <p role="alert">
+                This phone could not save your counts. Post before you leave this screen.
+              </p>
+            )}
+            {moved.length > 0 && (
+              <p role="alert">
+                Stock changed after you counted: {moved.map((x) => x.item.name).join(', ')}. Count
+                them again, or confirm the count beside each item.
+              </p>
+            )}
+            {damagedOnly.length > 0 && (
+              <p role="alert">
+                Damaged goods are only recorded with a count. Type the count for:{' '}
+                {damagedOnly.map((x) => x.item.name).join(', ')}.
+              </p>
+            )}
             {missingAmount.length > 0 && (
               <p role="alert">
                 Type the ₹ sold for: {missingAmount.map((x) => x.item.name).join(', ')} (no retail
@@ -321,10 +496,8 @@ export function StockCloseScreen() {
             <button
               type="button"
               class="primary"
-              disabled={
-                busy || !shop || !counted.length || missingAmount.length > 0 || invalid.length > 0
-              }
-              onClick={post}
+              disabled={busy || !shop || !counted.length || blocked}
+              onClick={() => void post()}
             >
               Post stock close
             </button>

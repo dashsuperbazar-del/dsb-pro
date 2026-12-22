@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
-import { addItemForm, stockTask, fillBillItem } from './design-helpers';
+import { addItemForm, stockTask, fillBillItem, openItem } from './design-helpers';
 // D1 design evidence: the main screens at phone and desktop size, light and dark. Screenshots only;
 // every assertion here is a page-load wait, not a behaviour check (those live in the other specs).
 // Set DESIGN_SHOTS_DIR to collect the PNGs in one folder (default: the test output folder).
@@ -32,7 +32,7 @@ const screens: { name: string; path: string; ready: (page: Page) => Promise<void
   {
     name: '05-inventory',
     path: '/inventory',
-    ready: (p) => expect(p.getByRole('heading', { name: 'Inventory & purchases' })).toBeVisible(),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Items & stock' })).toBeVisible(),
   },
   {
     name: '06-reports',
@@ -64,7 +64,7 @@ test('design screenshots: main screens, phone + desktop, light + dark', async ({
   await page.getByPlaceholder('Big unit (e.g. case)').fill('piece');
   await page.getByRole('button', { name: 'Create item' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Created' }).first()).toBeVisible();
-  await page.getByLabel('Item details').selectOption({ label: 'Basmati rice 1kg' });
+  await openItem(page, 'Basmati rice 1kg');
   const price = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await price.locator('input[name="price"]').fill('120');
   await page.getByRole('button', { name: 'Set price' }).click();

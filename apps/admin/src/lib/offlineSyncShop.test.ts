@@ -6,6 +6,8 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   pulls: [] as Array<{ table: string; shopId: string }>,
   meta: [] as Array<[string, unknown]>,
+  disk: new Map<string, unknown>(),
+  wake: (() => undefined) as () => void,
 }));
 const fakeDb = { outbox: { orderBy: () => ({ toArray: async () => [] }) } };
 vi.mock('@dsb-pro/sync', async (orig) => ({
@@ -17,13 +19,21 @@ vi.mock('@dsb-pro/sync', async (orig) => ({
   getSyncCursors: async () => ({}),
   applySyncPull: async () => undefined,
   cacheReturnSources: async () => undefined,
-  setMeta: async (_db: unknown, key: string, value: unknown) => void h.meta.push([key, value]),
+  setMeta: async (_db: unknown, key: string, value: unknown) => {
+    h.meta.push([key, value]);
+    h.disk.set(key, value);
+  },
+  getMeta: async (_db: unknown, key: string) => h.disk.get(key),
+  getCachedItems: async () => [],
 }));
 vi.mock('@dsb-pro/adapters', async (orig) => ({
   ...(await orig<typeof import('@dsb-pro/adapters')>()),
   getOrCreateDeviceId: () => 'dev-1',
   getDefaultShopId: async () => 'shop-default',
-  subscribeSyncWakeup: () => () => undefined,
+  subscribeSyncWakeup: (wake: () => void) => {
+    h.wake = wake;
+    return () => undefined;
+  },
   ensureFreshSession: async () => ({ user: { id: 'u1' } }),
   pullSyncTable: async (a: { table: string; shopId: string }) => {
     h.pulls.push({ table: a.table, shopId: a.shopId });
@@ -33,29 +43,81 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
   ackSync: async () => undefined,
 }));
 
-import { runSyncNow, startOfflineSync, stopOfflineSync } from './offlineSync';
+import {
+  getSyncedOfflineCatalog,
+  runSyncNow,
+  startOfflineSync,
+  stopOfflineSync,
+} from './offlineSync';
 
+const resets = () =>
+  h.meta
+    .map(([k]) => k)
+    .filter((k) => k.startsWith('cursor:'))
+    .sort();
 const membership = (shop: string) => ({ tenantId: 't', role: 'owner' as const, shopIds: [shop] });
 beforeEach(() => {
   stopOfflineSync();
   h.pulls.length = 0;
   h.meta.length = 0;
+  h.disk.clear();
 });
 
 test('a shop change pulls with the new shop and resets every table cursor once', async () => {
   await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
   expect(new Set(h.pulls.map((p) => p.shopId))).toEqual(new Set(['shop-a']));
-  expect(h.meta).toEqual([]); // first cycle: nothing to reset
+  expect(resets()).toEqual([]); // first cycle: nothing to reset
   h.pulls.length = 0;
   await startOfflineSync({ userId: 'u1', membership: membership('shop-b') });
   await runSyncNow();
   expect(h.pulls.length).toBeGreaterThan(0);
   expect(new Set(h.pulls.map((p) => p.shopId))).toEqual(new Set(['shop-b']));
-  expect(h.meta.map(([k]) => k).sort()).toEqual(
+  expect(resets()).toEqual(
     ['items', 'barcodes', 'prices', 'customers', 'stock'].map((t) => `cursor:${t}`).sort(),
   );
   // a later cycle for the same shop does not reset again
   h.meta.length = 0;
   await runSyncNow();
-  expect(h.meta).toEqual([]);
+  expect(resets()).toEqual([]);
+});
+
+test('moved to another shop while the app was closed: every table starts again there', async () => {
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  stopOfflineSync(); // the app is closed; the device keeps shop-a's cursors
+  h.meta.length = 0;
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  expect(resets()).toEqual([]);
+  stopOfflineSync();
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-b') });
+  expect(resets()).toHaveLength(5);
+});
+
+test('audit, 22 Dec: a change on the server is pulled once the server’s one-second cut-off is over, never before', async () => {
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  h.pulls.length = 0;
+  vi.useFakeTimers();
+  try {
+    h.wake();
+    h.wake(); // more rows of the same bill
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.pulls).toHaveLength(0); // now it would miss the row that woke it
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.pulls.filter((p) => p.table === 'items')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1250);
+    expect(h.pulls.filter((p) => p.table === 'items')).toHaveLength(2); // for the later rows
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(h.pulls.filter((p) => p.table === 'items')).toHaveLength(2);
+    h.wake();
+    stopOfflineSync();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(h.pulls.filter((p) => p.table === 'items')).toHaveLength(2); // signed out: nothing runs
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test('audit, 22 Dec: a cycle begun within that second of our own write is not taken as complete', async () => {
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  const now = Date.now();
+  expect(await getSyncedOfflineCatalog({ notBefore: now - 500 })).toBeNull();
+  expect(await getSyncedOfflineCatalog({ notBefore: now - 5000 })).not.toBeNull();
 });

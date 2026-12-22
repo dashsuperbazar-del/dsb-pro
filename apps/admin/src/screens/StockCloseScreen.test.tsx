@@ -80,6 +80,7 @@ test('owner, 19 Dec: count → sold at estimated retail, found stock, takings ch
 
   api.postStockCloseOutcome.mockResolvedValueOnce({ kind: 'unknown', message: 'offline' });
   await act(async () => postButton().click());
+  await vi.waitFor(() => expect(api.postStockCloseOutcome).toHaveBeenCalled());
   const sent = api.postStockCloseOutcome.mock.calls[0][0];
   expect(sent.lines).toEqual([
     {
@@ -145,7 +146,154 @@ test('review: searching only narrows the view; every entered count is still post
     value: { stockCountId: 'c', saleInvoiceId: 's' },
   });
   await act(async () => postButton().click());
+  await vi.waitFor(() => expect(api.postStockCloseOutcome).toHaveBeenCalled());
   expect(
     api.postStockCloseOutcome.mock.calls[0][0].lines.map((l: { item_id: string }) => l.item_id),
   ).toEqual(['salt', 'tea']);
+});
+
+test('audit, 22 Dec: counts survive the screen being closed, and are gone once posted', async () => {
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await act(async () => render(null, host)); // at once, before the save timer
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')?.value).toBe('20'));
+  expect(host.textContent).toContain('Sold 30 Pkt');
+  api.postStockCloseOutcome.mockResolvedValueOnce({
+    kind: 'committed',
+    value: { saleInvoiceId: 's' },
+  });
+  await act(async () => postButton().click());
+  await vi.waitFor(() => expect(host.textContent).toContain('Stock close posted'));
+  await act(async () => render(null, host));
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+});
+test('audit, 22 Dec: a purchase posted after the count is never recorded as sold', async () => {
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Tea 250g')).toBeTruthy());
+  await type(input('Counted Tea 250g'), '5');
+  await act(async () => render(null, host));
+  // 50 more arrive on a bill before the owner comes back to the screen.
+  api.listStock.mockResolvedValue([
+    { item_id: 'salt', qty_base: 50 },
+    { item_id: 'tea', qty_base: 55 },
+  ]);
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('Stock was 5 when you counted, now 55'),
+  );
+  expect(host.textContent).not.toContain('Sold 50');
+  expect(postButton().disabled).toBe(true);
+  // Counted with the new goods on the shelf: 55, nothing sold.
+  await type(input('Counted Tea 250g'), '55');
+  expect(host.textContent).toContain('No change');
+  expect(postButton().disabled).toBe(false);
+});
+
+const button = (text: string) =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
+const open = async () => {
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
+};
+const posted = { kind: 'committed', value: { stockCountId: 'c', saleInvoiceId: 's' } };
+
+test('review: counts posted while the screen was being left never come back as unposted', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  let answer!: (v: unknown) => void;
+  api.postStockCloseOutcome.mockReturnValueOnce(new Promise((r) => (answer = r)));
+  await act(async () => postButton().click());
+  await vi.waitFor(() => expect(api.postStockCloseOutcome).toHaveBeenCalledTimes(1));
+  await act(async () => render(null, host));
+  await act(async () => answer(posted));
+  await open();
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+});
+test('review: a retry after reopening clears the posted counts, even when the list cannot load', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  api.postStockCloseOutcome.mockResolvedValueOnce({ kind: 'unknown', message: 'no answer' });
+  await act(async () => postButton().click());
+  await vi.waitFor(() => expect(button('Retry stock close')).toBeTruthy());
+  await act(async () => render(null, host));
+  api.listItems.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(button('Retry stock close')).toBeTruthy());
+  api.postStockCloseOutcome.mockResolvedValueOnce(posted);
+  await act(async () => button('Retry stock close').click());
+  // What was sent, not what this freshly opened screen shows.
+  await vi.waitFor(() => expect(host.textContent).toContain('sales ₹300.00 recorded'));
+  // And the list it loads afterwards is a normal one: new counts are kept.
+  await vi.waitFor(() => expect(input('Counted Tea 250g')).toBeTruthy());
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+  await type(input('Counted Tea 250g'), '4');
+  await act(async () => render(null, host));
+  await open();
+  expect(input('Counted Tea 250g').value).toBe('4');
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+});
+test('review: a second window left open does not write posted counts back', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  localStorage.removeItem('dsb-stock-close-draft:shop'); // posted from the first window
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  await act(async () => render(null, host));
+  await open();
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+});
+test('review: a count is held back when stock moved and came back to the same figure', async () => {
+  const at = (salt: number) => [
+    { item_id: 'salt', qty_base: 50, updated_at: salt },
+    { item_id: 'tea', qty_base: 5, updated_at: 1 },
+  ];
+  api.listStock.mockResolvedValue(at(1));
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  // Closed on another phone and bought again while this screen stayed open: 50 once more.
+  api.listStock.mockResolvedValue(at(2));
+  await act(async () => postButton().click());
+  await vi.waitFor(() => expect(host.textContent).toContain('it is 50 again'));
+  expect(api.postStockCloseOutcome).not.toHaveBeenCalled();
+  expect(postButton().disabled).toBe(true);
+  // Keeping the old count says what it records.
+  expect(button('Keep 20').textContent).toBe('Keep 20: records 30 as sold');
+  await act(async () => button('Keep 20').click());
+  expect(postButton().disabled).toBe(false);
+});
+test('review: ₹ typed for an earlier stock figure is dropped when the item is counted again', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await type(input('Amount Prime Salt 1kg'), '450');
+  await act(async () => render(null, host));
+  api.listStock.mockResolvedValue([{ item_id: 'salt', qty_base: 80 }]);
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '70');
+  expect(input('Amount Prime Salt 1kg').value).toBe('');
+  expect(input('Amount Prime Salt 1kg').placeholder).toBe('100.00');
+});
+test('review: damaged goods typed without a count block posting instead of being dropped', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await type(input('Damaged Tea 250g'), '2');
+  expect(host.textContent).toContain('Type the count for: Tea 250g');
+  expect(postButton().disabled).toBe(true);
+  await type(input('Damaged Tea 250g'), '');
+  expect(postButton().disabled).toBe(false);
+});
+test('review: old counts show their age and can be cleared', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  expect(host.querySelector('[data-testid="draft-age"]')?.textContent).toContain(
+    'Counts not posted yet',
+  );
+  await act(async () => button('Clear all').click());
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
+  await act(async () => render(null, host));
+  await open();
+  expect(input('Counted Prime Salt 1kg').value).toBe('');
 });

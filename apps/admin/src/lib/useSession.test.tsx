@@ -124,3 +124,21 @@ test("user B signing in never reuses user A's membership read or cached membersh
   const last = seen.at(-1)!;
   expect(last).toMatchObject({ status: 'active', membership: { tenantId: 'tB', role: 'cashier' } });
 });
+
+test('review, 22 Dec: coming back to the app re-checks a confirmed user without dropping the open screen', async () => {
+  cacheOwner();
+  h.membership.mockResolvedValue({ tenantId: 't', role: 'owner', shopIds: ['s'] });
+  await act(async () => render(<Single />, root));
+  await flush();
+  expect(seen.at(-1)).toMatchObject({ status: 'active', verified: true });
+  seen = [];
+  let answer!: (v: unknown) => void;
+  h.membership.mockReturnValue(new Promise((r) => (answer = r)));
+  await act(async () => h.authCb!({ user: { id: 'A' } })); // supabase-js: SIGNED_IN on every return to the front
+  await flush();
+  expect(seen.some((s) => s.status !== 'active' || !s.verified)).toBe(false);
+  // The server's answer still wins: a changed role replaces it.
+  answer({ tenantId: 't', role: 'cashier', shopIds: ['s'] });
+  await flush();
+  expect(seen.at(-1)).toMatchObject({ verified: true, membership: { role: 'cashier' } });
+});

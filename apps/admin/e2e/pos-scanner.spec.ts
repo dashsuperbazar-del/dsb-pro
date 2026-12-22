@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { openItem } from './design-helpers';
 import { SCAN_HARD_GAP_MS, SCAN_MAX_GAP_MS } from '../src/lib/scanBurst';
 import { setupPosShop } from './pos-shop-setup';
 // Hardware scanner detection: a burst of 6+ characters with gaps under 50 ms ending in Enter, landing in any
@@ -41,7 +42,7 @@ async function hardwareScan(page: Page, field: Locator, code: string) {
 async function openPosWithBarcode(page: Page, tag: string) {
   await setupPosShop(page, tag);
   await page.goto('/inventory');
-  await page.getByLabel('Item details').selectOption({ label: NAME });
+  await openItem(page, NAME);
   await page.getByPlaceholder('Barcode').fill(CODE);
   await page.getByRole('button', { name: 'Link barcode' }).click();
   await expect(page.getByText('Barcode linked to item.')).toBeVisible();

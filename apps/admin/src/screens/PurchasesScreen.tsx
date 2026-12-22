@@ -1297,6 +1297,8 @@ function smallUnitPrice(
 
 /** "Vande Bharat Matar 30kg" → 30 Kg; "Oil 500 ml" → 0.5 L. Null when the name gives no size. */
 export function packSizeFromName(name: string): { qty: number; unit: 'Kg' | 'L' } | null {
+  // "10g x 24", "2 x 500 ml", "1kg + 200g", "70g Pack of 12", "100g 24 pcs": the size of one piece is not the size of the pack, so no price is guessed.
+  if (/\d\s*[a-z]*\s*[x×*+/]\s*\d|\bpack of\b|\d\s*(pcs?|pieces?|nos)\b/i.test(name)) return null;
   const m = /(\d+(?:\.\d+)?)\s*(kg|kgs|g|gm|gms|gram|grams|l|ltr|litre|liter|ml)\b/i.exec(name);
   if (!m) return null;
   const n = Number(m[1]);

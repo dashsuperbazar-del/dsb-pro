@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { swReady } from './sw-ready';
 import { test, expect } from '@playwright/test';
@@ -38,7 +39,7 @@ async function seedOfflineItem(page: import('@playwright/test').Page) {
     page.getByRole('status').filter({ hasText: 'Created Offline E2E Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Offline E2E Item' });
+  await openItem(page, 'Offline E2E Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();
@@ -215,6 +216,6 @@ test('chaos: airplane mode + app restart + logical one-hour outage preserves and
 
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Offline E2E Item' });
+  await openItem(page, 'Offline E2E Item');
   await expect(page.locator('[aria-label="item peek"]')).toContainText('Stock 1 piece');
 });

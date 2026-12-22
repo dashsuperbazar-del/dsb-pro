@@ -55,11 +55,14 @@ function useSessionState(): SessionState {
 
     // Keep the SAME state object when a revalidation returns what is already on screen, so the Home
     // tiles do not remount and re-fetch (the cached membership is shown first, the server's confirms it).
-    function setActive(next: Extract<SessionState, { status: 'active' }>) {
+    // The sign-in event also comes each time the app returns to the front. While that re-check runs, what the server
+    // already confirmed for this user stays (`recheck`): dropping to unverified for a moment closed the open screen
+    // and lost what was typed in it.
+    function setActive(next: Extract<SessionState, { status: 'active' }>, recheck = false) {
       setState((prev) =>
         prev.status === 'active' &&
-        prev.offline === next.offline &&
-        prev.verified === next.verified &&
+        ((recheck && prev.verified) ||
+          (prev.offline === next.offline && prev.verified === next.verified)) &&
         prev.session.user.id === next.session.user.id &&
         prev.membership.tenantId === next.membership.tenantId &&
         prev.membership.role === next.membership.role &&
@@ -122,19 +125,21 @@ function useSessionState(): SessionState {
         );
       }
       const cachedNow = getCachedOfflineMembership(session.user.id);
-      if (cachedNow && !cancelled && id === resolutionId) {
-        setActive({
-          status: 'active',
-          session,
-          membership: {
-            tenantId: cachedNow.tenantId,
-            role: cachedNow.role,
-            shopIds: cachedNow.shopIds,
+      if (cachedNow && !cancelled && id === resolutionId)
+        setActive(
+          {
+            status: 'active',
+            session,
+            membership: {
+              tenantId: cachedNow.tenantId,
+              role: cachedNow.role,
+              shopIds: cachedNow.shopIds,
+            },
+            offline: false,
+            verified: false,
           },
-          offline: false,
-          verified: false,
-        });
-      }
+          true,
+        );
       const membershipRead = readMembership(session.user.id).then(
         (value) => ({ value }) as const,
         (error: unknown) => ({ error }) as const,

@@ -10,6 +10,7 @@ import {
   reviewPayment,
   stockTask,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';
@@ -112,7 +113,7 @@ test('owner prices an unpriced item and saves it, overrides a list price, and po
   await stockedItem(page, name);
   // Item GST % through the Inventory item form (set_item_tax_rate, owner/manager).
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   await page.getByLabel('Item GST %').fill('18');
   await page.getByRole('button', { name: 'Save GST rate' }).click();
   await expect(

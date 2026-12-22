@@ -4,6 +4,7 @@ import {
   fillBillItem,
   reviewPayment,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -44,7 +45,7 @@ test('a purchase bill and a sale invoice get a bill code that search, copy and t
     page.getByRole('status').filter({ hasText: 'Created Code Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Code Item' });
+  await openItem(page, 'Code Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();

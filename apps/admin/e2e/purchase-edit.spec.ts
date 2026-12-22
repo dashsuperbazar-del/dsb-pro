@@ -1,4 +1,10 @@
-import { addItemForm, fillBillItem, stockTask, openPurchaseFilter } from './design-helpers';
+import {
+  addItemForm,
+  fillBillItem,
+  stockTask,
+  openPurchaseFilter,
+  openItem,
+} from './design-helpers';
 import { test, expect } from '@playwright/test';
 
 // 0066 billedit: "Edit bill" opens the posted bill in the entry card; saving posts the corrected bill and
@@ -107,6 +113,6 @@ test('editing a posted bill replaces it: original void, corrected bill posted, s
   await expect(page.locator('.supplier-ledger')).toContainText('Closing: ₹70.00');
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Edit Rice' });
+  await openItem(page, 'Edit Rice');
   await expect(page.getByLabel('item peek')).toContainText('Stock 7 piece');
 });

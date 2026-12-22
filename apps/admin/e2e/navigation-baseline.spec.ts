@@ -30,14 +30,10 @@ async function ready(page: Page, path: string) {
     await check(main.locator('#pos-items[data-catalog-count="10000"]')).toBeVisible();
     await check(main.getByLabel('Find product', { exact: true })).toBeEnabled();
   } else if (path === '/inventory') {
-    await check(
-      main.getByRole('heading', { name: 'Inventory & purchases', exact: true }),
-    ).toBeVisible();
-    // The catalog list is bounded to 50 rows; the line below proves all 10,000 items were loaded.
-    await check(main.getByText('Showing up to 50 matches · 10000 items')).toBeVisible();
-    await check(
-      main.getByRole('combobox', { name: /^Item details\b/ }).locator('option'),
-    ).toHaveCount(51); // "Choose…" + 50 matches: the picker no longer renders 10,001 options
+    await check(main.getByRole('heading', { name: 'Items & stock', exact: true })).toBeVisible();
+    // The list draws 40 rows at a time; the line below proves all 10,000 items were loaded.
+    await check(main.getByText('10000 items', { exact: true })).toBeVisible();
+    await check(main.locator('.item-row')).toHaveCount(40);
   } else if (path === '/purchases') {
     await check(main.getByRole('heading', { name: 'Bills', exact: true })).toBeVisible();
     await check(main.getByText('Showing 0 of 0 loaded bills.', { exact: false })).toBeVisible();

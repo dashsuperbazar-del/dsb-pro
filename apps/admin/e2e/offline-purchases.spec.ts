@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
-import { addItemForm, fillBillItem, stockTask, openAllScreens } from './design-helpers';
+import { addItemForm, fillBillItem, stockTask, openAllScreens, openItem } from './design-helpers';
 
 // Offline purchases (docs/OFFLINE_PURCHASES_PLAN.md): bills saved without a connection survive a restart,
 // post exactly once when the connection returns (credit and cash), upload their photo once, and a bill the
@@ -212,7 +212,7 @@ test('offline purchases: saved without a connection, kept over a restart, posted
   // Stock: 3 + 2 (the refused bill added nothing).
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Offline Rice' });
+  await openItem(page, 'Offline Rice');
   await expect(page.getByLabel('item peek')).toContainText('Stock 5 piece');
 
   // Supplier balance: the credit bill is open (₹15); the cash bill was paid with it.

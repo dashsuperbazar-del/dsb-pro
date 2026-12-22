@@ -56,3 +56,19 @@ test('nothing shows without photos', async () => {
   await act(async () => render(<BillPhotoFloat images={[]} />, host));
   expect(host.innerHTML).toBe('');
 });
+
+test('audit, 22 Dec: a place remembered from a wider screen is brought back into view', async () => {
+  localStorage.setItem('dsb-bill-float-geom', JSON.stringify({ x: 5000, y: 4000, w: 300, h: 300 }));
+  await act(async () => render(<BillPhotoFloat images={[new Blob(['a'])]} />, host));
+  const box = q('Bill photo');
+  expect(parseFloat(box.style.left) + parseFloat(box.style.width)).toBeLessThanOrEqual(innerWidth);
+  expect(parseFloat(box.style.top) + parseFloat(box.style.height)).toBeLessThanOrEqual(innerHeight);
+  // Turned while it is open.
+  const [w, h] = [innerWidth, innerHeight];
+  Object.assign(window, { innerWidth: 360, innerHeight: 640 });
+  await act(async () => {
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(parseFloat(box.style.left) + parseFloat(box.style.width)).toBeLessThanOrEqual(360);
+  Object.assign(window, { innerWidth: w, innerHeight: h });
+});

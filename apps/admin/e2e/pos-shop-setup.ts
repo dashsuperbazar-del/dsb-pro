@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addItemForm, stockTask, fillBillItem } from './design-helpers';
+import { addItemForm, stockTask, fillBillItem, openItem } from './design-helpers';
 // A fresh owner + shop with one item (Basmati rice 1kg, ₹1,200 retail, 40 in stock) and a supplier, ready
 // for POS sales. Used by the D4 POS specs.
 const PASSWORD = 'TestOnly-2026!pw';
@@ -27,7 +27,7 @@ export async function setupPosShop(page: Page, tag = 'pos') {
   await page.getByPlaceholder('Big unit (e.g. case)').fill('piece');
   await page.getByRole('button', { name: 'Create item' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Created' }).first()).toBeVisible();
-  await page.getByLabel('Item details').selectOption({ label: 'Basmati rice 1kg' });
+  await openItem(page, 'Basmati rice 1kg');
   const price = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await price.locator('input[name="price"]').fill('1200');
   await page.getByRole('button', { name: 'Set price' }).click();

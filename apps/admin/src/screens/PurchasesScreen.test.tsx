@@ -779,6 +779,18 @@ test('one-unit item shows a per-kg price from the pack size in its name', async 
   expect(packSizeFromName('Vande Bharat Matar 30kg')).toEqual({ qty: 30, unit: 'Kg' });
   expect(packSizeFromName('Fortune Oil 500 ml')).toEqual({ qty: 0.5, unit: 'L' });
   expect(packSizeFromName('Maggi 70gm')).toEqual({ qty: 0.07, unit: 'Kg' });
+  // Several pieces in one pack: no per-kg price is guessed (audit, 22 Dec).
+  for (const many of [
+    'Parle G 10g x 24',
+    'Oil 2 x 500 ml',
+    'Surf 1kg + 200g',
+    'Tea 12×100 g',
+    'Maggi 70g Pack of 12',
+    'Parle G 100g 24 pcs',
+    'Oil 500ml (12 pc)',
+    'Parle G 10g/24',
+  ])
+    expect(packSizeFromName(many)).toBeNull();
   expect(packSizeFromName('Parle G')).toBeNull();
   const { clearSnapshots } = await import('../lib/routeSnapshot');
   clearSnapshots();

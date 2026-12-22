@@ -4,6 +4,7 @@ import {
   reviewPayment,
   fillBillItem,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -69,7 +70,7 @@ test('owner can edit shop profile and it survives a reload, and the invoice pref
     page.getByRole('status').filter({ hasText: 'Created Settings E2E Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Settings E2E Item' });
+  await openItem(page, 'Settings E2E Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();
@@ -98,7 +99,7 @@ test('owner can edit shop profile and it survives a reload, and the invoice pref
   ).toBeVisible();
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Settings E2E Item' });
+  await openItem(page, 'Settings E2E Item');
   await expect(page.getByLabel('item peek')).toContainText('Stock -1 piece');
   // N1: the home health panel warns about allowed below-zero stock.
   await page.goto('/');

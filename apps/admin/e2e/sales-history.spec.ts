@@ -5,6 +5,7 @@ import {
   fillBillItem,
   openAllScreens,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -42,7 +43,7 @@ test('a voided sale is hidden by default, shown with Show voided, and never dele
     page.getByRole('status').filter({ hasText: 'Created Hide Void Item' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Hide Void Item' });
+  await openItem(page, 'Hide Void Item');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();

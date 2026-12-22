@@ -5,6 +5,7 @@ import {
   reviewPayment,
   stockTask,
   openPurchaseFilter,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
@@ -39,7 +40,7 @@ test('remarks on a purchase bill and a sale invoice: add, settle, reopen, badges
     page.getByRole('status').filter({ hasText: 'Created Remark Rice' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Remark Rice' });
+  await openItem(page, 'Remark Rice');
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');
   await priceForm.locator('input[name="price"]').fill('10');
   await page.getByRole('button', { name: 'Set price' }).click();

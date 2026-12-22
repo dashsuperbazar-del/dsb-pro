@@ -1,4 +1,4 @@
-import { stockTask, addItemForm } from './design-helpers';
+import { stockTask, addItemForm, openItem } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 
 // A confirmed "Set price" tap must not be lost when the user leaves the page before the answer arrives.
@@ -37,7 +37,7 @@ test('Set price then leaving the page at once still saves the price and its audi
       .first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
 
   // A slow connection, two ways: page.route holds an ordinary fetch inside the browser for 2 s (how the
   // write used to be lost: the page was left before it was sent), and emulated latency keeps any request,
@@ -79,7 +79,7 @@ test('Set price then leaving the page at once still saves the price and its audi
   // Back on Inventory the price is current and the device does not report it as unsure.
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
+  await openItem(page, name);
   await expect(page.getByText('₹42.00').first()).toBeVisible();
   await expect(page.getByText(/Price (may not be|not) saved/)).toHaveCount(0);
 });
@@ -98,10 +98,6 @@ async function createPricedItem(page: Page, prefix: string) {
       .first(),
   ).toBeVisible();
   return name;
-}
-async function openItem(page: Page, name: string) {
-  await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: name });
 }
 async function setPrice(page: Page, rupees: string) {
   const priceForm = page.getByRole('button', { name: 'Set price' }).locator('xpath=..');

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 
 /** Old-DSB layout kit (L1): slide-up sheet, stat tiles, document cards, underline tabs, section titles. */
 
@@ -20,10 +20,29 @@ export function Sheet({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+  // Keyboard and screen-reader users land in the popup, and back where they were. A text box is not focused
+  // again: on a phone that would pop the keyboard up.
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    if (!box.current?.contains(before)) box.current?.focus({ preventScroll: true });
+    return () => {
+      if (before?.isConnected && !before.matches('input, textarea, select, body'))
+        before.focus({ preventScroll: true });
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div class="kit-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section class="kit-sheet" role="dialog" aria-modal="true" aria-label={title}>
+      <section
+        class="kit-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        ref={box}
+        tabIndex={-1}
+      >
         <div class="kit-handle" aria-hidden="true" />
         <button type="button" class="kit-close" aria-label="Close" onClick={onClose}>
           ×

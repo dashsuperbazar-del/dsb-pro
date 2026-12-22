@@ -139,3 +139,64 @@ export async function listLastPurchaseCosts(
   }
   return [...out.values()];
 }
+
+export type LastPurchase = {
+  itemId: string;
+  partyId: string | null;
+  partyName: string | null;
+  businessDate: string;
+  unitLevel: number;
+  unitPricePaise: number;
+};
+/**
+ * The newest posted purchase of each given item (the rows on screen), in few small reads. Voided bills and free
+ * lines are skipped. An item that was never bought has no entry.
+ */
+export async function listLastPurchases(
+  shopId: string,
+  itemIds: string[],
+): Promise<Map<string, LastPurchase>> {
+  const out = new Map<string, LastPurchase & { sort: string }>();
+  let ask = [...new Set(itemIds)];
+  // One item bought very often can fill the 1,000-row answer: the items not seen yet are asked again.
+  for (let round = 0; ask.length && round < 4; round++) {
+    const r = await getSupabaseClient()
+      .from('purchase_bill_items')
+      .select(
+        'item_id,line_no,unit_level,unit_price_paise,created_at,bill:purchase_bills!purchase_items_bill_same_tenant_fk!inner(status,business_date,party:parties!purchase_bills_party_id_fkey(id,name))',
+      )
+      .eq('shop_id', shopId)
+      .in('item_id', ask)
+      .eq('bill.status', 'POSTED')
+      .is('deleted_at', null)
+      .gt('unit_price_paise', 0)
+      .order('created_at', { ascending: false })
+      .limit(1000);
+    if (r.error) throw new Error(errorMessage(classifyError(r.error), r.error));
+    if (!Array.isArray(r.data)) throw fail();
+    type Bill = {
+      business_date: string;
+      party: { id: string; name: string } | null;
+    };
+    for (const l of r.data) {
+      const bill = l.bill as unknown as Bill | null;
+      if (!bill || typeof bill.business_date !== 'string') throw fail();
+      // Same order as the server's cost: bill date, then line time, then line number.
+      const sort = `${bill.business_date}|${String(l.created_at)}|${String(l.line_no).padStart(5, '0')}`;
+      const seen = out.get(l.item_id as string);
+      if (seen && seen.sort >= sort) continue;
+      out.set(l.item_id as string, {
+        itemId: l.item_id as string,
+        partyId: bill.party?.id ?? null,
+        partyName: bill.party?.name ?? null,
+        businessDate: bill.business_date,
+        unitLevel: num(l.unit_level),
+        unitPricePaise: num(l.unit_price_paise),
+        sort,
+      });
+    }
+    if (r.data.length < 1000) break;
+    ask = ask.filter((id) => !out.has(id));
+  }
+  return out;
+}

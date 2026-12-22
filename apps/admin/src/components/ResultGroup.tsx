@@ -6,6 +6,8 @@ export type ChipTone = 'success' | 'warning' | 'danger' | 'info' | '';
 export type ResultRowData = {
   id: string;
   href: string;
+  /** A plain tap does this instead of following the link (an item opens as a sheet over the page). */
+  onSelect?: () => void;
   title: string;
   /** Second line (muted): SKU, phone, bill code · party · date. */
   secondary?: string[];
@@ -34,7 +36,13 @@ export function ResultRow({
         href={row.href}
         aria-labelledby={titleId}
         aria-describedby={descId}
-        onClick={onOpen}
+        onClick={(e) => {
+          onOpen?.();
+          if (!row.onSelect || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          e.preventDefault();
+          e.stopPropagation(); // the router follows every link click it sees
+          row.onSelect();
+        }}
       >
         <span class="result-main">
           <strong id={titleId} class="result-title">

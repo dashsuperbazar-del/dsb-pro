@@ -1,11 +1,11 @@
-import { Tabs } from '../components/Kit';
 import { confirmNewPartyName, partyNamed, partyOffer } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
-import { formatQuantity, purchaseBillTotals } from '@dsb-pro/core';
+import { purchaseBillTotals } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
-import { PriceHistory } from '../components/PriceHistory';
+import { ItemsBrowser } from '../components/ItemsBrowser';
+import { ItemSheet } from '../components/ItemSheet';
+import { loadItemLookup } from '../lib/itemLookup';
 import { UnitFields } from '../components/UnitFields';
-import { DemandChart } from '../components/DemandChart';
 import { learnedUnits } from '../lib/unitLearning';
 import { learnedPresets } from '../lib/unitExample';
 import {
@@ -37,7 +37,6 @@ import {
   type BillCard,
 } from '../lib/billCards';
 import { SnapshotNote } from '../components/SnapshotNote';
-import { StockTimeline } from '../components/StockTimeline';
 import {
   peekSnapshot,
   putSnapshot,
@@ -58,7 +57,6 @@ import {
   getShopBusinessDate,
   importLegacyDsbMaster,
   listCurrentPrices,
-  listRetailPrices,
   listItems,
   listParties,
   listStock,
@@ -114,8 +112,8 @@ import {
   type PendingPurchaseV2,
 } from '../lib/billExtras';
 import { repeatPurchase, rankedPurchaseParties } from '../lib/purchaseWorkflow';
+import { takeParam } from '../lib/backClose';
 import { readCatalogForScreen, markCatalogDirty, catalogDirtySince } from '../lib/catalogRead';
-import { boundedItemOptions } from '../lib/itemOptions';
 import { AiDraftsPanel } from '../components/AiDraftsPanel';
 import { BatchPurchaseEntry } from '../components/BatchPurchaseEntry';
 import { paperTotalCheck } from '../lib/quickBill';
@@ -294,10 +292,11 @@ export function InventoryScreen({
         ? initial
         : 'items',
   );
-  const [itemSearch, setItemSearch] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
+  const [stockKnown, setStockKnown] = useState(false);
+  const [membershipRole, setMembershipRole] = useState('');
   const [shopId, setShopId] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [draftPrefix, setDraftPrefix] = useState('');
@@ -335,7 +334,6 @@ export function InventoryScreen({
   // The shop's own date, never changed by the purchase form or a resumed draft (limits batch entry dates).
   const [shopToday, setShopToday] = useState('');
   const [canSeePurchasePrices, setCanSeePurchasePrices] = useState(false);
-  const [canReadSaleReturns, setCanReadSaleReturns] = useState(false);
   // Bill card "Sale prices" box: only roles that set_item_price accepts (MANAGE_MASTER_DATA).
   const [canSetSalePrices, setCanSetSalePrices] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -375,13 +373,21 @@ export function InventoryScreen({
   // P06: the paper bill's total (paise) when this purchase started as a quick bill; checked before posting.
   const [purchaseExpectedTotal, setPurchaseExpectedTotal] = useState<string | undefined>(undefined);
   // ?item=<id> (from the item's price page) opens that item's details, where it can be archived.
-  const [selected, setSelected] = useState(() =>
-    typeof window === 'undefined'
-      ? ''
-      : (new URLSearchParams(window.location.search).get('item') ?? ''),
-  );
+  const [selected, setSelected] = useState(() => (purchaseOnly ? '' : takeParam('item')));
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  // &edit=1 (Edit item in a search result's sheet) opens with the edit forms showing. On the purchase form `edit` is
+  // the bill being corrected: it must stay in the address, or a reload would open a blank new bill instead.
+  const [startEditing, setStartEditing] = useState(
+    () => !purchaseOnly && takeParam('edit') === '1',
+  );
+  const openItemSheet = (id: string) => {
+    setStartEditing(false);
+    // The last item's result must not appear inside this one's sheet.
+    setMessage('');
+    setError('');
+    setSelected(id);
+  };
   const [pricesLoading, setPricesLoading] = useState(false);
   const [pricesFailed, setPricesFailed] = useState(false);
   const [prices, setPrices] = useState<ItemPrice[]>([]);
@@ -486,6 +492,18 @@ export function InventoryScreen({
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // An item created moments ago can still be missing from this phone's copy: the server is asked before it is called
+  // unavailable.
+  async function itemsWith(ids: string[]): Promise<Item[]> {
+    const have = itemsRef.current;
+    if (ids.every((id) => have.some((i) => i.id === id)) || navigator.onLine === false) return have;
+    const all = await listItems().catch(() => null);
+    if (!all) return have;
+    serverAuthoritative.current = true;
+    itemsRef.current = all;
+    setItems(all);
+    return all;
+  }
   const partiesRef = useRef(parties);
   partiesRef.current = parties;
   const [contextBusy, setContextBusy] = useState(false);
@@ -601,6 +619,7 @@ export function InventoryScreen({
   // After any server read (first load fallback, or a read that follows our own write) the screen's list is
   // authoritative; a later device-cache pass must not replace it with possibly older rows.
   const serverAuthoritative = useRef(false);
+  const listLoaded = useRef(false);
   async function refresh(fresh = false) {
     const generation = ++refreshGeneration.current;
     // SP2b: the stock screen (not purchase entry) shows this tab's last lists at once, display only, then
@@ -613,7 +632,26 @@ export function InventoryScreen({
         setItems(snap.value.items);
         setParties(snap.value.parties);
         setStock(snap.value.stock);
+        setStockKnown(true);
         setSnapshotAt(snap.at);
+      } else {
+        // Nothing kept from this visit (the app was just opened): show the list saved on the device at once.
+        // The full read below still replaces it, so an item made a moment ago is never missing for long.
+        void loadItemLookup().then((saved) => {
+          if (!saved || saved.userId !== userId || generation !== refreshGeneration.current) return;
+          if (listLoaded.current) return;
+          setItems(saved.items as unknown as Item[]);
+          setStock(
+            [...saved.stock].map(([item_id, qty_base]) => ({
+              tenant_id: saved.tenantId,
+              shop_id: saved.shopId,
+              item_id,
+              qty_base,
+            })),
+          );
+          setStockKnown(true);
+          setSnapshotAt(saved.at);
+        });
       }
     }
     if (fresh) {
@@ -633,10 +671,9 @@ export function InventoryScreen({
     setTenantId(membership.tenantId);
     setShopId(shop);
     setCanSeePurchasePrices(['owner', 'manager', 'accountant'].includes(membership.role));
-    // Roles granted POST_SALES or VIEW_REPORTS (sale_returns RLS).
-    setCanReadSaleReturns(['owner', 'manager', 'accountant', 'cashier'].includes(membership.role));
     setCanSetSalePrices(['owner', 'manager'].includes(membership.role));
     setIsOwner(membership.role === 'owner');
+    setMembershipRole(membership.role);
     setSaleUser(session.user.id);
     if (['owner', 'manager'].includes(membership.role)) {
       draftUser.current = session.user.id;
@@ -663,6 +700,7 @@ export function InventoryScreen({
     ]);
     if (generation !== refreshGeneration.current) return;
     if (catalog.source === 'server') serverAuthoritative.current = true;
+    listLoaded.current = true;
     setItems(catalog.items);
     setParties(p);
     setSuppliersFrom('server');
@@ -673,6 +711,7 @@ export function InventoryScreen({
         })
         .catch(() => undefined);
     setStock(s);
+    setStockKnown(true);
     setSnapshotAt(null);
     if (!purchaseOnly && session.user.id === userId)
       putSnapshot<InventorySnapshot>('inventory', userId, shop, {
@@ -693,7 +732,6 @@ export function InventoryScreen({
     setTenantId(identity.tenantId);
     setShopId(identity.shopId);
     setCanSeePurchasePrices(['owner', 'manager', 'accountant'].includes(identity.role));
-    setCanReadSaleReturns(['owner', 'manager', 'accountant', 'cashier'].includes(identity.role));
     setCanSetSalePrices(['owner', 'manager'].includes(identity.role));
     setIsOwner(identity.role === 'owner');
     setSaleUser(identity.userId);
@@ -774,7 +812,7 @@ export function InventoryScreen({
         // (a few small requests) instead of re-downloading the catalog. Display only.
         if (stopped || serverAuthoritative.current || !catalogKey.current) return;
         await runSyncNow().catch(() => undefined);
-        if (stopped || serverAuthoritative.current) return;
+        if (stopped) return;
         const device = await getSyncedOfflineCatalog({ notBefore: catalogDirtySince() });
         if (stopped || serverAuthoritative.current || !device || device.key !== catalogKey.current)
           return;
@@ -1016,7 +1054,9 @@ export function InventoryScreen({
         } | null = null;
         if (sourceId) {
           const d = await getPurchaseDetail(shopId, sourceId);
-          const cart = repeatPurchase(d.bill, d.lines, itemsRef.current, !!purchaseEditId);
+          const known = await itemsWith(d.lines.map((l) => l.item_id));
+          if (!active) return;
+          const cart = repeatPurchase(d.bill, d.lines, known, !!purchaseEditId);
           if (!active) return;
           if (d.bill.party_id && !partiesRef.current.some((p) => p.id === d.bill.party_id))
             throw new Error('The original supplier is unavailable. Start a new purchase manually.');
@@ -1634,59 +1674,11 @@ export function InventoryScreen({
       live = false;
     };
   }, [tenantId, saleUser, purchaseOnly]);
-  const detailPicker = boundedItemOptions(items, itemSearch, selected);
-  // D3: the item list shows each shown item's current retail price beside its stock (read-only, only for
-  // the rows on screen; a failed read leaves the price out, never a guess).
-  // Old DSB: All Items / Low Stock tabs over the item list.
-  const [stockTab, setStockTab] = useState<'all' | 'low'>('all');
-  const listedItems = items
-    .filter((item) =>
-      (item.name + ' ' + (item.sku ?? '')).toLowerCase().includes(itemSearch.toLowerCase()),
-    )
-    .filter((item) => {
-      if (stockTab === 'all') return true;
-      const qty = stock.find((row) => row.item_id === item.id)?.qty_base;
-      return (item.min_stock ?? 0) > 0 && Number(qty ?? 0) <= Number(item.min_stock);
-    })
-    .slice(0, 50);
-  const listedKey = listedItems.map((i) => i.id).join(',');
-  const [listPrices, setListPrices] = useState<Map<string, ItemPrice[]>>(new Map());
-  const listPricesAsked = useRef(new Set<string>());
-  useEffect(() => {
-    if (purchaseOnly || view !== 'items' || !listedKey) return;
-    const missing = listedKey.split(',').filter((id) => !listPricesAsked.current.has(id));
-    if (!missing.length) return;
-    missing.forEach((id) => listPricesAsked.current.add(id));
-    let live = true;
-    let done = false;
-    (async () => {
-      try {
-        const rows = await listRetailPrices(missing);
-        if (!live) return;
-        done = true;
-        setListPrices((m) => {
-          const next = new Map(m);
-          for (const id of missing)
-            next.set(
-              id,
-              rows.filter((p) => p.item_id === id),
-            );
-          return next;
-        });
-      } catch {
-        missing.forEach((id) => listPricesAsked.current.delete(id));
-      }
-    })();
-    return () => {
-      live = false;
-      // A read that did not finish for these rows is asked again next time.
-      if (!done) missing.forEach((id) => listPricesAsked.current.delete(id));
-    };
-  }, [listedKey, purchaseOnly, view]);
-  const selectedStock = useMemo(
-    () => stock.find((s) => s.item_id === selected)?.qty_base ?? 0,
-    [stock, selected],
+  const stockMap = useMemo(
+    () => (stockKnown ? new Map(stock.map((row) => [row.item_id, Number(row.qty_base)])) : null),
+    [stock, stockKnown],
   );
+  const selectedStock = stockMap?.get(selected) ?? 0;
   const chargesResult = useMemo(() => evaluateCharges(purchaseCharges), [purchaseCharges]);
   // Exactly the server's totals (core purchaseBillTotals): items after discount and GST, bill discount,
   // named charges, then the round-off to the nearest rupee (half up), as old DSB rounded every bill.
@@ -1917,9 +1909,9 @@ export function InventoryScreen({
         clientId: crypto.randomUUID(),
       });
       form.reset();
-      setMessage('Barcode linked to item.');
+      setMessage(`${selectedItem.name}: Barcode linked to item.`);
     } catch (e) {
-      setError(errorText(e));
+      setError(`${selectedItem.name}: ${errorText(e)}`);
     }
   }
   async function addParty(ev: Event) {
@@ -1965,7 +1957,7 @@ export function InventoryScreen({
       }
     }
     if (!hit) return null;
-    const item = itemsRef.current.find((i) => i.id === hit.item_id);
+    const item = (await itemsWith([hit.item_id])).find((i) => i.id === hit.item_id);
     if (!item) throw new Error('Barcode item is unavailable.');
     return { item, unitLevel: hit.unit_level };
   }
@@ -1979,10 +1971,10 @@ export function InventoryScreen({
     detail: NonNullable<typeof recentDetail>,
     lines: NonNullable<typeof recentDetail>['lines'],
   ): Promise<BillCard[] | { stale: string }> {
-    const cart = repeatPurchase(detail.bill, lines, items);
     const startShop = shopId;
     const startSupplier = purchaseSupplier;
     const startClient = purchaseClientRef.current;
+    const cart = repeatPurchase(detail.bill, lines, await itemsWith(lines.map((l) => l.item_id)));
     const staleReason = () => {
       const now = copyContextRef.current;
       if (now.shopId !== startShop || now.purchaseSupplier !== startSupplier)
@@ -2842,16 +2834,18 @@ export function InventoryScreen({
     setMessage('Saving price…');
     try {
       await sendPriceEntry(entry);
-      setMessage('Price history updated atomically.');
+      setMessage(`${entry.itemName}: Price history updated atomically.`);
     } catch (e) {
       setMessage('');
-      setError(errorText(e));
+      setError(`${entry.itemName}: ${errorText(e)}`);
       // A refusal shown here was definitely not written: nothing to check on a later visit.
       if (e instanceof PriceRefusedError) forgetPendingPrice(entry.clientId);
     } finally {
       setPriceSaving(false);
     }
   }
+  // Tells the Items list to read this item's sale price again.
+  const [priceChanged, setPriceChanged] = useState({ id: '', n: 0 });
   async function sendPriceEntry(entry: PendingPrice) {
     await sendPendingPrice(entry, (p) =>
       setItemPrice({
@@ -2870,6 +2864,7 @@ export function InventoryScreen({
       if (updatedPrices && selectedRef.current === entry.itemId) setPrices(updatedPrices);
     }
     reloadSalePrices();
+    setPriceChanged((v) => ({ id: entry.itemId, n: v.n + 1 }));
   }
   // Retry re-reads the server's price first: if it already holds the user's price the record is
   // forgotten ("Already saved"); if it is no longer the price the user saw before the change, nothing is
@@ -2918,10 +2913,10 @@ export function InventoryScreen({
         blob,
         oldPath: selectedItem.image_path,
       });
-      setMessage(`Image stored (${Math.round(blob.size / 1024)} KB).`);
+      setMessage(`${selectedItem.name}: Image stored (${Math.round(blob.size / 1024)} KB).`);
       setItems((v) => v.map((i) => (i.id === selectedItem.id ? { ...i, image_path: path } : i)));
     } catch (e) {
-      setError(errorText(e));
+      setError(`${selectedItem.name}: ${errorText(e)}`);
     }
   }
   async function changeTaxRate(ev: Event) {
@@ -2932,9 +2927,9 @@ export function InventoryScreen({
       const bp = parsePercentBp(String(f.get('gstPercent') || '')) ?? 0;
       const rate = await setItemTaxRate(selectedItem.id, bp);
       setItems((v) => v.map((i) => (i.id === selectedItem.id ? { ...i, tax_rate_bp: rate } : i)));
-      setMessage(`GST rate saved: ${percentText(rate)}%.`);
+      setMessage(`${selectedItem.name}: GST rate saved: ${percentText(rate)}%.`);
     } catch (e) {
-      setError(errorText(e));
+      setError(`${selectedItem.name}: ${errorText(e)}`);
     }
   }
   const [archived, setArchived] = useState<{ id: string; name: string }[] | null>(null);
@@ -2988,9 +2983,9 @@ export function InventoryScreen({
     try {
       const updated = await setItemMinStock(selectedItem.id, Number(f.get('minStock')));
       setItems((v) => v.map((i) => (i.id === updated.id ? updated : i)));
-      setMessage('Reorder threshold saved.');
+      setMessage(`${selectedItem.name}: Reorder threshold saved.`);
     } catch (e) {
-      setError(errorText(e));
+      setError(`${selectedItem.name}: ${errorText(e)}`);
     }
   }
 
@@ -3000,100 +2995,10 @@ export function InventoryScreen({
         Your signed-in account changed. Reload to open purchases for the current account.
       </p>
     );
-  const Container = purchaseOnly ? 'section' : 'main';
-  return (
-    <Container>
-      {!purchaseOnly && <h1>Inventory & purchases</h1>}
-      {!purchaseOnly && (
-        <TaskTabs
-          label="Stock tasks"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'items', label: 'Items' },
-            { value: 'purchase', label: 'Purchases' },
-            { value: 'suppliers', label: 'Suppliers' },
-            { value: 'advanced', label: 'Advanced' },
-          ]}
-        />
-      )}
-      {(purchaseLocked || purchaseStorageBlocked) && (
-        <p role="alert" class="pending-note">
-          A purchase is waiting for confirmation.{' '}
-          <button type="button" onClick={reviewPendingPurchase}>
-            Review pending purchase
-          </button>
-        </p>
-      )}
-      <section class="card" hidden={purchaseOnly || view !== 'items'} aria-label="Stock items">
-        <Tabs
-          label="Show items"
-          value={stockTab}
-          options={[
-            { value: 'all', label: 'All Items' },
-            { value: 'low', label: 'Low Stock' },
-          ]}
-          onChange={setStockTab}
-        />
-        <label class="search-field">
-          Find stock item
-          <input
-            value={itemSearch}
-            placeholder="Name or SKU"
-            onInput={(e) => setItemSearch(e.currentTarget.value)}
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            const form = document.getElementById('stock-add-item') as HTMLDetailsElement | null;
-            if (form) form.open = true;
-            document.getElementById('stock-item-details')?.scrollIntoView({ block: 'start' });
-          }}
-        >
-          New item
-        </button>
-        <div class="record-list">
-          {listedItems.map((item) => {
-            const unit = item.unit3 || item.unit2 || item.unit1;
-            const level: 1 | 2 | 3 = item.unit3 ? 3 : item.unit2 ? 2 : 1;
-            const qty = stock.find((row) => row.item_id === item.id)?.qty_base;
-            const priceRows = listPrices.get(item.id);
-            const price = priceRows ? currentPricePaise(priceRows, shopId, 'retail', level) : null;
-            const low = (item.min_stock ?? 0) > 0 && Number(qty ?? 0) <= Number(item.min_stock);
-            return (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => {
-                  setSelected(item.id);
-                  requestAnimationFrame(() =>
-                    document
-                      .getElementById('stock-item-details')
-                      ?.scrollIntoView({ block: 'start' }),
-                  );
-                }}
-              >
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {item.sku || 'No SKU'}
-                    {price !== null && ` · ${rupees(price)} / ${unit}`}
-                  </small>
-                </span>
-                <span class="record-value">
-                  {formatQuantity(qty) || '—'}
-                  <small>{unit}</small>
-                  {low && <span class="chip warning">Low stock</span>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <p class="muted">Showing up to 50 matches · {items.length} items</p>
-      </section>
+  // Shown on the page, or inside the item sheet while it covers the page.
+  const notices = (
+    <>
       {error && <p role="alert">{error}</p>}
-      {!purchaseOnly && <SnapshotNote at={snapshotAt} failed={snapshotFailed} />}
       {message && <p role="status">{message}</p>}
       {priceSaving && <p class="muted">Saving price… it finishes even if you leave this screen.</p>}
       {unsurePrices.map((p) => (
@@ -3119,6 +3024,74 @@ export function InventoryScreen({
           </button>
         </p>
       ))}
+    </>
+  );
+  const sheetOpen = !purchaseOnly && view === 'items' && !!selectedItem;
+  const Container = purchaseOnly ? 'section' : 'main';
+  return (
+    <Container>
+      {!purchaseOnly && <h1>Items & stock</h1>}
+      {!purchaseOnly && (
+        <TaskTabs
+          label="Stock tasks"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'items', label: 'Items' },
+            { value: 'purchase', label: 'Purchases' },
+            { value: 'suppliers', label: 'Suppliers' },
+            { value: 'advanced', label: 'Advanced' },
+          ]}
+        />
+      )}
+      {(purchaseLocked || purchaseStorageBlocked) && (
+        <p role="alert" class="pending-note">
+          A purchase is waiting for confirmation.{' '}
+          <button type="button" onClick={reviewPendingPurchase}>
+            Review pending purchase
+          </button>
+        </p>
+      )}
+      {!purchaseOnly && (
+        <div hidden={view !== 'items'}>
+          <ItemsBrowser
+            items={items}
+            stock={stockMap}
+            shopId={shopId}
+            canSeeCosts={canSeePurchasePrices}
+            onOpen={openItemSheet}
+            priceChanged={priceChanged}
+            addForm={
+              <details id="stock-add-item">
+                <summary>Add item</summary>
+                <p class="muted">{ITEM_UNITS_HINT}</p>
+                <form onSubmit={addItem}>
+                  <label>
+                    {ITEM_FIELD_LABELS.name}{' '}
+                    <input name="name" placeholder={ITEM_FIELD_LABELS.name} required />
+                  </label>{' '}
+                  <label>
+                    SKU <input name="sku" placeholder="SKU" />
+                  </label>{' '}
+                  <UnitFields suggestions={unitSuggestions} learned={learnedUnitPresets} />{' '}
+                  <label>
+                    GST %{' '}
+                    <input
+                      name="gstPercent"
+                      inputMode="decimal"
+                      placeholder="0"
+                      aria-label="GST %"
+                    />
+                  </label>{' '}
+                  <button disabled={!tenantId}>Create item</button>
+                </form>
+              </details>
+            }
+          />
+        </div>
+      )}
+      {!purchaseOnly && <SnapshotNote at={snapshotAt} failed={snapshotFailed} />}
+      {!sheetOpen && notices}
       {priceRetries.map((r) => {
         const w = r.write;
         const what = `${w.itemName} (${w.kind} ${rupees(w.pricePaise)} per ${w.unitName})`;
@@ -3219,209 +3192,126 @@ export function InventoryScreen({
           </div>
         )}
       </section>
-      <section id="stock-item-details" hidden={purchaseOnly || view !== 'items'}>
-        <h2>Item setup</h2>
-        <p>{ITEM_UNITS_HINT}</p>
-        <details id="stock-add-item">
-          <summary>Add item</summary>
-          <form onSubmit={addItem}>
-            <label>
-              {ITEM_FIELD_LABELS.name}{' '}
-              <input name="name" placeholder={ITEM_FIELD_LABELS.name} required />
-            </label>{' '}
-            <label>
-              SKU <input name="sku" placeholder="SKU" />
-            </label>{' '}
-            <UnitFields suggestions={unitSuggestions} learned={learnedUnitPresets} />{' '}
-            <label>
-              GST %{' '}
-              <input name="gstPercent" inputMode="decimal" placeholder="0" aria-label="GST %" />
-            </label>{' '}
-            <button disabled={!tenantId}>Create item</button>
-          </form>
+      {!purchaseOnly && view === 'items' && canSetSalePrices && (
+        <details
+          onToggle={(e) => {
+            if ((e.currentTarget as HTMLDetailsElement).open) void loadArchived();
+          }}
+        >
+          <summary>Archived items</summary>
+          {archived === null ? (
+            <p class="muted">Loading…</p>
+          ) : archived.length === 0 ? (
+            <p class="muted">No archived items.</p>
+          ) : (
+            <ul class="plain-list">
+              {archived.map((a) => (
+                <li key={a.id}>
+                  {a.name}{' '}
+                  <button type="button" onClick={() => void restoreArchived(a.id, a.name)}>
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
-        <label id="item-details">
-          Item details{' '}
-          <select
-            value={selected}
-            onChange={(e) => setSelected((e.currentTarget as HTMLSelectElement).value)}
-          >
-            <option value="">Choose…</option>
-            {detailPicker.options.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {detailPicker.truncated && (
-          <p class="muted">
-            Showing up to 50 of {detailPicker.matches} matching items. Type in “Find stock item”
-            above to narrow the list.
-          </p>
-        )}
-        {selectedItem && (
-          <div aria-label="item peek" class="item-peek">
-            <p class="peek-line">
-              <strong>{selectedItem.name}</strong> · Stock {selectedStock}{' '}
-              {selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}
-              {(selectedItem.min_stock ?? 0) > 0 &&
-                Number(selectedStock) <= Number(selectedItem.min_stock) && (
-                  <span class="chip warning">Low stock</span>
-                )}
-            </p>
-            <p class="peek-line">
-              Current prices:{' '}
-              {pricesLoading
-                ? 'Loading…'
-                : pricesFailed
-                  ? 'Unavailable'
-                  : prices.length
-                    ? prices
-                        .map((p) => `${p.kind} ₹${(p.price_paise / 100).toFixed(2)}`)
-                        .join(' · ')
-                    : 'none'}
-            </p>
-            <p class="peek-line">
-              Reorder at: {formatQuantity(selectedItem.min_stock)}{' '}
-              {selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}
-            </p>
-            <input type="file" accept="image/*" onChange={changeImage} />
-            {canSeePurchasePrices && (
-              <PriceHistory
-                key={selectedItem.id}
-                shopId={shopId}
-                itemId={selectedItem.id}
-                baseUnit={selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}
-                parties={parties}
-              />
-            )}
-            <StockTimeline
-              key={`timeline:${selectedItem.id}`}
-              shopId={shopId}
-              itemId={selectedItem.id}
-              baseUnit={selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}
-            />
-            {shopToday && (
-              <DemandChart
-                key={`demand:${selectedItem.id}`}
-                shopId={shopId}
-                itemId={selectedItem.id}
-                baseUnit={selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}
-                today={shopToday}
-                canReadReturns={canReadSaleReturns}
-              />
-            )}
-          </div>
-        )}
-        {selectedItem && (
-          <form key={`gst:${selectedItem.id}`} onSubmit={changeTaxRate}>
-            <label>
-              Item GST %{' '}
-              <input
-                name="gstPercent"
-                inputMode="decimal"
-                defaultValue={percentText(selectedItem.tax_rate_bp ?? 0)}
-              />
-            </label>{' '}
-            <button disabled={!tenantId}>Save GST rate</button>
-          </form>
-        )}
-        {selectedItem && (
-          <form onSubmit={changeMinStock}>
-            <label>
-              Reorder threshold ({selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}){' '}
-              <input
-                name="minStock"
-                type="number"
-                min="0"
-                step="any"
-                defaultValue={selectedItem.min_stock}
-                key={selectedItem.id}
-              />
-            </label>{' '}
-            <button disabled={!shopId}>Save reorder threshold</button>
-          </form>
-        )}
-        {canSetSalePrices && (
-          <details
-            onToggle={(e) => {
-              if ((e.currentTarget as HTMLDetailsElement).open) void loadArchived();
-            }}
-          >
-            <summary>Archived items</summary>
-            {archived === null ? (
-              <p class="muted">Loading…</p>
-            ) : archived.length === 0 ? (
-              <p class="muted">No archived items.</p>
-            ) : (
-              <ul class="plain-list">
-                {archived.map((a) => (
-                  <li key={a.id}>
-                    {a.name}{' '}
-                    <button type="button" onClick={() => void restoreArchived(a.id, a.name)}>
-                      Restore
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </details>
-        )}
-        {selectedItem && (
-          <p>
-            <button type="button" class="danger" onClick={() => void archiveSelectedItem()}>
-              Archive item
-            </button>
-          </p>
-        )}
-        {selectedItem && (
-          <form key={`barcode:${selectedItem.id}`} onSubmit={addBarcode}>
-            <label>
-              Barcode <input name="barcode" placeholder="Barcode" required ref={barcodeInput} />
-            </label>{' '}
-            <CameraScanner
-              onCode={(code) => {
-                if (barcodeInput.current) barcodeInput.current.value = code;
-                setMessage(`Scanned ${code}. Check the unit, then link the barcode.`);
-              }}
-            />{' '}
-            <select aria-label="Unit" name="unitLevel">
-              <option value="1">{selectedItem.unit1}</option>
-              {selectedItem.unit2 && <option value="2">{selectedItem.unit2}</option>}
-              {selectedItem.unit3 && <option value="3">{selectedItem.unit3}</option>}
-            </select>{' '}
-            <button disabled={!tenantId}>Link barcode</button>
-          </form>
-        )}
-        {selectedItem && (
-          <form key={`price:${selectedItem.id}`} onSubmit={changePrice}>
-            <select name="kind">
-              <option value="retail">Retail</option>
-              <option value="wholesale">Wholesale</option>
-              <option value="mrp">MRP</option>
-              <option value="cost_last">Last cost</option>
-            </select>{' '}
-            <select aria-label="Unit" name="unitLevel">
-              <option value="1">{selectedItem.unit1}</option>
-              {selectedItem.unit2 && <option value="2">{selectedItem.unit2}</option>}
-              {selectedItem.unit3 && <option value="3">{selectedItem.unit3}</option>}
-            </select>{' '}
-            <label>
-              ₹ price{' '}
-              <input
-                name="price"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="₹ price"
-                required
-              />
-            </label>{' '}
-            <button disabled={!shopId || priceSaving}>Set price</button>
-          </form>
-        )}
-      </section>
+      )}
+      {!purchaseOnly && view === 'items' && selectedItem && (
+        <ItemSheet
+          key={selectedItem.id}
+          item={selectedItem}
+          stock={stockMap ? (stockMap.get(selectedItem.id) ?? 0) : null}
+          shopId={shopId}
+          role={membershipRole}
+          today={shopToday}
+          prices={{
+            rows: prices,
+            state: pricesLoading ? 'loading' : pricesFailed ? 'failed' : 'ok',
+          }}
+          startEditing={startEditing}
+          onClose={() => setSelected('')}
+          notices={notices}
+          edit={
+            <div id="stock-item-details">
+              <label>
+                Photo <input type="file" accept="image/*" onChange={changeImage} />
+              </label>
+              <form key={`price:${selectedItem.id}`} onSubmit={changePrice}>
+                <select name="kind">
+                  <option value="retail">Retail</option>
+                  <option value="wholesale">Wholesale</option>
+                  <option value="mrp">MRP</option>
+                  <option value="cost_last">Last cost</option>
+                </select>{' '}
+                <select aria-label="Unit" name="unitLevel">
+                  <option value="1">{selectedItem.unit1}</option>
+                  {selectedItem.unit2 && <option value="2">{selectedItem.unit2}</option>}
+                  {selectedItem.unit3 && <option value="3">{selectedItem.unit3}</option>}
+                </select>{' '}
+                <label>
+                  ₹ price{' '}
+                  <input
+                    name="price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="₹ price"
+                    required
+                  />
+                </label>{' '}
+                <button disabled={!shopId || priceSaving}>Set price</button>
+              </form>
+              <form key={`barcode:${selectedItem.id}`} onSubmit={addBarcode}>
+                <label>
+                  Barcode <input name="barcode" placeholder="Barcode" required ref={barcodeInput} />
+                </label>{' '}
+                <CameraScanner
+                  onCode={(code) => {
+                    if (barcodeInput.current) barcodeInput.current.value = code;
+                    setMessage(`Scanned ${code}. Check the unit, then link the barcode.`);
+                  }}
+                />{' '}
+                <select aria-label="Unit" name="unitLevel">
+                  <option value="1">{selectedItem.unit1}</option>
+                  {selectedItem.unit2 && <option value="2">{selectedItem.unit2}</option>}
+                  {selectedItem.unit3 && <option value="3">{selectedItem.unit3}</option>}
+                </select>{' '}
+                <button disabled={!tenantId}>Link barcode</button>
+              </form>
+              <form key={`gst:${selectedItem.id}`} onSubmit={changeTaxRate}>
+                <label>
+                  Item GST %{' '}
+                  <input
+                    name="gstPercent"
+                    inputMode="decimal"
+                    defaultValue={percentText(selectedItem.tax_rate_bp ?? 0)}
+                  />
+                </label>{' '}
+                <button disabled={!tenantId}>Save GST rate</button>
+              </form>
+              <form onSubmit={changeMinStock}>
+                <label>
+                  Reorder threshold (
+                  {selectedItem.unit3 || selectedItem.unit2 || selectedItem.unit1}){' '}
+                  <input
+                    name="minStock"
+                    type="number"
+                    min="0"
+                    step="any"
+                    defaultValue={selectedItem.min_stock}
+                    key={selectedItem.id}
+                  />
+                </label>{' '}
+                <button disabled={!shopId}>Save reorder threshold</button>
+              </form>
+              <button type="button" class="danger" onClick={() => void archiveSelectedItem()}>
+                Archive item
+              </button>
+            </div>
+          }
+        />
+      )}
       <section hidden={purchaseOnly || view !== 'suppliers'}>
         <h2>Suppliers</h2>
         <form onSubmit={addParty}>

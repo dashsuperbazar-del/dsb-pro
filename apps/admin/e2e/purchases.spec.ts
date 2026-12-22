@@ -7,6 +7,7 @@ import {
   openPurchaseFilter,
   openVoidPanel,
   acceptNoSupplier,
+  openItem,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 
@@ -82,10 +83,10 @@ test('a single supplier bill carries several items, each an editable card', asyn
   await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue('');
 
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Bill Item A' });
+  await openItem(page, 'Bill Item A');
   await expect(page.getByLabel('item peek')).toContainText('Stock 4 piece');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Bill Item B' });
+  await openItem(page, 'Bill Item B');
   await expect(page.getByLabel('item peek')).toContainText('Stock 6 piece');
 });
 
@@ -137,7 +138,7 @@ test('a new item is created inside a bill card, chosen there, findable in other 
   );
   // 5 pkt + 1 bag of 10 pkt = 15 pkt in stock.
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Card New Rice' });
+  await openItem(page, 'Card New Rice');
   await expect(page.getByLabel('item peek')).toContainText('15 pkt');
 });
 
@@ -177,7 +178,7 @@ test('a card-created three-unit item posted in its second unit is stocked in the
   await expect(page.getByRole('status')).toContainText('Purchase posted (1 item)');
   // 3 box × 10 pc = 30 pc, held in the smallest unit.
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Card Soap' });
+  await openItem(page, 'Card Soap');
   await expect(page.getByLabel('item peek')).toContainText('30 pc');
 });
 
@@ -290,7 +291,7 @@ test('a purchase whose answer is lost is retried as the same bill, never posted 
     page.getByRole('status').filter({ hasText: 'Purchase posted (1 item)' }).first(),
   ).toBeVisible();
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Retry Item' });
+  await openItem(page, 'Retry Item');
   await expect(page.getByLabel('item peek')).toContainText('Stock 3 piece');
   expect(calls).toBe(2);
 });
@@ -753,7 +754,7 @@ test('voiding a credit bill needs a reason, reverses its stock and supplier bala
   await expect(page.locator('.supplier-ledger')).toContainText('Closing: ₹30.00');
   await page.goto('/inventory');
   await stockTask(page, 'Items');
-  await page.getByLabel('Item details').selectOption({ label: 'Void Rice' });
+  await openItem(page, 'Void Rice');
   await expect(page.getByLabel('item peek')).toContainText('Stock 3 piece');
 });
 

@@ -4,6 +4,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { SearchScreen } from './SearchScreen';
 import { shopContext } from '../lib/shopContext';
+import { resetItemLookupForTests } from '../lib/itemLookup';
 
 const items = Array.from({ length: 25 }, (_, i) => ({
   id: `i${i}`,
@@ -22,6 +23,9 @@ const api = vi.hoisted(() => ({
   onAuthStateChange: vi.fn().mockReturnValue(() => {}),
   findBillsByCode: vi.fn().mockResolvedValue([]),
   getSupplierOutstanding: vi.fn().mockResolvedValue([]),
+  listCurrentPrices: vi.fn().mockResolvedValue([]),
+  listItemPurchasePrices: vi.fn().mockResolvedValue([]),
+  listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
   listCustomerBalances: vi.fn().mockResolvedValue([]),
   listCustomers: vi.fn().mockResolvedValue([]),
   listItems: vi.fn(),
@@ -30,14 +34,21 @@ const api = vi.hoisted(() => ({
   listRecentSales: vi.fn().mockResolvedValue([]),
   listRetailPrices: vi.fn().mockResolvedValue([]),
   listStock: vi.fn().mockResolvedValue([{ item_id: 'i0', qty_base: 3 }]),
+  listStockOf: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
 vi.mock('../lib/offlineSync', () => ({
   getSyncedOfflineCatalog: vi.fn().mockResolvedValue(null),
   getOfflineCustomers: vi.fn().mockResolvedValue([]),
+  getOfflineRuntimeIdentity: vi.fn(() => null),
+  waitForOfflineRuntime: vi.fn().mockResolvedValue(undefined),
+  runSyncNow: vi.fn().mockResolvedValue(undefined),
+  getDeviceItems: vi.fn().mockResolvedValue(null),
+  getDevicePrices: vi.fn().mockResolvedValue([]),
 }));
 const host = document.createElement('div');
 beforeEach(() => {
+  resetItemLookupForTests();
   api.listItems.mockResolvedValue(items);
   document.body.append(host);
   vi.spyOn(shopContext, 'get').mockResolvedValue({
@@ -99,4 +110,144 @@ test('the first non-empty group is open; clear empties the box; a recent search 
   );
   expect(box.value).toBe('');
   expect(host.querySelector('[aria-label="Recent searches"]')?.textContent).toContain('tea 1');
+});
+
+test('tapping an item opens its sheet here, not another page; Back closes it', async () => {
+  const before = window.location.pathname;
+  await act(async () => render(<SearchScreen />, host));
+  await flush();
+  const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+  await act(async () => {
+    box.value = 'tea 07';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+  await act(async () => (host.querySelector('a.result-row') as HTMLAnchorElement).click());
+  await flush();
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Tea 07');
+  expect(window.location.pathname).toBe(before);
+  await act(async () => {
+    history.back();
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(box.value).toBe('tea 07');
+});
+
+test('a saved item list that is not up to date yet says so', async () => {
+  const sync = await import('../lib/offlineSync');
+  vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue({
+    tenantId: 't',
+    userId: 'u1',
+    shopId: 's1',
+    deviceId: 'd',
+  } as never);
+  vi.mocked(sync.getDeviceItems).mockResolvedValue({
+    key: 't:u1:s1:d',
+    tenantId: 't',
+    userId: 'u1',
+    shopId: 's1',
+    role: 'owner',
+    items: [],
+    stock: new Map(),
+    at: Date.now(),
+    fresh: false,
+    version: '1',
+  } as never);
+  api.listItems.mockClear();
+  await act(async () => render(<SearchScreen />, host));
+  await flush();
+  const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+  await act(async () => {
+    box.value = 'brand new item';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+  await flush();
+  expect(host.textContent).toContain('No matches.');
+  expect(host.querySelector('[data-testid="search-saved-note"]')?.textContent).toContain(
+    'saved on this phone',
+  );
+  expect(api.listItems).not.toHaveBeenCalled(); // no catalog download while the phone holds a full copy
+});
+
+test('review, 22 Dec: the phone’s copy shows first, then the server’s own stock and price; a failed check says how old it is', async () => {
+  const sync = await import('../lib/offlineSync');
+  vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue({
+    tenantId: 't',
+    userId: 'u1',
+    shopId: 's1',
+    deviceId: 'd',
+  } as never);
+  const price = (price_paise: number) => ({
+    item_id: 'i0',
+    shop_id: null,
+    kind: 'retail',
+    unit_level: 1,
+    price_paise,
+  });
+  vi.mocked(sync.getDevicePrices).mockResolvedValue([price(4000)] as never);
+  let copy = 1;
+  vi.mocked(sync.getDeviceItems).mockImplementation(
+    async () =>
+      ({
+        key: 't:u1:s1:d',
+        items: items.slice(0, 1),
+        stock: new Map([['i0', 40]]),
+        at: Date.now(),
+        fresh: true,
+        version: String(copy),
+      }) as never,
+  );
+  let answer: (v: unknown) => void = () => undefined;
+  api.listStockOf.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+  api.listRetailPrices.mockResolvedValue([price(4500)]);
+  await act(async () => render(<SearchScreen />, host));
+  await flush();
+  const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+  await act(async () => {
+    box.value = 'tea';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+  expect(host.textContent).toContain('40 packet');
+  await flush();
+  // A weak line: after 3 seconds without an answer the figure is marked as the saved copy.
+  expect(host.querySelector('[data-testid="search-saved-note"]')).toBeNull();
+  await act(async () => void (await new Promise((r) => setTimeout(r, 3100))));
+  expect(host.querySelector('[data-testid="search-saved-note"]')).not.toBeNull();
+  await act(async () => answer([{ item_id: 'i0', qty_base: 12 }]));
+  await flush();
+  expect(host.textContent).toContain('12 packet');
+  expect(host.textContent).toContain('₹45.00');
+  expect(host.querySelector('[data-testid="search-saved-note"]')).toBeNull();
+  // The next check fails: the phone's figure comes back, with its age.
+  api.listStockOf.mockRejectedValue(new Error('offline'));
+  copy = 2; // rows arrived in a sync
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('dsb-sync-state'));
+  });
+  await flush();
+  await flush();
+  expect(host.textContent).toContain('40 packet');
+  expect(host.querySelector('[data-testid="search-saved-note"]')).not.toBeNull();
+  vi.mocked(sync.getDeviceItems).mockResolvedValue(null);
+  vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue(null as never);
+}, 15000);
+test('review, 22 Dec: a new phone never says "No matches" while the items are still arriving', async () => {
+  resetItemLookupForTests();
+  let arrive: (v: unknown) => void = () => undefined;
+  api.listItems.mockReturnValueOnce(new Promise((r) => (arrive = r)));
+  await act(async () => render(<SearchScreen />, host));
+  await flush();
+  const box = host.querySelector('input[type="search"]') as HTMLInputElement;
+  await act(async () => {
+    box.value = 'tea';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush(); // stock has answered, items have not
+  expect(host.textContent).not.toContain('No matches');
+  await act(async () => arrive(items));
+  await flush();
+  expect(host.textContent).toContain('Tea 00');
 });
