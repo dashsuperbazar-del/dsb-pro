@@ -59,7 +59,7 @@ Plan: `docs/OLD_LAYOUT_REBUILD_PLAN.md`. Layout only, money logic untouched. Kit
   on-demand `workScreens` chunk), total ≤ 390 KiB. Rare screens live in `rareScreens`.
 - Owner 5 Dec: purchase price ignored for sale checks (0088); staff cannot sell an item with no sale price (0089).
 - Owner 5 Dec: legal checks are WARN ONLY — B2C bill ≥ ₹50,000, cash ≥ ₹2 lakh (per bill, not per day), above MRP.
-- K2 quick pay always goes as sale v2 (server confirms the exact total).
+- K2 quick pay always goes as sale v2 (server confirms the exact total). Old DSB is retired: no legacy import.
 
 ## How to add a migration (cheapest path)
 
