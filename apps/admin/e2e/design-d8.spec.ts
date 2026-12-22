@@ -86,11 +86,15 @@ test('quick entry order, negative flow on a neutral panel, refresh, offline save
   // Quick entry: New sale first, full labels, tiles big enough to tap.
   const tiles = page.getByRole('navigation', { name: 'Quick entry' }).getByRole('link');
   await expect(tiles).toHaveText(['New sale', 'Purchase', 'Pay supplier', 'Stock']);
-  for (const t of await tiles.all()) {
-    const box = await t.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(56);
-    expect(box!.width).toBeGreaterThanOrEqual(120);
-  }
+  // Home is built anew when the session is confirmed: a tile swapped at that moment has no size, so measure again.
+  await expect(async () => {
+    for (const t of await tiles.all()) {
+      const box = await t.boundingBox({ timeout: 1000 });
+      expect(box?.height).toBeGreaterThanOrEqual(56);
+      expect(box?.width).toBeGreaterThanOrEqual(120);
+    }
+    await expect(tiles).toHaveCount(4);
+  }).toPass({ timeout: 10000 });
 
   // Negative net money flow: red text, neutral (not green) panel.
   const net = page.locator('.daybook-net');
