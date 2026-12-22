@@ -135,6 +135,8 @@ jobs:
         run: node scripts/test-fixed-point-parity.mjs
       - name: Prove D3b business JSON restore (real-RPC shop -> empty target, exact rows, replay)
         run: node scripts/test-restore-business-json.mjs
+      - name: Prove the nightly export of every table (row counts, a table added later, a non-empty target refused)
+        run: scripts/test-export-all-tables.sh postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
   document_backup_proof:
     # Synthetic data only. A second loopback target proves actual bytes, Auth and

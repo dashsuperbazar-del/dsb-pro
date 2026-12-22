@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       actions: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -96,4 +97,19 @@ jobs:
             test "$(rclone lsf "$R/exports" --max-age "$AGE" --include 'export-*' | wc -l)" -ge 1
             rclone delete "$R" --max-depth 1 --min-age "$AGE" --include 'backup-*' --include 'auth-*' --include 'documents-*' --include 'itemphotos-*'
             rclone delete "$R/exports" --min-age "$AGE" --include 'export-*'
+          done
+      # GitHub switches scheduled jobs off after 60 days without a commit to a public repository, the nightly backup
+      # included. Switching an active job on again restarts that count. A job someone turned off by hand stays off.
+      - name: Keep the scheduled jobs switched on
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          API="repos/${{ github.repository }}/actions/workflows"
+          gh api "$API?per_page=100" --jq '.workflows[] | select(.state=="active" or .state=="disabled_inactivity") | "\(.id) \(.path)"' |
+          while read -r ID FILE; do
+            grep -qE '^  schedule:' "$FILE" || continue
+            gh api -X PUT "$API/$ID/enable" --silent </dev/null
+            echo "on: $FILE"
           done
