@@ -9,7 +9,7 @@ import {
 } from '@dsb-pro/adapters';
 import { takeParam } from '../lib/backClose';
 import { appRoute } from '../lib/paths';
-import { shopToday } from '../lib/businessDay';
+import { offlineToday, shopToday } from '../lib/businessDay';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 
 const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
@@ -93,7 +93,7 @@ export function StockAdjustScreen() {
     setMsg('');
     // This screen never shows the date: left open overnight it must not post yesterday's.
     if (!isRetry) {
-      req = { ...req, date: await shopToday(shop, date).catch(() => date) };
+      req = { ...req, date: await shopToday(shop, date).catch(() => offlineToday(date)) };
       setDate(req.date);
     }
     // Durable before dispatch, or not sent at all.

@@ -18,16 +18,14 @@ const host = document.createElement('div');
 beforeEach(() => {
   document.body.append(host);
   localStorage.clear();
+  api.postStockCountOutcome.mockReset();
 });
 afterEach(() => {
   act(() => render(null, host));
   host.remove();
 });
 
-// 23 Dec: the screen never shows its date, so a page left open overnight posted yesterday's in silence.
-test('a stock count is dated on posting; a retry keeps the date it was first sent with', async () => {
-  api.getShopBusinessDate.mockResolvedValue('2026-12-22');
-  api.postStockCountOutcome.mockResolvedValue({ kind: 'unknown', message: 'no answer' });
+async function openAndCount() {
   await act(async () => render(<StockAdjustScreen />, host));
   await vi.waitFor(() => expect(host.querySelector('option[value="i1"]')).not.toBeNull());
   const item = host.querySelector('option[value="i1"]')!.closest('select')!;
@@ -40,7 +38,14 @@ test('a stock count is dated on posting; a retry keeps the date it was first sen
     counted.value = '4';
     counted.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  const dates = () => api.postStockCountOutcome.mock.calls.map((c) => c[0].businessDate);
+  return counted;
+}
+const dates = () => api.postStockCountOutcome.mock.calls.map((c) => c[0].businessDate);
+// 23 Dec: the screen never shows its date, so a page left open overnight posted yesterday's in silence.
+test('a stock count is dated on posting; a retry keeps the date it was first sent with', async () => {
+  api.getShopBusinessDate.mockResolvedValue('2026-12-22');
+  api.postStockCountOutcome.mockResolvedValue({ kind: 'unknown', message: 'no answer' });
+  const counted = await openAndCount();
   api.getShopBusinessDate.mockResolvedValue('2026-12-23');
   await act(async () => counted.form!.requestSubmit());
   await vi.waitFor(() => expect(dates()).toEqual(['2026-12-23']));
@@ -48,4 +53,14 @@ test('a stock count is dated on posting; a retry keeps the date it was first sen
   api.getShopBusinessDate.mockResolvedValue('2026-12-24');
   await act(async () => counted.form!.requestSubmit());
   await vi.waitFor(() => expect(dates()).toEqual(['2026-12-23', '2026-12-23']));
+});
+
+test('a count posted when the date cannot be asked is never dated before the phone’s day', async () => {
+  api.getShopBusinessDate.mockResolvedValue('2020-01-02');
+  api.postStockCountOutcome.mockResolvedValue({ kind: 'unknown', message: 'no answer' });
+  const counted = await openAndCount();
+  api.getShopBusinessDate.mockRejectedValue(new TypeError('Failed to fetch'));
+  await act(async () => counted.form!.requestSubmit());
+  await vi.waitFor(() => expect(dates()).toHaveLength(1));
+  expect(dates()[0]! > '2026-01-01').toBe(true);
 });

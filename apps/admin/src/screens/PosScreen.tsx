@@ -345,7 +345,7 @@ export function PosScreen() {
     if (businessDate >= localToday() && Date.now() - dateAskedAt.current < 60_000)
       return businessDate;
     const d = await shopToday(shopId, businessDate).catch(() => offlineToday(businessDate));
-    dateAskedAt.current = Date.now();
+    if (navigator.onLine) dateAskedAt.current = Date.now();
     setBusinessDate(d);
     return d;
   }
@@ -384,6 +384,7 @@ export function PosScreen() {
       setSales([]);
       setBalances({});
     } else {
+      const askedAt = Date.now();
       try {
         // Paint the complete synced catalog immediately, then merge a fresh
         // paginated server read. This keeps 10k-item search fast while making
@@ -410,7 +411,7 @@ export function PosScreen() {
         setCatalogReady(true);
         setCustomers(c);
         setBusinessDate(d);
-        dateAskedAt.current = Date.now();
+        dateAskedAt.current = askedAt;
         setSales(s);
         setBalances(Object.fromEntries(b.map((x) => [x.customer_id, x.balance_paise])));
       } catch {
@@ -1607,6 +1608,7 @@ export function PosScreen() {
       setPaymentAmount('');
       await refresh();
     } catch (e) {
+      if (/DSB_FUTURE_DATE/.test(String(e))) sentPayment.current.key = ''; // refused: nothing was saved
       setError(String(e));
     } finally {
       setBusy(false);
