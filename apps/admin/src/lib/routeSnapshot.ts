@@ -232,17 +232,29 @@ export function dropSnapshot(name: string, userId: string = currentUid ?? '') {
 
 /** A refresh failed. If the server refused this user (auth, permission, membership), drop the copy. */
 export function snapshotRefreshFailed(name: string, error: unknown, userId = currentUid ?? '') {
+  const { status, text } = said(error);
+  if (refused(error) || status === 401 || /\b(401|PGRST301)\b|jwt/i.test(text))
+    dropSnapshot(name, userId);
+}
+function said(error: unknown) {
   const e = error as { status?: unknown; code?: unknown; message?: unknown } | null;
-  const status = Number(e?.status);
-  const text = `${String(e?.code ?? '')} ${String(e?.message ?? error)}`;
-  if (
-    status === 401 ||
+  return {
+    status: Number(e?.status),
+    text: `${String(e?.code ?? '')} ${String(e?.message ?? error)}`,
+  };
+}
+/**
+ * The server's no for this user (role or membership): asking again would not change it. PGRST116: the one row asked
+ * for is not visible, which is what someone removed from the shop gets for the shop itself.
+ */
+export function refused(error: unknown) {
+  const { status, text } = said(error);
+  return (
     status === 403 ||
-    /\b(401|403|42501|PGRST301)\b|not permitted|permission denied|no tenant membership|not a member|jwt|restricted by your role/i.test(
+    /\b(403|42501|PGRST116)\b|not permitted|permission denied|no tenant membership|membership inactive|not a member|shop not in tenant|restricted by your role/i.test(
       text,
     )
-  )
-    dropSnapshot(name, userId);
+  );
 }
 
 export function clearSnapshots() {

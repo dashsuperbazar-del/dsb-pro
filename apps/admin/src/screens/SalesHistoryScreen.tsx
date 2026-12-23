@@ -1,6 +1,7 @@
 import { SalesOverview } from '../components/SalesOverview';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import { hiddenNote, hideVoided, loadShowVoided, saveShowVoided } from '../lib/voidedVisibility';
 import { compareLegacyDsbDayToPro, type LegacyDsbDayComparison } from '@dsb-pro/core';
 import {
@@ -33,7 +34,13 @@ import { HomeRow } from '../components/HomeRow';
 import { MoreMenu } from '../components/MoreMenu';
 import { ScrollTable } from '../components/ScrollTable';
 import { SnapshotNote } from '../components/SnapshotNote';
-import { peekSnapshot, putSnapshot, snapshotUserId } from '../lib/routeSnapshot';
+import {
+  peekSnapshot,
+  putSnapshot,
+  refused,
+  snapshotRefreshFailed,
+  snapshotUserId,
+} from '../lib/routeSnapshot';
 
 const money = (paise: number) => rupees(paise);
 // A deduction: "−₹10.00", and plain "₹0.00" when there is none (never "−₹0.00").
@@ -55,10 +62,17 @@ export function SalesHistoryScreen() {
   const [profile, setProfile] = useState<ProfileLoad | null>(null);
   const [shopId, setShopId] = useState('');
   const [reportDate, setReportDate] = useState('');
-  const [report, setReport] = useState<ShopDayReconciliation | null>(null);
+  const [dayReport, setReport] = useState<ShopDayReconciliation | null>(null);
+  // Totals are only ever shown, or compared with old DSB, under their own day.
+  const report = dayReport?.businessDate === reportDate ? dayReport : null;
   const [reportBusy, setReportBusy] = useState(false);
-  const [legacyComparison, setLegacyComparison] = useState<LegacyDsbDayComparison | null>(null);
-  const [legacyCompareFile, setLegacyCompareFile] = useState('');
+  const [legacy, setLegacy] = useState<{
+    result: LegacyDsbDayComparison;
+    file: string;
+    totals: ShopDayReconciliation;
+  } | null>(null);
+  // A MATCH or MISMATCH stands only beside the very totals it was made against: a void, a refresh or another day ends it.
+  const legacyComparison = legacy && legacy.totals === report ? legacy.result : null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,13 +91,18 @@ export function SalesHistoryScreen() {
   async function loadReport(shop: string, date: string) {
     setReportBusy(true);
     try {
-      setReport(await getShopDayReconciliation(shop, date));
+      const totals = await getShopDayReconciliation(shop, date);
+      // Not over another day's totals: the day may have moved on while these were read.
+      if (!picked.current || picked.current === date) setReport(totals);
     } finally {
       setReportBusy(false);
     }
   }
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
+  // The day the user picked, or the one first read; '' until then: the date shown may be a saved copy's older day, and
+  // a retry must not read that day as if it were today.
+  const picked = useRef('');
   async function refresh(showSaved = false) {
     // Speed: on open, the last list shows at once (display only); voids wait for the fresh list.
     const userId = await snapshotUserId().catch(() => '');
@@ -91,7 +110,7 @@ export function SalesHistoryScreen() {
     if (snap) {
       setSales(snap.value.sales);
       setReport(snap.value.report);
-      setReportDate(snap.value.date);
+      if (!picked.current) setReportDate(snap.value.date);
       setSnapshotAt(snap.at);
     }
     try {
@@ -104,17 +123,21 @@ export function SalesHistoryScreen() {
   async function refreshFresh(userId: string) {
     const shop = await getDefaultShopId();
     setShopId(shop);
-    const date = reportDate || (await getShopBusinessDate(shop));
-    if (!reportDate) setReportDate(date);
+    const known = picked.current;
+    const date = known || (await getShopBusinessDate(shop));
     const [recent, day] = await Promise.all([
       listRecentSales(shop, 100),
       getShopDayReconciliation(shop, date),
     ]);
     setSales(recent);
-    setReport(day);
+    // The date moves together with its totals: until they come, a saved copy keeps showing its own day.
+    if (!picked.current) setReportDate((picked.current = date));
+    // A day picked, and its totals refreshed, while this was on its way stay on the screen.
+    const other = picked.current !== date;
+    setReport((shown) => (other && shown?.businessDate === picked.current ? shown : day));
     setSnapshotAt(null);
     setSnapshotFailed(false);
-    if (userId && !reportDate)
+    if (userId && !known)
       putSnapshot<SalesSnap>('sales-history', userId, shop, { sales: recent, report: day, date });
     const token = ++pendingGen.current;
     void listOpenRemarks(shop).then(
@@ -122,12 +145,23 @@ export function SalesHistoryScreen() {
       () => token === pendingGen.current && setPending(null),
     );
   }
+  const lost = useLoad(
+    async (live) => {
+      await refresh(snapshotAt === null);
+      // Global search opens an invoice directly: /sales-history?sale=<id>.
+      const saleParam = new URLSearchParams(window.location.search).get('sale');
+      if (saleParam && live()) void viewSale(saleParam);
+    },
+    [],
+    (e) => {
+      if (!refused(e)) return;
+      snapshotRefreshFailed('sales-history', e);
+      setSales([]);
+      setReport(null);
+      setSnapshotAt(null);
+    },
+  );
   useEffect(() => {
-    // Global search opens an invoice directly: /sales-history?sale=<id>.
-    const saleParam = new URLSearchParams(window.location.search).get('sale');
-    void refresh(true)
-      .then(() => (saleParam ? viewSale(saleParam) : undefined))
-      .catch((e) => setError(String(e)));
     void listCustomers()
       .then(setCustomers)
       .catch(() => undefined);
@@ -196,8 +230,7 @@ export function SalesHistoryScreen() {
   async function refreshReport() {
     if (!shopId || !reportDate) return;
     setError('');
-    setLegacyComparison(null);
-    setLegacyCompareFile('');
+    setLegacy(null);
     try {
       await loadReport(shopId, reportDate);
     } catch (e) {
@@ -206,23 +239,23 @@ export function SalesHistoryScreen() {
   }
   async function compareLegacyBackup(ev: Event) {
     setError('');
-    setLegacyComparison(null);
-    setLegacyCompareFile('');
+    setLegacy(null);
     if (!report) {
       setError('Refresh the DSB Pro day totals before comparing a legacy backup.');
       return;
     }
-    const file = (ev.currentTarget as HTMLInputElement).files?.[0];
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = ''; // the same file can be chosen again once the totals have changed
     if (file.size > 5 * 1024 * 1024) {
       setError('Legacy DSB backup is too large for this comparison screen.');
       return;
     }
     try {
       const parsed = JSON.parse(await file.text()) as unknown;
-      const comparison = compareLegacyDsbDayToPro(parsed, reportDate, report);
-      setLegacyComparison(comparison);
-      setLegacyCompareFile(file.name);
+      const result = compareLegacyDsbDayToPro(parsed, reportDate, report);
+      setLegacy({ result, file: file.name, totals: report });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -250,10 +283,13 @@ export function SalesHistoryScreen() {
       <h1 class="no-print">{t('salesHistory', locale)}</h1>
       <SalesOverview shopId={shopId} />
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
-      {error && (
-        <p role="alert" class="alert no-print">
-          {error}
-        </p>
+      {[error, lost].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert no-print">
+              {m}
+            </p>
+          ),
       )}
       {message && (
         <p role="status" class="success no-print">
@@ -284,7 +320,7 @@ export function SalesHistoryScreen() {
               aria-label="Reconciliation business date"
               type="date"
               value={reportDate}
-              onInput={(e) => setReportDate((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => setReportDate((picked.current = e.currentTarget.value))}
             />
           </label>
           <button
@@ -431,7 +467,7 @@ export function SalesHistoryScreen() {
             {legacyComparison && (
               <div class="card" aria-label="Legacy DSB comparison result">
                 <p>
-                  <strong>{legacyCompareFile}</strong>
+                  <strong>{legacy!.file}</strong>
                   <br />
                   Old DSB exported at{' '}
                   {new Date(legacyComparison.legacy.exportedAt).toLocaleString()}.

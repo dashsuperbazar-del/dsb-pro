@@ -1,5 +1,6 @@
 import { Tabs } from '../components/Kit';
 import { useEffect, useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   expireDueOnlineOrders,
   fulfilOnlineOrder,
@@ -52,30 +53,30 @@ export function OrdersScreen() {
   // After a step: the ready-to-send WhatsApp update for that customer (one tap sends it from this phone).
   const [notify, setNotify] = useState<{ order: OnlineOrder; text: string } | null>(null);
 
+  async function read(shop: string) {
+    await expireDueOnlineOrders(shop).catch(() => 0);
+    const [o, d] = await Promise.all([listOnlineOrders(shop, true), listOnlineOrders(shop, false)]);
+    setOpen(o);
+    setDone(d);
+  }
+  // Apart from `error`: a later good read must not wipe the reason an order step failed.
+  const [stale, setStale] = useState('');
   async function load(shop = shopId) {
     if (!shop) return;
     try {
-      await expireDueOnlineOrders(shop).catch(() => 0);
-      const [o, d] = await Promise.all([
-        listOnlineOrders(shop, true),
-        listOnlineOrders(shop, false),
-      ]);
-      setOpen(o);
-      setDone(d);
+      await read(shop);
+      setStale('');
     } catch (e) {
-      setError(errorText(e));
+      setStale(errorText(e));
     }
   }
-  useEffect(() => {
-    void getDefaultShopId()
-      .then((s) => {
-        setShopId(s);
-        void getStorefrontSettings(s)
-          .then((c) => c && setShopInfo({ name: c.displayName, upiId: c.upiId ?? null }))
-          .catch(() => undefined);
-        return load(s);
-      })
-      .catch((e: unknown) => setError(errorText(e)));
+  const lost = useLoad(async () => {
+    const s = await getDefaultShopId();
+    setShopId(s);
+    void getStorefrontSettings(s)
+      .then((c) => c && setShopInfo({ name: c.displayName, upiId: c.upiId ?? null }))
+      .catch(() => undefined);
+    await read(s);
   }, []);
   useEffect(() => {
     if (!shopId) return;
@@ -340,10 +341,13 @@ export function OrdersScreen() {
         ]}
         onChange={setTab}
       />
-      {error && (
-        <p role="alert" class="alert">
-          {error}
-        </p>
+      {[error, lost || stale].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
       )}
       {msg && <p role="status">{msg}</p>}
       {notify && (

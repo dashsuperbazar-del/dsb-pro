@@ -20,8 +20,13 @@ const builtAt = new Date().toISOString();
 
 export default defineConfig({
   base,
+  // Library parts this app never opens (the relative ones are inside @supabase/auth-js).
   resolve: {
-    alias: { 'iceberg-js': fileURLToPath(new URL('./src/lib/noIceberg.ts', import.meta.url)) },
+    alias: Object.fromEntries(
+      ['iceberg-js', '@supabase/functions-js', './lib/webauthn', './lib/web3/ethereum'].map(
+        (part) => [part, fileURLToPath(new URL('./src/lib/notUsed.ts', import.meta.url))],
+      ),
+    ),
   },
   define: {
     __BUILD_COMMIT__: JSON.stringify(commit),

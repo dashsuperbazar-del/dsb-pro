@@ -96,6 +96,43 @@ for (const kind of ['clock a tick behind', 'connection dropped'])
     await expect(page.getByRole('region', { name: 'Expenses today' })).toContainText('250.00');
   });
 
+// One lost answer left each of these empty until it was opened again (23 Dec audit).
+test('pages opened while the connection is down fill themselves once it is back', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await createOwnerShop(page);
+  const main = page.locator('main');
+  const pages: [string, () => Promise<unknown>][] = [
+    ['/daybook', () => expect(main.getByText('₹0').first()).toBeVisible()],
+    ['/profit', () => expect(main.getByText('₹0').first()).toBeVisible()],
+    ['/reports', () => expect(page.locator('input[type="date"]').first()).toHaveValue(/^\d{4}-/)],
+    [
+      '/sales-history',
+      () => expect(page.getByLabel('Reconciliation business date')).toHaveValue(/^\d{4}-/),
+    ],
+    ['/online-shop', () => expect(main.locator('fieldset').first()).toBeEnabled()],
+    ['/orders', () => expect(main.getByRole('alert')).toHaveCount(0)],
+    ['/customers', () => expect(main.getByRole('alert')).toHaveCount(0)],
+    ['/suppliers', () => expect(main.getByRole('alert')).toHaveCount(0)],
+    ['/settings', () => expect(main.getByLabel('Shop name')).toHaveValue('Recovery Shop')],
+  ];
+  let down = false;
+  await page.route('**/rest/v1/**', (route) =>
+    down ? route.abort('connectionreset') : route.continue(),
+  );
+  for (const [path, filled] of pages)
+    await test.step(path, async () => {
+      down = true;
+      await page.goto(path);
+      await expect(main.getByText('Trying again').first()).toBeVisible({ timeout: 15000 });
+      down = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(main.getByText('Trying again')).toHaveCount(0, { timeout: 15000 });
+      await filled();
+    });
+});
+
 test('expense: a crash after commit keeps the request; the retry posts it exactly once', async ({
   page,
 }) => {

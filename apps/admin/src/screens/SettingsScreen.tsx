@@ -1,6 +1,7 @@
 import { AiKeyPanel } from '../components/AiKeyPanel';
 import { ShopResetPanel } from '../components/ShopResetPanel';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   getCurrentMembership,
   getDefaultShopId,
@@ -111,9 +112,7 @@ export function SettingsScreen() {
     );
     setLoaded(true);
   }
-  useEffect(() => {
-    void refresh().catch((e) => setError(String(e)));
-  }, []);
+  const lost = useLoad(refresh, []);
 
   async function saveContact(ev: Event) {
     ev.preventDefault();
@@ -180,7 +179,7 @@ export function SettingsScreen() {
           </a>
         </p>
         <h1>Settings</h1>
-        {error ? <p role="alert">{error}</p> : <p>Loading…</p>}
+        {lost ? <p role="alert">{lost}</p> : <p>Loading…</p>}
         <BuildVersion />
       </main>
     );

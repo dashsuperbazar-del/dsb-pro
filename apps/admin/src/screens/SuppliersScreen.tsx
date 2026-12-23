@@ -2,6 +2,7 @@ import { Sheet, StatGrid, StatTile } from '../components/Kit';
 import { useNewDay } from '../lib/businessDay';
 import { confirmNewPartyName, oldestUnpaidDays } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
+import { useLoad } from '../lib/useLoad';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { withAccountLock } from '../lib/accountLock';
 import {
@@ -130,6 +131,10 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   const restoredFor = useRef('');
   // The shop:party the screen currently shows; late results for any other selection are dropped.
   const current = useRef('');
+  // Reads of one supplier can overlap (a payment syncs while the first is on its way): an older answer never replaces a
+  // newer one, or a bill just paid would show as due again.
+  const asked = useRef(0);
+  const applied = useRef(0);
   const [allParties, setAllParties] = useState<Party[]>([]);
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
@@ -251,6 +256,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       setDraft(null);
       return;
     }
+    const read = ++asked.current;
     await waitForOfflineRuntime();
     const [b, p, o, drafts] = await Promise.all([
       listSupplierBills(shop, party),
@@ -258,7 +264,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       listOpenFinancialAttempts(shop, party),
       listFinancialDrafts(shop, party),
     ]);
-    if (current.current !== key) return; // a newer selection owns the screen
+    if (current.current !== key || read < applied.current) return; // a newer selection or read owns the screen
+    applied.current = read;
     setBills(b);
     setPayments(p);
     setOpen(o);
@@ -279,28 +286,25 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     restoredFor.current = party;
     setLoadedParty(party);
   }
-  useEffect(() => {
-    void refreshBase(true).catch((e) => {
+  // A payment saved by the Record payment form reached the server through sync: the balances are read again, and asked
+  // for until they come (one lost answer left the list empty, or the balance from before the payment).
+  const [paid, setPaid] = useState(0);
+  const noList = useLoad(
+    () => refreshBase(!baseLoaded && snapshotAt === null),
+    [paid],
+    (e) => {
       snapshotRefreshFailed('suppliers', e);
       setSnapshotFailed(true);
-      setError(
-        typeof navigator !== 'undefined' && navigator.onLine === false
-          ? 'You are offline. Balances and bills load when you are back online. Pay supplier below works from what is saved on this device.'
-          : errorText(e),
-      );
-    });
-  }, []);
+      if (!navigator.onLine)
+        return 'You are offline. Balances and bills load when you are back online. Pay supplier below works from what is saved on this device.';
+    },
+  );
+  const noParty = useLoad(() => refreshParty(), [shopId, partyId, paid]);
   useEffect(() => {
-    void refreshParty().catch((e) => setError(errorText(e)));
-  }, [shopId, partyId]);
-  // A payment saved by the Record payment form reaches the server through sync: show the new balance.
-  useEffect(() => {
-    const onPaid = () => {
-      void Promise.all([refreshParty(), refreshBase()]).catch(() => undefined);
-    };
+    const onPaid = () => setPaid((n) => n + 1);
     window.addEventListener('dsb-offline-supplier-payments', onPaid);
     return () => window.removeEventListener('dsb-offline-supplier-payments', onPaid);
-  }, [shopId]);
+  }, []);
 
   useEffect(() => {
     if (
@@ -389,6 +393,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     setOpen([]);
     setDraft(null);
     current.current = '';
+    applied.current = ++asked.current; // no read from before the switch may apply, not even back at the same supplier
     restoredFor.current = '';
     partyRef.current = next;
     setPartyId(next);
@@ -504,10 +509,13 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       <p class="hint">
         This app records money you have already paid a supplier. It does not send money.
       </p>
-      {error && (
-        <p class="alert" role="alert">
-          {error}
-        </p>
+      {[error, noList || noParty].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
       )}
       {message && <p role="status">{message}</p>}
       <Sheet open={payOpen} title="Record payment" onClose={() => setPayOpen(false)}>

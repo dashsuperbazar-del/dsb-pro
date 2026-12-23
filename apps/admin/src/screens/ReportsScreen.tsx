@@ -1,7 +1,8 @@
 import { ReorderPanel } from '../components/ReorderPanel';
 import { Gstr1Panel } from '../components/Gstr1Panel';
 import { formatQuantity } from '@dsb-pro/core';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   checkInvariants,
   exportTenant,
@@ -82,23 +83,17 @@ export function ReportsScreen() {
   const [msg, setMsg] = useState('');
   const [canCount, setCanCount] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
-  useEffect(() => {
-    void (async () => {
-      try {
-        const s = await getDefaultShopId();
-        setShop(s);
-        const m = await getCurrentMembership();
-        setCanCount(m?.role === 'owner' || m?.role === 'manager');
-        setIsOwner(m?.role === 'owner');
-        const [ps, d] = await Promise.all([listParties(), getShopBusinessDate(s)]);
-        setParties(ps);
-        setBusinessDate(d);
-        setFrom(d.slice(0, 8) + '01');
-        setTo(d);
-      } catch (e) {
-        setMsg(String(e));
-      }
-    })();
+  const lost = useLoad(async () => {
+    const s = await getDefaultShopId();
+    setShop(s);
+    const m = await getCurrentMembership();
+    setCanCount(m?.role === 'owner' || m?.role === 'manager');
+    setIsOwner(m?.role === 'owner');
+    const [ps, d] = await Promise.all([listParties(), getShopBusinessDate(s)]);
+    setParties(ps);
+    setBusinessDate(d);
+    setFrom((picked) => picked || d.slice(0, 8) + '01');
+    setTo((picked) => picked || d);
   }, []);
   async function load() {
     if (!shop) return;
@@ -235,6 +230,11 @@ export function ReportsScreen() {
           Save offline billing snapshot
         </button>
       </div>
+      {lost && (
+        <p role="alert" class="alert">
+          {lost}
+        </p>
+      )}
       {msg && (
         <p role="status" class={msg.includes('FAIL') ? 'alert' : ''}>
           {msg}
