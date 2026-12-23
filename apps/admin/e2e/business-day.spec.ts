@@ -121,7 +121,7 @@ test('a customer payment with a lost answer is retried with its first date and r
   expect(sent[1]!.p_client_id).toBe(sent[0]!.p_client_id);
 });
 
-test('Expenses and New Bill left open overnight move to the new day; a typed date stays', async ({
+test('Expenses and New Bill left open overnight move to the new day; typed, unconfirmed and begun ones do not', async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -134,34 +134,70 @@ test('Expenses and New Bill left open overnight move to the new day; a typed dat
     today = (await response.json()) as string;
     await route.fulfill({ response });
   });
-  const wake = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const date = page.locator('input[name="date"]');
+  async function openOvernight(url: string) {
+    overnight = true;
+    await page.goto(url);
+    await expect(date).toHaveValue(OLD);
+    await page.waitForLoadState('networkidle');
+  }
+  async function wake() {
+    overnight = false;
+    const asked = page.waitForResponse('**/rpc/shop_business_date');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await asked;
+  }
 
-  await page.goto('/expenses');
-  await expect(date).toHaveValue(OLD);
-  overnight = false;
+  await openOvernight('/expenses');
   await wake();
-  await expect(date).toHaveValue(DAY);
   await expect(date).not.toHaveValue(OLD);
-  expect(await date.inputValue()).toBe(today);
+  await expect(date).toHaveValue(today);
   await expect(page.getByLabel('Spent today')).toContainText(today);
 
-  overnight = true;
-  await page.goto('/purchases?new=1');
+  // The answer is lost in the evening: the retry next morning shows and sends the first date.
+  await openOvernight('/expenses');
+  const sent: { p_business_date: string; p_client_id: string }[] = [];
+  await page.route('**/rpc/post_expense*', async (route) => {
+    sent.push(route.request().postDataJSON());
+    if (sent.length === 1) await route.abort('failed');
+    else await route.continue();
+  });
+  await page.locator('input[name="category"]').fill('Tea');
+  await page.locator('input[name="amount"]').fill('20');
+  await page.getByRole('button', { name: 'Post expense' }).click();
+  const retry = page.getByRole('button', { name: 'Retry same expense' });
+  await expect(retry).toBeEnabled();
+  await wake();
+  await expect(page.getByLabel('Spent today')).toContainText(today);
   await expect(date).toHaveValue(OLD);
-  overnight = false;
+  await retry.click();
+  await expect(page.getByText('Expense posted.')).toBeVisible();
+  expect(sent.map((x) => x.p_business_date)).toEqual([OLD, OLD]);
+  expect(sent[1]!.p_client_id).toBe(sent[0]!.p_client_id);
+
+  await openOvernight('/purchases?new=1');
   await wake();
   await expect(date).toHaveValue(today);
 
-  // A bill begun the evening before keeps the date it was begun with.
+  // A bill begun in the evening keeps its date; once it is posted, the blank form is on the new day.
+  await openOvernight('/purchases?new=1');
+  await page.locator('select[name="partyId"]').selectOption({ label: 'Sharma Traders' });
+  await page.locator('input[name="billNo"]').fill('N-1');
+  await wake();
+  await page.waitForTimeout(300);
+  await expect(date).toHaveValue(OLD);
+  await page.getByLabel('Quick bill total ₹').fill('480');
+  await page.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Quick bill posted' })).toBeVisible();
+  await expect(date).toHaveValue(today);
+
+  // A date typed on the next bill stays.
   overnight = true;
   await page.reload();
   await expect(date).toHaveValue(OLD);
-  await page.locator('input[name="billNo"]').fill('N-1');
-  overnight = false;
-  const asked = page.waitForResponse('**/rpc/shop_business_date');
+  await page.waitForLoadState('networkidle');
+  await date.fill('2025-12-30');
   await wake();
-  await asked;
-  await expect(page.locator('input[name="billNo"]')).toHaveValue('N-1');
-  await expect(date).toHaveValue(OLD);
+  await page.waitForTimeout(300);
+  await expect(date).toHaveValue('2025-12-30');
 });

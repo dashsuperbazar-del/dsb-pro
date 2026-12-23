@@ -1,5 +1,5 @@
 import { errorText } from '../lib/friendlyError';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Item, Party } from '@dsb-pro/adapters';
 import { buildBatchDrafts, type BatchError, type BatchRow } from '../lib/batchPurchase';
 import { savePurchaseDraft, scanPurchaseDrafts } from '../lib/purchaseDraft';
@@ -46,6 +46,9 @@ export function BatchPurchaseEntry({
   // N08: rows typed but not yet saved as drafts (a carried-over supplier or date alone does not count).
   const dirty = rows.some((r) => r.billNo.trim() || r.itemId || r.qty.trim() || r.cost.trim());
   useDirtyGuard(dirty);
+  useEffect(() => {
+    if (!dirty) setRows([blankRow(today)]); // left open overnight
+  }, [today]);
   function onToggle(e: Event) {
     const el = e.currentTarget as HTMLDetailsElement;
     if (el.open || !dirty) return;

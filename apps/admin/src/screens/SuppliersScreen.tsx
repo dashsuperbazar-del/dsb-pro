@@ -89,7 +89,10 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   const [role, setRole] = useState<Role | null>(null);
   const [shopId, setShopId] = useState('');
   const [businessDate, setBusinessDate] = useState('');
-  useNewDay(shopId, businessDate, setBusinessDate);
+  useNewDay(shopId, businessDate, (now) => {
+    setBusinessDate(now);
+    setConfirming(false); // reviewed with the old date
+  });
   const [tenantId, setTenantId] = useState('');
   // The first read of the supplier list has finished (the empty state shows only then, never while loading).
   const [baseLoaded, setBaseLoaded] = useState(false);

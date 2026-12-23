@@ -37,9 +37,11 @@ export function useNewDay(shopId: string, day: string, moved: (now: string) => v
   useEffect(() => {
     if (!shopId || !day) return;
     let live = true;
+    // A phone whose clock already runs ahead of the shop's day never decides it: only the server does.
+    const ahead = localToday() > day;
     const check = () => {
       if (!document.hidden && localToday() > day)
-        void shopToday(shopId, day).then(
+        void (ahead ? getShopBusinessDate(shopId) : shopToday(shopId, day)).then(
           (now) => live && now > day && latest.current(now),
           () => undefined, // asked again at the next check
         );

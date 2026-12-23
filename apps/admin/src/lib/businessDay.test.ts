@@ -98,3 +98,14 @@ test('offline, the new day comes from the phone', async () => {
   expect(moved).toHaveBeenCalledWith('2026-12-23');
   await act(async () => render(null, host));
 });
+
+test('a phone a day ahead: a slow server answer never lets the phone decide', async () => {
+  const moved = vi.fn();
+  vi.setSystemTime(new Date(2026, 11, 24, 9, 0));
+  api.getShopBusinessDate.mockReturnValue(new Promise(() => undefined));
+  await act(async () => render(h(Page, { moved, day: '2026-12-23' }), host));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+  expect(api.getShopBusinessDate).toHaveBeenCalled();
+  expect(moved).not.toHaveBeenCalled();
+  await act(async () => render(null, host));
+});

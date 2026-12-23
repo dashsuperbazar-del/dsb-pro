@@ -99,6 +99,7 @@ export function ExpensesScreen() {
     setDay(now);
     if (date !== day) return;
     setDate(now);
+    setToday(null);
     void load(shop, now).catch((e) => setMsg((m) => m || String(e)));
   });
 
@@ -232,7 +233,7 @@ export function ExpensesScreen() {
                 name="date"
                 type="date"
                 required
-                value={date}
+                value={pending?.date ?? date}
                 onInput={(e) => setDate((e.currentTarget as HTMLInputElement).value)}
               />
             </label>

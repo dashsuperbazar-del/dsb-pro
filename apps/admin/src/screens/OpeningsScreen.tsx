@@ -230,7 +230,7 @@ export function OpeningsScreen() {
               <input
                 type="date"
                 max={today}
-                value={asOf}
+                value={pending?.req.asOfDate ?? asOf}
                 onInput={(e) => setAsOf((e.currentTarget as HTMLInputElement).value)}
                 required
               />
