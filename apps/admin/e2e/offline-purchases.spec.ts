@@ -395,18 +395,44 @@ for (const old of [false, true])
     await expect(date).not.toHaveValue('2026-06-01');
     await saveOfflineBill(page, 'WEAK-1', '2', '50', 'Cash');
 
+    if (!old) {
+      // A new item created now is saved here too, and must survive the item list being read again.
+      await name.fill('Weak Sugar');
+      await section.getByRole('button', { name: '+ Create “Weak Sugar”' }).click();
+      const form = section.getByRole('group', { name: 'New item for item 1' });
+      await form.getByLabel('Item 1 big unit').fill('Kg');
+      await form.getByRole('button', { name: 'Save item' }).click();
+      await expect(form).toHaveCount(0);
+    }
+
     // The server answers again: the form goes back to normal, the blank form takes the shop's own date, and the bill
     // is posted once, all by itself.
     dead = false; // and the phone gives up on the requests that got no answer
     for (const route of waiting) await route.abort('timedout').catch(() => undefined);
     await expect(section.getByTestId('supplier-source')).toHaveCount(0, { timeout: 20000 });
     await expect(saveButton(page)).toHaveCount(0);
-    await expect(date).toHaveValue('2026-06-01');
+    // A begun bill keeps its date.
+    if (old) await expect(date).toHaveValue('2026-06-01');
     await expect.poll(() => posts, { timeout: 45000 }).toBe(1);
+    if (!old) {
+      await section.locator('select[name="partyId"]').selectOption({ label: 'Offline Supplier' });
+      await section.locator('input[name="billNo"]').fill('WEAK-2');
+      await section.getByLabel('Item 1 quantity', { exact: true }).fill('3');
+      await section.getByLabel('Item 1 rate ₹', { exact: true }).fill('40');
+      await page.waitForTimeout(3000); // longer than the re-read takes
+      await section.getByRole('button', { name: /^Post purchase|^Post bill/ }).click();
+      await expect.poll(() => posts, { timeout: 20000 }).toBe(2);
+      await expect(page.getByText(/item or units changed/)).toHaveCount(0);
+    }
     await page.goto('/sync');
     await page.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
-    expect(posts).toBe(1);
+    expect(posts).toBe(old ? 1 : 2);
+    await page.goto('/purchases');
+    for (const no of old ? ['WEAK-1'] : ['WEAK-1', 'WEAK-2'])
+      await expect(
+        page.getByRole('button', { name: new RegExp(`Offline Supplier.*${no}`) }),
+      ).toHaveCount(1);
   });
 
 test('offline purchases: Wi-Fi without internet (every request fails at once) opens New Bill the same way', async ({

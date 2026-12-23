@@ -10,7 +10,11 @@ import {
   type Session,
   type Membership,
 } from '@dsb-pro/adapters';
-import { cacheOfflineMembership, getCachedOfflineMembership } from '@dsb-pro/sync';
+import {
+  cacheOfflineMembership,
+  clearCachedOfflineMembership,
+  getCachedOfflineMembership,
+} from '@dsb-pro/sync';
 
 export type SessionState =
   | { status: 'loading' }
@@ -50,7 +54,7 @@ function useSessionState(): SessionState {
 
   useEffect(() => {
     let cancelled = false;
-    let registeredForUserId: string | null = null;
+    let registered: { userId: string; done: Promise<void> } | null = null;
     let resolutionId = 0;
 
     // Keep the SAME state object when a revalidation returns what is already on screen, so the Home
@@ -110,20 +114,27 @@ function useSessionState(): SessionState {
       // together instead of one after the other, and a membership this device already verified opens the
       // app at once (stale-while-revalidate): the server answer replaces it moments later, and a revoked
       // device still stops with the same error. Every write/read is still authorised by the server (RLS).
-      let registration: Promise<void> = Promise.resolve();
-      if (registeredForUserId !== session.user.id) {
+      if (registered?.userId !== session.user.id) {
         resetDefaultShopInFlight();
-        registeredForUserId = session.user.id;
-        registration = registerCurrentDevice().then(
+        const entry = { userId: session.user.id, done: Promise.resolve() };
+        registered = entry;
+        entry.done = registerCurrentDevice().then(
           () => undefined,
           (error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
-            if (/device revoked/i.test(message)) throw new DeviceRevoked();
+            if (/device revoked/i.test(message)) {
+              // Not opened from this phone's copy again until the server says otherwise.
+              clearCachedOfflineMembership(entry.userId);
+              throw new DeviceRevoked();
+            }
+            // The server was not reached: the next check asks again, so a revoked phone is still stopped.
+            if (registered === entry) registered = null;
             // Network failure must not destroy offline access. Membership below
             // will fall back to the last verified cache if the backend is down.
           },
         );
       }
+      const registration = registered!.done;
       const cachedNow = getCachedOfflineMembership(session.user.id);
       if (cachedNow && !cancelled && id === resolutionId)
         setActive(
@@ -169,7 +180,10 @@ function useSessionState(): SessionState {
             shopIds: membership.shopIds,
           });
           setActive({ status: 'active', session, membership, offline: false, verified: true });
-        } else setState({ status: 'no-tenant', session });
+        } else {
+          clearCachedOfflineMembership(session.user.id);
+          setState({ status: 'no-tenant', session });
+        }
       } catch (error) {
         const errorClass = classifyError(error);
         if (errorClass === 'offline' || errorClass === 'server') {

@@ -26,8 +26,13 @@ export async function signIn(email: string, password: string): Promise<void> {
 // invalidates every session for this account except the current one, which
 // is the closest real enforcement available without new backend work.
 export async function signOut(scope: 'global' | 'local' | 'others' = 'global'): Promise<void> {
-  const { error } = await getSupabaseClient().auth.signOut({ scope });
-  if (error) throw error;
+  const { auth } = getSupabaseClient();
+  const { error } = await auth.signOut({ scope });
+  if (!error) return;
+  // An old sign-in that cannot be renewed is left in place by the library: leaving this phone works offline too.
+  if (scope === 'local' && storedSession())
+    return (auth as unknown as { _removeSession(): Promise<void> })._removeSession();
+  throw error;
 }
 
 let unanswered = false;
@@ -46,11 +51,11 @@ export async function getSession(): Promise<Session | null> {
     });
   const kept = storedSession();
   if (!kept || (kept.expires_at ?? 0) * 1000 - Date.now() > 90_000) return read;
-  const late = new Promise<Session>((resolve) =>
+  const late = new Promise<Session | null>((resolve) =>
     setTimeout(
       () => {
         unanswered = true;
-        resolve(kept);
+        resolve(storedSession()); // signed out meanwhile, in another tab: nobody
       },
       unanswered || navigator.onLine === false ? 0 : 1500,
     ),

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
 import { __setSupabaseClientForTest, keepaliveFetch } from './client';
 import {
   signUp,
@@ -180,6 +181,36 @@ describe('a sign-in over an hour old that the server cannot renew', () => {
     void getSession().then((s) => (got = s));
     await vi.advanceTimersByTimeAsync(5000);
     expect(got).toBe('waiting');
+  });
+
+  it('signed out in another tab while waiting: nobody', async () => {
+    start(async () => ({ data: { session: kept }, error: null }));
+    await getSession(); // the server answers again, so the next silence is waited for
+    start(() => new Promise(() => undefined));
+    const got = getSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    store = {};
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await got).toBeNull();
+  });
+
+  it('leaving this phone works when the sign-in cannot be renewed', async () => {
+    start(async () => failed);
+    const remove = vi.fn(async () => void (store = {}));
+    __setSupabaseClientForTest(
+      makeMockClient({
+        storageKey: 'sb-auth',
+        signOut: vi.fn().mockResolvedValue({ error: new Error('Failed to fetch') }),
+        _removeSession: remove,
+      }) as never,
+    );
+    await expect(signOut('others')).rejects.toThrow('Failed to fetch');
+    expect(remove).not.toHaveBeenCalled();
+    await signOut('local');
+    expect(remove).toHaveBeenCalledTimes(1);
+    // The two library internals this relies on: an upgrade that renames them must fail here.
+    const { auth } = createClient('https://x.test', 'k', { auth: { storageKey: 'kept' } });
+    expect(auth).toMatchObject({ storageKey: 'kept', _removeSession: expect.any(Function) });
   });
 
   it('the first "nobody" is not a sign-out; a real sign-out is', () => {

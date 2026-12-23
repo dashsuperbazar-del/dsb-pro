@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   session: { user: { id: 'A' } } as { user: { id: string } } | null,
   membership: vi.fn(),
   authCb: null as null | ((s: unknown) => void),
+  register: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', async (orig) => ({
   ...(await orig<typeof import('@dsb-pro/adapters')>()),
@@ -16,11 +17,11 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
     return () => undefined;
   },
   getCurrentMembership: h.membership,
-  registerCurrentDevice: async () => 'device-row',
+  registerCurrentDevice: h.register,
   resetDefaultShopInFlight: () => undefined,
 }));
 
-import { cacheOfflineMembership } from '@dsb-pro/sync';
+import { cacheOfflineMembership, getCachedOfflineMembership } from '@dsb-pro/sync';
 import { useSession, type SessionState } from './useSession';
 
 let seen: SessionState[] = [];
@@ -42,6 +43,7 @@ beforeEach(() => {
   seenVerified = [];
   h.session = { user: { id: 'A' } };
   h.membership.mockReset();
+  h.register.mockReset().mockResolvedValue('device-row');
   root = document.createElement('div');
   document.body.append(root);
 });
@@ -141,4 +143,50 @@ test('review, 22 Dec: coming back to the app re-checks a confirmed user without 
   answer({ tenantId: 't', role: 'cashier', shopIds: ['s'] });
   await flush();
   expect(seen.at(-1)).toMatchObject({ verified: true, membership: { role: 'cashier' } });
+});
+
+const OWNER = { tenantId: 't', role: 'owner', shopIds: ['s'] };
+test('a revoked phone opened without internet is stopped at the next check, and not opened from its copy again', async () => {
+  cacheOwner();
+  h.register.mockRejectedValueOnce(new Error('Failed to fetch'));
+  h.membership.mockRejectedValueOnce(new Error('Failed to fetch'));
+  await act(async () => render(<Single />, root));
+  await flush();
+  expect(seen.at(-1)).toMatchObject({ status: 'active', offline: true });
+  // Internet is back: the sign-in is renewed, and the phone is asked about again.
+  h.register.mockRejectedValue(new Error('device revoked'));
+  h.membership.mockResolvedValue(OWNER);
+  await act(async () => h.authCb!({ user: { id: 'A' } }));
+  await flush();
+  expect(seen.at(-1)).toMatchObject({
+    status: 'error',
+    message: expect.stringContaining('revoked'),
+  });
+  expect(getCachedOfflineMembership('A')).toBeNull();
+});
+
+test('revoked is not missed when the two start-up checks overlap', async () => {
+  cacheOwner();
+  h.register.mockRejectedValue(new Error('device revoked'));
+  h.membership.mockResolvedValue(OWNER);
+  await act(async () => {
+    render(<Single />, root);
+  });
+  await act(async () => h.authCb!({ user: { id: 'A' } }));
+  await flush();
+  expect(h.register).toHaveBeenCalledTimes(1);
+  expect(seen.at(-1)).toMatchObject({ status: 'error' });
+});
+
+test('a removed member does not open from this phone again; no internet does not remove anyone', async () => {
+  cacheOwner();
+  h.membership.mockRejectedValueOnce(new Error('Failed to fetch'));
+  await act(async () => render(<Single />, root));
+  await flush();
+  expect(getCachedOfflineMembership('A')).not.toBeNull();
+  h.membership.mockResolvedValue(null);
+  await act(async () => h.authCb!({ user: { id: 'A' } }));
+  await flush();
+  expect(seen.at(-1)).toMatchObject({ status: 'no-tenant' });
+  expect(getCachedOfflineMembership('A')).toBeNull();
 });

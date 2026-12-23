@@ -804,8 +804,10 @@ export function InventoryScreen({
       void runSyncNow()
         .then(() => getSyncedOfflineCatalog())
         .then((device) => {
-          if (device && generation === refreshGeneration.current)
-            setItems(device.items as unknown as Item[]);
+          if (!device || generation !== refreshGeneration.current) return;
+          // An item created a moment ago can be missing from the copy just read: it stays.
+          const read = device.items as unknown as Item[];
+          setItems((now) => [...read, ...now.filter((i) => !read.some((r) => r.id === i.id))]);
         })
         .catch(() => undefined);
     };

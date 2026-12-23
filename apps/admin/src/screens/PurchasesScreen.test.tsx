@@ -41,6 +41,16 @@ const api = vi.hoisted(() => ({
   REMARK_MAX_LENGTH: 300,
 }));
 vi.mock('@dsb-pro/adapters', () => api);
+const device = vi.hoisted(() => ({ identity: null as null | Record<string, string> }));
+vi.mock('../lib/offlineSync', async (orig) => {
+  const real = await orig<typeof import('../lib/offlineSync')>();
+  return {
+    ...real,
+    waitForOfflineRuntime: (ms?: number) =>
+      device.identity ? Promise.resolve() : real.waitForOfflineRuntime(ms),
+    getOfflineRuntimeIdentity: () => device.identity ?? real.getOfflineRuntimeIdentity(),
+  };
+});
 vi.mock('../workScreens', () => ({
   InventoryScreen: ({ onPurchasePosted }: { onPurchasePosted: () => void }) => (
     <button onClick={onPurchasePosted}>Post fixture purchase</button>
@@ -158,6 +168,30 @@ test('no internet keeps the saved list; a removed member does not', async () => 
     vi.useRealTimers();
     await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
     expect(host.textContent!.includes('SAVED-1')).toBe(kept);
+    await act(async () => render(null, host));
+  }
+});
+
+test('no answer opens New Bill from this phone; the late answer that the member was removed closes it', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  device.identity = { userId: 'user', tenantId: 'tenant', shopId: 'shop', role: 'owner' };
+  let answer!: (m: unknown) => void;
+  api.getCurrentMembership.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    await act(async () => render(<PurchasesScreen url="/purchases?new=1" />, host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1400)));
+    expect(host.textContent).not.toContain('Post fixture purchase');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    expect(host.textContent).toContain('Post fixture purchase');
+    await act(async () => answer(null));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    expect(host.textContent).not.toContain('Post fixture purchase');
+  } finally {
+    vi.useRealTimers();
+    device.identity = null;
     await act(async () => render(null, host));
   }
 });

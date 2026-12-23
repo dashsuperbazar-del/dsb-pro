@@ -64,6 +64,26 @@ async function precacheShell() {
   }
 }
 
+// A page that came too late is kept for the next start, but only once all its files are here too. Otherwise a line that
+// always needs more than 3 s would never get a new version.
+async function keepLatePage(request, response) {
+  const html = await response.clone().text();
+  if (html === (await (await cachedNavigation(request)).text())) return;
+  const cache = await caches.open(CACHE);
+  const list = await fetch(new Request(new URL('precache.json', scopeRoot), { cache: 'reload' }));
+  await Promise.all(
+    (await list.json()).map(async (file) => {
+      const url = new URL(file, scopeRoot).toString();
+      if (await cache.match(url)) return;
+      const res = await fetch(new Request(url));
+      if (!isAsset(res)) throw new Error('Unable to fetch ' + url);
+      await cache.put(url, res);
+    }),
+  );
+  await cache.put(request, response.clone());
+  await cache.put(scopeRoot, response.clone());
+}
+
 async function cachedNavigation(request) {
   const cache = await caches.open(CACHE);
   const exact = await cache.match(request, { ignoreSearch: true });
@@ -108,7 +128,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
-        // Signal but no answer: after 3 s the saved app opens. The late page is not stored, as its files are not here.
+        // Signal but no answer: after 3 s the saved app opens.
         let late = false;
         const saved = new Promise((resolve) => setTimeout(resolve, 3000)).then(async () => {
           const copy = await cachedNavigation(request);
@@ -119,7 +139,11 @@ self.addEventListener('fetch', (event) => {
         const answer = (async () => {
           const response = await fetch(request);
           if (!response.ok) return cachedNavigation(request);
-          if (late) return response;
+          await response.clone().arrayBuffer(); // the whole page, not only its first bytes
+          if (late) {
+            await keepLatePage(request, response);
+            return response;
+          }
 
           // Cache both the exact SPA route and the root shell. This removes any
           // dependency on the browser's offline navigation error shape.
@@ -130,6 +154,7 @@ self.addEventListener('fetch', (event) => {
           ]);
           return response;
         })().catch(() => cachedNavigation(request));
+        event.waitUntil(answer);
         return Promise.race([answer, saved]);
       })(),
     );
