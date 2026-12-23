@@ -286,6 +286,25 @@ test('offline purchases: a connection lost while Purchases is loading falls back
   await expect(purchase.locator('select[name="partyId"]')).toHaveValue(/.+/);
 });
 
+/** The page's own load gets its date; the bill form's question, asked once the list is here, is never answered. */
+async function holdFormDate(page: Page) {
+  let held = 0;
+  await page.route('**/rpc/shop_business_date', async (route) => {
+    const listHere = await page
+      .evaluate(
+        () =>
+          !!document.querySelector('[data-purchase-ready]') &&
+          !document
+            .querySelector('[data-testid="supplier-source"]')
+            ?.textContent?.startsWith('Loading'),
+      )
+      .catch(() => false); // the page before this one, still closing
+    if (listHere) held++;
+    else await route.continue().catch(() => undefined);
+  });
+  return () => held;
+}
+
 // 23 Dec: the list was here, the signal died while New Bill asked for today's date, and the form stayed locked.
 test('offline purchases: a signal lost while New Bill asks for today’s date never leaves the form locked', async ({
   page,
@@ -298,17 +317,51 @@ test('offline purchases: a signal lost while New Bill asks for today’s date ne
   await expect(name).toBeEnabled();
   await waitForServiceWorker(page);
   await swReady(page);
-  // The page's own load gets its date; the bill form's question, the next one, is never answered.
-  let asked = 0;
-  await page.route('**/rpc/shop_business_date', async (route) => {
-    if (++asked === 1) await route.continue();
-  });
+  const held = await holdFormDate(page);
   await page.goto('/purchases?new=1');
-  await expect.poll(() => asked).toBe(2);
-  await expect(purchaseSection(page).getByTestId('supplier-source')).toHaveCount(0); // the list is here
+  await expect.poll(held).toBeGreaterThan(0);
   await expect(name).toBeDisabled();
+  const today = await purchaseSection(page).locator('input[name="date"]').inputValue();
+  expect(today).toMatch(/^\d{4}-\d\d-\d\d$/);
+  // The last sync was long ago: its date must not end up on today's bill.
+  const oldSync = () =>
+    page.evaluate(async () => {
+      const name = (await indexedDB.databases()).find((d) => d.name?.startsWith('dsb-pro-sync-'))!;
+      await new Promise<void>((done, fail) => {
+        const open = indexedDB.open(name.name!);
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('meta', 'readwrite');
+          tx.objectStore('meta').put({ key: 'businessDate', value: '2026-01-02' });
+          tx.oncomplete = () => {
+            open.result.close();
+            done();
+          };
+        };
+      });
+    });
+  await oldSync();
   await context.setOffline(true);
   await expect(name).toBeEnabled();
-  await expect(purchaseSection(page).locator('input[name="date"]')).not.toHaveValue('');
+  await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(today);
   await expect(saveButton(page)).toBeVisible();
+  // Opened without a signal on a later day: not the old date either.
+  await page.reload();
+  await expect(name).toBeEnabled();
+  await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(/^20/);
+  await expect(purchaseSection(page).locator('input[name="date"]')).not.toHaveValue('2026-01-02');
+});
+
+test('offline purchases: with a signal but no answer, New Bill opens after a few seconds', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await createOwnerShop(page);
+  const held = await holdFormDate(page);
+  await page.goto('/purchases?new=1');
+  await expect.poll(held).toBeGreaterThan(0);
+  await expect(purchaseSection(page).getByLabel('Item 1 name', { exact: true })).toBeEnabled({
+    timeout: 8000,
+  });
+  await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(/^20/);
 });
