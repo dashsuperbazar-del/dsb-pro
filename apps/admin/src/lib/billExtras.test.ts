@@ -100,7 +100,13 @@ test('bill totals equal core purchaseBillTotals (the server figure) including ro
       discountPaise: c.discount ? Math.round(Number(c.discount) * 100) : 0,
       charges: c.charges,
     });
-    expect(ours).toEqual({ ok: true, discountPaise: c.discount ? 1234 : 0, ...core });
+    expect(ours).toEqual({
+      ok: true,
+      lines: c.lines,
+      discountPaise: c.discount ? 1234 : 0,
+      lineRoundingPaise: 0,
+      ...core,
+    });
   }
   expect(billTotals(cases[2]!.lines, '', [])).toMatchObject({
     roundOffPaise: -49,

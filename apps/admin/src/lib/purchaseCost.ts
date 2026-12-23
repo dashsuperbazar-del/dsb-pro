@@ -61,3 +61,9 @@ export function deriveUnitCostFromTotal(qtyText: string, totalText: string): Der
     return TOO_LARGE;
   }
 }
+
+/** A typed total may stand with the nearest whole-paise rate only while that rate is within 1% of it; further
+ * away (₹4 for 1,000 pieces) the saved cost would be wrong, so the bigger unit or a rate must be used. */
+export function closeEnough(d: Extract<DerivedCost, { ok: true }>): boolean {
+  return Math.abs(d.diffPaise) * 100 <= d.lineTotalPaise - d.diffPaise;
+}

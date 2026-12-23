@@ -134,7 +134,7 @@ test('typing shows matching items to tap; unit buttons carry the real unit names
   expect(current[0]).toMatchObject({ item: null, unitLevel: 1 });
 });
 
-test('per unit and total: the amount updates live; an inexact total is shown, never rounded', async () => {
+test('per unit and total: the amount updates live; a total that does not divide evenly stands', async () => {
   await mount();
   await type('Item 1 name', 'Item A');
   await click(button('Item A', byLabel<HTMLElement>('Matches for item 1')));
@@ -145,16 +145,19 @@ test('per unit and total: the amount updates live; an inexact total is shown, ne
   await click(button('Total'));
   expect(byLabel('Item 1 total ₹').value).toBe('0.21');
   await type('Item 1 total ₹', '100');
-  expect(q('[data-testid="cost-derivation"]').textContent).toContain('cannot be stored exactly');
-  expect(q('[data-testid="item-1-amount"]').textContent).toBe('');
-  expect(billFromCards(current).lines).toEqual([]);
-  await click(button('Use ₹33.33 per piece'));
-  expect(byLabel('Item 1 rate ₹').value).toBe('33.33');
-  expect(q('[data-testid="item-1-amount"]').textContent).toBe('Amount ₹99.99');
+  expect(q('[data-testid="cost-derivation"]').textContent).toContain(
+    '≈ ₹33.33 per piece · ₹0.01 goes to rounding',
+  );
+  expect(q('[data-testid="item-1-amount"]').textContent).toBe('Amount ₹100.00');
   expect(billFromCards(current)).toMatchObject({
-    itemsTotalPaise: 9999,
-    lines: [{ qty: '3', unitPricePaise: 3333, unitLevel: 1 }],
+    itemsTotalPaise: 10000,
+    lines: [{ qty: '3', unitPricePaise: 3333, unitLevel: 1, wantPaise: 10000 }],
   });
+  // Too far from any whole-paise rate (0.4 paise each): refused as before.
+  await type('Item 1 quantity', '1000');
+  await type('Item 1 total ₹', '4');
+  expect(q('[data-testid="cost-derivation"]').textContent).toContain('cannot be stored exactly');
+  expect(billFromCards(current).lines).toEqual([]);
 });
 
 test('× removes that card only; a filled card asks first', async () => {

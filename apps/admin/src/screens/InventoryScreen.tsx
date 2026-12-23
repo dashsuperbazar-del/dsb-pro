@@ -400,6 +400,9 @@ export function InventoryScreen({
   const [quickTotal, setQuickTotal] = useState('');
   // Editing a quick bill: its locked total, checked like a paper total while items are added.
   const quickExpected = useRef<string | undefined>(undefined);
+  // The discount a posted bill came with (edit, repeat): the server cannot tell which part of it is paise
+  // rounding from typed line totals (billTotals), so the screen says to check it when lines change.
+  const savedDiscount = useRef('');
   // Purchases are online-only (no outbox): Post waits for a connection; the draft keeps everything.
   const [online, setOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false,
@@ -988,10 +991,10 @@ export function InventoryScreen({
     if (billStarted) setUsualOpen(false);
   }, [billStarted]);
   const usualRows = usual?.key === usualKey && usual.load.state === 'ok' ? usual.load.rows : null;
-  // The unit last bought from this supplier, only while that unit is unchanged on the item.
-  const lastUnit = (item: Item) => {
+  // The last line of this item from this supplier, only while its unit is unchanged on the item.
+  const lastLine = (item: Item) => {
     const row = usualRows?.find((r) => r.itemId === item.id);
-    return row && sameUnitAsLast(item, row) ? row.unitLevel : undefined;
+    return row && sameUnitAsLast(item, row) ? row : undefined;
   };
   const [focusCard, setFocusCard] = useState('');
   function addUsualItems(key: string, rows: UsualItem[]) {
@@ -1137,6 +1140,8 @@ export function InventoryScreen({
           setPurchaseSupplier(d.bill.party_id || '');
           setPurchaseCards(cards.length ? cards : [emptyCard()]);
           setPurchaseDiscount(paiseToDecimal(d.bill.discount_paise));
+          savedDiscount.current =
+            Number(d.bill.discount_paise) > 0 ? paiseToDecimal(d.bill.discount_paise) : '';
           setPurchaseCharges(charges);
           const label = d.bill.bill_no || d.bill.id.slice(0, 8);
           if (purchaseEditId) {
@@ -1734,19 +1739,11 @@ export function InventoryScreen({
   // Exactly the server's totals (core purchaseBillTotals): items after discount and GST, bill discount,
   // named charges, then the round-off to the nearest rupee (half up), as old DSB rounded every bill.
   const totals = useMemo(
-    () =>
-      billTotals(
-        purchaseBill.lines.map((l) => ({
-          qty: l.qty,
-          unitPricePaise: l.unitPricePaise,
-          discountBp: l.discountBp,
-          gstBp: l.gstBp,
-        })),
-        purchaseDiscount,
-        chargesResult.charges,
-      ),
+    () => billTotals(purchaseBill.lines, purchaseDiscount, chargesResult.charges),
     [purchaseBill, purchaseDiscount, chargesResult],
   );
+  // The lines as they are sent (a typed line total can need its rate one paisa up; see billTotals).
+  const sentLines = totals.ok ? totals.lines : purchaseBill.lines;
   const payablePaise = totals.ok ? totals.totalPaise : null;
   const paperCheck = paperTotalCheck(purchaseExpectedTotal, payablePaise);
   const payablePreview = totals.ok ? rupees(totals.totalPaise) : 'Check amounts';
@@ -2354,7 +2351,7 @@ export function InventoryScreen({
       discountPaise: totals.ok ? totals.discountPaise : 0,
       paymentType: purchasePaymentType,
       notes: purchaseNotes.trim() || null,
-      lines: purchaseBill.lines.map((l) => ({
+      lines: sentLines.map((l) => ({
         // A device item the server matched to an existing item is sent under the server's id.
         itemId: mappedItemIds.get(l.item.id) ?? l.item.id,
         unitLevel: l.unitLevel,
@@ -2734,7 +2731,7 @@ export function InventoryScreen({
           notes: request.notes ?? null,
           discountPaise: request.discountPaise ?? 0,
           charges: request.charges ?? [],
-          lines: purchaseBill.lines.map((l) => ({
+          lines: sentLines.map((l) => ({
             itemName: l.item.name,
             qty: l.qty,
             unitName:
@@ -2809,7 +2806,7 @@ export function InventoryScreen({
         businessDate: request.businessDate ?? businessDate,
         paymentType: request.paymentType ?? 'credit',
         totalPaise,
-        lines: purchaseBill.lines.map((l) => ({
+        lines: sentLines.map((l) => ({
           itemId: l.item.id,
           itemName: l.item.name,
           qty: l.qty,
@@ -3913,7 +3910,7 @@ export function InventoryScreen({
               createsOffline={!!draftPrefix}
               showAdd={false}
               focusCard={focusCard}
-              lastUnit={lastUnit}
+              lastLine={lastLine}
             />
             {/* U3 (owner, 5 Dec): a second add button under the last item, so long bills need no scroll up. */}
             {!purchaseLocked && purchaseCards.length > 0 && (
@@ -3955,10 +3952,18 @@ export function InventoryScreen({
               )}
               {totals.ok ? (
                 <>
-                  {totals.discountPaise > 0 && (
+                  {totals.discountPaise > totals.lineRoundingPaise && (
                     <p class="muted">
                       <span>Bill discount</span>
-                      <span>−{rupees(totals.discountPaise)}</span>
+                      <span>−{rupees(totals.discountPaise - totals.lineRoundingPaise)}</span>
+                    </p>
+                  )}
+                  {savedDiscount.current && purchaseDiscount === savedDiscount.current && (
+                    <p class="muted" data-testid="saved-discount-note">
+                      <small>
+                        This discount was saved with the bill and may hold paise rounding from typed
+                        totals. If you change a line’s total or remove an item, check it.
+                      </small>
                     </p>
                   )}
                   {totals.extraChargesPaise > 0 && (

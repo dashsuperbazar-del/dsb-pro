@@ -46,7 +46,7 @@ test('per unit: exact paise and exact amount', () => {
   });
 });
 
-test('total: derived unit cost only when exact; never silently rounded', () => {
+test('total: exact unit cost when there is one; otherwise the typed total stands and says so', () => {
   expect(
     evaluateCard(card({ item: C, unitLevel: 2, qty: '1.5', price: '30', costMode: 'total' })),
   ).toEqual({
@@ -55,10 +55,24 @@ test('total: derived unit cost only when exact; never silently rounded', () => {
     amountPaise: 3000,
     grossPaise: 3000,
   });
-  expect(evaluateCard(card({ item: A, qty: '3', price: '100', costMode: 'total' }))).toMatchObject({
-    kind: 'problem',
-    message: expect.stringContaining('cannot be stored exactly'),
+  // Owner, 23 Dec: accepted with the nearest rate; wantPaise makes the bill come to the typed total.
+  expect(evaluateCard(card({ item: A, qty: '3', price: '100', costMode: 'total' }))).toEqual({
+    kind: 'ok',
+    line: {
+      item: A,
+      unitLevel: 1,
+      qty: '3',
+      unitPricePaise: 3333,
+      discountBp: 0,
+      gstBp: null,
+      wantPaise: 10000,
+    },
+    amountPaise: 10000,
+    grossPaise: 10000,
   });
+  expect(evaluateCard(card({ item: A, qty: '1000', price: '4', costMode: 'total' }))).toMatchObject(
+    { kind: 'problem', message: expect.stringContaining('cannot be stored exactly') },
+  );
 });
 
 test('a unit the item does not have is refused', () => {

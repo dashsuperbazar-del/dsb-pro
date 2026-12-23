@@ -296,13 +296,14 @@ test('a purchase whose answer is lost is retried as the same bill, never posted 
   expect(calls).toBe(2);
 });
 
-test('an item cost can be entered as its total; an inexact total is shown, never silently rounded', async ({
+test('an item cost can be entered as its total, also one that does not divide evenly', async ({
   page,
 }) => {
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Total Cost Item A');
   await createItem(page, 'Total Cost Item B');
+  await createItem(page, 'Total Cost Item C');
 
   await stockTask(page, 'Purchases');
   const purchase = page
@@ -317,17 +318,29 @@ test('an item cost can be entered as its total; an inexact total is shown, never
   await expect(purchase.getByTestId('item-1-amount')).toHaveText('Amount ₹100.00');
   await expect(total).toContainText('₹100.00');
 
-  // Inexact: Rs 100.00 for 3 pieces cannot be stored; the app says by how much and waits for a choice.
+  // Rs 100.00 for 3 pieces is no whole-paise rate: the typed total stands and the paise go to rounding.
   await fillBillItem(purchase, 2, 'Total Cost Item B', '3', '100', { total: true });
-  await expect(card(2).getByTestId('cost-derivation')).toContainText('₹0.01 less');
-  await expect(purchase.getByTestId('item-2-amount')).toHaveText('');
-  await expect(total).toContainText('1 item ready');
-  await card(2)
-    .getByRole('button', { name: /Use ₹33\.33 per piece/ })
-    .click();
-  await expect(purchase.getByLabel('Item 2 rate ₹', { exact: true })).toHaveValue('33.33');
-  await expect(purchase.getByTestId('item-2-amount')).toHaveText('Amount ₹99.99');
-  await expect(total).toContainText('₹199.99');
+  await expect(card(2).getByTestId('cost-derivation')).toContainText(
+    '≈ ₹33.33 per piece · ₹0.01 goes to rounding',
+  );
+  await expect(purchase.getByTestId('item-2-amount')).toHaveText('Amount ₹100.00');
+  await expect(total).toContainText('₹200.00');
+  // 1,000 pieces for ₹1,254 is far from any whole-paise rate (₹4 short at ₹1.25), more than the bill's own
+  // rounding hides: the saved bill must still come to exactly the paper's ₹1,454.
+  await fillBillItem(purchase, 3, 'Total Cost Item C', '1000', '1254', { total: true });
+  await expect(purchase.getByTestId('item-3-amount')).toHaveText('Amount ₹1,254.00');
+  await expect(total).toContainText('₹1,454.00');
+  page.once('dialog', (d) => void d.accept()); // no supplier: the app asks first
+  await purchase.getByRole('button', { name: 'Post purchase' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (3 items)' }).first(),
+  ).toBeVisible();
+  await page.goto('/purchases');
+  await page.getByRole('button', { name: /₹1,454\.00/ }).click();
+  const detail = page.getByLabel('Purchase detail');
+  await expect(detail).toContainText('₹1,454.00 · Credit bill');
+  await expect(detail).toContainText('Total Cost Item C');
+  await page.screenshot({ path: test.info().outputPath('typed-total.png'), fullPage: true });
 });
 
 test('batch entry saves several single-line bills as drafts; nothing posts until a draft is resumed and posted', async ({
@@ -432,7 +445,7 @@ test('a cash bill with item discount/GST and a named charge posts with its round
   // Folded ("Less"), the row keeps the values and names them.
   await purchase.getByRole('button', { name: 'More for item 1', exact: true }).click();
   await expect(purchase.getByLabel('Item 1 discount %', { exact: true })).toBeHidden();
-  await expect(purchase.getByTestId('item-1-badge')).toHaveText('−2% +5% GST');
+  await expect(purchase.getByTestId('item-1-badge')).toHaveText('−2% +5% GST no sale price');
   await openBillDetails(purchase);
   await purchase.getByRole('button', { name: '+ Add charge', exact: true }).click();
   await purchase.getByLabel('Extra charge 1 name', { exact: true }).fill('Transport');

@@ -76,6 +76,29 @@ async function saveOfflineBill(
   ).toBeVisible();
 }
 
+/** Names of the items saved on this device. */
+const deviceItems = (page: Page) =>
+  page.evaluate(async () => {
+    const names: string[] = [];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(name!);
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      if (db.objectStoreNames.contains('items'))
+        names.push(
+          ...(await new Promise<string[]>((resolve, reject) => {
+            const all = db.transaction('items').objectStore('items').getAll();
+            all.onsuccess = () => resolve(all.result.map((x: { name: string }) => x.name));
+            all.onerror = () => reject(all.error);
+          })),
+        );
+      db.close();
+    }
+    return names;
+  });
+
 /** A supplier, an item, and everything a bill needs saved on this device. */
 async function savedShopCopy(page: Page) {
   await page.goto('/inventory');
@@ -97,8 +120,13 @@ async function savedShopCopy(page: Page) {
   await page.goto('/purchases?new=1');
   await waitForServiceWorker(page);
   await expect(purchaseSection(page).locator('input[name="date"]')).not.toHaveValue('');
+  // A pull leaves out rows newer than a second (PULL_CUTOFF_MS), and an empty outbox says nothing about it: wait
+  // until the new item itself is in the device copy, or a form opened after the cut has no item to pick.
   await page.goto('/sync');
-  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Sync now' }).click({ timeout: 2000 });
+    await expect.poll(() => deviceItems(page), { timeout: 2000 }).toContain('Offline Rice');
+  }).toPass({ timeout: 20000 });
   await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
   await page.goto('/purchases?new=1');
   // Explicit ready signal (catalog, suppliers and the bill form loaded), not just a filled date.

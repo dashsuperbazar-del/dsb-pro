@@ -7,14 +7,15 @@ import {
 } from '@dsb-pro/core';
 import type { Item } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
-import { deriveUnitCostFromTotal } from './purchaseCost';
+import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import { sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
 
 // Bill entry cards (old DSB "ITEM 1, ITEM 2 …" layout). Every item of the bill is an editable card; the
 // posted lines are derived from the cards with exactly the rules the old single "add line" form used
-// (canonical quantity, whole-paise unit cost, a line total accepted only when it is stored exactly).
+// (canonical quantity, whole-paise unit cost); a typed line total that no whole-paise rate makes exactly is
+// kept and its paise go to the bill's rounding.
 // Nothing here changes what is posted: it only decides which cards become which request lines.
 
 export type CostMode = 'unit' | 'total';
@@ -83,13 +84,19 @@ export type CardResult =
   | {
       kind: 'ok';
       line: BillLine;
-      /** Item total after discount and GST: exactly the server's line total. */
+      /** Item total after discount and GST: what was typed or, for a rate, exactly the server's line total. */
       amountPaise: number;
-      /** Quantity × rate, before discount and GST. */
+      /** Quantity × rate (or the typed total), before discount and GST. */
       grossPaise: number;
     };
 /** A posted line: the old add-line fields plus discount (basis points) and GST (basis points or null). */
-export type BillLine = PurchaseDraftLine & { discountBp: number; gstBp: number | null };
+export type BillLine = PurchaseDraftLine & {
+  discountBp: number;
+  gstBp: number | null;
+  /** Only when no whole-paise rate makes the typed total: what this line must come to on the bill (after
+   * discount and GST). billTotals makes the saved bill come to exactly these amounts. Never sent. */
+  wantPaise?: number;
+};
 
 let seq = 0;
 const newKey = () => `card-${Date.now().toString(36)}-${(seq++).toString(36)}`;
@@ -236,12 +243,21 @@ export function evaluateCard(c: BillCardDraft): CardResult {
         { item, unitLevel: c.unitLevel, qty, unitPricePaise: hint },
         totalPaise,
       );
-    if (!derived.exact)
-      return {
-        kind: 'problem',
-        message:
-          'This total cannot be stored exactly as a unit cost. Use the suggested unit cost, or enter the cost per unit.',
-      };
+    if (!derived.exact) {
+      if (!closeEnough(derived))
+        return {
+          kind: 'problem',
+          message:
+            'This total cannot be stored exactly as a unit cost. Use the suggested unit cost, or enter the cost per unit.',
+        };
+      // Owner, 23 Dec: the typed total stands; the paise go to the bill's rounding (billTotals).
+      return withAdjustments(
+        c,
+        { item, unitLevel: c.unitLevel, qty, unitPricePaise: derived.unitPaise },
+        totalPaise,
+        true,
+      );
+    }
     unitPricePaise = derived.unitPaise;
   } else {
     if (!c.price.trim()) return { kind: 'problem', message: 'Enter the cost per unit.' };
@@ -267,6 +283,7 @@ function withAdjustments(
   c: BillCardDraft,
   base: PurchaseDraftLine,
   grossPaise: number,
+  typedTotal = false,
 ): CardResult {
   let discountBp: number;
   let gstBp: number | null;
@@ -283,15 +300,17 @@ function withAdjustments(
   let amountPaise: number;
   try {
     amountPaise = purchaseLineTotalPaise({
-      qty: base.qty,
-      unitPricePaise: base.unitPricePaise,
+      ...(typedTotal
+        ? { qty: '1', unitPricePaise: grossPaise }
+        : { qty: base.qty, unitPricePaise: base.unitPricePaise }),
       discountBp,
       gstBp,
     });
   } catch {
     return { kind: 'problem', message: 'This amount is too large. Check the quantity and cost.' };
   }
-  return { kind: 'ok', line: { ...base, discountBp, gstBp }, amountPaise, grossPaise };
+  const line = { ...base, discountBp, gstBp, ...(typedTotal ? { wantPaise: amountPaise } : {}) };
+  return { kind: 'ok', line, amountPaise, grossPaise };
 }
 
 export type BillFromCards = {
@@ -370,7 +389,8 @@ export function switchCostMode(c: BillCard, mode: CostMode): BillCard {
   if (c.costMode === mode) return c;
   // The cost figure alone decides the switch (a discount or GST typo never clears the cost).
   const r = evaluateCard({ ...c, discount: '', gst: '' });
-  if (r.kind !== 'ok') return { ...c, costMode: mode, price: '', unitHint: undefined };
+  if (r.kind !== 'ok' || r.line.wantPaise !== undefined)
+    return { ...c, costMode: mode, price: '', unitHint: undefined };
   return mode === 'total'
     ? {
         ...c,
@@ -439,7 +459,11 @@ export function moreBadges(c: BillCardDraft): string[] {
   if (d) out.push(`−${d}%`);
   if (g) out.push(`+${g}% GST`);
   const s = c.sale;
-  if (s && (['retail', 'wsQty', 'wsPrice'] as const).some((k) => s[k] !== undefined))
+  if (
+    s &&
+    ((['retail', 'wsQty', 'wsPrice'] as const).some((k) => s[k] !== undefined) ||
+      Object.values(s.more ?? {}).some((m) => !!m?.retail?.trim() || !!m?.wsPrice?.trim()))
+  )
     out.push('prices');
   return out;
 }

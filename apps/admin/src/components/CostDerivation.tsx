@@ -1,8 +1,9 @@
-import type { DerivedCost } from '../lib/purchaseCost';
+import { closeEnough, type DerivedCost } from '../lib/purchaseCost';
 import { rupees } from '../lib/money';
 
-// Shows what the entered line total becomes once stored as a whole-paise unit cost. An inexact result is a
-// visible choice (use the suggested cost, with its exact difference) and never added silently.
+// Shows what the entered line total becomes once stored as a whole-paise unit cost. The typed total stands
+// (owner, 23 Dec): the paise that no whole-paise cost can make are named here and go to the bill's rounding.
+// Only a total far from any whole-paise cost still needs a choice.
 export function CostDerivation({
   derived,
   onUse,
@@ -33,6 +34,16 @@ export function CostDerivation({
       </p>
     );
   const diff = Math.abs(derived.diffPaise);
+  if (closeEnough(derived))
+    return (
+      <p class="muted" data-testid="cost-derivation">
+        ≈ {rupees(derived.unitPaise)} per {unit}
+        {small && small.per > 1
+          ? ` · ≈${rupees(Math.round(derived.unitPaise / small.per))} per ${small.name}`
+          : ''}{' '}
+        · {rupees(diff)} goes to rounding
+      </p>
+    );
   return (
     <div role="group" aria-label="Cost cannot be stored exactly" data-testid="cost-derivation">
       <p class="alert">
@@ -40,9 +51,12 @@ export function CostDerivation({
         {rupees(derived.lineTotalPaise)}, {rupees(diff)} {derived.diffPaise < 0 ? 'less' : 'more'}{' '}
         than you entered.
       </p>
-      <button type="button" onClick={() => onUse(derived.unitPaise)}>
-        Use {rupees(derived.unitPaise)} per {unit}
-      </button>
+      {/* Never offers a cost of ₹0.00 for something that was paid for. */}
+      {derived.unitPaise > 0 && (
+        <button type="button" onClick={() => onUse(derived.unitPaise)}>
+          Use {rupees(derived.unitPaise)} per {unit}
+        </button>
+      )}
     </div>
   );
 }

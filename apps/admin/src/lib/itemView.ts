@@ -1,3 +1,4 @@
+import { itemMatcher } from '@dsb-pro/core';
 import type { Item, ItemPurchasePrice, LastPurchase } from '@dsb-pro/adapters';
 import { costAt, levelsOf, type DeskItem, type Level } from './priceDesk';
 import { stockText } from './priceDeskCard';
@@ -72,14 +73,12 @@ export function dayText(d: string): string {
 /** Every typed word must be in the name or SKU, in any order; names that start with the text come first. */
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 export function searchItems<T extends Pick<Item, 'name' | 'sku'>>(list: T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return list;
-  const words = q.split(/\s+/);
+  const rank = itemMatcher(query);
+  if (!rank) return list;
   const hits: Array<[number, T]> = [];
   for (const i of list) {
-    const text = `${i.name} ${i.sku ?? ''}`.toLowerCase();
-    if (!words.every((w) => text.includes(w))) continue;
-    hits.push([text.startsWith(q) ? 0 : text.includes(q) ? 1 : 2, i]);
+    const r = rank(i);
+    if (r >= 0) hits.push([r, i]);
   }
   return hits.sort((a, b) => a[0] - b[0] || order.compare(a[1].name, b[1].name)).map(([, i]) => i);
 }

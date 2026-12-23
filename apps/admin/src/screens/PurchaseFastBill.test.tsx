@@ -272,7 +272,8 @@ test('a value in a closed part is kept, shown as a badge, and posted; a problem 
   await tap(more);
   // Closed again: the values stay, the badge names them, the row total includes them.
   expect(host.querySelector('[data-testid="item-1-more"]')!.hasAttribute('hidden')).toBe(true);
-  expect(text('item-1-badge')).toBe('−2% +5% GST');
+  // This item has no sale price yet; folded, the row says that too.
+  expect(text('item-1-badge')).toBe('−2% +5% GST no sale price');
   expect(field('Item 1 discount %').value).toBe('2');
   expect(text('item-1-amount')).toBe('₹1,000.00 − 2% discount + 5% GST Item total ₹1,029.00');
   // A discount typo is never hidden: the part opens and says what is wrong.

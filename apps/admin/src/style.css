@@ -2204,6 +2204,14 @@ p.bill-card-new-name {
   font-size: var(--text-sm);
   color: var(--warning);
 }
+.bill-row-last {
+  min-height: var(--touch);
+  padding: 4px 10px;
+  font-size: var(--text-md);
+}
+.bill-fold-all {
+  justify-self: end;
+}
 .bill-row-more {
   margin-left: auto;
   min-height: var(--touch);
