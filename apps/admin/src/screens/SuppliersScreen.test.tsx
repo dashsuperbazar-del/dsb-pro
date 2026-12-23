@@ -177,3 +177,28 @@ test('an unresolved payment blocks the Record payment form', async () => {
   await vi.waitFor(() => expect(host.querySelector('[data-testid="pay-blocked"]')).not.toBeNull());
   expect(host.querySelector('[data-testid="pay-panel-mock"]')).toBeNull();
 });
+
+test('left open overnight: Bulk Pay is dated the new day', async () => {
+  api.getSupplierOutstanding.mockResolvedValue([
+    {
+      partyId: 'supplier',
+      partyName: 'Acme',
+      grossOpenBills: '800000',
+      unallocatedCashAdvances: '0',
+      returnCredits: '0',
+      netLedgerBalance: '800000',
+      strandedAllocationsOnVoidBills: 0,
+    },
+  ]);
+  await mount();
+  const bulk = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === 'Bulk Pay',
+  )!;
+  await act(async () => bulk.click());
+  await vi.waitFor(() => expect(host.textContent).toContain('Date: 2026-10-14.'));
+  api.getShopBusinessDate.mockResolvedValue('2026-10-15');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await vi.waitFor(() => expect(host.textContent).toContain('Date: 2026-10-15.'));
+  api.getShopBusinessDate.mockResolvedValue('2026-10-14');
+  api.getSupplierOutstanding.mockResolvedValue([]);
+});

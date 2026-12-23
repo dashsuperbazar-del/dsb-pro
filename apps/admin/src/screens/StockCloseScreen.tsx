@@ -10,6 +10,7 @@ import {
   type StockCloseLine,
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
+import { useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
@@ -72,6 +73,7 @@ function without(entries: Record<string, Entry>, ids: string[]): Record<string, 
 export function StockCloseScreen() {
   const [shop, setShop] = useState('');
   const [date, setDate] = useState('');
+  useNewDay(shop, date, setDate);
   const [items, setItems] = useState<Item[]>([]);
   const [stock, setStock] = useState<Record<string, Stock>>({});
   const [prices, setPrices] = useState<RetailPrice[]>([]);

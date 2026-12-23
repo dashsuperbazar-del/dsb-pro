@@ -1,6 +1,7 @@
 import { StatGrid, StatTile } from '../components/Kit';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { withAccountLock } from '../lib/accountLock';
+import { useNewDay } from '../lib/businessDay';
 import { takeParam } from '../lib/backClose';
 import {
   createCustomer,
@@ -108,6 +109,11 @@ export function CustomersScreen() {
   const [shopId, setShopId] = useState('');
   const [shopInfo, setShopInfo] = useState<ShopInfo>({ name: 'our shop', upiId: null });
   const [businessDate, setBusinessDate] = useState('');
+  const [today, setToday] = useState('');
+  useNewDay(shopId, today, (now) => {
+    setToday(now);
+    setBusinessDate((date) => (date === today ? now : date));
+  });
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'bank' | 'other'>('cash');
   const [reference, setReference] = useState('');
@@ -165,6 +171,7 @@ export function CustomersScreen() {
     setCustomers(c);
     setBalances(balanceMap);
     setBusinessDate(d);
+    setToday(d);
     setSnapshotAt(null);
     putSnapshot<CustomerBaseSnapshot>('customers', userId, shop, {
       customers: c,

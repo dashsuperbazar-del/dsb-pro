@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { localToday, offlineToday, shopToday } from './businessDay';
+import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
+import { localToday, offlineToday, shopToday, useNewDay } from './businessDay';
 
 const api = vi.hoisted(() => ({ getShopBusinessDate: vi.fn() }));
 vi.mock('@dsb-pro/adapters', () => api);
@@ -60,4 +62,50 @@ test('a refusal is reported while online, and is only a missing answer once the 
     throw new TypeError('Failed to fetch');
   });
   expect(await shopToday('shop')).toBe('2026-12-23');
+});
+
+const host = document.createElement('div');
+function Page({ moved, day }: { moved: (d: string) => void; day: string }) {
+  useNewDay('shop', day, moved);
+  return null;
+}
+test('a page left open overnight gets the new day once, when the shop has it too', async () => {
+  const moved = vi.fn();
+  await act(async () => render(h(Page, { moved, day: '2026-12-23' }), host));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+  expect(api.getShopBusinessDate).not.toHaveBeenCalled(); // same day: nothing is asked
+  vi.setSystemTime(new Date(2026, 11, 24, 8, 0));
+  document.dispatchEvent(new Event('visibilitychange')); // the phone's clock is ahead: the shop is still on the 23rd
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  expect(moved).not.toHaveBeenCalled();
+  api.getShopBusinessDate.mockRejectedValueOnce(new Error('server'));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  expect(moved).not.toHaveBeenCalled();
+  api.getShopBusinessDate.mockResolvedValue('2026-12-24');
+  await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  expect(moved).toHaveBeenCalledExactlyOnceWith('2026-12-24');
+  await act(async () => render(h(Page, { moved, day: '2026-12-24' }), host));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+  expect(moved).toHaveBeenCalledTimes(1);
+  await act(async () => render(null, host));
+});
+
+test('offline, the new day comes from the phone', async () => {
+  onLine = false;
+  const moved = vi.fn();
+  await act(async () => render(h(Page, { moved, day: '2026-12-22' }), host));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  expect(moved).toHaveBeenCalledWith('2026-12-23');
+  await act(async () => render(null, host));
+});
+
+test('a phone a day ahead: a slow server answer never lets the phone decide', async () => {
+  const moved = vi.fn();
+  vi.setSystemTime(new Date(2026, 11, 24, 9, 0));
+  api.getShopBusinessDate.mockReturnValue(new Promise(() => undefined));
+  await act(async () => render(h(Page, { moved, day: '2026-12-23' }), host));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+  expect(api.getShopBusinessDate).toHaveBeenCalled();
+  expect(moved).not.toHaveBeenCalled();
+  await act(async () => render(null, host));
 });
