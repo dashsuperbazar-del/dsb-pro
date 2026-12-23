@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
 import { buildVersionJson, resolveCommit } from './src/lib/buildVersion.ts';
@@ -19,6 +20,9 @@ const builtAt = new Date().toISOString();
 
 export default defineConfig({
   base,
+  resolve: {
+    alias: { 'iceberg-js': fileURLToPath(new URL('./src/lib/noIceberg.ts', import.meta.url)) },
+  },
   define: {
     __BUILD_COMMIT__: JSON.stringify(commit),
     __BUILD_TIME__: JSON.stringify(builtAt),

@@ -120,3 +120,48 @@ test('a customer payment with a lost answer is retried with its first date and r
   expect(sent.map((x) => x.p_business_date)).toEqual([OLD, OLD]);
   expect(sent[1]!.p_client_id).toBe(sent[0]!.p_client_id);
 });
+
+test('Expenses and New Bill left open overnight move to the new day; a typed date stays', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await setupPosShop(page, 'overnight');
+  let overnight = true;
+  let today = '';
+  await page.route('**/rpc/shop_business_date', async (route) => {
+    if (overnight) return route.fulfill({ json: OLD });
+    const response = await route.fetch();
+    today = (await response.json()) as string;
+    await route.fulfill({ response });
+  });
+  const wake = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const date = page.locator('input[name="date"]');
+
+  await page.goto('/expenses');
+  await expect(date).toHaveValue(OLD);
+  overnight = false;
+  await wake();
+  await expect(date).toHaveValue(DAY);
+  await expect(date).not.toHaveValue(OLD);
+  expect(await date.inputValue()).toBe(today);
+  await expect(page.getByLabel('Spent today')).toContainText(today);
+
+  overnight = true;
+  await page.goto('/purchases?new=1');
+  await expect(date).toHaveValue(OLD);
+  overnight = false;
+  await wake();
+  await expect(date).toHaveValue(today);
+
+  // A bill begun the evening before keeps the date it was begun with.
+  overnight = true;
+  await page.reload();
+  await expect(date).toHaveValue(OLD);
+  await page.locator('input[name="billNo"]').fill('N-1');
+  overnight = false;
+  const asked = page.waitForResponse('**/rpc/shop_business_date');
+  await wake();
+  await asked;
+  await expect(page.locator('input[name="billNo"]')).toHaveValue('N-1');
+  await expect(date).toHaveValue(OLD);
+});

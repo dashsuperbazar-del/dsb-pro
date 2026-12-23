@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'preact/hooks';
 import { getShopBusinessDate } from '@dsb-pro/adapters';
 import { getOfflineBusinessDate } from './offlineSync';
 
@@ -25,3 +26,30 @@ export const shopToday = async (shopId: string, known = '') =>
       if (navigator.onLine) throw e;
     }))) ||
   offlineToday(known);
+
+/**
+ * A page left open overnight: once the phone's day passes the page's `day`, the shop's date is asked again and
+ * `moved` gets it. A date field takes it only while it still holds `day`: a date the user typed stays.
+ */
+export function useNewDay(shopId: string, day: string, moved: (now: string) => void) {
+  const latest = useRef(moved);
+  latest.current = moved;
+  useEffect(() => {
+    if (!shopId || !day) return;
+    let live = true;
+    const check = () => {
+      if (!document.hidden && localToday() > day)
+        void shopToday(shopId, day).then(
+          (now) => live && now > day && latest.current(now),
+          () => undefined, // asked again at the next check
+        );
+    };
+    const timer = setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [shopId, day]);
+}

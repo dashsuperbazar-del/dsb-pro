@@ -48,8 +48,8 @@ export function BulkSupplierPayments(props: {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BulkRowResult[]>([]);
   const inFlight = useRef(false);
-  // A changed supplier list or payment mode needs a fresh review.
-  useEffect(() => setReviewing(false), [props.suppliers, mode]);
+  // A changed supplier list, payment mode or date needs a fresh review.
+  useEffect(() => setReviewing(false), [props.suppliers, props.businessDate, mode]);
   const owed = props.suppliers.filter((s) => BigInt(s.netLedgerBalance) > 0n);
   const name = (id: string) => props.suppliers.find((s) => s.partyId === id)?.partyName ?? id;
   const entries = owed.map((s) => ({

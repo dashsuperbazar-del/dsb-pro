@@ -186,7 +186,7 @@ import {
   savePendingIntent,
   type IntentLoad,
 } from '../lib/pendingIntent';
-import { offlineToday, shopToday as askToday } from '../lib/businessDay';
+import { offlineToday, shopToday as askToday, useNewDay } from '../lib/businessDay';
 
 import {
   purchaseDraftPrefix,
@@ -924,6 +924,12 @@ export function InventoryScreen({
   }, [usualKey]);
   // Once the bill has an item the list folds away (its toggle reopens it), leaving room for the rows.
   const billStarted = purchaseCards.some((c) => !isBlankCard(c));
+  // A bill already begun keeps its date, like a saved draft.
+  useNewDay(shopId, shopToday, (now) => {
+    setShopToday(now);
+    if (!billStarted && !draftTouched && !purchaseEditOf)
+      setBusinessDate((date) => (date === shopToday ? now : date));
+  });
   useEffect(() => {
     if (billStarted) setUsualOpen(false);
   }, [billStarted]);

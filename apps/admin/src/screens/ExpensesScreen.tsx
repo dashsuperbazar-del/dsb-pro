@@ -10,6 +10,7 @@ import {
   type DayBookRow,
 } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
+import { useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { HomeRow } from '../components/HomeRow';
@@ -33,6 +34,7 @@ export function ExpensesScreen() {
   const [shop, setShop] = useState('');
   const [date, setDate] = useState('');
   const [today, setToday] = useState<DayBookRow | null>(null);
+  const [day, setDay] = useState('');
   // One request id per expense: a retry after a lost answer reuses it, so it is never posted twice.
   const [clientId, setClientId] = useState<string>(() => crypto.randomUUID());
   const [lastId, setLastId] = useState('');
@@ -73,6 +75,7 @@ export function ExpensesScreen() {
       const d = await getShopBusinessDate(s);
       setShop(s);
       setDate(d);
+      setDay(d);
       // An expense whose outcome was never confirmed survives a reload with its request id.
       const saved = loadPendingIntent<{ req: NonNullable<typeof pending>; clientId: string }>(
         pendingKey(s),
@@ -91,6 +94,13 @@ export function ExpensesScreen() {
       setMsg((m) => (m ? `${m} (Totals could not load: ${String(e)})` : String(e))),
     );
   }, []);
+
+  useNewDay(shop, day, (now) => {
+    setDay(now);
+    if (date !== day) return;
+    setDate(now);
+    void load(shop, now).catch((e) => setMsg((m) => m || String(e)));
+  });
 
   async function submit(e: Event) {
     e.preventDefault();

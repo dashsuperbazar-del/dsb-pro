@@ -11,6 +11,7 @@ import {
   type AccountOpening,
 } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
+import { useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { OpeningSettlements } from './OpeningSettlements';
 import { rupees } from '../lib/money';
@@ -44,6 +45,10 @@ export function OpeningsScreen() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const key = (s: string) => `dsb-pending-opening:${s}`;
+  useNewDay(shop, today, (now) => {
+    setToday(now);
+    setAsOf((date) => (date === today ? now : date));
+  });
 
   async function load(s = shop) {
     const [c, p, o] = await Promise.all([listCustomers(), listParties(), listOpenings(s)]);

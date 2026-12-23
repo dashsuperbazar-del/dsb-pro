@@ -85,3 +85,34 @@ test('SP2: a failed refresh warns; lost membership clears the saved list', async
   expect(host.textContent).not.toContain('Saved Customer');
   expect(peekSnapshot('customers', 'u')).toBeNull();
 });
+
+test('left open overnight: the receipt gets the new day, but a typed date stays', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 9, 17, 22, 0), toFake: ['Date', 'setInterval'] });
+  try {
+    await mount();
+    await vi.waitFor(() => expect(host.textContent).toContain('Fresh Customer'));
+    const open = [...host.querySelectorAll<HTMLElement>('button')].find((b) =>
+      b.textContent?.includes('Fresh Customer'),
+    )!;
+    await act(async () => open.click());
+    const field = () => host.querySelector<HTMLInputElement>('form input[type="date"]')!;
+    await vi.waitFor(() => expect(field().value).toBe('2026-10-17'));
+    const wake = async (day: number) => {
+      vi.setSystemTime(new Date(2026, 9, day, 8, 0));
+      api.getShopBusinessDate.mockResolvedValue(`2026-10-${day}`);
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    await wake(18);
+    await vi.waitFor(() => expect(field().value).toBe('2026-10-18'));
+    await act(async () => {
+      field().value = '2026-10-15';
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await wake(19);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(field().value).toBe('2026-10-15');
+  } finally {
+    vi.useRealTimers();
+    api.getShopBusinessDate.mockResolvedValue('2026-10-17');
+  }
+});
