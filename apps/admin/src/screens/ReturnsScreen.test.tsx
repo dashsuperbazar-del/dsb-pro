@@ -71,3 +71,50 @@ test('a return is dated by the server while online, and never by an old last syn
   await vi.waitFor(() => expect(date()).toMatch(/^20/));
   expect(date()! > '2026-01-01').toBe(true);
 });
+
+test('a Returns page left open overnight posts today; a typed date stays', async () => {
+  api.listRecentReturns.mockResolvedValue([]);
+  api.getShopBusinessDate.mockResolvedValue('2026-12-22');
+  offline.getOfflineReturnSources.mockResolvedValue([
+    {
+      id: 's1',
+      doc_no: 'S-1',
+      business_date: '2026-12-22',
+      total_paise: 1000,
+      status: 'FINALIZED',
+    },
+  ] as never);
+  offline.getOfflineReturnLines.mockResolvedValue([
+    { id: 'l1', item_name_snapshot: 'Tea', qty: 2, remaining_qty: 2, unit: 'pc', rate_paise: 500 },
+  ] as never);
+  offline.postReturnResilient.mockResolvedValue({ status: 'SYNCED' });
+  await act(async () => render(<ReturnsScreen />, host));
+  const date = () => host.querySelector<HTMLInputElement>('input[type="date"]')!;
+  await vi.waitFor(() => expect(date().value).toBe('2026-12-22'));
+  const type = (el: HTMLInputElement, value: string) =>
+    act(async () => {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const send = async () => {
+    await vi.waitFor(() => expect(host.querySelector('option[value="s1"]')).not.toBeNull());
+    const source = host.querySelector('option[value="s1"]')!.closest('select')!;
+    await act(async () => {
+      source.value = 's1';
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const qty = () =>
+      host.querySelector<HTMLInputElement>('input[aria-label="Return quantity for Tea"]')!;
+    await vi.waitFor(() => expect(qty()).not.toBeNull());
+    await type(qty(), '1');
+    await act(async () => qty().form!.requestSubmit());
+  };
+  api.getShopBusinessDate.mockResolvedValue('2026-12-23');
+  await send();
+  await vi.waitFor(() => expect(offline.postReturnResilient).toHaveBeenCalledTimes(1));
+  expect(offline.postReturnResilient.mock.calls[0]![0].businessDate).toBe('2026-12-23');
+  await type(date(), '2026-12-01');
+  await send();
+  await vi.waitFor(() => expect(offline.postReturnResilient).toHaveBeenCalledTimes(2));
+  expect(offline.postReturnResilient.mock.calls[1]![0].businessDate).toBe('2026-12-01');
+});

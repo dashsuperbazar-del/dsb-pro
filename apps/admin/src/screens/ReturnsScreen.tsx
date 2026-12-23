@@ -1,5 +1,5 @@
 import { formatQuantity } from '@dsb-pro/core';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   listRecentReturns,
   type PostedReturn,
@@ -39,6 +39,7 @@ type DraftLine = { sourceLineId: string; qty: string; disposition: ReturnDisposi
 export function ReturnsScreen() {
   const [shopId, setShopId] = useState('');
   const [businessDate, setBusinessDate] = useState('');
+  const dateTyped = useRef(false);
   const [type, setType] = useState<ReturnType>('SALE');
   const [sources, setSources] = useState<ReturnSource[]>([]);
   const [sourceId, setSourceId] = useState('');
@@ -163,11 +164,16 @@ export function ReturnsScreen() {
             `Return quantity exceeds the remaining quantity for ${source?.item_name_snapshot ?? 'an item'}.`,
           );
       }
+      // A page left open overnight still shows yesterday: unless the date was typed, ask again.
+      const date = dateTyped.current
+        ? businessDate
+        : await shopToday(shopId, businessDate).catch(() => offlineToday(businessDate));
+      setBusinessDate(date);
       const result = await postReturnResilient({
         type,
         sourceId,
         shopId,
-        businessDate,
+        businessDate: date,
         clientId,
         lines: selected,
         notes: notes.trim() || undefined,
@@ -286,7 +292,10 @@ export function ReturnsScreen() {
                 required
                 disabled={busy}
                 value={businessDate}
-                onInput={(e) => setBusinessDate((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => {
+                  dateTyped.current = true;
+                  setBusinessDate((e.currentTarget as HTMLInputElement).value);
+                }}
               />
             </label>
             <label>

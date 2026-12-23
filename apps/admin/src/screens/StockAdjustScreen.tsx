@@ -9,6 +9,7 @@ import {
 } from '@dsb-pro/adapters';
 import { takeParam } from '../lib/backClose';
 import { appRoute } from '../lib/paths';
+import { shopToday } from '../lib/businessDay';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 
 const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
@@ -82,21 +83,27 @@ export function StockAdjustScreen() {
   async function submit(e: Event) {
     e.preventDefault();
     const isRetry = frozen !== null;
-    const req: Frozen = frozen ?? { item, counted: counted.trim(), reason, date };
+    let req: Frozen = frozen ?? { item, counted: counted.trim(), reason, date };
     if (!shop || !req.date || !req.item || req.counted === '' || busy || storageBlocked) return;
     if (!/^\d+(\.\d{1,6})?$/.test(req.counted)) {
       setMsg('Enter a counted quantity of 0 or more, with at most 6 decimals.');
       return;
+    }
+    setBusy(true);
+    setMsg('');
+    // This screen never shows the date: left open overnight it must not post yesterday's.
+    if (!isRetry) {
+      req = { ...req, date: await shopToday(shop, date).catch(() => date) };
+      setDate(req.date);
     }
     // Durable before dispatch, or not sent at all.
     try {
       savePendingIntent(pendingKey(shop), { req, clientId }, { retry: isRetry });
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err));
+      setBusy(false);
       return;
     }
-    setBusy(true);
-    setMsg('');
     setFrozen(req);
     try {
       const outcome = await postStockCountOutcome(
@@ -158,7 +165,7 @@ export function StockAdjustScreen() {
             Item
             <select
               value={item}
-              disabled={Boolean(frozen)}
+              disabled={Boolean(frozen) || busy}
               onInput={(e) => setItem((e.target as HTMLSelectElement).value)}
               required
             >
@@ -183,7 +190,7 @@ export function StockAdjustScreen() {
             <input
               inputMode="decimal"
               value={counted}
-              disabled={Boolean(frozen)}
+              disabled={Boolean(frozen) || busy}
               onInput={(e) => setCounted((e.target as HTMLInputElement).value)}
               required
             />
@@ -192,7 +199,7 @@ export function StockAdjustScreen() {
             Reason
             <select
               value={reason}
-              disabled={Boolean(frozen)}
+              disabled={Boolean(frozen) || busy}
               onInput={(e) => setReason((e.target as HTMLSelectElement).value)}
             >
               {REASONS.map((r) => (
