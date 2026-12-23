@@ -91,6 +91,7 @@ test('stock is this shop’s only, and another shop or user never sees this copy
   await runSyncNow();
   const mine = await getDeviceItems();
   expect([...mine!.stock]).toEqual([['i1', 7]]);
+  expect(mine!.stockRow.get('i1')).toMatch(/^7@\d+$/); // the row's own version, not only its number
   stopOfflineSync();
   h.fail = true;
   await start('shop-b');

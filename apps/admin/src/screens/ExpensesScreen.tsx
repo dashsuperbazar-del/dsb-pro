@@ -86,7 +86,10 @@ export function ExpensesScreen() {
         setMsg('An earlier expense was not confirmed. Press "Retry same expense" to finish it.');
       }
       await load(s, d);
-    })().catch((e) => setMsg(String(e)));
+    })().catch((e) =>
+      // Added to what is already said: an expense that is not confirmed must stay visible.
+      setMsg((m) => (m ? `${m} (Totals could not load: ${String(e)})` : String(e))),
+    );
   }, []);
 
   async function submit(e: Event) {

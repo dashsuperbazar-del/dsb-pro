@@ -122,12 +122,13 @@ export function SearchResults(props: {
     items: Item[] | null;
     stock: Map<string, number> | null;
   }>({ items: null, stock: null });
-  // The matched items' stock as the server has it now; the phone's copy shows until it answers. Valid until the
-  // phone's own stock rows change. 'failed' = it could not be asked, so the copy's age is shown.
-  const [live, setLive] = useState<{ version: string; stock: Map<string, number> | 'failed' }>({
-    version: '',
-    stock: new Map(),
-  });
+  // The matched items' stock as the server last gave it, each with this phone's own row at that moment (`had`): it
+  // stands until that row changes, so a later check that fails never brings an older figure back.
+  // `failed` = the last check got no answer, so the copy's age is shown.
+  const [live, setLive] = useState<{
+    stock: Map<string, { qty: number; had?: string }>;
+    failed: boolean;
+  }>({ stock: new Map(), failed: false });
   const [customers, setCustomers] = useState<SearchParty[] | null>(null);
   const [suppliers, setSuppliers] = useState<SearchParty[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -350,14 +351,15 @@ export function SearchResults(props: {
   const itemIdsKey = r.items.map((i) => i.id).join(',');
   const hasCustomers = r.customers.length > 0;
   const hasSuppliers = r.suppliers.length > 0;
-  const version = lookup?.stockVersion ?? '';
   const incomplete = Boolean(lookup?.incomplete);
-  const liveStock = live.version === version ? live.stock : null;
-  const qtyOf = (id: string) =>
-    (liveStock instanceof Map ? liveStock.get(id) : undefined) ??
-    (stock ? (stock.get(id) ?? (incomplete ? null : 0)) : null);
+  const qtyOf = (id: string) => {
+    const own = stock?.get(id);
+    const told = live.stock.get(id);
+    if (told && told.had === lookup?.stockRow.get(id)) return told.qty;
+    return stock ? (own ?? (incomplete ? null : 0)) : null;
+  };
   // Say how old the phone's copy is whenever the server could not confirm what is shown.
-  const saved = r.items.length > 0 ? liveStock === 'failed' : !lookup?.fresh;
+  const saved = r.items.length > 0 ? live.failed : !lookup?.fresh;
   useEffect(() => {
     if (!itemIdsKey || !shopId) return;
     let on = true;
@@ -376,12 +378,8 @@ export function SearchResults(props: {
         return { ...f, prices, failed };
       });
     // No answer yet: say what is shown is the saved copy. The answer still replaces it when it comes.
-    const slow =
-      lookup &&
-      setTimeout(
-        () => setLive((v) => (v.version === version && v.stock ? v : { version, stock: 'failed' })),
-        SLOW_MS,
-      );
+    const noAnswer = () => on && setLive((v) => ({ ...v, failed: true }));
+    const slow = setTimeout(() => lookup && noAnswer(), SLOW_MS);
     // This phone's copy at once, then the server's own figures (another phone may have sold or repriced since).
     void (async () => {
       if (lookup)
@@ -391,7 +389,7 @@ export function SearchResults(props: {
         );
       if (!on) return;
       if (lookup && !navigator.onLine) {
-        setLive({ version, stock: 'failed' });
+        noAnswer();
         return;
       }
       await Promise.all([
@@ -400,19 +398,22 @@ export function SearchResults(props: {
           () => on && failFigure(lookup ? 'saved prices' : 'prices'),
         ),
         lookup &&
-          listStockOf(shopId, ids).then(
-            (rows) => {
-              const map = new Map(ids.map((id) => [id, 0]));
-              for (const x of rows) map.set(x.item_id, Number(x.qty_base));
-              if (on) setLive({ version, stock: map });
-            },
-            () => on && setLive({ version, stock: 'failed' }),
-          ),
+          listStockOf(shopId, ids).then((rows) => {
+            clearTimeout(slow);
+            const now = new Map(rows.map((x) => [x.item_id, Number(x.qty_base)]));
+            if (on)
+              setLive((v) => {
+                const stock = new Map(v.stock);
+                for (const id of ids)
+                  stock.set(id, { qty: now.get(id) ?? 0, had: lookup.stockRow.get(id) });
+                return { stock, failed: false };
+              });
+          }, noAnswer),
       ]);
     })();
     return () => {
       on = false;
-      clearTimeout(slow || undefined);
+      clearTimeout(slow);
     };
   }, [itemIdsKey, shopId, lookup?.version, lookup?.pricesVersion, incomplete]);
   useEffect(() => {

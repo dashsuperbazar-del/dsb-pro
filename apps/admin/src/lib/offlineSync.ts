@@ -1077,13 +1077,13 @@ export type DeviceItems = {
   items: SyncedItem[];
   /** item id → on-hand quantity in the smallest unit; no entry = never stocked. */
   stock: Map<string, number>;
+  /** item id → which version of its stock row this is. */
+  stockRow: Map<string, string>;
   /** When this copy was last complete. `fresh` = a full cycle finished since the app was opened. */
   at: number;
   fresh: boolean;
   /** Changes whenever the item or stock rows on the device changed. */
   version: string;
-  /** Changes whenever the stock rows did. */
-  stockVersion: string;
   /** Changes whenever the price rows did. */
   pricesVersion: string;
   /** Item rows newer than the last full cycle are here, their stock and prices maybe not: no row = not known. */
@@ -1105,7 +1105,6 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
   const version = JSON.stringify([cursors.items, cursors.stock]);
   const head = {
     ...{ key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version },
-    stockVersion: JSON.stringify(cursors.stock),
     pricesVersion: JSON.stringify(cursors.prices),
     // A copy saved before this was recorded counts as complete, as it did then.
     incomplete:
@@ -1118,12 +1117,12 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
     rt.db.stock.where('shop_id').equals(shopId).toArray(),
   ]);
   if (rt !== runtime) return null;
+  const own = rows.filter((r) => r.deleted_at === null);
   return {
     ...head,
     items,
-    stock: new Map(
-      rows.filter((r) => r.deleted_at === null).map((r) => [r.item_id, Number(r.qty_base)]),
-    ),
+    stock: new Map(own.map((r) => [r.item_id, Number(r.qty_base)])),
+    stockRow: new Map(own.map((r) => [r.item_id, `${r.qty_base}@${r.updated_at}`])),
   };
 }
 /** This shop's current prices of a few items from the device copy (no network). Display only. */
