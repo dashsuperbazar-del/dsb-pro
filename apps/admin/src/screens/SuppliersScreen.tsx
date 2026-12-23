@@ -393,6 +393,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     setOpen([]);
     setDraft(null);
     current.current = '';
+    applied.current = ++asked.current; // no read from before the switch may apply, not even back at the same supplier
     restoredFor.current = '';
     partyRef.current = next;
     setPartyId(next);

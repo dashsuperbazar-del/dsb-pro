@@ -91,7 +91,9 @@ export function SalesHistoryScreen() {
   async function loadReport(shop: string, date: string) {
     setReportBusy(true);
     try {
-      setReport(await getShopDayReconciliation(shop, date));
+      const totals = await getShopDayReconciliation(shop, date);
+      // Not over another day's totals: the day may have moved on while these were read.
+      if (!picked.current || picked.current === date) setReport(totals);
     } finally {
       setReportBusy(false);
     }

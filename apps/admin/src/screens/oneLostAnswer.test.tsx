@@ -49,12 +49,36 @@ const api = vi.hoisted(() => ({
   getShopSettings: vi.fn(),
   getShopContact: vi.fn(async () => ({ phone: '', receiptFooter: '' })),
 }));
+// A supplier payment kept as a draft on this phone; `party` '' = none.
+const saved = vi.hoisted(() => ({
+  party: '',
+  draft: {
+    id: 'd1',
+    operation: 'supplier.record.v1',
+    state: 'READY',
+    payload: {
+      shopId: 'shop',
+      partyId: 'p1',
+      businessDate: '2026-12-23',
+      amountPaise: '30000',
+      mode: 'cash',
+      reference: null,
+      allocations: [],
+    },
+  },
+}));
 vi.mock('@dsb-pro/adapters', async (original) => ({ ...(await original<object>()), ...api }));
 vi.mock('../lib/offlineSync', async (original) => ({
   ...(await original<object>()),
   waitForOfflineRuntime: vi.fn(async () => undefined),
   listOpenFinancialAttempts: vi.fn(async () => []),
-  listFinancialDrafts: vi.fn(async () => []),
+  listFinancialDrafts: vi.fn(async (_shop: string, party: string) =>
+    party === saved.party ? [structuredClone(saved.draft)] : [],
+  ),
+  editFinancialDraft: vi.fn(async (_id: string, payload: { amountPaise: string }) => {
+    saved.draft.payload = structuredClone(payload) as typeof saved.draft.payload;
+    return structuredClone(saved.draft);
+  }),
 }));
 
 vi.mock('../lib/useSession', () => ({
@@ -647,4 +671,73 @@ test('Orders: an old error does not hide that the list could not be refreshed', 
   await wait(30000);
   expect(alerts()).toEqual(['order changed', 'Failed to fetch']);
   vi.unstubAllGlobals();
+});
+
+// The last look at the corrections (23 Dec).
+test('Suppliers: a read from before a supplier switch never puts an older draft amount back', async () => {
+  const { SuppliersScreen } = await import('./SuppliersScreen');
+  vi.stubGlobal('confirm', () => true);
+  saved.party = 'p1';
+  const owed = (partyId: string, partyName: string) => ({
+    partyId,
+    partyName,
+    netLedgerBalance: '50000',
+    grossOpenBills: '50000',
+    unallocatedCashAdvances: '0',
+    returnCredits: '0',
+    strandedAllocationsOnVoidBills: 0,
+  });
+  api.getSupplierOutstanding.mockResolvedValue([owed('p1', 'Acme Traders'), owed('p2', 'Beta')]);
+  api.listSupplierBills.mockReset().mockResolvedValue([]);
+  await mount(<SuppliersScreen url="/suppliers" />);
+  await wait(10);
+  const supplier = () => host.querySelector<HTMLSelectElement>('[aria-label="Supplier"]')!;
+  const amount = () =>
+    [...host.querySelectorAll<HTMLInputElement>('.party-sheet input')].find((i) =>
+      ['300', '500'].includes(i.value),
+    );
+  await choose(supplier(), 'p1');
+  await wait(10);
+  await act(async () => button(/^Record payment$/).click());
+  await wait(10);
+  expect(amount()?.value).toBe('300');
+  const older = held(api.listSupplierBills);
+  await act(
+    async () => void window.dispatchEvent(new CustomEvent('dsb-offline-supplier-payments')),
+  );
+  await wait(10);
+  await type(amount()!, '500');
+  held(api.listSupplierBills); // Beta never answers
+  await choose(supplier(), 'p2');
+  await wait(10);
+  const newest = held(api.listSupplierBills);
+  await choose(supplier(), 'p1');
+  await wait(10);
+  expect(saved.draft.payload.amountPaise).toBe('50000');
+  await older([]);
+  await wait(10);
+  await newest([]);
+  await wait(10);
+  expect(amount()?.value).toBe('500');
+  saved.party = '';
+  vi.unstubAllGlobals();
+});
+
+test('Sales history: a slow refresh of the saved day does not take today’s totals away', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  putSnapshot('sales-history', 'u', 'shop', {
+    sales: [],
+    report: recon('2026-12-22'),
+    date: '2026-12-22',
+  });
+  api.listRecentSales.mockImplementationOnce(lost);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  const slow = held(api.getShopDayReconciliation);
+  await act(async () => button(/^Refresh totals$/).click());
+  await wait(5000);
+  await slow(recon('2026-12-22'));
+  await wait(10);
+  expect(field('Reconciliation business date').value).toBe('2026-12-23');
+  expect(host.querySelector('[data-testid="day-reconciliation-summary"]')).not.toBeNull();
 });
