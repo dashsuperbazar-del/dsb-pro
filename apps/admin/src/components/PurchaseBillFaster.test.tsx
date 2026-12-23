@@ -9,9 +9,12 @@ import { PurchaseBillCards } from './PurchaseBillCards';
 import { billFromCards, emptyCard, type BillCard } from '../lib/billCards';
 import { usualItems } from '../lib/usualItems';
 
-const history = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const history = vi.hoisted(() => ({ rows: [] as unknown[], wait: null as Promise<void> | null }));
 vi.mock('@dsb-pro/adapters', () => ({
-  listItemPurchasePrices: vi.fn(async () => history.rows),
+  listItemPurchasePrices: vi.fn(async () => {
+    await history.wait;
+    return history.rows;
+  }),
 }));
 
 const items = [
@@ -42,6 +45,7 @@ let messages: string[] = [];
 let rec: { onresult: (e: unknown) => void; onend: () => void };
 
 let unpriced: string[] = [];
+let loading: string[] = [];
 function Harness(p: { start: BillCard[]; usual: ReturnType<typeof lines>; canSee: boolean }) {
   const [cards, setCards] = useState(p.start);
   current = cards;
@@ -57,20 +61,22 @@ function Harness(p: { start: BillCard[]; usual: ReturnType<typeof lines>; canSee
       saleLoads={Object.fromEntries(
         items.map((i) => [
           i.id,
-          {
-            state: 'ok' as const,
-            prices: (unpriced.includes(i.id)
-              ? []
-              : [
-                  {
-                    kind: 'retail',
-                    unit_level: 1,
-                    shop_id: null,
-                    price_paise: 400000,
-                    item_id: i.id,
-                  },
-                ]) as never,
-          },
+          loading.includes(i.id)
+            ? { state: 'loading' as const }
+            : {
+                state: 'ok' as const,
+                prices: (unpriced.includes(i.id)
+                  ? []
+                  : [
+                      {
+                        kind: 'retail',
+                        unit_level: 1,
+                        shop_id: null,
+                        price_paise: 400000,
+                        item_id: i.id,
+                      },
+                    ]) as never,
+              },
         ]),
       )}
       onMessage={(m) => messages.push(m)}
@@ -114,6 +120,8 @@ const more = (n: number) => host.querySelector<HTMLElement>(`[data-testid="item-
 beforeEach(() => {
   document.body.append(host);
   history.rows = [];
+  history.wait = null;
+  loading = [];
   unpriced = [];
   messages = [];
   localStorage.clear();
@@ -330,4 +338,28 @@ test('a last line with 0% GST brings the 0%, not a blank', async () => {
   await pick(1, 'Lux Soap 100gm');
   await click(byLabel<HTMLButtonElement>('Use the last rate for item 1'));
   expect(current[0]).toMatchObject({ price: '32.50', gst: '0' });
+});
+
+// Codex, 23 Dec: on a weak signal the answers come after the next line is started.
+test('a line is not folded before its sale price and last cost are known', async () => {
+  loading = ['dal'];
+  await mount([card(items[0]!, { qty: '2', price: '3300', costMode: 'unit' })], []);
+  await click(button(/^\+ Add item$/));
+  expect(more(1).hidden).toBe(false);
+  await act(async () => render(null, host));
+
+  loading = [];
+  let answer!: () => void;
+  history.wait = new Promise((r) => (answer = r));
+  await mount([card(items[0]!, { qty: '2', price: '3300', costMode: 'unit' })], []);
+  await click(button(/^\+ Add item$/));
+  expect(more(1).hidden).toBe(false);
+  // Folded by hand meanwhile, it does not claim a changed cost.
+  expect(host.querySelector('[data-testid="item-1-badge"]')).toBeNull();
+  await act(async () => {
+    answer();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  await click(button(/^\+ Add item$/));
+  expect(more(1).hidden).toBe(true);
 });

@@ -2,6 +2,10 @@ export type CatalogSearchItem = { id: string; name: string; sku?: string | null 
 
 const fold = (s: string) => s.toLocaleLowerCase('en-IN').replace(/['’]/g, '');
 
+/** "3 kg" → "3kg": with its unit a number is complete, so 3 kg never finds 30 kg. */
+const joinSizes = (s: string) =>
+  s.replace(/(\d) +(?=(?:kgs?|kilo|g|gms?|grams?|ml|l|lt|ltrs?|lit(?:re|er)s?)(?![a-z]))/g, '$1');
+
 /** Does the text hold this word? A number never matches the end of a bigger one: "5kg" is not in "25kg" or
  * "1.5kg", but "7" is in "70gm" (still being typed). */
 function holds(text: string, word: string): boolean {
@@ -22,7 +26,7 @@ export function itemMatcher(
 ): ((item: { name: string; sku?: string | null }) => 0 | 1 | 2 | -1) | null {
   const q = fold(query).trim().replace(/\s+/g, ' ');
   if (!q) return null;
-  const words = q.split(' ');
+  const words = joinSizes(q).split(' ');
   const joined = /\d/.test(q) ? words.join('') : '';
   const sized = words.map((w) => /\d/.test(w));
   return (item) => {
@@ -36,7 +40,8 @@ export function itemMatcher(
     if (!joined) return words.length > 1 && words.every((w) => text.includes(w)) ? 2 : -1;
     const tight = text.replace(/\s+/g, '');
     if (holds(tight, joined)) return 1;
-    return words.every((w, i) => holds(text, w) || (sized[i] && holds(tight, w))) ? 2 : -1;
+    const sizes = joinSizes(text);
+    return words.every((w, i) => holds(sizes, w) || (sized[i] && holds(tight, w))) ? 2 : -1;
   };
 }
 

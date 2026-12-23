@@ -160,7 +160,7 @@ export function PurchaseBillCards(props: {
   const [moreClosed, setMoreClosed] = useState<string[]>([]);
   const keptOpen = useRef(new Set<string>());
   // Lines whose cost change asks for a new sale price: never folded by themselves, and named when folded.
-  const [costPrompts, setCostPrompts] = useState<string[]>([]);
+  const [costPrompts, setCostPrompts] = useState<Record<string, CostPrompt>>({});
   const [lastCosts, setLastCosts] = useState<Record<string, ItemPurchasePrice>>({});
   // Old DSB rows are item · qty · rate: discount and GST stay behind one tap until used.
   const [figuresOpen, setFiguresOpen] = useState<string[]>([]);
@@ -445,8 +445,9 @@ export function PurchaseBillCards(props: {
     return (
       r.kind === 'ok' &&
       r.line.unitPricePaise > 0 &&
-      !costPrompts.includes(c.key) &&
+      !costPrompts[c.key] &&
       !noSalePrice(c) &&
+      loads?.[r.line.item.id]?.state !== 'loading' &&
       !(loads && cardSaleResult(c, loads[r.line.item.id], latest.current.shopId).problem)
     );
   }
@@ -654,7 +655,7 @@ export function PurchaseBillCards(props: {
           // Only while folded: open, the sale price box itself shows it.
           ...(moreClosed.includes(card.key)
             ? [
-                ...(costPrompts.includes(card.key) ? ['cost changed'] : []),
+                ...(costPrompts[card.key] === 'ask' ? ['cost changed'] : []),
                 ...(noSalePrice(card) ? ['no sale price'] : []),
               ]
             : []),
@@ -1223,15 +1224,7 @@ export function PurchaseBillCards(props: {
                   onLastCost={(row) =>
                     setLastCosts((o) => ({ ...o, [`${props.shopId}:${item.id}`]: row }))
                   }
-                  onPrompt={(on) =>
-                    setCostPrompts((o) =>
-                      on === o.includes(card.key)
-                        ? o
-                        : on
-                          ? [...o, card.key]
-                          : o.filter((k) => k !== card.key),
-                    )
-                  }
+                  onPrompt={(state) => setCostPrompts((o) => ({ ...o, [card.key]: state }))}
                 />
               )}
               {item && props.canSeePrices && (
@@ -1301,6 +1294,7 @@ function plainLine(x: { qty: number; unitPricePaise: number; lineTotalPaise: num
   return Math.abs(Math.round(x.qty * x.unitPricePaise) - x.lineTotalPaise) <= 1;
 }
 
+type CostPrompt = 'ask' | 'wait' | null;
 function SalePriceBox(props: {
   n: number;
   card: BillCard;
@@ -1310,8 +1304,8 @@ function SalePriceBox(props: {
   disabled?: boolean;
   onSale: (sale: CardSale) => void;
   onLastCost: (row: ItemPurchasePrice) => void;
-  /** The cost changed and a new sale price is suggested (true), or no longer (false). */
-  onPrompt: (on: boolean) => void;
+  /** 'ask': the cost changed and a new sale price is suggested; 'wait': the last cost is not known yet. */
+  onPrompt: (state: CostPrompt) => void;
 }) {
   const { n, card, item, load } = props;
   const f = saleFields(card, load, props.shopId);
@@ -1377,20 +1371,22 @@ function SalePriceBox(props: {
     props.onSale({ ...(card.sale ?? {}), level: f.level, more });
   };
   // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
-  const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>(null);
+  // undefined: not answered yet (a weak signal); null: none, or it cannot be read.
+  const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>();
   useEffect(() => {
     let live = true;
-    setLastCost(null);
+    setLastCost(undefined);
     Promise.resolve()
       .then(() => listItemPurchasePrices(props.shopId, item.id, 5))
       .then((r) => {
         // Paid lines only, at the plain rate (no discount/GST in the line total).
         const b = r.find((x) => x.unitPricePaise > 0 && plainLine(x));
-        if (!live || !b) return;
+        if (!live) return;
+        if (!b) return setLastCost(null);
         setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
         props.onLastCost(b);
       })
-      .catch(() => undefined); // offline or no history: no prompt
+      .catch(() => live && setLastCost(null)); // offline or no history: no prompt
     return () => {
       live = false;
     };
@@ -1426,7 +1422,8 @@ function SalePriceBox(props: {
   })();
   // Asks for a look until a sale price is typed; not when the suggestion is the price it already has.
   const prompt = !!change && change.suggestPaise !== change.nowSale && !card.sale?.retail?.trim();
-  useEffect(() => props.onPrompt(prompt), [prompt]);
+  const state = prompt ? 'ask' : lastCost === undefined ? 'wait' : null;
+  useEffect(() => props.onPrompt(state), [state]);
   return (
     <div class="bill-card-sale" role="group" aria-label={`Item ${n} sale prices`}>
       <strong class="bill-card-sale-title">

@@ -51,6 +51,17 @@ describe('searchCatalogItems', () => {
       expect([q, names(searchCatalogItems(sizes, q))]).toEqual([q, []]);
     expect(names(searchCatalogItems(shop, 'atta fortune 5'))).toEqual(['Fortune Atta 5kg']);
     expect(names(searchCatalogItems(shop, 'maggi 7'))).toEqual(['Maggi Noodles 70gm']);
+    // With its unit the number is complete: 3 kg is not 30 kg, 10 gm is not 100 gm.
+    const packs = ['Toor Dal 30kg', 'Lux Soap 100 gm', 'Offer Rs 10 3 kg Dal'].map((name, i) => ({
+      id: String(i),
+      name,
+    }));
+    expect(names(searchCatalogItems(packs, 'toor dal 3 kg'))).toEqual([]);
+    expect(names(searchCatalogItems(packs, 'lux soap 10 gm'))).toEqual([]);
+    expect(names(searchCatalogItems(packs, 'dal 3 kg'))).toEqual(['Offer Rs 10 3 kg Dal']);
+    expect(names(searchCatalogItems(packs, 'soap 100gm'))).toEqual(['Lux Soap 100 gm']);
+    expect(names(searchCatalogItems(packs, 'soap 100 g'))).toEqual(['Lux Soap 100 gm']);
+    expect(names(searchCatalogItems(packs, 'toor dal 3'))).toEqual(['Toor Dal 30kg']);
     // The end of a barcode or SKU still finds it, below items that start with the number.
     const coded = [{ id: 'a', name: 'Soap', sku: '8901030865278' }];
     expect(searchCatalogItems(coded, '5278')).toHaveLength(1);
