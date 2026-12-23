@@ -345,37 +345,48 @@ test('offline: a bill correction and an unconfirmed online bill are never queued
   });
 });
 
-test('offline after a restart: the bill form opens from the device copy (catalog, suppliers, date)', async () => {
-  onLine = false;
-  offline.getOfflineRuntimeIdentity.mockReturnValue({
-    userId: 'user',
-    tenantId: TENANT,
-    shopId: SHOP,
-    deviceId: 'dev',
-    role: 'owner',
-  } as never);
-  offline.getSyncedOfflineCatalog.mockResolvedValue({ items: [itemA] });
-  offline.getOfflineSuppliers.mockResolvedValue([{ id: 'p9', name: 'Saved Supplier' }] as never);
-  offline.getOfflineBusinessDate.mockResolvedValue('2026-10-20' as never);
-  await act(async () => {
-    render(<InventoryScreen purchaseOnly />, host);
-  });
-  await vi.waitFor(() =>
-    expect(host.querySelector('select[name="partyId"] option[value="p9"]')).not.toBeNull(),
-  );
-  await vi.waitFor(() =>
-    expect(host.querySelector<HTMLInputElement>('input[name="date"]')!.value).toBe('2026-10-20'),
-  );
-  // No server read was needed to open the form.
-  expect(api.listParties).not.toHaveBeenCalled();
-  expect(api.listItems).not.toHaveBeenCalled();
-  await item(1, '1', '10');
-  await act(async () => {
-    postButton().form!.requestSubmit(postButton());
-  });
-  await vi.waitFor(() => expect(offline.queuePurchaseOffline).toHaveBeenCalledTimes(1));
-  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
-});
+const phoneToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+// 23 Dec: the last sync's date alone put yesterday (or older) on a bill entered before the first sync of the day.
+test.each([
+  ['the last sync was days ago: the phone’s date', '2026-10-20', phoneToday()],
+  ['the shop’s date is ahead of the phone: the shop’s', '2099-01-01', '2099-01-01'],
+])(
+  'offline after a restart: the bill form opens from the device copy; %s',
+  async (_, saved, expected) => {
+    onLine = false;
+    offline.getOfflineRuntimeIdentity.mockReturnValue({
+      userId: 'user',
+      tenantId: TENANT,
+      shopId: SHOP,
+      deviceId: 'dev',
+      role: 'owner',
+    } as never);
+    offline.getSyncedOfflineCatalog.mockResolvedValue({ items: [itemA] });
+    offline.getOfflineSuppliers.mockResolvedValue([{ id: 'p9', name: 'Saved Supplier' }] as never);
+    offline.getOfflineBusinessDate.mockResolvedValue(saved as never);
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly />, host);
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector('select[name="partyId"] option[value="p9"]')).not.toBeNull(),
+    );
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>('input[name="date"]')!.value).toBe(expected),
+    );
+    // No server read was needed to open the form.
+    expect(api.listParties).not.toHaveBeenCalled();
+    expect(api.listItems).not.toHaveBeenCalled();
+    await item(1, '1', '10');
+    await act(async () => {
+      postButton().form!.requestSubmit(postButton());
+    });
+    await vi.waitFor(() => expect(offline.queuePurchaseOffline).toHaveBeenCalledTimes(1));
+    expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  },
+);
 
 test('offline supplier note says how old the saved list is; back online it is re-read and the label goes', async () => {
   onLine = false;

@@ -251,7 +251,7 @@ export async function listStockOf(shopId: string, itemIds: string[]): Promise<St
   for (let i = 0; i < itemIds.length; i += 100) {
     const { data, error } = await getSupabaseClient()
       .from('stock_current')
-      .select('tenant_id,shop_id,item_id,qty_base')
+      .select('tenant_id,shop_id,item_id,qty_base,updated_at')
       .eq('shop_id', shopId)
       .in('item_id', itemIds.slice(i, i + 100));
     if (error) throw new Error(friendly(error));

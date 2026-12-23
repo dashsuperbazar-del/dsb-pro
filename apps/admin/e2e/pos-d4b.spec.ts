@@ -124,6 +124,8 @@ test.describe('phone', () => {
     await page.getByLabel('New retail price per box').fill('560');
     await page.getByRole('button', { name: 'Save (2)' }).click();
     await expect(page.getByText('Saved').first()).toBeVisible();
+    // Saved: the page steps back over its "Discard?" entry; leaving during that step would be cancelled.
+    await expect.poll(() => page.evaluate(() => !!history.state?.dsbGuard)).toBe(false);
     await openPos(page);
     await page.getByLabel('Find product').fill('Zed');
     await page.getByRole('button', { name: 'Add Zed oil tin', exact: true }).tap();

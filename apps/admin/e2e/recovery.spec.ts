@@ -349,6 +349,31 @@ test('customer receipt: when the first window succeeds, the waiting window does 
   expect(calls).toBe(1);
 });
 
+test('expense: totals that fail to load late never hide that an expense is not confirmed', async ({
+  page,
+}) => {
+  await createOwnerShop(page);
+  let fail: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (fail = r));
+  await page.route('**/rpc/get_day_book', async (route) => {
+    await gate;
+    await route.fulfill({ status: 500, json: { code: 'XX000', message: 'totals down' } });
+  });
+  await page.route('**/rpc/post_expense', async (route) => {
+    await route.fetch(); // committed, answer lost
+    await route.abort('connectionreset');
+  });
+  await page.goto('/expenses');
+  await page.getByLabel('Category').fill('Rent');
+  await page.getByLabel('Amount ₹').fill('100');
+  await page.getByRole('button', { name: 'Post expense' }).click();
+  const said = page.locator('main').getByRole('status').first();
+  await expect(said).toContainText('Not confirmed');
+  fail();
+  await expect(said).toContainText('totals down');
+  await expect(said).toContainText('Not confirmed');
+});
+
 test('expense: two unconfirmed expenses from racing windows are each finished once (VF-009)', async ({
   page,
 }) => {
@@ -364,7 +389,8 @@ test('expense: two unconfirmed expenses from racing windows are each finished on
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('100');
   await page.getByRole('button', { name: 'Post expense' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Not confirmed' }).first()).toBeVisible();
+  // Read as text, so a failure names what the screen said instead.
+  await expect(page.locator('main').getByRole('status').first()).toContainText('Not confirmed');
   // A second window raced past the check and stored B (never sent) under its own key.
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find((k) => k.startsWith('dsb-pending-expense:'))!;
