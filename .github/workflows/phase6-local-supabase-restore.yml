@@ -49,7 +49,8 @@ jobs:
           select 'expenses='||count(*)||',total='||coalesce(sum(amount_paise),0) from expenses where status='POSTED';
           SQL
           } > source-manifest.txt
-          cat source-manifest.txt
+          # The repository and its logs are public: the shop's totals are compared, never printed.
+          test -s source-manifest.txt
 
       - name: Create fresh public and Auth dumps
         env:
@@ -83,7 +84,7 @@ jobs:
           set -euo pipefail
           START=$(date +%s)
           bash scripts/restore-to-local-supabase.sh "$PWD/phase6-public.pgcustom" "$PWD/phase6-auth.pgcustom" \
-            'postgresql://postgres:postgres@127.0.0.1:54322/postgres' | tee restored-manifest.txt
+            'postgresql://postgres:postgres@127.0.0.1:54322/postgres' > restored-manifest.txt
           END=$(date +%s)
           echo "restore_seconds=$((END-START))" | tee -a restored-manifest.txt
           grep -F 'LOCAL SUPABASE PUBLIC + AUTH RESTORE: PASS' restored-manifest.txt
@@ -97,8 +98,6 @@ jobs:
             test -n "$expected" || { echo "Source manifest missing $key"; exit 1; }
             grep -Fx "$expected" restored-manifest.txt >/dev/null || {
               echo "Restore parity mismatch for $key"
-              echo "expected: $expected"
-              grep "^${key}=" restored-manifest.txt || true
               exit 1
             }
           done

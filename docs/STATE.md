@@ -97,7 +97,7 @@ bill-list remarks, line cost in every unit, open bill after post (`dsb:open-bill
 
 ## Full audit 22 Dec (owner: "full-time app, secured for long use")
 
-Live: #281–#286. Sound: no direct write right on any bill/payment/stock table; every money function checks the role; RLS on all tables; no secrets or shop data in the PUBLIC repo, its logs or artifacts; nightly backups all green.
+Live: #281–#286. Sound: no direct write right on any bill/payment/stock table; every money function checks the role; RLS on all tables; no secrets, names or bills in the PUBLIC repo, its logs or artifacts (but the two weekly restore proofs printed the shop's TOTALS in public logs until 23 Dec: compared now, never printed); nightly backups all green.
 
 - #285 (MIG 0103 `dbguard`): AI new items saved in one tap; item photos backed up nightly; readable export takes every
   table; scheduled jobs kept on (GitHub stops them after 60 idle days); Sign out = this phone only, and neither it nor Reset

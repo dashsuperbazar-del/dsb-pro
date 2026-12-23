@@ -3005,7 +3005,8 @@ jobs:
           select 'stock_movements='||count(*) from stock_movements;
           select 'expenses='||count(*)||',total='||coalesce(sum(amount_paise),0) from expenses where status='POSTED';
           SQL
-          cat source-manifest.txt
+          # The repository and its logs are public: the shop's totals are compared, never printed.
+          test -s source-manifest.txt
       - name: Create fresh portable dump
         env:
           BACKUP_RO_DATABASE_URL: ${{ secrets.BACKUP_RO_DATABASE_URL }}
@@ -3020,7 +3021,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/restore-public-to-docker.sh "$PWD/phase6-portable.pgcustom" dsb-pro-phase6-ci | tee restore-manifest.txt
+          bash scripts/restore-public-to-docker.sh "$PWD/phase6-portable.pgcustom" dsb-pro-phase6-ci > restore-manifest.txt
           grep -F 'PORTABLE PUBLIC RESTORE: PASS' restore-manifest.txt
       - name: Verify source/restored financial parity
         shell: bash
@@ -3029,9 +3030,7 @@ jobs:
           while IFS= read -r expected; do
             test -n "$expected" || continue
             grep -Fx "$expected" restore-manifest.txt >/dev/null || {
-              echo "Portable restore parity mismatch: $expected"
-              echo 'Restored manifest:'
-              grep -E '^(sales|payments|purchases|stock_movements|expenses)=' restore-manifest.txt || true
+              echo "Portable restore parity mismatch: ${expected%%=*}"
               exit 1
             }
           done < source-manifest.txt
@@ -3043,7 +3042,7 @@ jobs:
           POST_RESTORE_SQL="$PWD/scripts/phase6-financial-restore-fixture.sql" \
           ROUNDTRIP_DUMP="$PWD/phase6-financial-fixture.pgcustom" \
             bash scripts/restore-public-to-docker.sh "$PWD/phase6-portable.pgcustom" dsb-pro-phase6-fixture-source >/dev/null
-          bash scripts/restore-public-to-docker.sh "$PWD/phase6-financial-fixture.pgcustom" dsb-pro-phase6-fixture-target | tee fixture-restore-manifest.txt
+          bash scripts/restore-public-to-docker.sh "$PWD/phase6-financial-fixture.pgcustom" dsb-pro-phase6-fixture-target > fixture-restore-manifest.txt
           grep -Fx 'fixture_sales=1' fixture-restore-manifest.txt
           grep -Fx 'fixture_payments=1' fixture-restore-manifest.txt
           grep -Fx 'fixture_purchases=1' fixture-restore-manifest.txt
