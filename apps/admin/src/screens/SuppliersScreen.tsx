@@ -131,6 +131,10 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   const restoredFor = useRef('');
   // The shop:party the screen currently shows; late results for any other selection are dropped.
   const current = useRef('');
+  // Reads of one supplier can overlap (a payment syncs while the first is on its way): an older answer never replaces a
+  // newer one, or a bill just paid would show as due again.
+  const asked = useRef(0);
+  const applied = useRef(0);
   const [allParties, setAllParties] = useState<Party[]>([]);
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
@@ -252,6 +256,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       setDraft(null);
       return;
     }
+    const read = ++asked.current;
     await waitForOfflineRuntime();
     const [b, p, o, drafts] = await Promise.all([
       listSupplierBills(shop, party),
@@ -259,7 +264,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       listOpenFinancialAttempts(shop, party),
       listFinancialDrafts(shop, party),
     ]);
-    if (current.current !== key) return; // a newer selection owns the screen
+    if (current.current !== key || read < applied.current) return; // a newer selection or read owns the screen
+    applied.current = read;
     setBills(b);
     setPayments(p);
     setOpen(o);
@@ -502,10 +508,13 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       <p class="hint">
         This app records money you have already paid a supplier. It does not send money.
       </p>
-      {(error || noList || noParty) && (
-        <p class="alert" role="alert">
-          {error || noList || noParty}
-        </p>
+      {[error, noList || noParty].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
       )}
       {message && <p role="status">{message}</p>}
       <Sheet open={payOpen} title="Record payment" onClose={() => setPayOpen(false)}>

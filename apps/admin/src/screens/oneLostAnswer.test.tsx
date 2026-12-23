@@ -39,6 +39,8 @@ const api = vi.hoisted(() => ({
   listInvites: vi.fn(),
   listTenantUsers: vi.fn(),
   listDevices: vi.fn(),
+  listSupplierBills: vi.fn(),
+  listSupplierPayments: vi.fn(async () => []),
   listPurchaseHistory: vi.fn(async () => []),
   listOnlineOrders: vi.fn(),
   expireDueOnlineOrders: vi.fn(async () => 0),
@@ -370,23 +372,23 @@ test('Reports: a retry never writes over a failed invariant check', async () => 
   expect([from!.value, to!.value]).toEqual(['2026-12-01', '2026-12-10']);
 });
 
+const ready = {
+  id: 'o1',
+  publicRef: 'R1',
+  status: 'READY',
+  contactName: 'A',
+  contactPhone: '9',
+  totalPaise: 100,
+  deliveryFeePaise: 0,
+  fulfilment: 'pickup',
+  expiresAt: '2026-12-24T00:00:00Z',
+  revision: 1,
+};
 test('Orders: the reason a hand-over failed stays, whatever the background reads did', async () => {
   const { OrdersScreen } = await import('./OrdersScreen');
   vi.stubGlobal('confirm', () => true);
-  const order = {
-    id: 'o1',
-    publicRef: 'R1',
-    status: 'READY',
-    contactName: 'A',
-    contactPhone: '9',
-    totalPaise: 100,
-    deliveryFeePaise: 0,
-    fulfilment: 'pickup',
-    expiresAt: '2026-12-24T00:00:00Z',
-    revision: 1,
-  };
   api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) =>
-    open ? [order] : [],
+    open ? [ready] : [],
   );
   await mount(<OrdersScreen />);
   await wait(10);
@@ -561,4 +563,88 @@ test('Team and Devices: members, invites and devices are asked again', async () 
     expect(alerts()).toEqual([]);
     await act(async () => render(null, host));
   }
+});
+
+// The re-check of the corrections (23 Dec).
+test('Sales history: an old-DSB comparison goes with the totals it was made against', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  putSnapshot('sales-history', 'u', 'shop', {
+    sales: [],
+    report: recon('2026-12-22'),
+    date: '2026-12-22',
+  });
+  api.listRecentSales.mockImplementationOnce(lost);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  const pick = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const backup = JSON.stringify({ version: 3, exportedAt: '2026-12-22T15:00:00Z' });
+  Object.defineProperty(pick, 'files', {
+    value: [{ name: 'old-dsb.json', size: backup.length, text: async () => backup }],
+  });
+  await act(async () => void pick.dispatchEvent(new Event('change', { bubbles: true })));
+  await wait(10);
+  expect(host.textContent).toContain('old-dsb.json');
+  await wait(5000); // the signal is back: today's totals
+  expect(field('Reconciliation business date').value).toBe('2026-12-23');
+  expect(host.textContent).not.toContain('old-dsb.json');
+});
+
+test('Sales history: a date cleared while the answer is on its way is filled with its day', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  const answer = held(api.listRecentSales);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  await type(field('Reconciliation business date'), '');
+  await answer([]);
+  await wait(10);
+  expect(field('Reconciliation business date').value).toBe('2026-12-23');
+  expect(host.querySelector('[data-testid="day-reconciliation-summary"]')).not.toBeNull();
+});
+
+test('Suppliers: a slow read from before a payment never shows the paid bill as due again', async () => {
+  const { SuppliersScreen } = await import('./SuppliersScreen');
+  const bill = (paid: string, due: string) => [
+    {
+      purchase_bill_id: 'b1',
+      bill_no: 'ACME-1',
+      business_date: '2026-12-20',
+      total_paise: '50000',
+      returned_paise: '0',
+      allocated_paise: paid,
+      outstanding_paise: due,
+    },
+  ];
+  api.listSupplierBills.mockResolvedValue(bill('50000', '0'));
+  const before = held(api.listSupplierBills);
+  await mount(<SuppliersScreen url="/suppliers?supplier=p1&view=bills" />);
+  await wait(10);
+  expect(api.listSupplierBills).toHaveBeenCalledTimes(1);
+  await act(
+    async () => void window.dispatchEvent(new CustomEvent('dsb-offline-supplier-payments')),
+  );
+  await wait(10);
+  const shown = host.textContent;
+  expect(shown).toContain('ACME-1');
+  await before(bill('0', '50000'));
+  await wait(10);
+  expect(host.textContent).toBe(shown);
+});
+
+test('Orders: an old error does not hide that the list could not be refreshed', async () => {
+  const { OrdersScreen } = await import('./OrdersScreen');
+  vi.stubGlobal('confirm', () => true);
+  api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) =>
+    open ? [ready] : [],
+  );
+  api.fulfilOnlineOrder.mockRejectedValue(new Error('order changed'));
+  await mount(<OrdersScreen />);
+  await wait(10);
+  await act(async () => button(/^Active/).click());
+  await act(async () => button(/^Hand over/).click());
+  await wait(10);
+  expect(alerts()).toEqual(['order changed']);
+  api.listOnlineOrders.mockImplementation(lost);
+  await wait(30000);
+  expect(alerts()).toEqual(['order changed', 'Failed to fetch']);
+  vi.unstubAllGlobals();
 });

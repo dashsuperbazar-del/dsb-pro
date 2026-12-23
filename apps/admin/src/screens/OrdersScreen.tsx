@@ -341,10 +341,13 @@ export function OrdersScreen() {
         ]}
         onChange={setTab}
       />
-      {(error || lost || stale) && (
-        <p role="alert" class="alert">
-          {error || lost || stale}
-        </p>
+      {[error, lost || stale].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
       )}
       {msg && <p role="status">{msg}</p>}
       {notify && (

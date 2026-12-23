@@ -398,10 +398,13 @@ export function CustomersScreen() {
         </a>
       </nav>
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
-      {(error || noList || noCustomer) && (
-        <p role="alert" class="alert">
-          {error || noList || noCustomer}
-        </p>
+      {[error, noList || noCustomer].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
       )}
       {message && (
         <p role="status" class="success">
