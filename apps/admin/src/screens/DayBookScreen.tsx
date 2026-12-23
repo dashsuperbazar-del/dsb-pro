@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { daySummaryText } from '../lib/daySummary';
 import {
   getDayBook,
@@ -45,18 +45,13 @@ export function DayBookScreen() {
   const [shop, setShop] = useState('');
   const [date, setDate] = useState('');
   const [rows, setRows] = useState<DayBookRow[] | null>(null);
-  const [error, setError] = useState('');
-  useLoad(
-    async () => {
-      const s = await getDefaultShopId();
-      const today = await getShopBusinessDate(s);
-      setShop(s);
-      setDate((picked) => picked || today);
-    },
-    [],
-    setError,
-  );
-  useLoad(
+  const noShop = useLoad(async () => {
+    const s = await getDefaultShopId();
+    const today = await getShopBusinessDate(s);
+    setShop(s);
+    setDate((picked) => picked || today);
+  }, []);
+  const noDay = useLoad(
     async (live) => {
       if (!shop || !date) return;
       setRows(null);
@@ -64,7 +59,6 @@ export function DayBookScreen() {
       if (live()) setRows(r);
     },
     [shop, date],
-    setError,
   );
   const v = (k: keyof DayBookRow) => (rows ? rupees(String(sum(rows, k))) : '…');
   return (
@@ -88,7 +82,7 @@ export function DayBookScreen() {
           onInput={(e) => e.currentTarget.value && setDate(e.currentTarget.value)}
         />
       </Head>
-      {error && <p role="alert">{error}</p>}
+      {(noShop || noDay) && <p role="alert">{noShop || noDay}</p>}
       <div class="db-grid three">
         <StatTile label="Purchased" value={v('purchases_paise')} tone="danger" />
         <StatTile label="Sold" value={v('sales_paise')} tone="success" />
@@ -155,30 +149,27 @@ export function ProfitScreen() {
   const [period, setPeriod] = useState<Period>('this_month');
   const [report, setReport] = useState<ProfitReport | null>(null);
   const [expenses, setExpenses] = useState<number | null>(null);
-  const [error, setError] = useState('');
-  useLoad(
-    async () => {
-      const s = await getDefaultShopId();
-      const d = await getShopBusinessDate(s);
-      setShop(s);
-      setToday(d);
-    },
-    [],
-    setError,
-  );
-  useLoad(
+  const noShop = useLoad(async () => {
+    const s = await getDefaultShopId();
+    const d = await getShopBusinessDate(s);
+    setShop(s);
+    setToday(d);
+  }, []);
+  // Emptied once per question, not on each retry: a part that was read stays while the other is asked again.
+  useEffect(() => {
+    setReport(null);
+    setExpenses(null);
+  }, [shop, today, period]);
+  const noDay = useLoad(
     async (live) => {
       if (!shop || !today) return;
       const [from, to] = range(today, period);
-      setReport(null);
-      setExpenses(null);
       await Promise.all([
         getProfitReport(shop, from, to).then((r) => live() && setReport(r)),
         getDayBook(shop, from, to).then((r) => live() && setExpenses(sum(r, 'expenses_paise'))),
       ]);
     },
     [shop, today, period],
-    setError,
   );
   const s = report?.summary;
   const m = (x: string | number | undefined | null) =>
@@ -199,7 +190,7 @@ export function ProfitScreen() {
           <option value="all">All Time</option>
         </select>
       </Head>
-      {error && <p role="alert">{error}</p>}
+      {(noShop || noDay) && <p role="alert">{noShop || noDay}</p>}
       <div class="db-grid">
         <StatTile label="Revenue" value={m(s?.netRevenuePaise)} tone="brand" />
         <StatTile label="COGS (FIFO)" value={m(s?.costOfGoodsPaise)} tone="danger" />

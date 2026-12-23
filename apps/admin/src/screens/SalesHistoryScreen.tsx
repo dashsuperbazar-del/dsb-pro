@@ -34,7 +34,13 @@ import { HomeRow } from '../components/HomeRow';
 import { MoreMenu } from '../components/MoreMenu';
 import { ScrollTable } from '../components/ScrollTable';
 import { SnapshotNote } from '../components/SnapshotNote';
-import { peekSnapshot, putSnapshot, snapshotUserId } from '../lib/routeSnapshot';
+import {
+  peekSnapshot,
+  putSnapshot,
+  refused,
+  snapshotRefreshFailed,
+  snapshotUserId,
+} from '../lib/routeSnapshot';
 
 const money = (paise: number) => rupees(paise);
 // A deduction: "−₹10.00", and plain "₹0.00" when there is none (never "−₹0.00").
@@ -56,7 +62,9 @@ export function SalesHistoryScreen() {
   const [profile, setProfile] = useState<ProfileLoad | null>(null);
   const [shopId, setShopId] = useState('');
   const [reportDate, setReportDate] = useState('');
-  const [report, setReport] = useState<ShopDayReconciliation | null>(null);
+  const [dayReport, setReport] = useState<ShopDayReconciliation | null>(null);
+  // Totals are only ever shown, or compared with old DSB, under their own day.
+  const report = dayReport?.businessDate === reportDate ? dayReport : null;
   const [reportBusy, setReportBusy] = useState(false);
   const [legacyComparison, setLegacyComparison] = useState<LegacyDsbDayComparison | null>(null);
   const [legacyCompareFile, setLegacyCompareFile] = useState('');
@@ -85,9 +93,9 @@ export function SalesHistoryScreen() {
   }
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
-  // The report date is the user's once they picked one or today's list was read; until then it is the saved copy's
-  // and may be an older day: a retry must not read that day as if it were today.
-  const dated = useRef(false);
+  // The day the user picked, or the one first read; '' until then: the date shown may be a saved copy's older day, and
+  // a retry must not read that day as if it were today.
+  const picked = useRef('');
   async function refresh(showSaved = false) {
     // Speed: on open, the last list shows at once (display only); voids wait for the fresh list.
     const userId = await snapshotUserId().catch(() => '');
@@ -95,7 +103,7 @@ export function SalesHistoryScreen() {
     if (snap) {
       setSales(snap.value.sales);
       setReport(snap.value.report);
-      if (!dated.current) setReportDate(snap.value.date);
+      if (!picked.current) setReportDate(snap.value.date);
       setSnapshotAt(snap.at);
     }
     try {
@@ -108,19 +116,21 @@ export function SalesHistoryScreen() {
   async function refreshFresh(userId: string) {
     const shop = await getDefaultShopId();
     setShopId(shop);
-    const picked = dated.current ? reportDate : '';
-    const date = picked || (await getShopBusinessDate(shop));
-    if (!picked) setReportDate(date);
+    const known = picked.current;
+    const date = known || (await getShopBusinessDate(shop));
+    if (!picked.current) setReportDate(date);
     const [recent, day] = await Promise.all([
       listRecentSales(shop, 100),
       getShopDayReconciliation(shop, date),
     ]);
     setSales(recent);
-    setReport(day);
+    // A day picked, and its totals refreshed, while this was on its way stay on the screen.
+    const other = picked.current && picked.current !== date;
+    setReport((shown) => (other && shown?.businessDate === picked.current ? shown : day));
     setSnapshotAt(null);
     setSnapshotFailed(false);
-    dated.current = true;
-    if (userId && !picked)
+    picked.current ||= date;
+    if (userId && !known)
       putSnapshot<SalesSnap>('sales-history', userId, shop, { sales: recent, report: day, date });
     const token = ++pendingGen.current;
     void listOpenRemarks(shop).then(
@@ -128,7 +138,7 @@ export function SalesHistoryScreen() {
       () => token === pendingGen.current && setPending(null),
     );
   }
-  useLoad(
+  const lost = useLoad(
     async (live) => {
       await refresh(snapshotAt === null);
       // Global search opens an invoice directly: /sales-history?sale=<id>.
@@ -136,7 +146,13 @@ export function SalesHistoryScreen() {
       if (saleParam && live()) void viewSale(saleParam);
     },
     [],
-    setError,
+    (e) => {
+      if (!refused(e)) return;
+      snapshotRefreshFailed('sales-history', e);
+      setSales([]);
+      setReport(null);
+      setSnapshotAt(null);
+    },
   );
   useEffect(() => {
     void listCustomers()
@@ -261,9 +277,9 @@ export function SalesHistoryScreen() {
       <h1 class="no-print">{t('salesHistory', locale)}</h1>
       <SalesOverview shopId={shopId} />
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
-      {error && (
+      {(error || lost) && (
         <p role="alert" class="alert no-print">
-          {error}
+          {error || lost}
         </p>
       )}
       {message && (
@@ -296,8 +312,8 @@ export function SalesHistoryScreen() {
               type="date"
               value={reportDate}
               onInput={(e) => {
-                dated.current = true;
-                setReportDate((e.currentTarget as HTMLInputElement).value);
+                setReportDate((picked.current = e.currentTarget.value));
+                setLegacyComparison(null);
               }}
             />
           </label>

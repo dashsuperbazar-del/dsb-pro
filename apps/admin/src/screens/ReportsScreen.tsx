@@ -83,22 +83,18 @@ export function ReportsScreen() {
   const [msg, setMsg] = useState('');
   const [canCount, setCanCount] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
-  useLoad(
-    async () => {
-      const s = await getDefaultShopId();
-      setShop(s);
-      const m = await getCurrentMembership();
-      setCanCount(m?.role === 'owner' || m?.role === 'manager');
-      setIsOwner(m?.role === 'owner');
-      const [ps, d] = await Promise.all([listParties(), getShopBusinessDate(s)]);
-      setParties(ps);
-      setBusinessDate(d);
-      setFrom((picked) => picked || d.slice(0, 8) + '01');
-      setTo((picked) => picked || d);
-    },
-    [],
-    setMsg,
-  );
+  const lost = useLoad(async () => {
+    const s = await getDefaultShopId();
+    setShop(s);
+    const m = await getCurrentMembership();
+    setCanCount(m?.role === 'owner' || m?.role === 'manager');
+    setIsOwner(m?.role === 'owner');
+    const [ps, d] = await Promise.all([listParties(), getShopBusinessDate(s)]);
+    setParties(ps);
+    setBusinessDate(d);
+    setFrom((picked) => picked || d.slice(0, 8) + '01');
+    setTo((picked) => picked || d);
+  }, []);
   async function load() {
     if (!shop) return;
     setMsg('Loading…');
@@ -234,6 +230,11 @@ export function ReportsScreen() {
           Save offline billing snapshot
         </button>
       </div>
+      {lost && (
+        <p role="alert" class="alert">
+          {lost}
+        </p>
+      )}
       {msg && (
         <p role="status" class={msg.includes('FAIL') ? 'alert' : ''}>
           {msg}

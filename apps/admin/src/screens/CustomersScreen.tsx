@@ -204,24 +204,22 @@ export function CustomersScreen() {
     );
     setReadyFor(`${shop}:${customerId}`);
   }
-  useLoad(
+  const noList = useLoad(
     async () => {
       // Once the page has its data the dates and ticks on it are the user's: a retry never reloads over them.
       if (!shopId) await refreshBase(snapshotAt === null);
     },
     [],
-    setError,
     (e) => {
       snapshotRefreshFailed('customers', e);
       setSnapshotFailed(true);
     },
   );
-  useLoad(
+  const noCustomer = useLoad(
     async () => {
       if (readyFor !== `${shopId}:${selected}`) await refreshCustomer(selectedRef.current, shopId);
     },
     [selected, shopId],
-    setError,
     (e) => (refused(e) ? undefined : 'Could not load this customer yet. Trying again…'),
   );
   const allocated = useMemo(
@@ -400,9 +398,9 @@ export function CustomersScreen() {
         </a>
       </nav>
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
-      {error && (
+      {(error || noList || noCustomer) && (
         <p role="alert" class="alert">
-          {error}
+          {error || noList || noCustomer}
         </p>
       )}
       {message && (

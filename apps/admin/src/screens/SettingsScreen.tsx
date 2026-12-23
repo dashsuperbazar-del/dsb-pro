@@ -112,7 +112,7 @@ export function SettingsScreen() {
     );
     setLoaded(true);
   }
-  useLoad(refresh, [], setError);
+  const lost = useLoad(refresh, []);
 
   async function saveContact(ev: Event) {
     ev.preventDefault();
@@ -179,7 +179,7 @@ export function SettingsScreen() {
           </a>
         </p>
         <h1>Settings</h1>
-        {error ? <p role="alert">{error}</p> : <p>Loading…</p>}
+        {lost ? <p role="alert">{lost}</p> : <p>Loading…</p>}
         <BuildVersion />
       </main>
     );

@@ -76,36 +76,32 @@ export function OnlineShopScreen() {
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
-  useLoad(
-    async () => {
-      const [shop, m] = await Promise.all([getDefaultShopId(), getCurrentMembership()]);
-      setShopId(shop);
-      setCanEdit(m?.role === 'owner' || m?.role === 'manager');
-      const [cfg, list, pub] = await Promise.all([
-        getStorefrontSettings(shop),
-        listItems(),
-        listStorefrontItems(shop),
-      ]);
-      const v = cfg ?? blank;
-      setS(v);
-      setFee(money(v.deliveryFeePaise));
-      setMinOrder(money(v.minOrderPaise));
-      setFreeAbove(money(v.freeDeliveryAbovePaise));
-      setSlots(v.deliverySlots.join('\n'));
-      setUpiId(v.upiId ?? '');
-      const ex = cfg ? await getStorefrontExtras(shop) : null;
-      if (ex) {
-        setX(ex);
-        setMinDel(ex.minDeliveryPaise === null ? '' : money(ex.minDeliveryPaise));
-      }
-      setUpiName(v.upiName ?? '');
-      setItems(list);
-      setPublished(new Map(pub.map((p) => [p.itemId, p.published])));
-      setLoaded(true);
-    },
-    [],
-    setError,
-  );
+  const lost = useLoad(async () => {
+    const [shop, m] = await Promise.all([getDefaultShopId(), getCurrentMembership()]);
+    setShopId(shop);
+    setCanEdit(m?.role === 'owner' || m?.role === 'manager');
+    const [cfg, list, pub] = await Promise.all([
+      getStorefrontSettings(shop),
+      listItems(),
+      listStorefrontItems(shop),
+    ]);
+    const v = cfg ?? blank;
+    setS(v);
+    setFee(money(v.deliveryFeePaise));
+    setMinOrder(money(v.minOrderPaise));
+    setFreeAbove(money(v.freeDeliveryAbovePaise));
+    setSlots(v.deliverySlots.join('\n'));
+    setUpiId(v.upiId ?? '');
+    const ex = cfg ? await getStorefrontExtras(shop) : null;
+    if (ex) {
+      setX(ex);
+      setMinDel(ex.minDeliveryPaise === null ? '' : money(ex.minDeliveryPaise));
+    }
+    setUpiName(v.upiName ?? '');
+    setItems(list);
+    setPublished(new Map(pub.map((p) => [p.itemId, p.published])));
+    setLoaded(true);
+  }, []);
 
   const shown = useMemo(() => {
     const f = find.trim().toLowerCase();
@@ -246,9 +242,9 @@ export function OnlineShopScreen() {
       </p>
       <h1>Online shop</h1>
       {!canEdit && <p class="muted">Only the owner or a manager can change these settings.</p>}
-      {error && (
+      {(error || lost) && (
         <p role="alert" class="alert">
-          {error}
+          {error || lost}
         </p>
       )}
       {msg && <p role="status">{msg}</p>}

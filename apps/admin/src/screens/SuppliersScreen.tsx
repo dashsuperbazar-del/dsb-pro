@@ -280,12 +280,12 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     restoredFor.current = party;
     setLoadedParty(party);
   }
-  useLoad(
-    async () => {
-      if (!baseLoaded) await refreshBase(snapshotAt === null);
-    },
-    [],
-    setError,
+  // A payment saved by the Record payment form reached the server through sync: the balances are read again, and asked
+  // for until they come (one lost answer left the list empty, or the balance from before the payment).
+  const [paid, setPaid] = useState(0);
+  const noList = useLoad(
+    () => refreshBase(!baseLoaded && snapshotAt === null),
+    [paid],
     (e) => {
       snapshotRefreshFailed('suppliers', e);
       setSnapshotFailed(true);
@@ -293,15 +293,12 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
         return 'You are offline. Balances and bills load when you are back online. Pay supplier below works from what is saved on this device.';
     },
   );
-  useLoad(() => refreshParty(), [shopId, partyId], setError);
-  // A payment saved by the Record payment form reaches the server through sync: show the new balance.
+  const noParty = useLoad(() => refreshParty(), [shopId, partyId, paid]);
   useEffect(() => {
-    const onPaid = () => {
-      void Promise.all([refreshParty(), refreshBase()]).catch(() => undefined);
-    };
+    const onPaid = () => setPaid((n) => n + 1);
     window.addEventListener('dsb-offline-supplier-payments', onPaid);
     return () => window.removeEventListener('dsb-offline-supplier-payments', onPaid);
-  }, [shopId]);
+  }, []);
 
   useEffect(() => {
     if (
@@ -505,9 +502,9 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       <p class="hint">
         This app records money you have already paid a supplier. It does not send money.
       </p>
-      {error && (
+      {(error || noList || noParty) && (
         <p class="alert" role="alert">
-          {error}
+          {error || noList || noParty}
         </p>
       )}
       {message && <p role="status">{message}</p>}

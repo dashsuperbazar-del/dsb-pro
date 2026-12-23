@@ -127,7 +127,7 @@ function PendingInvites() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useLoad(async () => setInvites(await listInvites()), [], setError);
+  const lost = useLoad(async () => setInvites(await listInvites()), []);
 
   async function onRevoke(id: string) {
     setError(null);
@@ -144,7 +144,7 @@ function PendingInvites() {
   return (
     <section aria-label="Pending invites">
       <h2>Pending invites</h2>
-      {error && <p role="alert">{error}</p>}
+      {(error || lost) && <p role="alert">{error || lost}</p>}
       <ul data-testid="pending-invites">
         {pending.length === 0 && <li>No pending invites.</li>}
         {pending.map((invite) => (
@@ -164,7 +164,7 @@ function MembersList() {
   const [members, setMembers] = useState<TenantUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useLoad(async () => setMembers(await listTenantUsers()), [], setError);
+  const lost = useLoad(async () => setMembers(await listTenantUsers()), []);
 
   async function onRoleChange(userId: string, role: Role) {
     setError(null);
@@ -204,7 +204,7 @@ function MembersList() {
   return (
     <section aria-label="Team members" data-testid="members-list">
       <h2>Members</h2>
-      {error && <p role="alert">{error}</p>}
+      {(error || lost) && <p role="alert">{error || lost}</p>}
       {members === null ? (
         <p>Loading…</p>
       ) : (

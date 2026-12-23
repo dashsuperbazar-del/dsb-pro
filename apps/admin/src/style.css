@@ -481,7 +481,7 @@ dialog {
 dialog::backdrop {
   background: var(--scrim);
 }
-/* Empty / loading states and skeletons. */
+/* Empty / loading states. */
 .empty-state {
   text-align: center;
   color: var(--text-muted);

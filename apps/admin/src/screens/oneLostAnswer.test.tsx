@@ -24,7 +24,21 @@ const api = vi.hoisted(() => ({
   listCustomerLedger: vi.fn(async () => []),
   listCustomerOutstandingInvoices: vi.fn(),
   getSupplierOutstanding: vi.fn(),
-  listParties: vi.fn(async () => [{ id: 'p1', name: 'Acme Traders' }]),
+  listParties: vi.fn(),
+  checkInvariants: vi.fn(async () => ({ ok: false })),
+  getStockValuation: vi.fn(async () => []),
+  getGstSummary: vi.fn(async () => []),
+  getLowStockReport: vi.fn(async () => []),
+  getItemSalesReport: vi.fn(async () => []),
+  getPurchaseRegister: vi.fn(async () => []),
+  getAgingReportV2: vi.fn(async () => ({ accounts: [], totals: {} })),
+  labelPurchaseRegister: vi.fn(async (r: unknown) => r),
+  labelSupplierAging: vi.fn(async (r: unknown) => r),
+  fulfilOnlineOrder: vi.fn(),
+  voidSale: vi.fn(),
+  listInvites: vi.fn(),
+  listTenantUsers: vi.fn(),
+  listDevices: vi.fn(),
   listPurchaseHistory: vi.fn(async () => []),
   listOnlineOrders: vi.fn(),
   expireDueOnlineOrders: vi.fn(async () => 0),
@@ -41,11 +55,19 @@ vi.mock('../lib/offlineSync', async (original) => ({
   listFinancialDrafts: vi.fn(async () => []),
 }));
 
+vi.mock('../lib/useSession', () => ({
+  useSession: () => ({
+    status: 'active',
+    session: { user: { id: 'u', email_confirmed_at: '2026-01-01' } },
+    membership: { tenantId: 't', role: 'owner', shopIds: ['shop'] },
+  }),
+}));
+
 const day = (sales: number) => [{ sales_paise: sales, purchases_paise: 0, expenses_paise: 0 }];
 // Every figure the page prints, as 0.
-const recon = (businessDate: string) =>
+const recon = (businessDate: string, invoiceCount = 3) =>
   new Proxy(
-    { businessDate, invoiceCount: 3, soldItems: [], paymentModes: new Proxy({}, { get: () => 0 }) },
+    { businessDate, invoiceCount, soldItems: [], paymentModes: new Proxy({}, { get: () => 0 }) },
     { get: (known, key) => Reflect.get(known, key) ?? 0 },
   );
 const host = document.createElement('div');
@@ -81,6 +103,7 @@ beforeEach(() => {
   api.listCustomers.mockReset().mockResolvedValue([{ id: 'c1', name: 'Ramesh', phone: null }]);
   api.listCustomerOutstandingInvoices.mockReset().mockResolvedValue([]);
   api.getSupplierOutstanding.mockReset().mockResolvedValue([]);
+  api.listParties.mockReset().mockResolvedValue([{ id: 'p1', name: 'Acme Traders' }]);
   api.listOnlineOrders.mockReset().mockResolvedValue([]);
   api.getShopSettings.mockReset().mockResolvedValue({
     name: 'Dash Super Bazar',
@@ -96,6 +119,21 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 const TRYING = 'Trying again…';
+const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+const button = (name: RegExp) =>
+  [...host.querySelectorAll('button')].find((b) => name.test(b.textContent!.trim()))!;
+const choose = (select: HTMLSelectElement, value: string) =>
+  act(async () => {
+    select.value = value;
+    for (const kind of ['input', 'change'])
+      select.dispatchEvent(new Event(kind, { bubbles: true }));
+  });
+/** The next answer of `f` waits for the returned function. */
+function held(f: { mockImplementationOnce: (g: () => Promise<unknown>) => unknown }) {
+  let answer!: (v: unknown) => void;
+  f.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+  return (v: unknown) => act(async () => answer(v));
+}
 
 test('Day Book: asks again for its shop and for the day, and shows the day', async () => {
   const { DayBookScreen } = await import('./DayBookScreen');
@@ -307,4 +345,220 @@ test('a closed page stops asking; a page still open asks at once when the phone 
   await act(async () => render(null, host));
   await wait(60000);
   expect(api.getDefaultShopId).toHaveBeenCalledTimes(4);
+});
+
+// The independent review of this change (23 Dec): what a retry must never do.
+test('Reports: a retry never writes over a failed invariant check', async () => {
+  const { ReportsScreen } = await import('./ReportsScreen');
+  api.getDayBook.mockResolvedValue([]);
+  api.listParties.mockImplementationOnce(lost).mockImplementationOnce(lost);
+  await mount(<ReportsScreen />);
+  await wait(10);
+  const status = () => host.querySelector('[role="status"]')?.textContent ?? '';
+  const [from, to] = host.querySelectorAll<HTMLInputElement>('input[type="date"]');
+  await type(from!, '2026-12-01');
+  await type(to!, '2026-12-10');
+  await act(async () => button(/^Refresh$/).click());
+  await wait(10);
+  expect(status()).toContain('FAIL');
+  await wait(5000); // lost again
+  expect(status()).toContain('FAIL');
+  expect(alerts().join()).toContain(TRYING);
+  await wait(10000); // read
+  expect(status()).toContain('FAIL');
+  expect(alerts().join()).not.toContain(TRYING);
+  expect([from!.value, to!.value]).toEqual(['2026-12-01', '2026-12-10']);
+});
+
+test('Orders: the reason a hand-over failed stays, whatever the background reads did', async () => {
+  const { OrdersScreen } = await import('./OrdersScreen');
+  vi.stubGlobal('confirm', () => true);
+  const order = {
+    id: 'o1',
+    publicRef: 'R1',
+    status: 'READY',
+    contactName: 'A',
+    contactPhone: '9',
+    totalPaise: 100,
+    deliveryFeePaise: 0,
+    fulfilment: 'pickup',
+    expiresAt: '2026-12-24T00:00:00Z',
+    revision: 1,
+  };
+  api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) =>
+    open ? [order] : [],
+  );
+  await mount(<OrdersScreen />);
+  await wait(10);
+  await act(async () => button(/^Active/).click());
+  api.listOnlineOrders.mockImplementationOnce(lost);
+  await wait(30000);
+  expect(alerts()).toHaveLength(1);
+  await wait(30000);
+  expect(alerts()).toHaveLength(0);
+  api.fulfilOnlineOrder.mockImplementation(lost);
+  await act(async () => button(/^Hand over/).click());
+  await wait(60000);
+  expect(api.fulfilOnlineOrder).toHaveBeenCalledTimes(1);
+  expect(alerts()).toEqual(['Failed to fetch']);
+  vi.unstubAllGlobals();
+});
+
+test('Sales history: a day picked while the answer is on its way is kept', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  api.listRecentSales.mockImplementationOnce(lost);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  const answer = held(api.getShopBusinessDate);
+  await wait(5000);
+  await type(field('Reconciliation business date'), '2026-12-19');
+  await answer('2026-12-23');
+  await wait(10);
+  expect(field('Reconciliation business date').value).toBe('2026-12-19');
+  // The 23 Dec totals that came are not shown under 19 Dec.
+  expect(host.querySelector('[data-testid="day-reconciliation-summary"]')).toBeNull();
+});
+
+test('Sales history: totals the user refreshed are not replaced by a slower answer for today', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  api.listRecentSales.mockImplementationOnce(lost);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  const answer = held(api.listRecentSales);
+  await wait(5000);
+  await type(field('Reconciliation business date'), '2026-12-19');
+  api.getShopDayReconciliation.mockImplementation(async (_s: string, d: string) => recon(d, 19));
+  await act(async () => button(/^Refresh totals$/).click());
+  await wait(10);
+  const first = () =>
+    host.querySelector('[data-testid="day-reconciliation-summary"] td')?.textContent;
+  expect(first()).toBe('19');
+  await answer([]);
+  await wait(10);
+  expect(first()).toBe('19');
+});
+
+test('Sales history: a void reads the same day again and shows the new totals', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  vi.stubGlobal('confirm', () => true);
+  api.listRecentSales.mockResolvedValue([
+    {
+      id: 's1',
+      doc_no: 'INV-1',
+      status: 'FINALIZED',
+      business_date: '2026-12-23',
+      total_paise: 100,
+    },
+  ]);
+  api.voidSale.mockResolvedValue(undefined);
+  await mount(<SalesHistoryScreen />);
+  await wait(10);
+  api.getShopDayReconciliation.mockImplementation(async (_s: string, d: string) => recon(d, 2));
+  await act(async () => host.querySelector<HTMLButtonElement>('.more-menu-button')!.click());
+  await act(async () => button(/^Void/).click());
+  await wait(10);
+  expect(api.voidSale).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[data-testid="day-reconciliation-summary"] td')?.textContent).toBe(
+    '2',
+  );
+  vi.unstubAllGlobals();
+});
+
+test('moving on from a day that could not be read takes its message away', async () => {
+  const { DayBookScreen, ProfitScreen } = await import('./DayBookScreen');
+  api.getDayBook.mockImplementationOnce(lost);
+  await mount(<DayBookScreen />);
+  await wait(10);
+  expect(alerts().join()).toContain(TRYING);
+  await type(field('Day'), '2026-12-20');
+  await wait(10);
+  expect(alerts()).toEqual([]);
+  await act(async () => render(null, host));
+  api.getProfitReport.mockResolvedValue({ summary: { grossProfitPaise: 777700 }, items: [] });
+  api.getProfitReport.mockImplementationOnce(lost);
+  await mount(<ProfitScreen />);
+  await wait(10);
+  await choose(host.querySelector('select')!, 'this_year');
+  await wait(10);
+  expect(host.textContent).toContain('7,777');
+  expect(alerts()).toEqual([]);
+});
+
+test('Profit: the profit stays on screen while only the expenses are asked again', async () => {
+  const { ProfitScreen } = await import('./DayBookScreen');
+  api.getProfitReport.mockResolvedValue({ summary: { grossProfitPaise: 777700 }, items: [] });
+  api.getDayBook.mockImplementationOnce(lost);
+  await mount(<ProfitScreen />);
+  await wait(10);
+  expect(host.textContent).toContain('7,777');
+  const answer = held(api.getProfitReport);
+  await wait(5000);
+  expect(host.textContent).toContain('7,777');
+  await answer({ summary: { grossProfitPaise: 777700 }, items: [] });
+  await wait(10);
+  expect(alerts()).toEqual([]);
+});
+
+test('someone removed from the shop is told so once, and the saved copy goes', async () => {
+  const { SalesHistoryScreen } = await import('./SalesHistoryScreen');
+  putSnapshot('sales-history', 'u', 'shop', {
+    sales: [],
+    report: recon('2026-12-22'),
+    date: '2026-12-22',
+  });
+  api.getDefaultShopId.mockRejectedValue({
+    code: 'PGRST116',
+    message: 'Cannot coerce the result to a single JSON object',
+  });
+  await mount(<SalesHistoryScreen />);
+  await wait(60000);
+  expect(api.getDefaultShopId).toHaveBeenCalledTimes(1);
+  expect(alerts().join()).toContain('Your shop could not be opened');
+  expect(host.querySelector('[data-testid="day-reconciliation-summary"]')).toBeNull();
+  expect(host.querySelector('[data-testid="snapshot-note"]')).toBeNull();
+});
+
+test('Suppliers: a payment synced while the list is being read never leaves it unread', async () => {
+  const { SuppliersScreen } = await import('./SuppliersScreen');
+  const answer = held(api.getSupplierOutstanding);
+  await mount(<SuppliersScreen url="/suppliers" />);
+  await wait(10);
+  api.getSupplierOutstanding.mockImplementationOnce(lost);
+  await act(
+    async () => void window.dispatchEvent(new CustomEvent('dsb-offline-supplier-payments')),
+  );
+  await wait(10);
+  await answer([]);
+  await wait(10);
+  expect(alerts().join()).toContain(TRYING);
+  await wait(5000);
+  expect(api.getSupplierOutstanding).toHaveBeenCalledTimes(3);
+  expect(alerts()).toEqual([]);
+  expect(host.textContent).toContain('No supplier');
+});
+
+test('an error that is not the connection says what it is, and is still asked again', async () => {
+  const { DayBookScreen } = await import('./DayBookScreen');
+  api.getDayBook.mockRejectedValueOnce(new Error('relation day_book does not exist'));
+  await mount(<DayBookScreen />);
+  await wait(10);
+  expect(alerts()).toEqual(['relation day_book does not exist. Trying again…']);
+  await wait(5000);
+  expect(alerts()).toEqual([]);
+});
+
+test('Team and Devices: members, invites and devices are asked again', async () => {
+  const { TeamScreen } = await import('./TeamScreen');
+  const { DevicesScreen } = await import('./DevicesScreen');
+  api.listInvites.mockResolvedValue([]).mockImplementationOnce(lost);
+  api.listTenantUsers.mockResolvedValue([]).mockImplementationOnce(lost);
+  api.listDevices.mockResolvedValue([]).mockImplementationOnce(lost).mockImplementationOnce(lost);
+  for (const page of [<TeamScreen />, <DevicesScreen />]) {
+    await mount(page);
+    await wait(10);
+    expect(alerts().filter((a) => a!.includes(TRYING))).toHaveLength(2);
+    await wait(5000);
+    expect(alerts()).toEqual([]);
+    await act(async () => render(null, host));
+  }
 });

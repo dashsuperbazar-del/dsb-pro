@@ -1,5 +1,5 @@
 /**
- * Stands in, in the build only (vite.config.ts), for parts of the Supabase library this app never opens and every
+ * Stands in (vite.config.ts) for parts of the Supabase library this app never opens and every
  * phone would otherwise download: passkeys, crypto-wallet sign-in, Edge Functions and Storage analytics buckets.
  * Signing in by email and password does not touch them. If the library ever needs more of them, the build fails.
  */

@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
   getSession: vi.fn().mockResolvedValue({ user: { id: 'u' } }),
   onAuthStateChange: vi.fn(),
 }));
-vi.mock('@dsb-pro/adapters', () => api);
+vi.mock('@dsb-pro/adapters', async (original) => ({ ...(await original<object>()), ...api }));
 vi.mock('../lib/offlineSync', () => ({
   listOpenFinancialAttempts: vi.fn().mockResolvedValue([]),
   newFinancialDraft: vi.fn(),

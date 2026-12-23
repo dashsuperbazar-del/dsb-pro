@@ -95,10 +95,9 @@ function DeviceRow({
 
 function MyDevices({ userId }: { userId: string }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const currentDeviceId = getOrCreateDeviceId();
 
-  useLoad(async () => setDevices(await listDevices({ onlyUserId: userId })), [userId], setError);
+  const lost = useLoad(async () => setDevices(await listDevices({ onlyUserId: userId })), [userId]);
 
   function onRenamed(id: string, label: string) {
     setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, label } : d)) : prev));
@@ -115,7 +114,7 @@ function MyDevices({ userId }: { userId: string }) {
     <section aria-label="My devices" data-testid="my-devices">
       <h2>My devices</h2>
       <p>Revoking one of your own other devices also signs you out everywhere else.</p>
-      {error && <p role="alert">{error}</p>}
+      {lost && <p role="alert">{lost}</p>}
       {devices === null ? (
         <p>Loading…</p>
       ) : (
@@ -139,12 +138,10 @@ function MyDevices({ userId }: { userId: string }) {
 
 function AllDevices({ selfUserId }: { selfUserId: string }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  useLoad(
+  const lost = useLoad(
     async () => setDevices((await listDevices({})).filter((d) => d.userId !== selfUserId)),
     [selfUserId],
-    setError,
   );
 
   function onRenamed(id: string, label: string) {
@@ -165,7 +162,7 @@ function AllDevices({ selfUserId }: { selfUserId: string }) {
         Revoking someone else's device blocks that browser from pulling or pushing queued Phase 5
         sync work on its next sync request.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {lost && <p role="alert">{lost}</p>}
       {devices === null ? (
         <p>Loading…</p>
       ) : (
