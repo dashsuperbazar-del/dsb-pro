@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { daySummaryText } from '../lib/daySummary';
 import {
   getDayBook,
@@ -10,7 +10,7 @@ import {
 } from '@dsb-pro/adapters';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
-import { errorText } from '../lib/friendlyError';
+import { useLoad } from '../lib/useLoad';
 import { StatTile } from '../components/Kit';
 
 /** Old-DSB Day Book and Profit Report pages (rebuild R12). Read-only: the same server reports as Reports. */
@@ -46,24 +46,26 @@ export function DayBookScreen() {
   const [date, setDate] = useState('');
   const [rows, setRows] = useState<DayBookRow[] | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
-    void (async () => {
-      try {
-        const s = await getDefaultShopId();
-        setShop(s);
-        setDate(await getShopBusinessDate(s));
-      } catch (e) {
-        setError(errorText(e));
-      }
-    })();
-  }, []);
-  useEffect(() => {
-    if (!shop || !date) return;
-    setRows(null);
-    getDayBook(shop, date, date)
-      .then((r) => setRows(r))
-      .catch((e) => setError(errorText(e)));
-  }, [shop, date]);
+  useLoad(
+    async () => {
+      const s = await getDefaultShopId();
+      const today = await getShopBusinessDate(s);
+      setShop(s);
+      setDate((picked) => picked || today);
+    },
+    [],
+    setError,
+  );
+  useLoad(
+    async (live) => {
+      if (!shop || !date) return;
+      setRows(null);
+      const r = await getDayBook(shop, date, date);
+      if (live()) setRows(r);
+    },
+    [shop, date],
+    setError,
+  );
   const v = (k: keyof DayBookRow) => (rows ? rupees(String(sum(rows, k))) : '…');
   return (
     <main class="page daybook-page">
@@ -154,30 +156,30 @@ export function ProfitScreen() {
   const [report, setReport] = useState<ProfitReport | null>(null);
   const [expenses, setExpenses] = useState<number | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
-    void (async () => {
-      try {
-        const s = await getDefaultShopId();
-        setShop(s);
-        setToday(await getShopBusinessDate(s));
-      } catch (e) {
-        setError(errorText(e));
-      }
-    })();
-  }, []);
-  useEffect(() => {
-    if (!shop || !today) return;
-    const [from, to] = range(today, period);
-    setReport(null);
-    setExpenses(null);
-    setError('');
-    getProfitReport(shop, from, to)
-      .then(setReport)
-      .catch((e) => setError(errorText(e)));
-    getDayBook(shop, from, to)
-      .then((r) => setExpenses(sum(r, 'expenses_paise')))
-      .catch(() => setExpenses(null));
-  }, [shop, today, period]);
+  useLoad(
+    async () => {
+      const s = await getDefaultShopId();
+      const d = await getShopBusinessDate(s);
+      setShop(s);
+      setToday(d);
+    },
+    [],
+    setError,
+  );
+  useLoad(
+    async (live) => {
+      if (!shop || !today) return;
+      const [from, to] = range(today, period);
+      setReport(null);
+      setExpenses(null);
+      await Promise.all([
+        getProfitReport(shop, from, to).then((r) => live() && setReport(r)),
+        getDayBook(shop, from, to).then((r) => live() && setExpenses(sum(r, 'expenses_paise'))),
+      ]);
+    },
+    [shop, today, period],
+    setError,
+  );
   const s = report?.summary;
   const m = (x: string | number | undefined | null) =>
     x === undefined || x === null ? '…' : rupees(String(x));

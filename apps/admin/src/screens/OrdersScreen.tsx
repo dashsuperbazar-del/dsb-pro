@@ -1,5 +1,6 @@
 import { Tabs } from '../components/Kit';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   expireDueOnlineOrders,
   fulfilOnlineOrder,
@@ -52,31 +53,34 @@ export function OrdersScreen() {
   // After a step: the ready-to-send WhatsApp update for that customer (one tap sends it from this phone).
   const [notify, setNotify] = useState<{ order: OnlineOrder; text: string } | null>(null);
 
+  async function read(shop: string) {
+    await expireDueOnlineOrders(shop).catch(() => 0);
+    const [o, d] = await Promise.all([listOnlineOrders(shop, true), listOnlineOrders(shop, false)]);
+    setOpen(o);
+    setDone(d);
+  }
+  const lost = useRef('');
   async function load(shop = shopId) {
     if (!shop) return;
     try {
-      await expireDueOnlineOrders(shop).catch(() => 0);
-      const [o, d] = await Promise.all([
-        listOnlineOrders(shop, true),
-        listOnlineOrders(shop, false),
-      ]);
-      setOpen(o);
-      setDone(d);
+      await read(shop);
+      setError((shown) => (shown === lost.current ? '' : shown));
     } catch (e) {
-      setError(errorText(e));
+      setError((lost.current = errorText(e)));
     }
   }
-  useEffect(() => {
-    void getDefaultShopId()
-      .then((s) => {
-        setShopId(s);
-        void getStorefrontSettings(s)
-          .then((c) => c && setShopInfo({ name: c.displayName, upiId: c.upiId ?? null }))
-          .catch(() => undefined);
-        return load(s);
-      })
-      .catch((e: unknown) => setError(errorText(e)));
-  }, []);
+  useLoad(
+    async () => {
+      const s = await getDefaultShopId();
+      setShopId(s);
+      void getStorefrontSettings(s)
+        .then((c) => c && setShopInfo({ name: c.displayName, upiId: c.upiId ?? null }))
+        .catch(() => undefined);
+      await read(s);
+    },
+    [],
+    setError,
+  );
   useEffect(() => {
     if (!shopId) return;
     const t = setInterval(() => void load(), 30000);

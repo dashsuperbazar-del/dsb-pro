@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   createInvite,
   revokeInvite,
@@ -126,11 +127,7 @@ function PendingInvites() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listInvites()
-      .then(setInvites)
-      .catch((err) => setError(errorMessage(classifyError(err), err)));
-  }, []);
+  useLoad(async () => setInvites(await listInvites()), [], setError);
 
   async function onRevoke(id: string) {
     setError(null);
@@ -167,11 +164,7 @@ function MembersList() {
   const [members, setMembers] = useState<TenantUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listTenantUsers()
-      .then(setMembers)
-      .catch((err) => setError(errorMessage(classifyError(err), err)));
-  }, []);
+  useLoad(async () => setMembers(await listTenantUsers()), [], setError);
 
   async function onRoleChange(userId: string, role: Role) {
     setError(null);

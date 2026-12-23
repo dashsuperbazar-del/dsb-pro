@@ -198,12 +198,6 @@
 .sync-summary.waiting {
   border-color: var(--warning-border);
 }
-.sync-details-grid dt {
-  font-weight: var(--weight-semibold);
-}
-.sync-details-grid dd {
-  margin: 0 0 var(--space-2);
-}
 
 /* Forms that fill the card width (Expenses). */
 .wide-form,

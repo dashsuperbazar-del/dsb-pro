@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   listDevices,
   renameDevice,
@@ -97,11 +98,7 @@ function MyDevices({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null);
   const currentDeviceId = getOrCreateDeviceId();
 
-  useEffect(() => {
-    listDevices({ onlyUserId: userId })
-      .then(setDevices)
-      .catch((err) => setError(errorMessage(classifyError(err), err)));
-  }, [userId]);
+  useLoad(async () => setDevices(await listDevices({ onlyUserId: userId })), [userId], setError);
 
   function onRenamed(id: string, label: string) {
     setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, label } : d)) : prev));
@@ -144,11 +141,11 @@ function AllDevices({ selfUserId }: { selfUserId: string }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listDevices({})
-      .then((all) => setDevices(all.filter((d) => d.userId !== selfUserId)))
-      .catch((err) => setError(errorMessage(classifyError(err), err)));
-  }, [selfUserId]);
+  useLoad(
+    async () => setDevices((await listDevices({})).filter((d) => d.userId !== selfUserId)),
+    [selfUserId],
+    setError,
+  );
 
   function onRenamed(id: string, label: string) {
     setDevices((prev) => (prev ? prev.map((d) => (d.id === id ? { ...d, label } : d)) : prev));

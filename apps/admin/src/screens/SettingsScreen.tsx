@@ -1,6 +1,7 @@
 import { AiKeyPanel } from '../components/AiKeyPanel';
 import { ShopResetPanel } from '../components/ShopResetPanel';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import {
   getCurrentMembership,
   getDefaultShopId,
@@ -111,9 +112,7 @@ export function SettingsScreen() {
     );
     setLoaded(true);
   }
-  useEffect(() => {
-    void refresh().catch((e) => setError(String(e)));
-  }, []);
+  useLoad(refresh, [], setError);
 
   async function saveContact(ev: Event) {
     ev.preventDefault();

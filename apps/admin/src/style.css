@@ -115,7 +115,6 @@ button[aria-busy='true'] {
   opacity: 0.75;
 }
 button.primary,
-.primary-link,
 .button-link.primary {
   background: var(--brand);
   color: var(--on-brand);
@@ -123,7 +122,6 @@ button.primary,
   font-weight: var(--weight-bold);
 }
 button.primary:hover:not(:disabled),
-.primary-link:hover,
 .button-link.primary:hover {
   background: var(--brand-hover);
   border-color: var(--brand-hover);
@@ -442,25 +440,19 @@ strong:has(> .money) {
   font-variant-numeric: tabular-nums;
 }
 .badge.success,
-.chip.success,
-.chip-posted,
-.chip-synced {
+.chip.success {
   background: var(--success-bg);
   border-color: var(--success-border);
   color: var(--success);
 }
 .badge.warning,
-.chip.warning,
-.chip-queued,
-.chip-saved {
+.chip.warning {
   background: var(--warning-bg);
   border-color: var(--warning-border);
   color: var(--warning);
 }
 .badge.danger,
-.chip.danger,
-.chip-void,
-.chip-rejected {
+.chip.danger {
   background: var(--danger-bg);
   border-color: var(--danger-border);
   color: var(--danger);
@@ -496,19 +488,6 @@ dialog::backdrop {
   padding: var(--space-6) var(--space-4);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);
-}
-.skeleton {
-  display: block;
-  min-height: 14px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--gray-100), var(--surface-sunken), var(--gray-100));
-  background-size: 200% 100%;
-  animation: skeleton 1.4s var(--ease) infinite;
-}
-@keyframes skeleton {
-  to {
-    background-position: -200% 0;
-  }
 }
 /* App shell: header, sync indicator, bottom nav (phone) / side nav (desktop). */
 .app-icon {
@@ -1237,20 +1216,6 @@ body {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.balance-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px;
-  background: var(--surface-2);
-  border-radius: var(--radius-md);
-  margin: 12px 0;
-}
-.balance-summary strong {
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-}
 .keyboard-help {
   font-size: var(--text-sm);
   color: var(--muted);
@@ -1776,16 +1741,6 @@ body {
   padding: 10px 12px 12px;
   margin: 10px 0;
 }
-.bill-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.bill-card-head strong {
-  font-size: var(--text-sm);
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
 .bill-card-remove {
   width: 44px;
   font-size: 22px;
@@ -1880,8 +1835,7 @@ p.bill-card-new-name {
   color: var(--accent-text);
   font-weight: 650;
 }
-.bill-card-figures,
-.bill-adjustments {
+.bill-card-figures {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
@@ -1948,12 +1902,6 @@ p.bill-card-new-name {
   display: grid;
   gap: 6px;
   margin: 12px 0 8px;
-}
-.bill-section-title {
-  font-size: var(--text-sm);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted, var(--text));
 }
 .bill-charge-row {
   display: grid;

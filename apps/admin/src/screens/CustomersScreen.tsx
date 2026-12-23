@@ -1,5 +1,6 @@
 import { StatGrid, StatTile } from '../components/Kit';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import { withAccountLock } from '../lib/accountLock';
 import { useNewDay } from '../lib/businessDay';
 import { takeParam } from '../lib/backClose';
@@ -62,6 +63,7 @@ import {
   noteSnapshotShops,
   peekSnapshot,
   putSnapshot,
+  refused,
   snapshotRefreshFailed,
   snapshotUserId,
 } from '../lib/routeSnapshot';
@@ -202,18 +204,26 @@ export function CustomersScreen() {
     );
     setReadyFor(`${shop}:${customerId}`);
   }
-  useEffect(() => {
-    void refreshBase(true).catch((e) => {
+  useLoad(
+    async () => {
+      // Once the page has its data the dates and ticks on it are the user's: a retry never reloads over them.
+      if (!shopId) await refreshBase(snapshotAt === null);
+    },
+    [],
+    setError,
+    (e) => {
       snapshotRefreshFailed('customers', e);
       setSnapshotFailed(true);
-      setError(String(e));
-    });
-  }, []);
-  useEffect(() => {
-    void refreshCustomer(selectedRef.current, shopId).catch((e) =>
-      setError(`Could not load this customer (${String(e)}). Choose the customer again to retry.`),
-    );
-  }, [selected, shopId]);
+    },
+  );
+  useLoad(
+    async () => {
+      if (readyFor !== `${shopId}:${selected}`) await refreshCustomer(selectedRef.current, shopId);
+    },
+    [selected, shopId],
+    setError,
+    (e) => (refused(e) ? undefined : 'Could not load this customer yet. Trying again…'),
+  );
   const allocated = useMemo(
     () => allocations.filter((a) => a.checked).reduce((sum, a) => sum + toPaise(a.amount), 0),
     [allocations],

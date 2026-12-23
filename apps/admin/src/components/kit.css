@@ -1008,7 +1008,6 @@ select.ss-native {
 .party-sheet > .context-actions {
   order: 60;
 }
-.party-sheet > .supplier-schedule,
 .party-sheet > section[aria-label^='Payment schedule'] {
   order: 70;
 }

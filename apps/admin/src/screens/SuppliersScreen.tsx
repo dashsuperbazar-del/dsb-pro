@@ -2,6 +2,7 @@ import { Sheet, StatGrid, StatTile } from '../components/Kit';
 import { useNewDay } from '../lib/businessDay';
 import { confirmNewPartyName, oldestUnpaidDays } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
+import { useLoad } from '../lib/useLoad';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { withAccountLock } from '../lib/accountLock';
 import {
@@ -279,20 +280,20 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     restoredFor.current = party;
     setLoadedParty(party);
   }
-  useEffect(() => {
-    void refreshBase(true).catch((e) => {
+  useLoad(
+    async () => {
+      if (!baseLoaded) await refreshBase(snapshotAt === null);
+    },
+    [],
+    setError,
+    (e) => {
       snapshotRefreshFailed('suppliers', e);
       setSnapshotFailed(true);
-      setError(
-        typeof navigator !== 'undefined' && navigator.onLine === false
-          ? 'You are offline. Balances and bills load when you are back online. Pay supplier below works from what is saved on this device.'
-          : errorText(e),
-      );
-    });
-  }, []);
-  useEffect(() => {
-    void refreshParty().catch((e) => setError(errorText(e)));
-  }, [shopId, partyId]);
+      if (!navigator.onLine)
+        return 'You are offline. Balances and bills load when you are back online. Pay supplier below works from what is saved on this device.';
+    },
+  );
+  useLoad(() => refreshParty(), [shopId, partyId], setError);
   // A payment saved by the Record payment form reaches the server through sync: show the new balance.
   useEffect(() => {
     const onPaid = () => {

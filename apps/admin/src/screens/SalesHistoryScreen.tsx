@@ -1,6 +1,7 @@
 import { SalesOverview } from '../components/SalesOverview';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLoad } from '../lib/useLoad';
 import { hiddenNote, hideVoided, loadShowVoided, saveShowVoided } from '../lib/voidedVisibility';
 import { compareLegacyDsbDayToPro, type LegacyDsbDayComparison } from '@dsb-pro/core';
 import {
@@ -84,6 +85,9 @@ export function SalesHistoryScreen() {
   }
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
+  // The report date is the user's once they picked one or today's list was read; until then it is the saved copy's
+  // and may be an older day: a retry must not read that day as if it were today.
+  const dated = useRef(false);
   async function refresh(showSaved = false) {
     // Speed: on open, the last list shows at once (display only); voids wait for the fresh list.
     const userId = await snapshotUserId().catch(() => '');
@@ -91,7 +95,7 @@ export function SalesHistoryScreen() {
     if (snap) {
       setSales(snap.value.sales);
       setReport(snap.value.report);
-      setReportDate(snap.value.date);
+      if (!dated.current) setReportDate(snap.value.date);
       setSnapshotAt(snap.at);
     }
     try {
@@ -104,8 +108,9 @@ export function SalesHistoryScreen() {
   async function refreshFresh(userId: string) {
     const shop = await getDefaultShopId();
     setShopId(shop);
-    const date = reportDate || (await getShopBusinessDate(shop));
-    if (!reportDate) setReportDate(date);
+    const picked = dated.current ? reportDate : '';
+    const date = picked || (await getShopBusinessDate(shop));
+    if (!picked) setReportDate(date);
     const [recent, day] = await Promise.all([
       listRecentSales(shop, 100),
       getShopDayReconciliation(shop, date),
@@ -114,7 +119,8 @@ export function SalesHistoryScreen() {
     setReport(day);
     setSnapshotAt(null);
     setSnapshotFailed(false);
-    if (userId && !reportDate)
+    dated.current = true;
+    if (userId && !picked)
       putSnapshot<SalesSnap>('sales-history', userId, shop, { sales: recent, report: day, date });
     const token = ++pendingGen.current;
     void listOpenRemarks(shop).then(
@@ -122,12 +128,17 @@ export function SalesHistoryScreen() {
       () => token === pendingGen.current && setPending(null),
     );
   }
+  useLoad(
+    async (live) => {
+      await refresh(snapshotAt === null);
+      // Global search opens an invoice directly: /sales-history?sale=<id>.
+      const saleParam = new URLSearchParams(window.location.search).get('sale');
+      if (saleParam && live()) void viewSale(saleParam);
+    },
+    [],
+    setError,
+  );
   useEffect(() => {
-    // Global search opens an invoice directly: /sales-history?sale=<id>.
-    const saleParam = new URLSearchParams(window.location.search).get('sale');
-    void refresh(true)
-      .then(() => (saleParam ? viewSale(saleParam) : undefined))
-      .catch((e) => setError(String(e)));
     void listCustomers()
       .then(setCustomers)
       .catch(() => undefined);
@@ -284,7 +295,10 @@ export function SalesHistoryScreen() {
               aria-label="Reconciliation business date"
               type="date"
               value={reportDate}
-              onInput={(e) => setReportDate((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => {
+                dated.current = true;
+                setReportDate((e.currentTarget as HTMLInputElement).value);
+              }}
             />
           </label>
           <button
