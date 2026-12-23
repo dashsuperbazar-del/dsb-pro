@@ -400,6 +400,9 @@ export function InventoryScreen({
   const [quickTotal, setQuickTotal] = useState('');
   // Editing a quick bill: its locked total, checked like a paper total while items are added.
   const quickExpected = useRef<string | undefined>(undefined);
+  // The discount a posted bill came with (edit, repeat): the server cannot tell which part of it is paise
+  // rounding from typed line totals (billTotals), so the screen says to check it when lines change.
+  const savedDiscount = useRef('');
   // Purchases are online-only (no outbox): Post waits for a connection; the draft keeps everything.
   const [online, setOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false,
@@ -1137,6 +1140,8 @@ export function InventoryScreen({
           setPurchaseSupplier(d.bill.party_id || '');
           setPurchaseCards(cards.length ? cards : [emptyCard()]);
           setPurchaseDiscount(paiseToDecimal(d.bill.discount_paise));
+          savedDiscount.current =
+            Number(d.bill.discount_paise) > 0 ? paiseToDecimal(d.bill.discount_paise) : '';
           setPurchaseCharges(charges);
           const label = d.bill.bill_no || d.bill.id.slice(0, 8);
           if (purchaseEditId) {
@@ -3951,6 +3956,14 @@ export function InventoryScreen({
                     <p class="muted">
                       <span>Bill discount</span>
                       <span>−{rupees(totals.discountPaise - totals.lineRoundingPaise)}</span>
+                    </p>
+                  )}
+                  {savedDiscount.current && purchaseDiscount === savedDiscount.current && (
+                    <p class="muted" data-testid="saved-discount-note">
+                      <small>
+                        This discount was saved with the bill and may hold paise rounding from typed
+                        totals. If you change a line’s total or remove an item, check it.
+                      </small>
                     </p>
                   )}
                   {totals.extraChargesPaise > 0 && (

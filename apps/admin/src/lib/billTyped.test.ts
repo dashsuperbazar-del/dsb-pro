@@ -120,3 +120,19 @@ test('a bill with only exact lines is untouched', () => {
   });
   expect(t.lines).toEqual(bill.lines);
 });
+
+// Review findings, 23 Dec.
+test('a bill discount up to the typed total is accepted, also when the stored rates come to a little less', () => {
+  const bill = billFromCards([line('A', '24', '1250')]);
+  const t = billTotals(bill.lines, '1250', []);
+  expect(t).toMatchObject({ ok: true, totalPaise: 0 });
+  expect(billTotals(bill.lines, '1250.01', [])).toMatchObject({ ok: false });
+});
+
+test('the line that is furthest short gets the paisa, so each item keeps its own cost', () => {
+  const bill = billFromCards([line('A', '5000', '2500.60'), line('B', '5000', '2524')]);
+  const t = billTotals(bill.lines, '', []);
+  if (!t.ok) throw new Error(t.message);
+  expect(t.lines.map((l) => l.unitPricePaise)).toEqual([50, 51]);
+  expect(t.totalPaise).toBe(502500);
+});

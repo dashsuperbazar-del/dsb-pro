@@ -95,3 +95,50 @@ test('a new item keeps its size in the name', () => {
   expect(read('rice 2 50')).toEqual(['none', 'rice', '']);
   expect(readPurchaseVoice('5 10', shop)).toEqual({ kind: 'nothing', name: '' });
 });
+
+// Review findings, 23 Dec.
+test('"rupees" or ₹ at the end changes nothing: it is still the rate, unless a total is said', () => {
+  for (const end of ['2550', '2550 rupees', '₹2550', 'Rs.2550', 'rs 2550', '₹2,550', '2550 rupaye'])
+    expect([end, ...read(`choco pie 5 carton ${end}`)]).toEqual([
+      end,
+      'Choco Pie',
+      1,
+      '5',
+      '2550',
+      'unit',
+    ]);
+  expect(read('toor dal 30 kg 2 bag 3200 rupees')).toEqual([
+    'Toor Dal 30kg',
+    1,
+    '2',
+    '3200',
+    'unit',
+  ]);
+  expect(read('gud 10 kg total 415 rupees')).toEqual(['Gud', 1, '10', '415', 'total']);
+  expect(read('gud 10 kg 415 ka')).toEqual(['Gud', 1, '10', '415', 'total']);
+});
+
+test('a quantity of 1 is never assumed, and a number that may be the size is never the quantity', () => {
+  // 10 bags were said, not the 10kg pack.
+  expect(read('aashirvaad atta 10 bag 240')[0]).toBe('unsure');
+  expect(read('aashirvaad atta 5 bag 240')[0]).toBe('unsure');
+  expect(read('aashirvaad atta 10 240')[0]).toBe('unsure');
+  // 12 boxes at ₹240, or the 12 that is part of the name?
+  for (const t of ['kurkure 12 box 240', 'kurkure 12 240', 'kurkure 12 5'])
+    expect([t, read(t)[0]]).toEqual([t, 'unsure']);
+  // Money is never a quantity.
+  expect(read('gud 100 rupees')[0]).toBe('unsure');
+  expect(read('gud rs 20')[0]).toBe('unsure');
+  expect(read('choco pie carton 2550')).toEqual(['Choco Pie', 1, '', '2550', 'unit']);
+  expect(read('gud kg 45')).toEqual(['Gud', 1, '', '45', 'unit']);
+  expect(read('choco pie 1 carton 2550')).toEqual(['Choco Pie', 1, '1', '2550', 'unit']);
+  // One number after a kilo size: 41 bags, or 50 kg at ₹41?
+  expect(read('uttam sugar 50 kg 41')).toEqual(['unsure', 'uttam sugar', 'figures']);
+});
+
+test('a rate said in words is never read as grams', () => {
+  for (const t of ['gud das kilo pachas', 'gud 10 kg pachas'])
+    expect([t, read(t)[2]]).not.toEqual([t, '10.05']);
+  expect(read('gud dhai kilo 42')).toEqual(['Gud', 1, '2.5', '42', 'unit']);
+  expect(read('gud 2.5 kg 42')).toEqual(['Gud', 1, '2.5', '42', 'unit']);
+});

@@ -2,6 +2,15 @@ export type CatalogSearchItem = { id: string; name: string; sku?: string | null 
 
 const fold = (s: string) => s.toLocaleLowerCase('en-IN').replace(/['’]/g, '');
 
+/** Does the text hold this word? A number never matches the end of a bigger one: "5kg" is not in "25kg" or
+ * "1.5kg", but "7" is in "70gm" (still being typed). */
+function holds(text: string, word: string): boolean {
+  if (!/^\d/.test(word)) return text.includes(word);
+  for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1))
+    if (i === 0 || !/[\d.]/.test(text[i - 1]!)) return true;
+  return false;
+}
+
 /**
  * The one item search rule (Items, New Bill, POS): every typed word must be in the name or SKU, in any order,
  * so "atta fortune 5kg" and "amul but 100gm" find their item. A size typed apart from its unit matches it
@@ -21,12 +30,13 @@ export function itemMatcher(
     const sku = item.sku ? fold(item.sku) : '';
     if (name.startsWith(q) || (sku && sku.startsWith(q))) return 0;
     const text = sku ? `${name} ${sku}` : name;
-    if (text.includes(q)) return 1;
+    // The end of a barcode or a bigger number still finds the item, below the ones that hold the number itself.
+    if (text.includes(q)) return holds(text, q) ? 1 : 2;
     // No digit typed: a missing word settles it, without building the joined text for every item.
     if (!joined) return words.length > 1 && words.every((w) => text.includes(w)) ? 2 : -1;
     const tight = text.replace(/\s+/g, '');
-    if (tight.includes(joined)) return 1;
-    return words.every((w, i) => text.includes(w) || (sized[i] && tight.includes(w))) ? 2 : -1;
+    if (holds(tight, joined)) return 1;
+    return words.every((w, i) => holds(text, w) || (sized[i] && holds(tight, w))) ? 2 : -1;
   };
 }
 

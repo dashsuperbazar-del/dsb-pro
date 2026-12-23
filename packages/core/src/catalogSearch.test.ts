@@ -43,6 +43,19 @@ describe('searchCatalogItems', () => {
     expect(names(searchCatalogItems(shop, 'lays'))).toEqual(["Lay's Classic Rs 10"]);
   });
 
+  it('a number never matches the end of a bigger one (5 kg is not 25 kg), and may be half typed', () => {
+    const sizes = ['Loose Sugar 25 kg', 'Fortune Atta 25kg', 'Coca Cola 1.25L', 'Maggi 140gm'].map(
+      (name, i) => ({ id: String(i), name }),
+    );
+    for (const q of ['sugar 5 kg', 'atta 5kg', 'fortune atta 5kg', 'coca cola 5l', 'maggi 40 gm'])
+      expect([q, names(searchCatalogItems(sizes, q))]).toEqual([q, []]);
+    expect(names(searchCatalogItems(shop, 'atta fortune 5'))).toEqual(['Fortune Atta 5kg']);
+    expect(names(searchCatalogItems(shop, 'maggi 7'))).toEqual(['Maggi Noodles 70gm']);
+    // The end of a barcode or SKU still finds it, below items that start with the number.
+    const coded = [{ id: 'a', name: 'Soap', sku: '8901030865278' }];
+    expect(searchCatalogItems(coded, '5278')).toHaveLength(1);
+  });
+
   it('text without a digit never matches across two words', () => {
     expect(itemMatcher('ibut')!({ name: 'Ghi Butter' })).toBe(-1);
     expect(itemMatcher('')).toBeNull();

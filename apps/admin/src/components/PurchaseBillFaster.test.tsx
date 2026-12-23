@@ -279,3 +279,55 @@ test('the mic fills no figure it is not sure of', async () => {
   expect(current[0]).toMatchObject({ item: null, qty: '', search: 'Toor Dal 30kg' });
   expect(messages.at(-1)).toContain('not sure of the unit');
 });
+
+// Review findings, 23 Dec.
+const enter = (label: string) =>
+  act(async () => {
+    byLabel(label).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+test('Enter never picks another pack size: a new size stays a new name', async () => {
+  await mount([emptyCard()]);
+  for (const name of ['Toor Dal 0 kg', 'Toor Dal 3 kg', 'Lux Soap 10 gm', 'Lux Soap 00gm']) {
+    await type('Item 1 name', name);
+    await enter('Item 1 name');
+    expect([name, current[0]!.item]).toEqual([name, null]);
+  }
+  await type('Item 1 name', 'soap lux 100 gm');
+  await enter('Item 1 name');
+  expect(current[0]!.item?.id).toBe('soap');
+});
+
+test('a typed total with a big cost jump keeps its line open; a typed sale price settles it', async () => {
+  history.rows = [
+    {
+      billId: 'b',
+      lineNo: 1,
+      createdAt: '',
+      businessDate: '2026-12-10',
+      partyId: 'other',
+      unitName: 'Bag',
+      unitLevel: 1,
+      qty: 1,
+      baseQty: 1,
+      unitPricePaise: 100000,
+      lineTotalPaise: 100000,
+    },
+  ];
+  await mount([card(items[0]!, { qty: '1', price: '3900', costMode: 'total' })], []);
+  await act(async () => new Promise((r) => setTimeout(r, 0)));
+  expect(more(1).textContent).toContain('keep margin');
+  await click(button(/^\+ Add item$/));
+  expect(more(1).hidden).toBe(false);
+  await click(button(/^Use ₹/));
+  await click(button(/^\+ Add item$/));
+  expect(more(1).hidden).toBe(true);
+  expect(host.querySelector('[data-testid="item-1-badge"]')!.textContent).toBe('prices');
+});
+
+test('a last line with 0% GST brings the 0%, not a blank', async () => {
+  await mount([emptyCard()], lines({ gst_bp: 0 }));
+  await pick(1, 'Lux Soap 100gm');
+  await click(byLabel<HTMLButtonElement>('Use the last rate for item 1'));
+  expect(current[0]).toMatchObject({ price: '32.50', gst: '0' });
+});

@@ -41,6 +41,11 @@ const levelOf = (item: Item, word: string) =>
   unitChoices(item).find((u) => unitOf(u.name) === unitOf(word))?.level;
 const money = (paise: number) => paiseToDecimal(paise).replace(/\.00$/, '');
 
+const TOTAL = /\b(?:total|kul)\b|=|(?:\bk[ae]|टोटल|कुल|का|के)$/i;
+const MONEY = '(?:₹|\\brs\\.?|\\binr|\\brupees?|\\brupaye?|\\brupay|रुपये|रुपए|रुपया|रु\\.?)';
+const FRACTION =
+  /\d\.\d|[½¼¾]|\b(?:a?dha+i|dedh|aa?dha+|half|pa+v|pao|quarter|sa[wv]a|paune|saa?dh?e)\b|ढाई|डेढ|आधा|पाव|सवा|पौने|सा[ढड]/i;
+
 /** The item name as said, with its size: "yippee 60 gm" of "yippee 60 gm 24 11", "gud" of "gud 10 kg 42". */
 function split(text: string): { name: string; rest: string } {
   for (const m of text.matchAll(/(\d+(?:\.\d+)?)(?:\s*([a-z]+))?/gi)) {
@@ -54,10 +59,22 @@ function split(text: string): { name: string; rest: string } {
 }
 
 export function readPurchaseVoice(spoken: string, items: readonly Item[]): PurchaseVoice {
-  const text = spoken
+  let text = spoken
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    .replace(/(\d),(?=\d{2,3}(?:\D|$))/g, '$1')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .replace(/[.,]$/, '');
+  // Phones write a spoken "rupees" as "₹" or not at all: without a total word the last number is the rate
+  // either way (Quick Bill reads "5 carton ₹2550" as the line's total).
+  const total = TOTAL.test(text);
+  const rupees = new RegExp(`${MONEY}\\s*\\d+(?:\\.\\d+)?$|\\d\\s*(?:/-|${MONEY})$`, 'i').test(
+    text,
+  );
+  text = text
+    .replace(new RegExp(`${MONEY}\\s*(\\d+(?:\\.\\d+)?)$`, 'i'), ' $1')
+    .replace(new RegExp(`(\\d)\\s*(?:/-|${MONEY})(?=\\s*(?:total|k[ae]|का|के)?$)`, 'i'), '$1')
+    .replace(/\s+/g, ' ');
   const { name, rest } = split(text);
   if (!name) return { kind: 'nothing', name: '' };
   const smart = items.map((i) => ({
@@ -67,7 +84,7 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
     source: i,
   }));
   // On a purchase the last plain number after a quantity is the rate.
-  const rated = /^(.*\S) (\d+(?:\.\d+)?)$/.exec(text);
+  const rated = total ? null : /^(.*\S) (\d+(?:\.\d+)?)$/.exec(text);
   let r = rated ? parseSmartEntry(`${rated[1]} @${rated[2]}`, smart) : null;
   const sureItem = r?.kind === 'choose' && r.why.startsWith('Which');
   if (r?.kind !== 'lines' && !sureItem) r = parseSmartEntry(text, smart);
@@ -80,13 +97,37 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
       return { kind: 'unsure', name: item.name, why: 'unit' };
     if (e.qty === undefined || e.disc) return { kind: 'unsure', name: item.name, why: 'figures' };
     const paise = e.totalPaise ?? e.ratePaise;
+    const numbers = count(text);
+    const own = count(item.name);
+    const said = sizes(text);
+    // A number of the item's own name that was said bare: "atta 10 bag 240" is 10 bags, or the 10kg pack? It is
+    // the name's only when a quantity and a rate were said besides it.
+    const bare = [...item.name.toLowerCase().matchAll(/(\d+(?:\.\d+)?)\s*([a-z]*)/g)].some((m) => {
+      const size = SIZE_UNIT[m[2]!];
+      if (size ? said.includes(`${Number(m[1])}${size}`) : numbers <= own) return false;
+      return (
+        numbers < own + 2 && (text.match(NUMBER) ?? []).some((x) => Number(x) === Number(m[1]))
+      );
+    });
+    // Figures that can be read two ways fill nothing. Besides that number:
+    // - "₹" in the middle, read as a line total nobody asked for, or money with no quantity ("sugar 100 rupees");
+    // - "sugar 50 kg 41": 41 bags, or 50 kg at ₹41?
+    // - "das kilo pachas": the reader makes that 10 kg 50 g.
+    if (
+      bare ||
+      (e.totalPaise !== undefined && !total) ||
+      (rupees && paise === undefined) ||
+      (numbers === own + 1 && !e.unit && !e.rateUnit && said.some((x) => /\d(?:kg|l)$/.test(x))) ||
+      (paise === undefined && e.qty.includes('.') && !FRACTION.test(text))
+    )
+      return { kind: 'unsure', name, why: 'figures' };
     // The reader says 1 when no quantity was said; a purchase quantity is always typed or spoken.
-    const said = e.qty !== '1' || count(text) > count(item.name);
+    const qtySaid = e.qty !== '1' || numbers > own + (paise === undefined ? 0 : 1);
     return {
       kind: 'line',
       item,
       level,
-      qty: said ? e.qty : '',
+      qty: qtySaid ? e.qty : '',
       price: paise === undefined ? '' : money(paise),
       costMode: paise === undefined ? null : e.totalPaise !== undefined ? 'total' : 'unit',
     };

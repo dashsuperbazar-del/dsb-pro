@@ -363,6 +363,8 @@ test('reload restores all draft fields and unfinished edit without posting; conf
     render(<InventoryScreen purchaseOnly purchaseRepeatId="draft-source" />, host);
   });
   await vi.waitFor(() => expect(host.textContent).toContain('Draft repeated from SOURCE'));
+  // A saved discount can hold paise rounding from typed totals: said until the discount is changed.
+  expect(host.querySelector('[data-testid="saved-discount-note"]')).not.toBeNull();
   await enter(host, 'billNo', 'UNFINISHED');
   await enter(host, 'date', '2026-10-01');
   await enter(host, 'discount', '0.75');

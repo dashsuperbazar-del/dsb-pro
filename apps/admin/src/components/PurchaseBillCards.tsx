@@ -483,7 +483,7 @@ export function PurchaseBillCards(props: {
       return own.unitLevel === level && own.unitPricePaise > 0
         ? { paise: own.unitPricePaise, date: own.lastDate, from: '', line: own }
         : null;
-    const any = lastCosts[item.id];
+    const any = lastCosts[`${props.shopId}:${item.id}`];
     if (
       !any ||
       any.unitLevel !== level ||
@@ -530,11 +530,16 @@ export function PurchaseBillCards(props: {
     const key = search.toLowerCase();
     const exact = list.filter((i) => i.name.trim().toLowerCase() === key);
     const picker = boundedItemOptions(list, card.search, '', MATCH_LIMIT);
+    // The only match is not picked when a number in the name differs: "Atta 5 kg" is a new item beside
+    // "Atta 50kg", never that item.
+    const only = !exact.length && picker.matches === 1 ? picker.options[0] : undefined;
+    const numbers = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const has = only ? numbers(`${only.name} ${only.sku ?? ''}`) : [];
     const hit =
       exact.length === 1
         ? exact[0]
-        : !exact.length && picker.matches === 1
-          ? picker.options[0]
+        : numbers(search).every((x) => has.includes(x))
+          ? only
           : undefined;
     if (hit) {
       choose(card.key, hit);
@@ -1086,7 +1091,9 @@ export function PurchaseBillCards(props: {
                       ...(offer.line?.discountBp
                         ? { discount: percentText(offer.line.discountBp) }
                         : {}),
-                      ...(offer.line?.gstBp ? { gst: percentText(offer.line.gstBp) } : {}),
+                      ...(offer.line && offer.line.gstBp !== null
+                        ? { gst: percentText(offer.line.gstBp) }
+                        : {}),
                     }));
                   }}
                 >
@@ -1213,7 +1220,9 @@ export function PurchaseBillCards(props: {
                   shopId={props.shopId}
                   disabled={disabled}
                   onSale={(next) => patch(card.key, (c) => ({ ...c, sale: next }))}
-                  onLastCost={(row) => setLastCosts((o) => ({ ...o, [item.id]: row }))}
+                  onLastCost={(row) =>
+                    setLastCosts((o) => ({ ...o, [`${props.shopId}:${item.id}`]: row }))
+                  }
                   onPrompt={(on) =>
                     setCostPrompts((o) =>
                       on === o.includes(card.key)
@@ -1387,16 +1396,11 @@ function SalePriceBox(props: {
     };
   }, [props.shopId, item.id]);
   const change = (() => {
-    if (
-      !lastCost ||
-      card.costMode !== 'unit' ||
-      !card.price.trim() ||
-      card.discount?.trim() ||
-      card.gst?.trim()
-    )
-      return null;
+    if (!lastCost || !card.price.trim() || card.discount?.trim() || card.gst?.trim()) return null;
     try {
-      const typed = parseRupeesToPaise(card.price.trim());
+      const r = card.costMode === 'total' ? evaluateCard(card) : null;
+      if (r && r.kind !== 'ok') return null;
+      const typed = r ? r.line.unitPricePaise : parseRupeesToPaise(card.price.trim());
       const u = {
         unit1: item.unit1,
         unit2: item.unit2 ?? undefined,
@@ -1420,7 +1424,8 @@ function SalePriceBox(props: {
       return null;
     }
   })();
-  const prompt = !!change;
+  // Asks for a look until a sale price is typed; not when the suggestion is the price it already has.
+  const prompt = !!change && change.suggestPaise !== change.nowSale && !card.sale?.retail?.trim();
   useEffect(() => props.onPrompt(prompt), [prompt]);
   return (
     <div class="bill-card-sale" role="group" aria-label={`Item ${n} sale prices`}>

@@ -172,30 +172,34 @@ export function billTotals<L extends BillLineAmounts>(
   try {
     let sent = lines;
     let lineRoundingPaise = 0;
-    let t = purchaseBillTotals({ lines, discountPaise: typedDiscount, charges });
+    let t = purchaseBillTotals({ lines, discountPaise: 0, charges });
     // What the typed totals ask for, over what the stored lines come to.
-    let short =
-      lines.reduce((s, l, i) => s + (l.wantPaise ?? t.lineTotalsPaise[i]!), 0) - t.subtotalPaise;
-    const before = t.totalBeforeRoundOffPaise + short;
+    const gaps = lines.map(
+      (l, i) => (l.wantPaise ?? t.lineTotalsPaise[i]!) - t.lineTotalsPaise[i]!,
+    );
+    let short = gaps.reduce((s, g) => s + g, 0);
+    const before = t.totalBeforeRoundOffPaise + short - typedDiscount;
     if (before < 0) throw new Error('bill total cannot be negative');
     const totalPaise = before + billRoundOff(before);
-    if (totalPaise !== t.totalPaise) {
-      sent = lines.map((l, i) => {
-        if (short <= 0 || l.wantPaise === undefined || l.wantPaise <= t.lineTotalsPaise[i]!)
-          return l;
-        const up = { ...l, unitPricePaise: l.unitPricePaise + 1 };
+    const asSaved = before - short;
+    if (asSaved < 0 || totalPaise !== asSaved + billRoundOff(asSaved)) {
+      sent = [...lines];
+      // The line that is furthest short first, so each item keeps the cost nearest to its own.
+      for (const i of gaps.map((_, k) => k).sort((a, b) => gaps[b]! - gaps[a]!)) {
+        if (short <= 0 || gaps[i]! <= 0) break;
+        const up = { ...lines[i]!, unitPricePaise: lines[i]!.unitPricePaise + 1 };
         short -= purchaseLineTotalPaise(up) - t.lineTotalsPaise[i]!;
-        return up;
-      });
+        sent[i] = up;
+      }
       lineRoundingPaise = 0 - short;
       t = purchaseBillTotals({
         lines: sent,
         discountPaise: typedDiscount + lineRoundingPaise,
         charges,
       });
-      // Cannot happen (the excess is exact); a bill that would not match is refused, never posted.
-      if (t.totalPaise !== totalPaise) throw new Error('rounding');
-    }
+    } else t = purchaseBillTotals({ lines, discountPaise: typedDiscount, charges });
+    // Cannot happen (the excess is exact); a bill that would not match is refused, never posted.
+    if (t.totalPaise !== totalPaise) throw new Error('rounding');
     return {
       ok: true,
       ...t,
