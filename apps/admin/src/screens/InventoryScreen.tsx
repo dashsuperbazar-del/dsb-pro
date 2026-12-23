@@ -45,6 +45,7 @@ import {
 } from '../lib/routeSnapshot';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
+  getShopBusinessDate,
   addItemBarcode,
   createItem,
   createParty,
@@ -772,6 +773,39 @@ export function InventoryScreen({
     if (!dropped || !purchaseOnly || catalogLoaded) return;
     void refresh().catch((e) => setError(errorText(e)));
   }, [online, purchaseOnly, catalogLoaded]);
+  // Signal but no answer: after 3 s the form opens from the device copy too, if this phone has one, and works as
+  // offline (the bill is saved here and synced) until the server answers.
+  useEffect(() => {
+    if (!purchaseOnly || catalogLoaded || !online) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        await waitForOfflineRuntime(10000);
+        if (!(await getOfflineSuppliers()) || !live) return;
+        await refreshFromDevice(++refreshGeneration.current);
+        setOnline(false);
+      })()
+        .catch(() => refresh())
+        .catch((e) => setError(errorText(e)));
+    }, 3000);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [online, purchaseOnly, catalogLoaded]);
+  useEffect(() => {
+    if (online || !purchaseOnly || !shopId) return;
+    const ask = () => {
+      if (navigator.onLine)
+        void getShopBusinessDate(shopId).then(
+          () => navigator.onLine && setOnline(true),
+          () => undefined,
+        );
+    };
+    ask();
+    const timer = setInterval(ask, 10_000);
+    return () => clearInterval(timer);
+  }, [online, purchaseOnly, shopId]);
   // Back online while the bill form uses the device supplier list: re-read it from the server (archived
   // suppliers drop out, new ones appear) and drop the offline label. Only suppliers are replaced, so the
   // items list (incl. new items still queued on this device) and the bill being typed are untouched.
@@ -813,8 +847,9 @@ export function InventoryScreen({
         setItems(device.items as unknown as Item[]);
       })
       .catch((e) => {
-        // Purchases lost the connection mid-load: the device copy is being loaded instead (below).
-        if (purchaseOnly && typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        // Purchases lost the connection mid-load: the device copy is (being) loaded instead (above).
+        if (purchaseOnly && (navigator.onLine === false || suppliersFromRef.current === 'device'))
+          return;
         snapshotRefreshFailed('inventory', e);
         setSnapshotFailed(true);
         setError(errorText(e));

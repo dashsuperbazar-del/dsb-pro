@@ -76,12 +76,8 @@ async function saveOfflineBill(
   ).toBeVisible();
 }
 
-test('offline purchases: saved without a connection, kept over a restart, posted once each on reconnect', async ({
-  page,
-  context,
-}) => {
-  test.setTimeout(120000);
-  await createOwnerShop(page);
+/** A supplier, an item, and everything a bill needs saved on this device. */
+async function savedShopCopy(page: Page) {
   await page.goto('/inventory');
   await stockTask(page, 'Suppliers');
   await page.getByPlaceholder('Supplier name').fill('Offline Supplier');
@@ -107,6 +103,15 @@ test('offline purchases: saved without a connection, kept over a restart, posted
   await page.goto('/purchases?new=1');
   // Explicit ready signal (catalog, suppliers and the bill form loaded), not just a filled date.
   await expect(purchaseSection(page)).toHaveAttribute('data-purchase-ready', 'true');
+}
+
+test('offline purchases: saved without a connection, kept over a restart, posted once each on reconnect', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  await createOwnerShop(page);
+  await savedShopCopy(page);
 
   // Stored photo objects (path of each upload the server accepted). An attempt cut off by the network and
   // retried to the same path is still one object; two paths would be a second copy.
@@ -349,4 +354,38 @@ test('offline purchases: with a signal but no answer, New Bill opens after a few
     timeout: 8000,
   });
   await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(/^20/);
+});
+
+// Signal bars but no data: New Bill was a blank page, then "Loading suppliers and items…", for as long as it lasted.
+test('offline purchases: with a signal but no answer at all, New Bill opens from the saved copy and saves here', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await createOwnerShop(page);
+  await savedShopCopy(page);
+  const section = purchaseSection(page);
+  const name = section.getByLabel('Item 1 name', { exact: true });
+  await swReady(page);
+  let dead = true;
+  let posts = 0;
+  await page.route('**/rest/v1/**', async (route) => {
+    if (route.request().url().includes('/rpc/post_purchase')) posts++;
+    if (!dead) await route.continue().catch(() => undefined);
+  });
+  await page.goto('/purchases?new=1');
+  await expect(name).toBeEnabled({ timeout: 12000 });
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(section.getByTestId('supplier-source')).toContainText('saved on this device');
+  await expect(section.locator('input[name="date"]')).toHaveValue(/^20/);
+  await saveOfflineBill(page, 'WEAK-1', '2', '50', 'Cash');
+  expect(posts).toBe(0);
+
+  // The server answers again: the form goes back to normal by itself, and the bill is posted once.
+  dead = false;
+  await expect(section.getByTestId('supplier-source')).toHaveCount(0, { timeout: 20000 });
+  await expect(saveButton(page)).toHaveCount(0);
+  await page.goto('/sync');
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
+  expect(posts).toBe(1);
 });

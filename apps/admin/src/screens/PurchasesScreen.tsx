@@ -294,6 +294,14 @@ export function PurchasesScreen({ url }: { url?: string }) {
   }
   useEffect(() => {
     let active = true;
+    const openFromDevice = () => {
+      const identity = getOfflineRuntimeIdentity();
+      if (!identity) return;
+      setAllowed(['owner', 'manager', 'accountant'].includes(identity.role));
+      setCanPost(['owner', 'manager'].includes(identity.role));
+      setRole(identity.role);
+      setShop(identity.shopId);
+    };
     // A cached bill never outlives the screen: sign-out, another user or shop starts empty.
     billCache.clear();
     void (async () => {
@@ -311,29 +319,40 @@ export function PurchasesScreen({ url }: { url?: string }) {
         // saves bills on this device; the bill list shows the saved copy.
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           await waitForOfflineRuntime(10000);
-          const identity = getOfflineRuntimeIdentity();
-          if (!identity) throw new Error('This device has no saved shop data yet. Connect once.');
+          if (!getOfflineRuntimeIdentity())
+            throw new Error('This device has no saved shop data yet. Connect once.');
           if (!active) return;
-          setAllowed(['owner', 'manager', 'accountant'].includes(identity.role));
-          setCanPost(['owner', 'manager'].includes(identity.role));
-          setRole(identity.role);
-          setShop(identity.shopId);
+          openFromDevice();
           setLoading(false);
           return;
         }
         let context;
+        // Signal but no answer: bill entry opens the same way; the server's answer still replaces it.
+        let answered = false;
+        const slow = window.setTimeout(
+          () =>
+            void waitForOfflineRuntime().then(
+              () => active && !answered && openFromDevice(),
+              () => undefined,
+            ),
+          1500,
+        );
         try {
           context = await shopContext.get();
         } catch (e) {
           // No session or membership: whatever was saved is no longer this user's to see.
           forgetSaved(active);
           throw e;
+        } finally {
+          answered = true;
+          window.clearTimeout(slow);
         }
         const { session: fresh, membership: m, shopId: s } = context;
         userRef.current = fresh.user.id;
         setShowVoided(loadShowVoided('purchases', fresh.user.id));
         if (!['owner', 'manager', 'accountant'].includes(m.role)) {
           forgetSaved(active);
+          if (active) setAllowed(false);
           throw new Error('Purchase history is restricted by your role.');
         }
         if (!active) return;
