@@ -11,7 +11,7 @@ import {
   type AccountOpening,
 } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
-import { useNewDay } from '../lib/businessDay';
+import { useAsk, useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { OpeningSettlements } from './OpeningSettlements';
 import { rupees } from '../lib/money';
@@ -56,13 +56,14 @@ export function OpeningsScreen() {
     setParties(p.map((x) => ({ id: x.id, name: x.name })));
     setRows(o);
   }
+  const ask = useAsk(setMsg);
   useEffect(() => {
     void (async () => {
-      const m = await getCurrentMembership();
+      const m = await ask(getCurrentMembership);
       setAllowed(m?.role === 'owner');
       if (m?.role !== 'owner') return;
-      const s = await getDefaultShopId();
-      const d = await getShopBusinessDate(s);
+      const s = await ask(getDefaultShopId);
+      const d = await ask(() => getShopBusinessDate(s));
       setShop(s);
       setToday(d);
       setAsOf(d);

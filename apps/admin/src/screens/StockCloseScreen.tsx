@@ -10,7 +10,7 @@ import {
   type StockCloseLine,
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
-import { useNewDay } from '../lib/businessDay';
+import { useAsk, useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
@@ -103,10 +103,11 @@ export function StockCloseScreen() {
     setStock(s);
     setPrices(p as RetailPrice[]);
   }
+  const ask = useAsk(setError);
   useEffect(() => {
     void (async () => {
       try {
-        const s = await getDefaultShopId();
+        const s = await ask(getDefaultShopId);
         setShop(s);
         // Before anything that can fail or be answered: a retried close must find the counts it has to clear.
         const d = readDraft(s);
@@ -123,7 +124,7 @@ export function StockCloseScreen() {
             'An earlier stock close was not confirmed. Press Retry: it is sent once, never twice.',
           );
         }
-        setDate(await getShopBusinessDate(s));
+        setDate(await ask(() => getShopBusinessDate(s)));
         await load(s);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));

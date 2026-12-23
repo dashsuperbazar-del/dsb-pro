@@ -5,6 +5,7 @@ import { act } from 'preact/test-utils';
 import { PurchasesScreen } from './PurchasesScreen';
 import { shopContext } from '../lib/shopContext';
 const api = vi.hoisted(() => ({
+  classifyError: (e: Error) => (/fetch/.test(e.message) ? 'offline' : 'unknown'),
   getSession: vi.fn().mockResolvedValue({ user: { id: 'user' } }),
   onAuthStateChange: vi.fn().mockReturnValue(() => {}),
   getShopBusinessDate: vi.fn().mockResolvedValue('2026-10-13'),
@@ -40,6 +41,16 @@ const api = vi.hoisted(() => ({
   REMARK_MAX_LENGTH: 300,
 }));
 vi.mock('@dsb-pro/adapters', () => api);
+const device = vi.hoisted(() => ({ identity: null as null | Record<string, string> }));
+vi.mock('../lib/offlineSync', async (orig) => {
+  const real = await orig<typeof import('../lib/offlineSync')>();
+  return {
+    ...real,
+    waitForOfflineRuntime: (ms?: number) =>
+      device.identity ? Promise.resolve() : real.waitForOfflineRuntime(ms),
+    getOfflineRuntimeIdentity: () => device.identity ?? real.getOfflineRuntimeIdentity(),
+  };
+});
 vi.mock('../workScreens', () => ({
   InventoryScreen: ({ onPurchasePosted }: { onPurchasePosted: () => void }) => (
     <button onClick={onPurchasePosted}>Post fixture purchase</button>
@@ -139,6 +150,50 @@ test('SP2: a role that lost access clears the saved list instead of showing it',
   });
   await vi.waitFor(() => expect(host.textContent).toContain('restricted by your role'));
   expect(host.textContent).not.toContain('SAVED-1');
+});
+
+test('no internet keeps the saved list; a removed member does not', async () => {
+  const { clearSnapshots, putSnapshot } = await import('../lib/routeSnapshot');
+  for (const [refuse, kept] of [
+    [() => api.getCurrentMembership.mockRejectedValueOnce(new Error('Failed to fetch')), true],
+    [() => api.getCurrentMembership.mockResolvedValueOnce(null as never), false],
+  ] as const) {
+    clearSnapshots();
+    shopContext.invalidate();
+    putSnapshot('purchases', 'user', 'shop', { rows: [bill('x', 'SAVED-1')], parties: [] });
+    refuse();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await act(async () => render(<PurchasesScreen url="/purchases" />, host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(host.textContent!.includes('SAVED-1')).toBe(kept);
+    await act(async () => render(null, host));
+  }
+});
+
+test('no answer opens New Bill from this phone; the late answer that the member was removed closes it', async () => {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  shopContext.invalidate();
+  device.identity = { userId: 'user', tenantId: 'tenant', shopId: 'shop', role: 'owner' };
+  let answer!: (m: unknown) => void;
+  api.getCurrentMembership.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    await act(async () => render(<PurchasesScreen url="/purchases?new=1" />, host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1400)));
+    expect(host.textContent).not.toContain('Post fixture purchase');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    expect(host.textContent).toContain('Post fixture purchase');
+    await act(async () => answer(null));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    expect(host.textContent).not.toContain('Post fixture purchase');
+  } finally {
+    vi.useRealTimers();
+    device.identity = null;
+    await act(async () => render(null, host));
+  }
 });
 
 test('bill detail shows the round-off only when it is not zero', async () => {

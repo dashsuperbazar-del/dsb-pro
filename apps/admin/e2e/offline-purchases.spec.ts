@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { swReady } from './sw-ready';
 import { setLastSyncDate } from './last-sync-date';
 import { addItemForm, fillBillItem, stockTask, openAllScreens, openItem } from './design-helpers';
@@ -76,12 +76,8 @@ async function saveOfflineBill(
   ).toBeVisible();
 }
 
-test('offline purchases: saved without a connection, kept over a restart, posted once each on reconnect', async ({
-  page,
-  context,
-}) => {
-  test.setTimeout(120000);
-  await createOwnerShop(page);
+/** A supplier, an item, and everything a bill needs saved on this device. */
+async function savedShopCopy(page: Page) {
   await page.goto('/inventory');
   await stockTask(page, 'Suppliers');
   await page.getByPlaceholder('Supplier name').fill('Offline Supplier');
@@ -107,6 +103,15 @@ test('offline purchases: saved without a connection, kept over a restart, posted
   await page.goto('/purchases?new=1');
   // Explicit ready signal (catalog, suppliers and the bill form loaded), not just a filled date.
   await expect(purchaseSection(page)).toHaveAttribute('data-purchase-ready', 'true');
+}
+
+test('offline purchases: saved without a connection, kept over a restart, posted once each on reconnect', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  await createOwnerShop(page);
+  await savedShopCopy(page);
 
   // Stored photo objects (path of each upload the server accepted). An attempt cut off by the network and
   // retried to the same path is still one object; two paths would be a second copy.
@@ -349,4 +354,137 @@ test('offline purchases: with a signal but no answer, New Bill opens after a few
     timeout: 8000,
   });
   await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(/^20/);
+});
+
+/** Not used for over an hour: the sign-in must be renewed by the server before it is good again. */
+const oldSignIn = (page: Page) =>
+  page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k))!;
+    const kept = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...kept, expires_at: 1_700_000_000 }));
+  });
+
+// Signal bars but no data: New Bill was a blank page, then "Loading suppliers and items…", for as long as it lasted.
+for (const old of [false, true])
+  test(`offline purchases: with a signal but no answer at all, New Bill opens from the saved copy and saves here${old ? ' (sign-in over an hour old)' : ''}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    await createOwnerShop(page);
+    await savedShopCopy(page);
+    const section = purchaseSection(page);
+    const name = section.getByLabel('Item 1 name', { exact: true });
+    await swReady(page);
+    let dead = true;
+    let posts = 0;
+    const waiting: Route[] = [];
+    await page.route(/\/(rest|auth)\/v1\//, async (route) => {
+      if (dead) return void waiting.push(route);
+      const url = route.request().url();
+      if (url.includes('/rpc/post_purchase')) posts++;
+      if (url.includes('/rpc/shop_business_date')) return route.fulfill({ json: '2026-06-01' });
+      await route.continue().catch(() => undefined);
+    });
+    if (old) await oldSignIn(page);
+    await page.goto('/purchases?new=1');
+    await expect(name).toBeEnabled({ timeout: 15000 });
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect(section.getByTestId('supplier-source')).toContainText('saved on this device');
+    const date = section.locator('input[name="date"]');
+    await expect(date).toHaveValue(/^20/);
+    await expect(date).not.toHaveValue('2026-06-01');
+    await saveOfflineBill(page, 'WEAK-1', '2', '50', 'Cash');
+
+    if (!old) {
+      // A new item created now is saved here too, and must survive the item list being read again.
+      await name.fill('Weak Sugar');
+      await section.getByRole('button', { name: '+ Create “Weak Sugar”' }).click();
+      const form = section.getByRole('group', { name: 'New item for item 1' });
+      await form.getByLabel('Item 1 big unit').fill('Kg');
+      await form.getByRole('button', { name: 'Save item' }).click();
+      await expect(form).toHaveCount(0);
+    }
+
+    // The server answers again: the form goes back to normal, the blank form takes the shop's own date, and the bill
+    // is posted once, all by itself.
+    dead = false; // and the phone gives up on the requests that got no answer
+    for (const route of waiting) await route.abort('timedout').catch(() => undefined);
+    await expect(section.getByTestId('supplier-source')).toHaveCount(0, { timeout: 20000 });
+    await expect(saveButton(page)).toHaveCount(0);
+    // A begun bill keeps its date.
+    if (old) await expect(date).toHaveValue('2026-06-01');
+    await expect.poll(() => posts, { timeout: 45000 }).toBe(1);
+    if (!old) {
+      await section.locator('select[name="partyId"]').selectOption({ label: 'Offline Supplier' });
+      await section.locator('input[name="billNo"]').fill('WEAK-2');
+      await section.getByLabel('Item 1 quantity', { exact: true }).fill('3');
+      await section.getByLabel('Item 1 rate ₹', { exact: true }).fill('40');
+      await page.waitForTimeout(3000); // longer than the re-read takes
+      await section.getByRole('button', { name: /^Post purchase|^Post bill/ }).click();
+      await expect.poll(() => posts, { timeout: 20000 }).toBe(2);
+      await expect(page.getByText(/item or units changed/)).toHaveCount(0);
+    }
+    await page.goto('/sync');
+    await page.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
+    expect(posts).toBe(old ? 1 : 2);
+    await page.goto('/purchases');
+    for (const no of old ? ['WEAK-1'] : ['WEAK-1', 'WEAK-2'])
+      await expect(
+        page.getByRole('button', { name: new RegExp(`Offline Supplier.*${no}`) }),
+      ).toHaveCount(1);
+  });
+
+test('offline purchases: Wi-Fi without internet (every request fails at once) opens New Bill the same way', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await createOwnerShop(page);
+  await savedShopCopy(page);
+  await page.route(/\/(rest|auth)\/v1\//, (route) => route.abort('failed'));
+  await oldSignIn(page);
+  await page.goto('/purchases?new=1');
+  const section = purchaseSection(page);
+  await expect(section.getByLabel('Item 1 name', { exact: true })).toBeEnabled({ timeout: 12000 });
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(section.getByTestId('supplier-source')).toContainText('saved on this device');
+  await expect(saveButton(page)).toBeVisible();
+});
+
+// The phone was not used for over an hour, then opened with no internet: "Offline cache did not start in time."
+test('offline purchases: opened offline with a sign-in over an hour old, a bill is saved and posted once later', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  await createOwnerShop(page);
+  await savedShopCopy(page);
+  // Leaving a page mid-send makes the app send the same bill again under the same id; the server keeps one.
+  const ids: string[] = [];
+  let answered = 0;
+  page.on('request', (q) => {
+    if (q.url().includes('/rpc/post_purchase'))
+      ids.push(/"p_client_id":"([^"]+)"/.exec(q.postData() ?? '')?.[1] ?? 'no id');
+  });
+  page.on('response', (a) => void (a.url().includes('/rpc/post_purchase') && a.ok() && answered++));
+  await oldSignIn(page);
+  await context.setOffline(true);
+  await page.goto('/purchases?new=1');
+  const section = purchaseSection(page);
+  await expect(section.getByLabel('Item 1 name', { exact: true })).toBeEnabled({ timeout: 12000 });
+  await saveOfflineBill(page, 'OLD-1', '2', '50', 'Cash');
+  // Longer than the sign-in library keeps trying: the app must not turn into a sign-in page.
+  await page.waitForTimeout(32000);
+  await page.goto('/');
+  await expect(page.getByText(/Overview/)).toBeVisible();
+  expect(ids).toEqual([]);
+  await context.setOffline(false);
+  await expect.poll(() => answered, { timeout: 45000 }).toBeGreaterThan(0);
+  await page.goto('/sync');
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByTestId('sync-outbox-count')).toHaveText('0');
+  expect(new Set(ids).size).toBe(1);
+  expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+  await page.goto('/purchases');
+  await expect(page.getByRole('button', { name: /Offline Supplier.*OLD-1/ })).toHaveCount(1);
 });

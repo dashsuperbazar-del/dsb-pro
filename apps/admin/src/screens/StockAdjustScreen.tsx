@@ -9,7 +9,7 @@ import {
 } from '@dsb-pro/adapters';
 import { takeParam } from '../lib/backClose';
 import { appRoute } from '../lib/paths';
-import { offlineToday, shopToday } from '../lib/businessDay';
+import { useAsk, offlineToday, shopToday } from '../lib/businessDay';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 
 const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
@@ -41,11 +41,12 @@ export function StockAdjustScreen() {
     setItems(i);
     setQty(Object.fromEntries(s.map((r) => [r.item_id, Number(r.qty_base)])));
   }
+  const ask = useAsk(setMsg);
   useEffect(() => {
     void (async () => {
-      const s = await getDefaultShopId();
+      const s = await ask(getDefaultShopId);
       setShop(s);
-      setDate(await getShopBusinessDate(s));
+      setDate(await ask(() => getShopBusinessDate(s)));
       const saved = loadPendingIntent<{ req: Frozen; clientId: string }>(pendingKey(s));
       if (!saved.ok) {
         setStorageBlocked(true);
