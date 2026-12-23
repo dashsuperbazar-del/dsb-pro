@@ -122,8 +122,8 @@ export function SearchResults(props: {
     items: Item[] | null;
     stock: Map<string, number> | null;
   }>({ items: null, stock: null });
-  // The matched items' stock as the server has it now; the phone's copy shows until it answers. Valid for one
-  // version of that copy. 'failed' = it could not be asked, so the copy's age is shown.
+  // The matched items' stock as the server has it now; the phone's copy shows until it answers. Valid until the
+  // phone's own stock rows change. 'failed' = it could not be asked, so the copy's age is shown.
   const [live, setLive] = useState<{ version: string; stock: Map<string, number> | 'failed' }>({
     version: '',
     stock: new Map(),
@@ -350,26 +350,27 @@ export function SearchResults(props: {
   const itemIdsKey = r.items.map((i) => i.id).join(',');
   const hasCustomers = r.customers.length > 0;
   const hasSuppliers = r.suppliers.length > 0;
-  const version = lookup?.version ?? '';
+  const version = lookup?.stockVersion ?? '';
+  const incomplete = Boolean(lookup?.incomplete);
   const liveStock = live.version === version ? live.stock : null;
   const qtyOf = (id: string) =>
     (liveStock instanceof Map ? liveStock.get(id) : undefined) ??
-    (stock ? (stock.get(id) ?? 0) : null);
+    (stock ? (stock.get(id) ?? (incomplete ? null : 0)) : null);
   // Say how old the phone's copy is whenever the server could not confirm what is shown.
   const saved = r.items.length > 0 ? liveStock === 'failed' : !lookup?.fresh;
   useEffect(() => {
     if (!itemIdsKey || !shopId) return;
     let on = true;
     const ids = itemIdsKey.split(',');
-    const show = (rows: ItemPrice[]) =>
+    const show = (rows: ItemPrice[], partial = false) =>
       on &&
       setFigures((f) => {
         const prices = new Map(f.prices);
-        for (const id of ids)
-          prices.set(
-            id,
-            rows.filter((p) => p.item_id === id),
-          );
+        for (const id of ids) {
+          const own = rows.filter((p) => p.item_id === id);
+          // A copy still filling up neither proves "no price" nor replaces a price already shown.
+          if (!partial || (own.length && !prices.has(id))) prices.set(id, own);
+        }
         const failed = new Set(f.failed);
         failed.delete('saved prices');
         return { ...f, prices, failed };
@@ -385,7 +386,7 @@ export function SearchResults(props: {
     void (async () => {
       if (lookup)
         await getDevicePrices(ids).then(
-          (rows) => show(rows as unknown as ItemPrice[]),
+          (rows) => show(rows as unknown as ItemPrice[], incomplete),
           () => undefined,
         );
       if (!on) return;
@@ -395,7 +396,7 @@ export function SearchResults(props: {
       }
       await Promise.all([
         listRetailPrices(ids).then(
-          show,
+          (rows) => show(rows),
           () => on && failFigure(lookup ? 'saved prices' : 'prices'),
         ),
         lookup &&
@@ -413,7 +414,7 @@ export function SearchResults(props: {
       on = false;
       clearTimeout(slow || undefined);
     };
-  }, [itemIdsKey, shopId, version]);
+  }, [itemIdsKey, shopId, lookup?.version, lookup?.pricesVersion, incomplete]);
   useEffect(() => {
     if (!shopId || !searched) return;
     if (hasCustomers && !figureKinds.current.has('customers')) {
@@ -614,6 +615,7 @@ export function SearchResults(props: {
       )}
       {openItem && (
         <ItemPopup
+          key={openItem.id}
           item={openItem as unknown as Item}
           stock={qtyOf(openItem.id)}
           savedAt={lookup?.at}

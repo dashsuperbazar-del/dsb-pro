@@ -301,6 +301,17 @@ export async function startOfflineSync(input: {
   emit();
   await runSyncNow();
 }
+/**
+ * Send what was just queued. A cycle already running has sent its queue before this entry came: joining it would leave
+ * the entry waiting for the next timed cycle, so a new one starts after it.
+ */
+function sendQueued() {
+  const rt = runtime;
+  void Promise.resolve(rt?.running)
+    .catch(() => undefined)
+    .then(() => (rt && runtime === rt ? runSyncNow() : undefined))
+    .catch(() => undefined);
+}
 /** The server leaves rows written in the last second out of a pull (0041: a transaction may still be finishing). */
 const PULL_CUTOFF_MS = 1000;
 /**
@@ -621,9 +632,11 @@ async function processOutbox(rt: Runtime) {
   throw new Error('Sync outbox safety limit reached.');
 }
 
-async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string) {
+/** Returns how many rows arrived. */
+async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string): Promise<number> {
+  let rows = 0;
   for (let page = 0; page < 100; page++) {
-    if (runtime !== rt) return; // replaced: stop pulling for a runtime that is gone
+    if (runtime !== rt) return rows; // replaced: stop pulling for a runtime that is gone
     const cursors = await getSyncCursors(rt.db);
     const pulled = await pullSyncTable({
       table,
@@ -631,9 +644,10 @@ async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string)
       shopId,
       cursors,
     });
-    if (runtime !== rt) return;
+    if (runtime !== rt) return rows;
     await applySyncPull(rt.db, asPull(pulled));
-    if (pulled[table].length < SYNC_PULL_LIMITS[table]) return;
+    rows += pulled[table].length;
+    if (pulled[table].length < SYNC_PULL_LIMITS[table]) return rows;
   }
   throw new Error(`Sync pull safety limit reached before ${table} pages were drained.`);
 }
@@ -655,7 +669,8 @@ async function pullAllPages(rt: Runtime) {
     await setMeta(rt.db, 'cursorShop', shopId);
     rt.cursorShopId = shopId;
   }
-  await pullTablePages(rt, 'items', shopId);
+  // Announced now: on a weak line the tables below can take long, and search would keep saying "No matches".
+  if ((await pullTablePages(rt, 'items', shopId)) > 0 && runtime === rt) emit();
   const remaining = (Object.keys(SYNC_PULL_LIMITS) as SyncPullTable[]).filter(
     (table) => table !== 'items',
   );
@@ -689,9 +704,11 @@ export async function runSyncNow(): Promise<void> {
       rt.syncedOnce = true;
       rt.lastGoodCycleStartedAt = startedAt;
       // Kept on the device: after a restart, screens may show this shop's saved copy at once (display only).
-      await setMeta(rt.db, 'fullSync', { shopId: rt.cursorShopId, at: startedAt }).catch(
-        () => undefined,
-      );
+      await setMeta(rt.db, 'fullSync', {
+        shopId: rt.cursorShopId,
+        at: startedAt,
+        items: nextCursors.items,
+      }).catch(() => undefined);
       state = { ...state, lastCycleAt: Date.now(), lastError: null };
     } catch (error) {
       state = { ...state, lastError: reason(error) };
@@ -1065,6 +1082,12 @@ export type DeviceItems = {
   fresh: boolean;
   /** Changes whenever the item or stock rows on the device changed. */
   version: string;
+  /** Changes whenever the stock rows did. */
+  stockVersion: string;
+  /** Changes whenever the price rows did. */
+  pricesVersion: string;
+  /** Item rows newer than the last full cycle are here, their stock and prices maybe not: no row = not known. */
+  incomplete: boolean;
 };
 /**
  * DISPLAY ONLY: the item list with stock from this device, available at once after a restart. Null until a full
@@ -1075,12 +1098,19 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
   const rt = runtime;
   if (!rt) return null;
   const { tenantId, userId, shopId, deviceId, role } = rt.identity;
-  const saved = await getMeta<{ shopId: string; at: number }>(rt.db, 'fullSync');
+  const saved = await getMeta<{ shopId: string; at: number; items?: unknown }>(rt.db, 'fullSync');
   if (!saved || saved.shopId !== shopId) return null;
   const key = `${tenantId}:${userId}:${shopId}:${deviceId}`;
   const cursors = await getSyncCursors(rt.db);
   const version = JSON.stringify([cursors.items, cursors.stock]);
-  const head = { key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version };
+  const head = {
+    ...{ key, tenantId, userId, shopId, role, at: saved.at, fresh: rt.syncedOnce, version },
+    stockVersion: JSON.stringify(cursors.stock),
+    pricesVersion: JSON.stringify(cursors.prices),
+    // A copy saved before this was recorded counts as complete, as it did then.
+    incomplete:
+      Boolean(saved.items) && JSON.stringify(saved.items) !== JSON.stringify(cursors.items),
+  };
   if (prev && prev.key === key && prev.version === version)
     return runtime === rt ? { ...prev, ...head } : null;
   const [items, rows] = await Promise.all([
@@ -1339,7 +1369,7 @@ export async function useExistingItem(
       window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
     }
     emit();
-    if (done.requeued.length) void runSyncNow().catch(() => undefined);
+    if (done.requeued.length) sendQueued();
   }
   return done;
 }
@@ -1356,7 +1386,7 @@ export async function renameAndCreateItem(
     window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
   }
   emit();
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return { held: done.held };
 }
 
@@ -1409,7 +1439,7 @@ export async function queuePurchaseOffline(
 ): Promise<OfflinePurchaseRecord> {
   const record = await queueOfflinePurchase(requireRuntime().db, input);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflinePurchases(shopId: string): Promise<OfflinePurchaseRecord[]> {
@@ -1458,7 +1488,7 @@ export async function queueItemOffline(input: {
   const rt = requireRuntime();
   const record = await queueOfflineItem(rt.db, { ...input, tenantId: rt.identity.tenantId });
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-items'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineItems(): Promise<OfflineItemRecord[]> {
@@ -1474,7 +1504,7 @@ export async function queueBillChangeOffline(
 ): Promise<OfflineBillChangeRecord> {
   const record = await queueOfflineBillChange(requireRuntime().db, input);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsb-offline-purchases'));
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineBillChanges(shopId: string): Promise<OfflineBillChangeRecord[]> {
@@ -1502,7 +1532,7 @@ export async function queueSupplierPaymentOffline(
 ): Promise<OfflineSupplierPaymentRecord> {
   const record = await queueOfflineSupplierPayment(requireRuntime().db, input);
   supplierPaymentsChanged();
-  void runSyncNow().catch(() => undefined);
+  sendQueued();
   return record;
 }
 export async function listOfflineSupplierPayments(

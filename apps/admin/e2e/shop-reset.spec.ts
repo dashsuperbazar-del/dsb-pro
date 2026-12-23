@@ -57,6 +57,11 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   await p2.getByLabel('Your password').fill(PASSWORD);
   await p2.getByRole('button', { name: 'Restore this data' }).click();
   await expect(page.getByTestId('home-recover')).toBeVisible();
+  // It loads late, so it sits below the search box and never moves it.
+  const top = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!.y;
+  expect(await top(page.getByTestId('home-recover'))).toBeGreaterThan(
+    await top(page.getByLabel('Search everything')),
+  );
   await page.goto('/customers');
   await expect(page.locator('option', { hasText: 'Reset Test Customer' })).toHaveCount(1);
 });
