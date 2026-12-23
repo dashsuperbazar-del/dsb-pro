@@ -53,10 +53,15 @@ test('each valid row becomes its own unposted draft with its own posting identit
   expect(a.editingLine).toBeNull();
 });
 
-test('line-total rows use the exact derivation and refuse totals that do not divide', () => {
+test('line-total rows keep the typed total, also when it does not divide; only a far-off one is refused', () => {
   const ok = build([row({ costMode: 'total', cost: '100', qty: '4' })]);
   expect(ok.drafts[0].cart[0].unitPricePaise).toBe(2500);
-  const bad = build([row({ costMode: 'total', cost: '100', qty: '3' })]);
+  expect(ok.drafts[0].cards).toBeUndefined();
+  const kept = build([row({ costMode: 'total', cost: '100', qty: '3' })]);
+  expect(kept.errors).toEqual([]);
+  expect(kept.drafts[0].cart[0].unitPricePaise).toBe(3333);
+  expect(kept.drafts[0].cards).toMatchObject([{ qty: '3', price: '100', costMode: 'total' }]);
+  const bad = build([row({ costMode: 'total', cost: '12', qty: '1000' })]);
   expect(bad.drafts).toEqual([]);
   expect(bad.errors[0]).toMatchObject({ row: 1 });
   expect(bad.errors[0].message).toMatch(/exactly/i);

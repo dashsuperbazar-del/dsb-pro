@@ -1,6 +1,6 @@
 import type { Item, Party } from '@dsb-pro/adapters';
 import { canonicalQuantity, parseRupeesToPaise } from '@dsb-pro/core';
-import { deriveUnitCostFromTotal } from './purchaseCost';
+import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import type { PurchaseDraft } from './purchaseDraft';
 import { validStatementDates } from './supplierStatement';
 
@@ -77,14 +77,18 @@ export function buildBatchDrafts(
       fail('Enter a quantity greater than zero (at most 6 decimals).');
     }
     let unitPricePaise = -1;
+    let typedTotal = false;
     if (r.costMode === 'total') {
       // A bad quantity is already reported above; do not repeat it as a cost error.
       if (qtyOk) {
         const d = deriveUnitCostFromTotal(r.qty, r.cost);
         if (!d.ok) fail(d.message);
-        else if (!d.exact)
+        else if (!d.exact && !closeEnough(d))
           fail('That total cannot be stored exactly; enter the cost per unit instead.');
-        else unitPricePaise = d.unitPaise;
+        else {
+          unitPricePaise = d.unitPaise;
+          typedTotal = !d.exact;
+        }
       }
     } else if (!RUPEES.test(r.cost.trim())) {
       fail('Enter the cost per unit in rupees (at most 2 decimals).');
@@ -106,6 +110,21 @@ export function buildBatchDrafts(
       qty: '',
       price: '',
       editingLine: null,
+      // The typed total stands: its card carries it, so the draft opens (and posts) with that total.
+      ...(typedTotal
+        ? {
+            cards: [
+              {
+                item,
+                search: item.name,
+                unitLevel: r.unitLevel,
+                qty,
+                price: r.cost.trim(),
+                costMode: 'total' as const,
+              },
+            ],
+          }
+        : {}),
     });
   });
   return errors.length ? { drafts: [], errors } : { drafts, errors: [] };

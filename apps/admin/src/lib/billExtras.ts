@@ -1,4 +1,10 @@
-import { parseRupeesToPaise, purchaseBillTotals, type PurchasePaymentType } from '@dsb-pro/core';
+import {
+  billRoundOff,
+  parseRupeesToPaise,
+  purchaseBillTotals,
+  purchaseLineTotalPaise,
+  type PurchasePaymentType,
+} from '@dsb-pro/core';
 import type { PurchaseRequest, PurchaseV2Request } from '@dsb-pro/adapters';
 import { paiseToDecimal, rupees } from './money';
 
@@ -121,37 +127,85 @@ export type BillLineAmounts = {
   unitPricePaise: number;
   discountBp: number;
   gstBp: number | null;
+  /** See BillLine.wantPaise. */
+  wantPaise?: number;
 };
-export type BillTotals =
+export type BillTotals<L extends BillLineAmounts = BillLineAmounts> =
   | {
       ok: true;
+      /** The lines to send: as given, except a rate raised by one paisa where a typed total needs it. */
+      lines: L[];
       lineTotalsPaise: number[];
       subtotalPaise: number;
+      /** Bill discount to send: the typed one plus lineRoundingPaise. */
       discountPaise: number;
+      /** Part of discountPaise that only takes off the paise by which whole-paise rates pass the typed totals. */
+      lineRoundingPaise: number;
       extraChargesPaise: number;
+      /** Counted on the typed line totals, as shown on screen. */
       totalBeforeRoundOffPaise: number;
       roundOffPaise: number;
       totalPaise: number;
     }
   | { ok: false; message: string };
 
-/** The bill totals exactly as post_purchase_v2 computes them (core purchaseBillTotals). */
-export function billTotals(
-  lines: BillLineAmounts[],
+/**
+ * The bill totals exactly as post_purchase_v2 computes them (core purchaseBillTotals). A line typed as a total
+ * that no whole-paise rate makes (wantPaise) must still leave the bill at what the paper says. Usually the
+ * bill's own rupee rounding does that. When the paise of several lines pass it, those rates go up one paisa
+ * until the lines reach the typed amounts, and the exact excess is taken off as discount: total, supplier
+ * balance, item cost (after discount) and a full return then all agree with the paper.
+ */
+export function billTotals<L extends BillLineAmounts>(
+  lines: L[],
   discountText: string,
   charges: { label: string; amountPaise: number }[],
-): BillTotals {
-  let discountPaise: number;
+): BillTotals<L> {
+  let typedDiscount: number;
   try {
     const d = discountText.trim();
     if (d && !/^\d+(\.\d{1,2})?$/.test(d)) throw new Error('bad');
-    discountPaise = d ? parseRupeesToPaise(d) : 0;
+    typedDiscount = d ? parseRupeesToPaise(d) : 0;
   } catch {
     return { ok: false, message: 'Enter the bill discount in rupees, like 10 or 10.50.' };
   }
   try {
-    const t = purchaseBillTotals({ lines, discountPaise, charges });
-    return { ok: true, discountPaise, ...t };
+    let sent = lines;
+    let lineRoundingPaise = 0;
+    let t = purchaseBillTotals({ lines, discountPaise: typedDiscount, charges });
+    // What the typed totals ask for, over what the stored lines come to.
+    let short =
+      lines.reduce((s, l, i) => s + (l.wantPaise ?? t.lineTotalsPaise[i]!), 0) - t.subtotalPaise;
+    const before = t.totalBeforeRoundOffPaise + short;
+    if (before < 0) throw new Error('bill total cannot be negative');
+    const totalPaise = before + billRoundOff(before);
+    if (totalPaise !== t.totalPaise) {
+      sent = lines.map((l, i) => {
+        if (short <= 0 || l.wantPaise === undefined || l.wantPaise <= t.lineTotalsPaise[i]!)
+          return l;
+        const up = { ...l, unitPricePaise: l.unitPricePaise + 1 };
+        short -= purchaseLineTotalPaise(up) - t.lineTotalsPaise[i]!;
+        return up;
+      });
+      lineRoundingPaise = 0 - short;
+      t = purchaseBillTotals({
+        lines: sent,
+        discountPaise: typedDiscount + lineRoundingPaise,
+        charges,
+      });
+      // Cannot happen (the excess is exact); a bill that would not match is refused, never posted.
+      if (t.totalPaise !== totalPaise) throw new Error('rounding');
+    }
+    return {
+      ok: true,
+      ...t,
+      lines: sent,
+      discountPaise: typedDiscount + lineRoundingPaise,
+      lineRoundingPaise,
+      totalBeforeRoundOffPaise: before,
+      roundOffPaise: totalPaise - before,
+      totalPaise,
+    };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return {

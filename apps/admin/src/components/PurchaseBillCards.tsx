@@ -2,7 +2,12 @@ import { paiseForTier, parseRupeesToPaise, titleCaseName, type UnitTier } from '
 import { defaultCostMode, rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { listItemPurchasePrices, type Item, type Party } from '@dsb-pro/adapters';
+import {
+  listItemPurchasePrices,
+  type Item,
+  type ItemPurchasePrice,
+  type Party,
+} from '@dsb-pro/adapters';
 import {
   emptyCard,
   evaluateCard,
@@ -20,7 +25,9 @@ import {
 } from '../lib/billCards';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { deriveUnitCostFromTotal } from '../lib/purchaseCost';
-import { matchItems, parseVoiceEntry, unitLevelFor } from '../lib/voiceEntry';
+import { readPurchaseVoice } from '../lib/purchaseVoice';
+import { dayText } from '../lib/itemView';
+import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
 import {
   ITEM_FIELD_LABELS,
@@ -35,7 +42,7 @@ import {
 } from '../lib/newItem';
 import { similarItems } from '../lib/similarItems';
 import { learnedUnits } from '../lib/unitLearning';
-import { gstHint } from '../lib/billExtras';
+import { gstHint, percentText } from '../lib/billExtras';
 import {
   cardSaleResult,
   conversionLines,
@@ -131,9 +138,9 @@ export function PurchaseBillCards(props: {
   showAdd?: boolean;
   /** "cardKey|field": focus that field of a card the screen just added (field: name, qty …). */
   focusCard?: string;
-  /** The unit this item was last bought in from the bill's supplier (only while that unit is
-   * unchanged), used when it is chosen. */
-  lastUnit?: (item: Item) => 1 | 2 | 3 | undefined;
+  /** The item's last line from the bill's supplier (only while its unit is unchanged): the unit is used
+   * when the item is chosen, the rate is offered as one tap. */
+  lastLine?: (item: Item) => UsualItem | undefined;
   /** Creates an item with the Add item adapter and refreshes the item list; absent = no "+ Create". */
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item & { mapped?: boolean }>;
   /** onCreateItem also works offline (saves the item on this device; it syncs before the bill). */
@@ -148,12 +155,19 @@ export function PurchaseBillCards(props: {
   const host = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState('');
   const [pricesOpen, setPricesOpen] = useState<string[]>([]);
-  // Old DSB shows GST, discount and sale prices in every row: rows start open; a tap folds one.
+  // Old DSB shows GST, discount and sale prices in every row: rows start open; a tap folds one. A finished
+  // line folds by itself when the next line is started (owner, 23 Dec), unless it was opened by hand.
   const [moreClosed, setMoreClosed] = useState<string[]>([]);
+  const keptOpen = useRef(new Set<string>());
+  // Lines whose cost change asks for a new sale price: never folded by themselves, and named when folded.
+  const [costPrompts, setCostPrompts] = useState<string[]>([]);
+  const [lastCosts, setLastCosts] = useState<Record<string, ItemPurchasePrice>>({});
   // Old DSB rows are item · qty · rate: discount and GST stay behind one tap until used.
   const [figuresOpen, setFiguresOpen] = useState<string[]>([]);
   useEffect(() => {
-    if (props.focusCard) setFocusKey(props.focusCard);
+    if (!props.focusCard) return;
+    setFocusKey(props.focusCard);
+    foldFinished();
   }, [props.focusCard]);
   const [newForms, setNewForms] = useState<Record<string, NewItemForm>>({});
   const formsRef = useRef(newForms);
@@ -419,7 +433,31 @@ export function PurchaseBillCards(props: {
   function patch(key: string, edit: (c: BillCard) => BillCard) {
     change(latest.current.cards.map((c) => (c.key === key ? edit(c) : c)));
   }
+  /** The item cannot be sold yet: no retail price is saved or typed (known only once prices have loaded). */
+  function noSalePrice(c: BillCard): boolean {
+    const load = c.item ? latest.current.saleLoads?.[c.item.id] : undefined;
+    return load?.state === 'ok' && !saleFields(c, load, latest.current.shopId).retail.trim();
+  }
+  /** Item, quantity and cost are in, and nothing on the line asks for a look. */
+  function isFinished(c: BillCard): boolean {
+    const r = evaluateCard(c);
+    const loads = latest.current.saleLoads;
+    return (
+      r.kind === 'ok' &&
+      r.line.unitPricePaise > 0 &&
+      !costPrompts.includes(c.key) &&
+      !noSalePrice(c) &&
+      !(loads && cardSaleResult(c, loads[r.line.item.id], latest.current.shopId).problem)
+    );
+  }
+  function foldFinished(all = false) {
+    const keys = latest.current.cards
+      .filter((c) => (all || !keptOpen.current.has(c.key)) && isFinished(c))
+      .map((c) => c.key);
+    setMoreClosed((o) => [...new Set([...o, ...keys])]);
+  }
   function addCard() {
+    foldFinished();
     const card = emptyCard();
     props.onChange([...cards, card]);
     setFocusKey(card.key);
@@ -432,12 +470,34 @@ export function PurchaseBillCards(props: {
       return;
     props.onChange(cards.filter((c) => c.key !== card.key));
   }
+  const usualLevel = (item: Item) => {
+    const last = latest.current.lastLine?.(item)?.unitLevel;
+    return last && unitChoices(item).some((u) => u.level === last) ? last : 1;
+  };
+  // The last rate paid, offered while the cost is empty and never filled by itself: this supplier's last line,
+  // else the last plain rate from anyone (with the name). Only for the same unit, still holding the same count.
+  function lastRate(item: Item, level: 1 | 2 | 3) {
+    if (!props.canSeePrices) return null;
+    const own = props.lastLine?.(item);
+    if (own)
+      return own.unitLevel === level && own.unitPricePaise > 0
+        ? { paise: own.unitPricePaise, date: own.lastDate, from: '', line: own }
+        : null;
+    const any = lastCosts[item.id];
+    if (
+      !any ||
+      any.unitLevel !== level ||
+      any.unitName !== unitName(item, level) ||
+      Math.abs(any.baseQty / any.qty - smallOf(item, level).per) > 1e-6
+    )
+      return null;
+    const from = props.parties.find((p) => p.id === any.partyId)?.name ?? '';
+    return { paise: any.unitPricePaise, date: any.businessDate, from, line: null };
+  }
   // A chosen item starts in the unit it was last bought in from this supplier (shown as a pressed chip);
   // then the quantity is typed.
   function choose(key: string, item: Item) {
-    const last = latest.current.lastUnit?.(item);
-    const unitLevel = last && unitChoices(item).some((u) => u.level === last) ? last : 1;
-    patch(key, (c) => withItem(c, item, unitLevel));
+    patch(key, (c) => withItem(c, item, usualLevel(item)));
     setFocusKey(`${key}|qty`);
   }
   // Scan and voice results: fill the card they were started from while nothing is chosen or entered on it,
@@ -451,6 +511,7 @@ export function PurchaseBillCards(props: {
       change(now.map((c, i) => (i === index ? fill(c) : c)));
       return index + 1;
     }
+    foldFinished();
     const card = fill(emptyCard());
     change([...now, card]);
     setFocusKey(card.key);
@@ -489,6 +550,7 @@ export function PurchaseBillCards(props: {
     const now = latest.current.cards;
     const index = now.findIndex((c) => c.key === card.key);
     const next = now[index + 1];
+    foldFinished();
     // A next row that already has its item (added from the usual items) waits for its quantity.
     if (next) return setFocusKey(`${next.key}|${next.item ? 'qty' : 'name'}`);
     if (isBlankCard(card)) return;
@@ -527,9 +589,26 @@ export function PurchaseBillCards(props: {
     then();
   };
 
+  const canFold = cards.some((c) => !moreClosed.includes(c.key) && isFinished(c));
   return (
     <div class="bill-items" ref={host}>
       {cards.length === 0 && <p class="muted">No items yet. Press “+ Add item”.</p>}
+      {cards.filter((c) => c.item).length >= 3 && (
+        <button
+          type="button"
+          class="link bill-fold-all"
+          onClick={() => {
+            keptOpen.current.clear();
+            if (canFold) foldFinished(true);
+            else {
+              for (const c of cards) keptOpen.current.add(c.key);
+              setMoreClosed([]);
+            }
+          }}
+        >
+          {canFold ? 'Fold finished items' : 'Open all items'}
+        </button>
+      )}
       {cards.map((card, i) => {
         const n = i + 1;
         const item = card.item;
@@ -565,7 +644,16 @@ export function PurchaseBillCards(props: {
         const options = picker?.options.filter((m) => !similar.includes(m)) ?? [];
         const canCreate = !!props.onCreateItem && !newForm && !exactItemMatch(items, card.search);
         const units = item ? unitChoices(item) : [];
-        const badges = moreBadges(card);
+        const badges = [
+          ...moreBadges(card),
+          // Only while folded: open, the sale price box itself shows it.
+          ...(moreClosed.includes(card.key)
+            ? [
+                ...(costPrompts.includes(card.key) ? ['cost changed'] : []),
+                ...(noSalePrice(card) ? ['no sale price'] : []),
+              ]
+            : []),
+        ];
         const sale = item && props.saleLoads ? props.saleLoads[item.id] : undefined;
         const saleProblem =
           !!item && !!props.saleLoads && !!cardSaleResult(card, sale, props.shopId).problem;
@@ -582,6 +670,7 @@ export function PurchaseBillCards(props: {
           !!(card.discount?.trim() && Number(card.discount) !== 0);
         const conv = item ? conversionLines(item) : [];
         const hasMore = !!item || badges.length > 0;
+        const offer = item && !card.price.trim() ? lastRate(item, card.unitLevel) : null;
         const suggested =
           card.suggested && card.price === card.suggested.price && card.costMode === 'unit'
             ? card.suggested
@@ -671,46 +760,48 @@ export function PurchaseBillCards(props: {
                 name={`Speak item ${n}`}
                 disabled={disabled}
                 onText={(text) => {
-                  const v = parseVoiceEntry(text);
-                  if (!v) {
+                  const v = readPurchaseVoice(text, latest.current.items);
+                  if (v.kind === 'nothing') {
                     props.onMessage(
                       `Did not understand “${text}”. Say the item name, then the quantity.`,
                     );
                     return;
                   }
-                  const hits = matchItems(latest.current.items, v.name);
-                  if (hits.length !== 1) {
+                  if (v.kind !== 'line') {
                     // Another item was said: the units and sale price read for the first one go with its name.
                     const said = latest.current.cards.find((c) => c.key === card.key);
                     if (said?.proposed && isUntouchedCard(said)) closeForm(card.key);
+                    // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
+                    const search = titleCaseName(v.name);
                     const at = place(card.key, (c) => ({
                       ...c,
                       item: null,
                       proposed: undefined,
                       sale: undefined,
-                      // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
-                      search: titleCaseName(v.name),
+                      search,
                       unitLevel: 1,
                     }));
                     if (at === null) return;
+                    const { matches } = boundedItemOptions(latest.current.items, search, '', 1);
                     props.onMessage(
-                      hits.length
-                        ? `Heard “${text}”: ${hits.length} items match. Tap the right one in item ${at}.`
-                        : `Heard “${text}”: no item matches “${v.name}”.`,
+                      !matches
+                        ? `Heard “${text}”: no item matches “${v.name}”.`
+                        : v.kind === 'unsure' && v.why !== 'item'
+                          ? `Heard “${text}”: not sure of the ${v.why === 'unit' ? 'unit' : 'quantity'}. Tap the item in item ${at}, then type the quantity and rate.`
+                          : `Heard “${text}”: ${matches} item${matches === 1 ? '' : 's'} match. Tap the right one in item ${at}.`,
                     );
                     return;
                   }
-                  const hit = hits[0]!;
                   const at = place(card.key, (c) => ({
-                    ...withItem(c, hit, unitLevelFor(hit, v.unitWord) ?? 1),
-                    costMode: 'unit',
+                    ...withItem(c, v.item, v.level ?? usualLevel(v.item)),
+                    ...(v.costMode ? { costMode: v.costMode } : {}),
                     unitHint: undefined,
-                    qty: v.qty ?? '',
-                    price: v.rate ?? '',
+                    qty: v.qty,
+                    price: v.price,
                   }));
                   if (at === null) return;
                   props.onMessage(
-                    `Heard “${text}”. Check item ${at}: ${hit.name}, the unit, quantity and rate.`,
+                    `Heard “${text}”. Check item ${at}: ${v.item.name}, the unit, quantity and rate.`,
                   );
                 }}
               />
@@ -978,17 +1069,50 @@ export function PurchaseBillCards(props: {
                   Last rate ({suggested.date}) · check
                 </small>
               )}
+              {offer && (
+                <button
+                  type="button"
+                  class="bill-row-last"
+                  aria-label={`Use the last rate for item ${n}`}
+                  disabled={disabled}
+                  onClick={() => {
+                    const price = paiseToDecimal(offer.paise);
+                    patch(card.key, (c) => ({
+                      ...c,
+                      costMode: 'unit',
+                      price,
+                      unitHint: undefined,
+                      suggested: { date: offer.date, price },
+                      ...(offer.line?.discountBp
+                        ? { discount: percentText(offer.line.discountBp) }
+                        : {}),
+                      ...(offer.line?.gstBp ? { gst: percentText(offer.line.gstBp) } : {}),
+                    }));
+                  }}
+                >
+                  Last {rupees(offer.paise)}
+                  {offer.line?.discountBp ? ` −${percentText(offer.line.discountBp)}%` : ''}
+                  {offer.line?.gstBp ? ` +${percentText(offer.line.gstBp)}% GST` : ''}
+                  <small>
+                    {' '}
+                    {dayText(offer.date)}
+                    {offer.from ? ` · ${offer.from}` : ''}
+                  </small>
+                </button>
+              )}
               {hasMore && (
                 <button
                   type="button"
                   class="bill-row-more"
                   aria-expanded={open}
                   aria-label={`More for item ${n}`}
-                  onClick={() =>
+                  onClick={() => {
+                    if (open) keptOpen.current.delete(card.key);
+                    else keptOpen.current.add(card.key);
                     setMoreClosed((o) =>
                       o.includes(card.key) ? o.filter((k) => k !== card.key) : [...o, card.key],
-                    )
-                  }
+                    );
+                  }}
                 >
                   {open ? 'Less' : 'More'}{' '}
                   {badges.length > 0 && (
@@ -1089,6 +1213,16 @@ export function PurchaseBillCards(props: {
                   shopId={props.shopId}
                   disabled={disabled}
                   onSale={(next) => patch(card.key, (c) => ({ ...c, sale: next }))}
+                  onLastCost={(row) => setLastCosts((o) => ({ ...o, [item.id]: row }))}
+                  onPrompt={(on) =>
+                    setCostPrompts((o) =>
+                      on === o.includes(card.key)
+                        ? o
+                        : on
+                          ? [...o, card.key]
+                          : o.filter((k) => k !== card.key),
+                    )
+                  }
                 />
               )}
               {item && props.canSeePrices && (
@@ -1166,6 +1300,9 @@ function SalePriceBox(props: {
   shopId: string;
   disabled?: boolean;
   onSale: (sale: CardSale) => void;
+  onLastCost: (row: ItemPurchasePrice) => void;
+  /** The cost changed and a new sale price is suggested (true), or no longer (false). */
+  onPrompt: (on: boolean) => void;
 }) {
   const { n, card, item, load } = props;
   const f = saleFields(card, load, props.shopId);
@@ -1240,7 +1377,9 @@ function SalePriceBox(props: {
       .then((r) => {
         // Paid lines only, at the plain rate (no discount/GST in the line total).
         const b = r.find((x) => x.unitPricePaise > 0 && plainLine(x));
-        if (live && b) setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
+        if (!live || !b) return;
+        setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
+        props.onLastCost(b);
       })
       .catch(() => undefined); // offline or no history: no prompt
     return () => {
@@ -1281,6 +1420,8 @@ function SalePriceBox(props: {
       return null;
     }
   })();
+  const prompt = !!change;
+  useEffect(() => props.onPrompt(prompt), [prompt]);
   return (
     <div class="bill-card-sale" role="group" aria-label={`Item ${n} sale prices`}>
       <strong class="bill-card-sale-title">

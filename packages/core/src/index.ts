@@ -68,7 +68,7 @@ export type {
   LegacyDsbDayComparison,
 } from './legacyDsbReconciliation';
 
-export { searchCatalogItems } from './catalogSearch';
+export { itemMatcher, searchCatalogItems } from './catalogSearch';
 export type { CatalogSearchItem } from './catalogSearch';
 
 export {
