@@ -122,11 +122,11 @@ export function SearchResults(props: {
     items: Item[] | null;
     stock: Map<string, number> | null;
   }>({ items: null, stock: null });
-  // The matched items' stock as the server last gave it, each with this phone's own row at that moment (`had`): it
-  // stands until that row changes, so a later check that fails never brings an older figure back.
+  // The matched items' stock as the server last gave it, with the server's time of that row: the newer of it and this
+  // phone's own row is shown, so a check that fails, or an older row landing late, never brings an old figure back.
   // `failed` = the last check got no answer, so the copy's age is shown.
   const [live, setLive] = useState<{
-    stock: Map<string, { qty: number; had?: string }>;
+    stock: Map<string, { qty: number; at: number }>;
     failed: boolean;
   }>({ stock: new Map(), failed: false });
   const [customers, setCustomers] = useState<SearchParty[] | null>(null);
@@ -355,7 +355,7 @@ export function SearchResults(props: {
   const qtyOf = (id: string) => {
     const own = stock?.get(id);
     const told = live.stock.get(id);
-    if (told && told.had === lookup?.stockRow.get(id)) return told.qty;
+    if (told && told.at >= (lookup?.stockAt.get(id) ?? 0)) return told.qty;
     return stock ? (own ?? (incomplete ? null : 0)) : null;
   };
   // Say how old the phone's copy is whenever the server could not confirm what is shown.
@@ -400,13 +400,18 @@ export function SearchResults(props: {
         lookup &&
           listStockOf(shopId, ids).then((rows) => {
             clearTimeout(slow);
-            const now = new Map(rows.map((x) => [x.item_id, Number(x.qty_base)]));
-            if (on)
+            const now = new Map(rows.map((x) => [x.item_id, x]));
+            // An answer that comes after a newer check began still counts, where it is the newest known.
+            if (alive.current)
               setLive((v) => {
                 const stock = new Map(v.stock);
-                for (const id of ids)
-                  stock.set(id, { qty: now.get(id) ?? 0, had: lookup.stockRow.get(id) });
-                return { stock, failed: false };
+                for (const id of ids) {
+                  const x = now.get(id);
+                  const at = Number(x?.updated_at ?? 0);
+                  if (at >= (stock.get(id)?.at ?? 0))
+                    stock.set(id, { qty: Number(x?.qty_base ?? 0), at });
+                }
+                return { stock, failed: on ? false : v.failed };
               });
           }, noAnswer),
       ]);

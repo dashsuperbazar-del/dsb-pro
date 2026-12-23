@@ -285,3 +285,30 @@ test('offline purchases: a connection lost while Purchases is loading falls back
   await expect(purchase.getByTestId('supplier-source')).toHaveCount(0);
   await expect(purchase.locator('select[name="partyId"]')).toHaveValue(/.+/);
 });
+
+// 23 Dec: the list was here, the signal died while New Bill asked for today's date, and the form stayed locked.
+test('offline purchases: a signal lost while New Bill asks for today’s date never leaves the form locked', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90000);
+  await createOwnerShop(page);
+  await page.goto('/purchases?new=1');
+  const name = purchaseSection(page).getByLabel('Item 1 name', { exact: true });
+  await expect(name).toBeEnabled();
+  await waitForServiceWorker(page);
+  await swReady(page);
+  // The page's own load gets its date; the bill form's question, the next one, is never answered.
+  let asked = 0;
+  await page.route('**/rpc/shop_business_date', async (route) => {
+    if (++asked === 1) await route.continue();
+  });
+  await page.goto('/purchases?new=1');
+  await expect.poll(() => asked).toBe(2);
+  await expect(purchaseSection(page).getByTestId('supplier-source')).toHaveCount(0); // the list is here
+  await expect(name).toBeDisabled();
+  await context.setOffline(true);
+  await expect(name).toBeEnabled();
+  await expect(purchaseSection(page).locator('input[name="date"]')).not.toHaveValue('');
+  await expect(saveButton(page)).toBeVisible();
+});

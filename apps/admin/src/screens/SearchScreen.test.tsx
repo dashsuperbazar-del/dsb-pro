@@ -194,7 +194,7 @@ test('review, 22 Dec: the phone’s copy shows first, then the server’s own st
         key: 't:u1:s1:d',
         items: items.slice(0, 1),
         stock: new Map([['i0', 40]]),
-        stockRow: new Map([['i0', `40@${copy}`]]),
+        stockAt: new Map([['i0', copy * 10]]),
         at: Date.now(),
         fresh: true,
         version: String(copy),
@@ -218,7 +218,7 @@ test('review, 22 Dec: the phone’s copy shows first, then the server’s own st
   expect(host.querySelector('[data-testid="search-saved-note"]')).toBeNull();
   await act(async () => void (await new Promise((r) => setTimeout(r, 3100))));
   expect(host.querySelector('[data-testid="search-saved-note"]')).not.toBeNull();
-  await act(async () => answer([{ item_id: 'i0', qty_base: 12 }]));
+  await act(async () => answer([{ item_id: 'i0', qty_base: 12, updated_at: 15 }]));
   await flush();
   expect(host.textContent).toContain('12 packet');
   expect(host.textContent).toContain('₹45.00');
@@ -315,7 +315,7 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
       key: 't:u1:s1:d',
       items: items.slice(0, n),
       stock: new Map(stock),
-      stockRow: new Map(stock.map(([id, qty]) => [id, `${qty}@1`])),
+      stockAt: new Map(stock.map(([id]) => [id, 10])),
       at: Date.now(),
       fresh: true,
       incomplete,
@@ -330,7 +330,7 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
 
   copy(1, [['i0', 40]], false);
   vi.mocked(sync.getDevicePrices).mockResolvedValue([price('i0', 4000)] as never);
-  api.listStockOf.mockResolvedValue([{ item_id: 'i0', qty_base: 38 }]);
+  api.listStockOf.mockResolvedValue([{ item_id: 'i0', qty_base: 38, updated_at: 20 }]);
   api.listRetailPrices.mockResolvedValue([price('i0', 4500)]);
   await act(async () => render(<SearchScreen />, host));
   await flush();
@@ -383,7 +383,7 @@ test('review, 22 Dec: until the sync behind a new item ends, its stock and price
   vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue(null as never);
 }, 15000);
 
-test('23 Dec: stock the server confirmed stays when a later check fails; only this phone’s own newer row replaces it', async () => {
+test('23 Dec: stock the server confirmed stays when a later check fails; only a newer row on this phone replaces it, and a late answer still counts', async () => {
   const sync = await import('../lib/offlineSync');
   vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue({
     tenantId: 't',
@@ -391,12 +391,12 @@ test('23 Dec: stock the server confirmed stays when a later check fails; only th
     shopId: 's1',
     deviceId: 'd',
   } as never);
-  const copy = (stock: Array<[string, number]>, version: string, pricesVersion: string) =>
+  const copy = (stock: Array<[string, number, number]>, version: string, pricesVersion: string) =>
     vi.mocked(sync.getDeviceItems).mockResolvedValue({
       key: 't:u1:s1:d',
       items: items.slice(0, 2),
-      stock: new Map(stock),
-      stockRow: new Map(stock.map(([id, qty]) => [id, `${qty}@1`])),
+      stock: new Map(stock.map(([id, qty]) => [id, qty])),
+      stockAt: new Map(stock.map(([id, , at]) => [id, at])),
       at: Date.now(),
       fresh: true,
       incomplete: false,
@@ -415,7 +415,7 @@ test('23 Dec: stock the server confirmed stays when a later check fails; only th
   try {
     // This phone's copy is from before the purchase that brought 40 in.
     copy([], '1', '1');
-    api.listStockOf.mockResolvedValue([{ item_id: 'i0', qty_base: 40 }]);
+    api.listStockOf.mockResolvedValue([{ item_id: 'i0', qty_base: 40, updated_at: 20 }]);
     await act(async () => render(<SearchScreen />, host));
     await flush();
     const box = host.querySelector('input[type="search"]') as HTMLInputElement;
@@ -439,14 +439,31 @@ test('23 Dec: stock the server confirmed stays when a later check fails; only th
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Stock 40 packet');
 
     // Another item's stock row lands: this item's is still the old one.
-    copy([['i1', 7]], '2', '2');
+    copy([['i1', 7, 15]], '2', '2');
     await synced();
     expect(row()).toContain('40 packet');
 
-    // Its own row lands: that is newer than the check.
-    copy([['i0', 35]], '3', '2');
+    // Its own row lands, but from before the purchase: older than what the server said.
+    copy([['i0', 0, 10]], '3', '2');
+    await synced();
+    expect(row()).toContain('40 packet');
+
+    // A newer row lands: that one is right.
+    copy([['i0', 35, 30]], '4', '2');
     await synced();
     expect(row()).toContain('35 packet');
+
+    // Back online. The answer comes only after another sync step, whose own check then fails: it still counts.
+    online.mockReturnValue(true);
+    let answer: (v: unknown) => void = () => undefined;
+    api.listStockOf.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    copy([['i0', 35, 30]], '5', '2');
+    await synced();
+    copy([['i0', 35, 30]], '6', '2');
+    await synced();
+    await act(async () => answer([{ item_id: 'i0', qty_base: 33, updated_at: 40 }]));
+    await flush();
+    expect(row()).toContain('33 packet');
   } finally {
     api.listStockOf.mockResolvedValue([]);
     vi.mocked(sync.getDeviceItems).mockResolvedValue(null);

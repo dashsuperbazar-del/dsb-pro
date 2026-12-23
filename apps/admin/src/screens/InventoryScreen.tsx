@@ -1036,10 +1036,18 @@ export function InventoryScreen({
     setContextBusy(true);
     void (async () => {
       try {
+        // A signal lost while asking may never bring an answer: the date saved here, as when opened offline.
         const newDate =
-          typeof navigator !== 'undefined' && navigator.onLine === false
-            ? ((await getOfflineBusinessDate().catch(() => null)) ?? localToday())
-            : await getShopBusinessDate(shopId);
+          (navigator.onLine &&
+            (await Promise.race([
+              getShopBusinessDate(shopId),
+              new Promise<null>((done) =>
+                window.addEventListener('offline', () => done(null), { once: true }),
+              ),
+            ]).catch((e) => {
+              if (navigator.onLine) throw e;
+            }))) ||
+          ((await getOfflineBusinessDate().catch(() => null)) ?? localToday());
         if (!active) return;
         // Edit (0066) opens the posted bill exactly as entered (supplier, bill no., date, payment type, notes
         // too); Repeat copies only the items into a new bill dated today.

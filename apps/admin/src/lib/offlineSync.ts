@@ -1077,8 +1077,8 @@ export type DeviceItems = {
   items: SyncedItem[];
   /** item id → on-hand quantity in the smallest unit; no entry = never stocked. */
   stock: Map<string, number>;
-  /** item id → which version of its stock row this is. */
-  stockRow: Map<string, string>;
+  /** item id → when the server last changed its stock row (ms). */
+  stockAt: Map<string, number>;
   /** When this copy was last complete. `fresh` = a full cycle finished since the app was opened. */
   at: number;
   fresh: boolean;
@@ -1122,7 +1122,7 @@ export async function getDeviceItems(prev?: DeviceItems | null): Promise<DeviceI
     ...head,
     items,
     stock: new Map(own.map((r) => [r.item_id, Number(r.qty_base)])),
-    stockRow: new Map(own.map((r) => [r.item_id, `${r.qty_base}@${r.updated_at}`])),
+    stockAt: new Map(own.map((r) => [r.item_id, Number(r.updated_at)])),
   };
 }
 /** This shop's current prices of a few items from the device copy (no network). Display only. */
