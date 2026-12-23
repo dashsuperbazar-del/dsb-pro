@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
+import { setLastSyncDate } from './last-sync-date';
 import { addItemForm, fillBillItem, stockTask, openAllScreens, openItem } from './design-helpers';
 
 // Offline purchases (docs/OFFLINE_PURCHASES_PLAN.md): bills saved without a connection survive a restart,
@@ -324,23 +325,7 @@ test('offline purchases: a signal lost while New Bill asks for today’s date ne
   const today = await purchaseSection(page).locator('input[name="date"]').inputValue();
   expect(today).toMatch(/^\d{4}-\d\d-\d\d$/);
   // The last sync was long ago: its date must not end up on today's bill.
-  const oldSync = () =>
-    page.evaluate(async () => {
-      const name = (await indexedDB.databases()).find((d) => d.name?.startsWith('dsb-pro-sync-'))!;
-      await new Promise<void>((done, fail) => {
-        const open = indexedDB.open(name.name!);
-        open.onerror = () => fail(open.error);
-        open.onsuccess = () => {
-          const tx = open.result.transaction('meta', 'readwrite');
-          tx.objectStore('meta').put({ key: 'businessDate', value: '2026-01-02' });
-          tx.oncomplete = () => {
-            open.result.close();
-            done();
-          };
-        };
-      });
-    });
-  await oldSync();
+  await setLastSyncDate(page, '2026-01-02');
   await context.setOffline(true);
   await expect(name).toBeEnabled();
   await expect(purchaseSection(page).locator('input[name="date"]')).toHaveValue(today);
