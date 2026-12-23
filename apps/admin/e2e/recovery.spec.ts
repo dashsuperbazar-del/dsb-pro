@@ -44,6 +44,58 @@ function commitThenCrash(page: Page, pattern: string) {
   return { state, release: () => release() };
 }
 
+/** The page knows its shop. When it does not, the failure shows what the page said instead. */
+const readyToPost = (page: Page, name: string) =>
+  expect
+    .poll(
+      async () =>
+        (await page.getByRole('button', { name }).isEnabled()) ||
+        (await page.locator('main [role="status"], main [role="alert"]').allInnerTexts()).join(
+          ' / ',
+        ),
+      { timeout: 20000 },
+    )
+    .toBe(true);
+
+// Every request failed for less than a second while the page opened, and its Post button stayed dead until a reload.
+for (const kind of ['clock a tick behind', 'connection dropped'])
+  test(`expense: requests that fail for a moment (${kind}) do not leave the form dead`, async ({
+    page,
+  }) => {
+    test.setTimeout(60000);
+    await createOwnerShop(page);
+    let first = 0;
+    let failed = 0;
+    await page.route('**/rest/v1/**', async (route) => {
+      first ||= Date.now();
+      if (
+        Date.now() - first > 900 &&
+        failed > 0 &&
+        !/shops\?|business_date/.test(route.request().url())
+      )
+        return route.continue();
+      if (Date.now() - first > 2500) return route.continue();
+      failed++;
+      return kind === 'connection dropped'
+        ? route.abort('connectionreset')
+        : route.fulfill({
+            status: 401,
+            json: { code: 'PGRST303', message: 'JWT issued at future', details: null, hint: null },
+          });
+    });
+    await page.goto('/expenses');
+    await readyToPost(page, 'Post expense');
+    expect(failed).toBeGreaterThan(0);
+    await expect(page.getByText('could not be read yet')).toHaveCount(0);
+    await page.getByLabel('Category').fill('Rent');
+    await page.getByLabel('Amount ₹').fill('250');
+    await page.getByRole('button', { name: 'Post expense' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Expense posted.' }).first(),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Expenses today' })).toContainText('250.00');
+  });
+
 test('expense: a crash after commit keeps the request; the retry posts it exactly once', async ({
   page,
 }) => {
@@ -52,6 +104,7 @@ test('expense: a crash after commit keeps the request; the retry posts it exactl
   const net = commitThenCrash(page, '**/rpc/post_expense');
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('1000');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   await expect.poll(() => net.state.committed).toBe(true);
   await page.reload(); // the answer never arrived
@@ -78,6 +131,7 @@ test('expense: a gateway error after commit is unknown, not a refusal', async ({
   });
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('300');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Not confirmed' }).first()).toBeVisible();
   await expect(page.getByLabel('Amount ₹')).toBeDisabled();
@@ -107,6 +161,7 @@ test('expense: if the device cannot store the request, nothing is sent', async (
   });
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('50');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Nothing was sent' }).first(),
@@ -249,6 +304,7 @@ test('expense: a second window cannot overwrite the first window’s unconfirmed
   });
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('1000');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Not confirmed' }).first()).toBeVisible();
 
@@ -366,6 +422,7 @@ test('expense: totals that fail to load late never hide that an expense is not c
   await page.goto('/expenses');
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('100');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   const said = page.locator('main').getByRole('status').first();
   await expect(said).toContainText('Not confirmed');
@@ -388,6 +445,7 @@ test('expense: two unconfirmed expenses from racing windows are each finished on
   });
   await page.getByLabel('Category').fill('Rent');
   await page.getByLabel('Amount ₹').fill('100');
+  await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
   // Read as text, so a failure names what the screen said instead.
   await expect(page.locator('main').getByRole('status').first()).toContainText('Not confirmed');

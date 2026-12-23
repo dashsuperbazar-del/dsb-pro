@@ -10,7 +10,7 @@ import {
   type DayBookRow,
 } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
-import { useNewDay } from '../lib/businessDay';
+import { useAsk, useNewDay } from '../lib/businessDay';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { HomeRow } from '../components/HomeRow';
@@ -69,10 +69,11 @@ export function ExpensesScreen() {
       () => seq === loadSeq.current && setRecent(null),
     );
   }
+  const ask = useAsk(setMsg);
   useEffect(() => {
     void (async () => {
-      const s = await getDefaultShopId();
-      const d = await getShopBusinessDate(s);
+      const s = await ask(getDefaultShopId);
+      const d = await ask(() => getShopBusinessDate(s));
       setShop(s);
       setDate(d);
       setDay(d);

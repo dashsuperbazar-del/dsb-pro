@@ -28,6 +28,27 @@ export const shopToday = async (shopId: string, known = '') =>
   offlineToday(known);
 
 /**
+ * For what a page cannot work without (its shop, the shop's date): asks every 5 s until there is an answer, while the
+ * page is open. One lost answer used to leave the form dead until the page was opened again.
+ */
+export function useAsk(say: (text: string) => void) {
+  const gone = useRef(false);
+  useEffect(() => () => void (gone.current = true), []);
+  return async <T>(question: () => Promise<T>): Promise<T> => {
+    for (let failed = false; ; failed = true)
+      try {
+        const answer = await question();
+        if (failed) say('');
+        return answer;
+      } catch (e) {
+        if (gone.current) throw e;
+        say('Your shop could not be read yet. Trying again…');
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+  };
+}
+
+/**
  * A page left open overnight: once the phone's day passes the page's `day`, the shop's date is asked again and
  * `moved` gets it. A date field takes it only while it still holds `day`: a date the user typed stays.
  */

@@ -250,3 +250,38 @@ describe('a sign-in over an hour old that the server cannot renew', () => {
     expect(sent).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('a request refused because the API clock is a tick behind', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const refused = (message: string) => new Response(JSON.stringify({ message }), { status: 401 });
+
+  it('is sent once more, unchanged; any other refusal is not', async () => {
+    vi.useFakeTimers();
+    const url = 'https://x.test/rest/v1/rpc/post_expense';
+    const init = { method: 'POST', body: '{"p_client_id":"same"}' };
+    const sent = vi
+      .fn()
+      .mockResolvedValueOnce(refused('JWT issued at future'))
+      .mockResolvedValueOnce(new Response('"ok"'));
+    vi.stubGlobal('fetch', sent);
+    const got = keepaliveFetch(url, init);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect((await got).status).toBe(200);
+    expect(sent.mock.calls).toEqual([
+      [url, init],
+      [url, init],
+    ]);
+    for (const message of ['JWT expired', 'JWT issued at future']) {
+      sent.mockReset().mockImplementation(async () => refused(message));
+      const again = keepaliveFetch(url, init);
+      await vi.advanceTimersByTimeAsync(1500);
+      const answer = await again;
+      expect(answer.status).toBe(401);
+      expect(await answer.json()).toEqual({ message }); // still readable by the caller
+      expect(sent).toHaveBeenCalledTimes(message === 'JWT expired' ? 1 : 2);
+    }
+  });
+});
