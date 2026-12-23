@@ -54,7 +54,6 @@ import {
   listPurchaseHistory,
   listSupplierPurchaseLines,
   type PurchaseRecord,
-  getShopBusinessDate,
   importLegacyDsbMaster,
   listCurrentPrices,
   listItems,
@@ -121,7 +120,6 @@ import { shopContext } from '../lib/shopContext';
 import {
   cacheOfflineSuppliers,
   findOfflineBarcode,
-  getOfflineBusinessDate,
   getOfflineItems,
   getOfflineRuntimeIdentity,
   getOfflineStock,
@@ -188,7 +186,7 @@ import {
   savePendingIntent,
   type IntentLoad,
 } from '../lib/pendingIntent';
-import { SLOW_MS } from '../lib/itemView';
+import { offlineToday, shopToday as askToday } from '../lib/businessDay';
 
 import {
   purchaseDraftPrefix,
@@ -226,17 +224,6 @@ type PriceRetry = {
 };
 const OFFLINE_POST =
   "You're offline. Post saves this bill on this device and it syncs when you're back online. A new item is saved on this device and syncs before the bill. A bill edit opened while online is saved on this device and applied only if the bill is unchanged. Sale prices need a connection.";
-/** The device's local calendar date (YYYY-MM-DD): only when the shop's business date cannot be read. */
-function localToday() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-/**
- * Today without the server's answer: the latest of the date this page already has, the last sync's and the phone's
- * (the supplier payment rule). The last sync's alone can be days old and would misdate the bill.
- */
-const offlineToday = async (known = '') =>
-  [known, (await getOfflineBusinessDate().catch(() => null)) ?? '', localToday()].sort().pop()!;
 const NEW_ITEM_OFFLINE =
   "You're offline. Only the owner or a manager can create a new item while offline; pick an existing item, or post this bill when you're back online.";
 /** A new item saved on this device (not synced): usable on a bill, never in stock until it syncs. */
@@ -1043,19 +1030,7 @@ export function InventoryScreen({
     setContextBusy(true);
     void (async () => {
       try {
-        // Without a signal, or on a line that brings nothing, the answer may never come.
-        const newDate =
-          (navigator.onLine &&
-            (await Promise.race([
-              getShopBusinessDate(shopId),
-              new Promise<null>((done) => {
-                window.addEventListener('offline', () => done(null), { once: true });
-                setTimeout(() => done(null), SLOW_MS);
-              }),
-            ]).catch((e) => {
-              if (navigator.onLine) throw e;
-            }))) ||
-          (await offlineToday(shopToday));
+        const newDate = await askToday(shopId, shopToday);
         if (!active) return;
         // Edit (0066) opens the posted bill exactly as entered (supplier, bill no., date, payment type, notes
         // too); Repeat copies only the items into a new bill dated today.

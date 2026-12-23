@@ -25,6 +25,7 @@ import {
 } from '../lib/supplierPayForm';
 import { snapshotAge } from '../lib/routeSnapshot';
 import { rupees } from '../lib/money';
+import { localToday } from '../lib/businessDay';
 import { HomeRow } from './HomeRow';
 import { useUserId } from '../lib/useUserId';
 
@@ -45,10 +46,6 @@ type Prefill = {
 };
 type Review = { value: ParsedPayment; clientId: string; redoOf: string | null };
 
-function localToday() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 /** The latest date a payment may carry: the shop date from the saved copy, or the device date if later. */
 const latestDate = (copy: SupplierPayCopy) => {
   const today = localToday();

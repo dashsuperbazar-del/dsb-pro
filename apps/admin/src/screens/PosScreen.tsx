@@ -56,10 +56,10 @@ import {
   type OfflineSaleRecord,
 } from '@dsb-pro/sync';
 import { appRoute } from '../lib/paths';
+import { localToday, offlineToday, shopToday } from '../lib/businessDay';
 import {
   finalizeSaleResilient,
   findOfflineBarcode,
-  getOfflineBusinessDate,
   getOfflineCustomers,
   getOfflineItems,
   getOfflineItemCount,
@@ -298,6 +298,7 @@ export function PosScreen() {
   const [listTick, setListTick] = useState(0);
   const [saleClientId, setSaleClientId] = useState(() => crypto.randomUUID());
   const [paymentClientId, setPaymentClientId] = useState(() => crypto.randomUUID());
+  const sentPayment = useRef({ key: '', date: '' });
   const [paymentCustomer, setPaymentCustomer] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState<Tender['mode']>('cash');
@@ -337,20 +338,14 @@ export function PosScreen() {
   // The business date loads asynchronously; a sale or payment submitted before it arrives
   // (e.g. straight after an offline app restart) must not be queued with an empty date,
   // which the server rejects on sync. Resolve it the same way refresh() does.
+  const dateAskedAt = useRef(0);
   async function resolveBusinessDate(): Promise<string> {
-    if (businessDate) return businessDate;
-    const offlineFallback = async () =>
-      (await getOfflineBusinessDate()) ?? new Date().toISOString().slice(0, 10);
-    let d: string;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      d = await offlineFallback();
-    } else {
-      try {
-        d = await getShopBusinessDate(shopId);
-      } catch {
-        d = await offlineFallback();
-      }
-    }
+    // Asked again after a minute, or once the phone's day is past it: a page left open overnight, or opened
+    // offline, must not keep another day's date.
+    if (businessDate >= localToday() && Date.now() - dateAskedAt.current < 60_000)
+      return businessDate;
+    const d = await shopToday(shopId, businessDate).catch(() => offlineToday(businessDate));
+    if (navigator.onLine) dateAskedAt.current = Date.now();
     setBusinessDate(d);
     return d;
   }
@@ -380,15 +375,16 @@ export function PosScreen() {
       const [i, c, d] = await Promise.all([
         getOfflineItems(),
         getOfflineCustomers(),
-        getOfflineBusinessDate(),
+        offlineToday(),
       ]);
       setItems(i);
       setCatalogReady(true);
       setCustomers(c);
-      setBusinessDate(d ?? new Date().toISOString().slice(0, 10));
+      setBusinessDate(d);
       setSales([]);
       setBalances({});
     } else {
+      const askedAt = Date.now();
       try {
         // Paint the complete synced catalog immediately, then merge a fresh
         // paginated server read. This keeps 10k-item search fast while making
@@ -415,18 +411,19 @@ export function PosScreen() {
         setCatalogReady(true);
         setCustomers(c);
         setBusinessDate(d);
+        dateAskedAt.current = askedAt;
         setSales(s);
         setBalances(Object.fromEntries(b.map((x) => [x.customer_id, x.balance_paise])));
       } catch {
         const [i, c, d] = await Promise.all([
           getOfflineItems(),
           getOfflineCustomers(),
-          getOfflineBusinessDate(),
+          offlineToday(),
         ]);
         setItems(i);
         setCatalogReady(true);
         setCustomers(c);
-        setBusinessDate(d ?? new Date().toISOString().slice(0, 10));
+        setBusinessDate(d);
         setSales([]);
         setBalances({});
       }
@@ -1594,10 +1591,14 @@ export function PosScreen() {
     setBusy(true);
     setError('');
     try {
+      // The server takes a retry of this payment only with the date it was first sent with.
+      const key = [paymentClientId, paymentCustomer, paymentAmount, paymentMode].join('|');
+      if (sentPayment.current.key !== key)
+        sentPayment.current = { key, date: await resolveBusinessDate() };
       await recordCustomerPayment({
         shopId,
         customerId: paymentCustomer,
-        businessDate: await resolveBusinessDate(),
+        businessDate: sentPayment.current.date,
         amountPaise: paise(paymentAmount),
         mode: paymentMode,
         clientId: paymentClientId,
@@ -1607,6 +1608,7 @@ export function PosScreen() {
       setPaymentAmount('');
       await refresh();
     } catch (e) {
+      if (/DSB_FUTURE_DATE/.test(String(e))) sentPayment.current.key = ''; // refused: nothing was saved
       setError(String(e));
     } finally {
       setBusy(false);
