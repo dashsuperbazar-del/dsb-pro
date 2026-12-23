@@ -1,11 +1,12 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { __setSupabaseClientForTest } from './client';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { __setSupabaseClientForTest, keepaliveFetch } from './client';
 import {
   signUp,
   signIn,
   signOut,
   getSession,
   ensureFreshSession,
+  onAuthStateChange,
   isEmailVerified,
   resendVerificationEmail,
   resetPasswordForEmail,
@@ -35,7 +36,10 @@ describe('auth adapter', () => {
     const client = makeMockClient();
     __setSupabaseClientForTest(client as never);
     await signUp('a@example.com', 'shop2026');
-    expect(client.auth.signUp).toHaveBeenCalledWith({ email: 'a@example.com', password: 'shop2026' });
+    expect(client.auth.signUp).toHaveBeenCalledWith({
+      email: 'a@example.com',
+      password: 'shop2026',
+    });
   });
 
   it('signUp throws the underlying error on failure', async () => {
@@ -118,5 +122,100 @@ describe('auth adapter', () => {
     __setSupabaseClientForTest(client as never);
     await resetPasswordForEmail('a@example.com');
     expect(client.auth.resetPasswordForEmail).toHaveBeenCalledWith('a@example.com');
+  });
+});
+
+describe('a sign-in over an hour old that the server cannot renew', () => {
+  const kept = { user: { id: 'u1' }, refresh_token: 'r', access_token: 'a', expires_at: 1000 };
+  let store: Record<string, string>;
+  const start = (getSessionMock: () => Promise<unknown>, onLine = true) => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null });
+    vi.stubGlobal('navigator', { onLine });
+    __setSupabaseClientForTest(
+      makeMockClient({ storageKey: 'sb-auth', getSession: vi.fn(getSessionMock) }) as never,
+    );
+  };
+  beforeEach(() => {
+    store = { 'sb-auth': JSON.stringify(kept) };
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const failed = { data: { session: null }, error: new Error('Failed to fetch') };
+
+  it('no answer: the one kept here after 1.5 s; offline: at once', async () => {
+    start(() => new Promise(() => undefined));
+    let got: unknown;
+    void getSession().then((s) => (got = s));
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(got).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(got).toEqual(kept);
+    start(() => new Promise(() => undefined), false);
+    const offline = getSession();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await offline).toEqual(kept);
+  });
+
+  it('a failed renewal keeps it; a refused one (removed by the library) does not', async () => {
+    start(async () => failed);
+    expect(await getSession()).toEqual(kept);
+    start(async () => {
+      store = {};
+      return failed;
+    });
+    await expect(getSession()).rejects.toThrow('Failed to fetch');
+  });
+
+  it('a renewed one wins, and one still valid is never replaced', async () => {
+    const fresh = { ...kept, expires_at: 9e9 };
+    start(async () => ({ data: { session: fresh }, error: null }));
+    expect(await getSession()).toEqual(fresh);
+    store = { 'sb-auth': JSON.stringify(fresh) };
+    start(() => new Promise(() => undefined), false);
+    let got: unknown = 'waiting';
+    void getSession().then((s) => (got = s));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(got).toBe('waiting');
+  });
+
+  it('the first "nobody" is not a sign-out; a real sign-out is', () => {
+    let emit: (event: string, session: unknown) => void = () => undefined;
+    start(async () => failed);
+    __setSupabaseClientForTest(
+      makeMockClient({
+        storageKey: 'sb-auth',
+        onAuthStateChange: (cb: typeof emit) => {
+          emit = cb;
+          return { data: { subscription: { unsubscribe: () => undefined } } };
+        },
+      }) as never,
+    );
+    const seen: unknown[] = [];
+    onAuthStateChange((s) => seen.push(s));
+    emit('INITIAL_SESSION', null);
+    emit('SIGNED_OUT', null);
+    store = {};
+    emit('INITIAL_SESSION', null);
+    expect(seen).toEqual([kept, null, null]);
+  });
+
+  it('nothing is ever asked or sent as "nobody" while someone is signed in', async () => {
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'public');
+    const sent = vi.fn(async () => new Response('[]'));
+    vi.stubGlobal('fetch', sent);
+    start(async () => failed);
+    const url = 'https://x.test/rest/v1/rpc/current_membership';
+    const as = (key: string) => ({ headers: new Headers({ Authorization: `Bearer ${key}` }) });
+    await expect(keepaliveFetch(url, as('public'))).rejects.toThrow('Failed to fetch');
+    expect(sent).not.toHaveBeenCalled();
+    await keepaliveFetch(url, as('a'));
+    await keepaliveFetch('https://x.test/auth/v1/token', as('public'));
+    store = {};
+    await keepaliveFetch(url, as('public'));
+    expect(sent).toHaveBeenCalledTimes(3);
   });
 });

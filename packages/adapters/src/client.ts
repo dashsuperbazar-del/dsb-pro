@@ -2,7 +2,7 @@
 // apps/admin's Phase 0 HealthPanel, which predates this package) allowed to
 // import @supabase/supabase-js directly — DSB_PRO_BUILD_PLAN.md §4's adapter
 // rule: "no provider name appears outside packages/adapters."
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { AppDatabase } from '@dsb-pro/db';
 
 export type DsbSupabaseClient = SupabaseClient<AppDatabase>;
@@ -22,6 +22,15 @@ export function keepaliveFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       return href;
     }
   })();
+  // A sign-in that could not be renewed makes the library ask with the public key alone: the server would answer as if
+  // to a stranger (no shop, nothing allowed). Not sent at all, so it counts as no connection and is tried again.
+  if (
+    path.startsWith('/rest/v1/') &&
+    new Headers(init?.headers).get('Authorization') ===
+      `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` &&
+    storedSession()
+  )
+    return Promise.reject(new TypeError('Failed to fetch: the sign-in is not renewed yet'));
   const keep = (init?.method ?? 'GET').toUpperCase() === 'POST' && KEEPALIVE_RPCS.includes(path);
   return fetch(input, keep ? { ...init, keepalive: true } : init);
 }
@@ -37,6 +46,17 @@ export function getSupabaseClient(): DsbSupabaseClient {
 
   client = createClient<AppDatabase>(url, anonKey, { global: { fetch: keepaliveFetch } });
   return client;
+}
+
+/** The sign-in kept on this device, renewed or not. The library removes it when the server refuses to renew it. */
+export function storedSession(): Session | null {
+  try {
+    const { storageKey } = client!.auth as unknown as { storageKey: string };
+    const kept = JSON.parse(localStorage.getItem(storageKey)!) as Session | null;
+    return kept?.user?.id && kept.refresh_token ? kept : null;
+  } catch {
+    return null;
+  }
 }
 
 // Test-only escape hatch: vitest specs inject a mock client instead of

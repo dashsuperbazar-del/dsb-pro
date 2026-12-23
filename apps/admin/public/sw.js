@@ -1,4 +1,4 @@
-/* global self, caches, URL, Request, Response, fetch */
+/* global self, caches, URL, Request, Response, fetch, setTimeout */
 const version = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = 'dsb-pro-shell-' + version;
 const scopeRoot = new URL('./', self.registration.scope).toString();
@@ -108,9 +108,18 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
-        try {
+        // Signal but no answer: after 3 s the saved app opens. The late page is not stored, as its files are not here.
+        let late = false;
+        const saved = new Promise((resolve) => setTimeout(resolve, 3000)).then(async () => {
+          const copy = await cachedNavigation(request);
+          if (copy.type === 'error') return new Promise(() => undefined);
+          late = true;
+          return copy;
+        });
+        const answer = (async () => {
           const response = await fetch(request);
           if (!response.ok) return cachedNavigation(request);
+          if (late) return response;
 
           // Cache both the exact SPA route and the root shell. This removes any
           // dependency on the browser's offline navigation error shape.
@@ -120,9 +129,8 @@ self.addEventListener('fetch', (event) => {
             cache.put(scopeRoot, response.clone()),
           ]);
           return response;
-        } catch {
-          return cachedNavigation(request);
-        }
+        })().catch(() => cachedNavigation(request));
+        return Promise.race([answer, saved]);
       })(),
     );
     return;

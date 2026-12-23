@@ -783,6 +783,7 @@ export function InventoryScreen({
         await waitForOfflineRuntime(10000);
         if (!(await getOfflineSuppliers()) || !live) return;
         await refreshFromDevice(++refreshGeneration.current);
+        setError('');
         setOnline(false);
       })()
         .catch(() => refresh())
@@ -795,12 +796,21 @@ export function InventoryScreen({
   }, [online, purchaseOnly, catalogLoaded]);
   useEffect(() => {
     if (online || !purchaseOnly || !shopId) return;
+    const answered = (day: string) => {
+      if (!navigator.onLine) return;
+      setShopToday(day); // the phone's own clock dated the form until now
+      setOnline(true);
+      const generation = refreshGeneration.current;
+      void runSyncNow()
+        .then(() => getSyncedOfflineCatalog())
+        .then((device) => {
+          if (device && generation === refreshGeneration.current)
+            setItems(device.items as unknown as Item[]);
+        })
+        .catch(() => undefined);
+    };
     const ask = () => {
-      if (navigator.onLine)
-        void getShopBusinessDate(shopId).then(
-          () => navigator.onLine && setOnline(true),
-          () => undefined,
-        );
+      if (navigator.onLine) void getShopBusinessDate(shopId).then(answered, () => undefined);
     };
     ask();
     const timer = setInterval(ask, 10_000);
@@ -834,7 +844,9 @@ export function InventoryScreen({
   }, [online, suppliersFrom, purchaseOnly]);
   useEffect(() => {
     let stopped = false;
-    void refresh()
+    const load = refresh();
+    const mine = refreshGeneration.current;
+    void load
       .then(async () => {
         // Opened from the device copy: pick up changes from other devices with one incremental sync cycle
         // (a few small requests) instead of re-downloading the catalog. Display only.
@@ -847,8 +859,8 @@ export function InventoryScreen({
         setItems(device.items as unknown as Item[]);
       })
       .catch((e) => {
-        // Purchases lost the connection mid-load: the device copy is (being) loaded instead (above).
-        if (purchaseOnly && (navigator.onLine === false || suppliersFromRef.current === 'device'))
+        // Purchases lost the connection mid-load, or got no answer: the device copy is loaded instead (above).
+        if (purchaseOnly && (navigator.onLine === false || mine !== refreshGeneration.current))
           return;
         snapshotRefreshFailed('inventory', e);
         setSnapshotFailed(true);
@@ -1893,7 +1905,7 @@ export function InventoryScreen({
     if (!tenantId) throw new Error('Shop data is still loading.');
     // Offline (owner/manager): the item is saved on this device under a device id and synced BEFORE any
     // bill that uses it (same ordered outbox). It is never added to the synced catalog or stock.
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (!online) {
       if (!draftPrefix) throw new Error(NEW_ITEM_OFFLINE);
       const record = await queueItemOffline({
         clientId,
@@ -1985,7 +1997,7 @@ export function InventoryScreen({
   // Card camera scan: the device copy first when offline, as on the POS screen. Fills that card only.
   async function findBarcodeForCard(code: string) {
     let hit;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) hit = await findOfflineBarcode(code);
+    if (!online) hit = await findOfflineBarcode(code);
     else {
       try {
         hit = await findItemByBarcode(code);

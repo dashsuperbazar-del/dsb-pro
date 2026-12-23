@@ -100,3 +100,40 @@ test('install fills the cache with the shell routes and every build file', async
   expect(keys).toContain('https://shop.test/assets/rare.js');
   expect(keys).toContain('https://shop.test/pos');
 });
+
+test('a page the server never answers opens from the saved copy after 3 s, and a late page is not stored', async () => {
+  vi.useFakeTimers();
+  let reply: (r: Response) => void = () => undefined;
+  let hang = false;
+  const { listeners, stores } = boot(async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path === '/precache.json') return json('["assets/a.js"]');
+    if (path.startsWith('/assets/')) return js();
+    return hang ? new Promise<Response>((resolve) => (reply = resolve)) : html('SAVED');
+  });
+  const open = () => {
+    let answer: Promise<Response>;
+    const request = { method: 'GET', mode: 'navigate', url: 'https://shop.test/pos' };
+    listeners.fetch({ request, respondWith: (p: Promise<Response>) => (answer = p) });
+    return answer!;
+  };
+  // Nothing saved yet: keep waiting for the server.
+  hang = true;
+  let first: Response | undefined;
+  void open().then((r) => (first = r));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(first).toBeUndefined();
+  hang = false;
+  let done: Promise<unknown> | undefined;
+  listeners.install({ waitUntil: (p: Promise<unknown>) => (done = p) });
+  await done;
+  hang = true;
+  const page = open();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await (await page).clone().text()).toBe('SAVED');
+  reply(html('NEWER'));
+  await vi.advanceTimersByTimeAsync(0);
+  const stored = stores.get('dsb-pro-shell-t')!.get('https://shop.test/pos')!;
+  expect(await stored.clone().text()).toBe('SAVED');
+  vi.useRealTimers();
+});

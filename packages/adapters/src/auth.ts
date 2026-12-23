@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { getSupabaseClient } from './client';
+import { getSupabaseClient, storedSession } from './client';
 
 export type { Session };
 
@@ -30,10 +30,36 @@ export async function signOut(scope: 'global' | 'local' | 'others' = 'global'): 
   if (error) throw error;
 }
 
+let unanswered = false;
+/**
+ * Who is signed in on this device. A sign-in over an hour old must be renewed by the server first; with no connection,
+ * or no answer, the one kept here is returned instead: it opens this device's own copy, and the server still refuses
+ * anything sent with it until it is renewed.
+ */
 export async function getSession(): Promise<Session | null> {
-  const { data, error } = await getSupabaseClient().auth.getSession();
-  if (error) throw error;
-  return data.session;
+  const read = getSupabaseClient()
+    .auth.getSession()
+    .then(({ data, error }) => {
+      if (error) throw error;
+      unanswered = false;
+      return data.session;
+    });
+  const kept = storedSession();
+  if (!kept || (kept.expires_at ?? 0) * 1000 - Date.now() > 90_000) return read;
+  const late = new Promise<Session>((resolve) =>
+    setTimeout(
+      () => {
+        unanswered = true;
+        resolve(kept);
+      },
+      unanswered || navigator.onLine === false ? 0 : 1500,
+    ),
+  );
+  return Promise.race([read, late]).catch((error) => {
+    const still = storedSession();
+    if (still) return still;
+    throw error;
+  });
 }
 
 export async function ensureFreshSession(minValiditySeconds = 60): Promise<Session | null> {
@@ -58,7 +84,10 @@ export async function ensureFreshSession(minValiditySeconds = 60): Promise<Sessi
 }
 
 export function onAuthStateChange(cb: (session: Session | null) => void): () => void {
-  const { data } = getSupabaseClient().auth.onAuthStateChange((_event, session) => cb(session));
+  const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) =>
+    // The library starts with "nobody" when it could not reach the server to renew the sign-in.
+    cb(session ?? (event === 'INITIAL_SESSION' ? storedSession() : null)),
+  );
   return () => data.subscription.unsubscribe();
 }
 

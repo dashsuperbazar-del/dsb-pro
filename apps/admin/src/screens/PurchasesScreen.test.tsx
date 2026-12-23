@@ -5,6 +5,7 @@ import { act } from 'preact/test-utils';
 import { PurchasesScreen } from './PurchasesScreen';
 import { shopContext } from '../lib/shopContext';
 const api = vi.hoisted(() => ({
+  classifyError: (e: Error) => (/fetch/.test(e.message) ? 'offline' : 'unknown'),
   getSession: vi.fn().mockResolvedValue({ user: { id: 'user' } }),
   onAuthStateChange: vi.fn().mockReturnValue(() => {}),
   getShopBusinessDate: vi.fn().mockResolvedValue('2026-10-13'),
@@ -139,6 +140,26 @@ test('SP2: a role that lost access clears the saved list instead of showing it',
   });
   await vi.waitFor(() => expect(host.textContent).toContain('restricted by your role'));
   expect(host.textContent).not.toContain('SAVED-1');
+});
+
+test('no internet keeps the saved list; a removed member does not', async () => {
+  const { clearSnapshots, putSnapshot } = await import('../lib/routeSnapshot');
+  for (const [refuse, kept] of [
+    [() => api.getCurrentMembership.mockRejectedValueOnce(new Error('Failed to fetch')), true],
+    [() => api.getCurrentMembership.mockResolvedValueOnce(null as never), false],
+  ] as const) {
+    clearSnapshots();
+    shopContext.invalidate();
+    putSnapshot('purchases', 'user', 'shop', { rows: [bill('x', 'SAVED-1')], parties: [] });
+    refuse();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await act(async () => render(<PurchasesScreen url="/purchases" />, host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(host.textContent!.includes('SAVED-1')).toBe(kept);
+    await act(async () => render(null, host));
+  }
 });
 
 test('bill detail shows the round-off only when it is not zero', async () => {

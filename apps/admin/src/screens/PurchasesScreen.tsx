@@ -9,6 +9,7 @@ import { unitChoices } from '../lib/billCards';
 import { Fragment } from 'preact';
 import { hiddenNote, hideVoided, loadShowVoided, saveShowVoided } from '../lib/voidedVisibility';
 import {
+  classifyError,
   listParties,
   listPurchaseHistory,
   getPurchaseDetail,
@@ -340,8 +341,15 @@ export function PurchasesScreen({ url }: { url?: string }) {
         try {
           context = await shopContext.get();
         } catch (e) {
+          if (['offline', 'server'].includes(classifyError(e))) {
+            // Wi-Fi without internet fails at once: bill entry opens all the same.
+            await waitForOfflineRuntime(10000).catch(() => undefined);
+            if (active) openFromDevice();
+            throw e;
+          }
           // No session or membership: whatever was saved is no longer this user's to see.
           forgetSaved(active);
+          if (active) setAllowed(false);
           throw e;
         } finally {
           answered = true;
