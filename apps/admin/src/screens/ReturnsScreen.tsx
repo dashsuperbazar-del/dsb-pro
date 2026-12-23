@@ -1,7 +1,6 @@
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useState } from 'preact/hooks';
 import {
-  getShopBusinessDate,
   listRecentReturns,
   type PostedReturn,
   type ReturnDisposition,
@@ -12,10 +11,10 @@ import {
 import { ScrollTable } from '../components/ScrollTable';
 import { rupees } from '../lib/money';
 import { appRoute } from '../lib/paths';
+import { offlineToday, shopToday } from '../lib/businessDay';
 import { roundOffLabel } from '../lib/money';
 import {
   getOfflineRuntimeIdentity,
-  getOfflineBusinessDate,
   getOfflineReturnSources,
   getOfflineReturnLines,
   listOfflineReturns,
@@ -80,8 +79,9 @@ export function ReturnsScreen() {
         await waitForOfflineRuntime();
         const shop = getOfflineRuntimeIdentity()!.shopId;
         setShopId(shop);
-        const cachedDate = await getOfflineBusinessDate();
-        setBusinessDate(cachedDate ?? (navigator.onLine ? await getShopBusinessDate(shop) : ''));
+        void shopToday(shop)
+          .catch(() => offlineToday())
+          .then((d) => setBusinessDate((typed) => typed || d));
         if (navigator.onLine)
           try {
             await refreshOfflineReturnSources();

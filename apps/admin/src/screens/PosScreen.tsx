@@ -56,10 +56,10 @@ import {
   type OfflineSaleRecord,
 } from '@dsb-pro/sync';
 import { appRoute } from '../lib/paths';
+import { localToday, offlineToday, shopToday } from '../lib/businessDay';
 import {
   finalizeSaleResilient,
   findOfflineBarcode,
-  getOfflineBusinessDate,
   getOfflineCustomers,
   getOfflineItems,
   getOfflineItemCount,
@@ -338,19 +338,9 @@ export function PosScreen() {
   // (e.g. straight after an offline app restart) must not be queued with an empty date,
   // which the server rejects on sync. Resolve it the same way refresh() does.
   async function resolveBusinessDate(): Promise<string> {
-    if (businessDate) return businessDate;
-    const offlineFallback = async () =>
-      (await getOfflineBusinessDate()) ?? new Date().toISOString().slice(0, 10);
-    let d: string;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      d = await offlineFallback();
-    } else {
-      try {
-        d = await getShopBusinessDate(shopId);
-      } catch {
-        d = await offlineFallback();
-      }
-    }
+    // A page left open overnight still has yesterday's date: ask again.
+    if (businessDate >= localToday()) return businessDate;
+    const d = await shopToday(shopId).catch(() => offlineToday());
     setBusinessDate(d);
     return d;
   }
@@ -380,12 +370,12 @@ export function PosScreen() {
       const [i, c, d] = await Promise.all([
         getOfflineItems(),
         getOfflineCustomers(),
-        getOfflineBusinessDate(),
+        offlineToday(),
       ]);
       setItems(i);
       setCatalogReady(true);
       setCustomers(c);
-      setBusinessDate(d ?? new Date().toISOString().slice(0, 10));
+      setBusinessDate(d);
       setSales([]);
       setBalances({});
     } else {
@@ -421,12 +411,12 @@ export function PosScreen() {
         const [i, c, d] = await Promise.all([
           getOfflineItems(),
           getOfflineCustomers(),
-          getOfflineBusinessDate(),
+          offlineToday(),
         ]);
         setItems(i);
         setCatalogReady(true);
         setCustomers(c);
-        setBusinessDate(d ?? new Date().toISOString().slice(0, 10));
+        setBusinessDate(d);
         setSales([]);
         setBalances({});
       }

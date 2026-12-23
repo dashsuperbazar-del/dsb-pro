@@ -56,3 +56,18 @@ test('a purchase return that completes a rounded bill shows its round off, so th
   expect(cells('PR-1')).toContain('Round off −₹0.49');
   expect(cells('PR-2')).not.toContain('Round off');
 });
+
+// 23 Dec: the last sync's date came first even online, so a return could be dated days ago.
+test('a return is dated by the server while online, and never by an old last sync offline', async () => {
+  api.listRecentReturns.mockResolvedValue([]);
+  api.getShopBusinessDate.mockResolvedValue('2026-12-23');
+  const date = () => host.querySelector<HTMLInputElement>('input[type="date"]')?.value;
+  await act(async () => render(<ReturnsScreen />, host));
+  await vi.waitFor(() => expect(date()).toBe('2026-12-23'));
+  act(() => render(null, host));
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  offline.getOfflineBusinessDate.mockResolvedValue('2020-01-02');
+  await act(async () => render(<ReturnsScreen />, host));
+  await vi.waitFor(() => expect(date()).toMatch(/^20/));
+  expect(date()! > '2026-01-01').toBe(true);
+});
