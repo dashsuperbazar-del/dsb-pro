@@ -441,7 +441,7 @@ test('Orders: the reason a hand-over failed stays, whatever the background reads
   await act(async () => button(/^Hand over/).click());
   await wait(60000);
   expect(api.fulfilOnlineOrder).toHaveBeenCalledTimes(1);
-  expect(alerts()).toEqual(['Failed to fetch']);
+  expect(alerts()).toEqual(['Order R1: Failed to fetch']);
   vi.unstubAllGlobals();
 });
 
@@ -699,10 +699,10 @@ test('Orders: an old error does not hide that the list could not be refreshed', 
   await act(async () => host.querySelector<HTMLButtonElement>('.kit-doc')!.click());
   await act(async () => button(/^Hand over/).click());
   await wait(10);
-  expect(alerts()).toEqual(['order changed']);
+  expect(alerts()).toEqual(['Order R1: order changed']);
   api.listOnlineOrders.mockImplementation(lost);
   await wait(30000);
-  expect(alerts()).toEqual(['order changed', 'Failed to fetch']);
+  expect(alerts()).toEqual(['Order R1: order changed', 'Failed to fetch']);
   vi.unstubAllGlobals();
 });
 

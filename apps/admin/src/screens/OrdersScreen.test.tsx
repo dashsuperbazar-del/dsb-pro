@@ -119,6 +119,25 @@ test('what went wrong on one order is not shown on the next, and a refused chang
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
+test('an answer that comes after another order was opened says which order it is about', async () => {
+  api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) =>
+    open ? [order(), order({ id: 'o2', publicRef: 'ORD-8', contactName: 'Rekha' })] : [],
+  );
+  await mount();
+  await tap('Meena');
+  let refuse!: (e: Error) => void;
+  api.setOnlineOrderStatus.mockImplementation(() => new Promise((_, r) => (refuse = r)));
+  await tap('Confirm');
+  await tap('Close detail');
+  await tap('Rekha');
+  await act(async () => refuse(new Error('order changed on another phone')));
+  await settle();
+  expect(sheet()!.textContent).toContain('Order ORD-8');
+  expect(sheet()!.querySelector('[role="alert"]')!.textContent).toBe(
+    'Order ORD-7: order changed on another phone',
+  );
+});
+
 test('a changed quantity is saved with its reason, and the items are read again', async () => {
   vi.stubGlobal('prompt', () => 'Agreed on phone');
   await mount();
@@ -129,9 +148,19 @@ test('a changed quantity is saved with its reason, and the items are read again'
     box.value = '2';
     box.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  api.adjustOnlineOrder.mockResolvedValue({});
+  api.adjustOnlineOrder.mockResolvedValue({ status: 'READY', totalPaise: '22000' });
   api.listOnlineOrderLines.mockResolvedValue([line('2')]);
+  // The list is slow to come back: the old total must not be offered to the customer meanwhile.
+  let read!: () => void;
+  api.listOnlineOrders.mockImplementation(
+    () => new Promise((r) => (read = () => r([order({ totalPaise: 22000, revision: 4 })]))),
+  );
   await tap('Save changes');
+  const offer = () => host.querySelector('[data-testid="wa-notify"]')!;
+  expect(offer().textContent).toContain('we changed your order ORD-7');
+  expect(offer().textContent).not.toContain('520');
+  expect(offer().querySelector('a')!.href).not.toContain('520');
+  await act(async () => read());
   expect(api.adjustOnlineOrder).toHaveBeenCalledWith(
     'o1',
     3,

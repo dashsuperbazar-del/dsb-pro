@@ -123,6 +123,47 @@ test('money taken on another phone counts: due is read again on opening and for 
   expect(totals).not.toContain('Balance due');
 });
 
+test('an invoice voided on another phone goes out as void', async () => {
+  await tap('INV-1');
+  const now = receipt('1', 'a');
+  api.getSaleReceipt.mockResolvedValue({ ...now, invoice: { ...now.invoice, status: 'VOID' } });
+  await tap('WhatsApp');
+  await vi.waitFor(() => expect(shared.doc).toBeTruthy());
+  expect((shared.doc as ReceiptDoc).title).toContain('VOID');
+});
+
+test('a due that could not be read again is not shown as if it were known', async () => {
+  api.listSaleDues.mockRejectedValue(new Error('no connection'));
+  await tap('INV-1');
+  expect(host.querySelector('[data-testid="sale-receivable"]')).toBeNull();
+  expect(sheet()!.textContent).toContain('What is due could not be read. Open the invoice again.');
+  expect(sheet()!.textContent).not.toContain('Record Payment');
+});
+
+test("the list's late answer does not replace what was read on opening", async () => {
+  let late!: (v: Map<string, string>) => void;
+  api.listSaleDues.mockImplementationOnce(() => new Promise((r) => (late = r)));
+  await act(async () => render(null, host));
+  await act(async () => render(<SalesHistoryScreen />, host));
+  await vi.waitFor(() => expect(button('INV-1')).toBeTruthy());
+  await settle();
+  api.listSaleDues.mockImplementation(async (ids: string[]) => new Map(ids.map((i) => [i, '0'])));
+  await tap('INV-1');
+  const due = () => host.querySelector('[data-testid="sale-receivable"]')!.textContent;
+  expect(due()).toContain('₹0.00');
+  await act(async () =>
+    late(
+      new Map([
+        ['s-1', '4000'],
+        ['s-2', '700'],
+      ]),
+    ),
+  );
+  await settle();
+  expect(due()).toContain('₹0.00');
+  expect(button('INV-2').textContent).toContain('₹7.00 due'); // the others still get theirs
+});
+
 test('without an answer on what is due, no image goes to the customer', async () => {
   await tap('INV-1');
   api.listSaleDues.mockRejectedValue(new Error('no connection'));

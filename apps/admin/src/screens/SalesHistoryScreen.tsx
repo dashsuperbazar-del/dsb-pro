@@ -82,14 +82,31 @@ export function SalesHistoryScreen() {
   const [busy, setBusy] = useState(false);
   const [, forceLocale] = useState(0);
   const [viewing, setViewing] = useState<SaleReceipt | null>(null);
+  // The last invoice tapped is the one that opens, whichever answer comes first.
+  const asked = useRef('');
   const [customers, setCustomers] = useState<Customer[]>([]);
   // What is still due on each invoice; one that is missing is not known, and its card then says no word at all.
   const [dues, setDues] = useState<Map<string, string>>(new Map());
-  const loadDues = (ids: string[]) =>
-    listSaleDues(ids).then(
-      (m) => setDues((old) => new Map([...old, ...m])),
-      () => undefined,
+  // An older question answered late never replaces a newer answer.
+  const dueAsked = useRef({ last: 0, of: new Map<string, number>() });
+  const [dueLost, setDueLost] = useState('');
+  function loadDues(ids: string[]) {
+    const n = ++dueAsked.current.last;
+    for (const id of ids) dueAsked.current.of.set(id, n);
+    const mine = () => ids.filter((id) => dueAsked.current.of.get(id) === n);
+    return listSaleDues(ids).then(
+      (m) => {
+        const now = mine();
+        setDues((old) => new Map([...old, ...now.map((id) => [id, m.get(id) ?? '0'] as const)]));
+      },
+      () => {
+        // Not known now: an earlier figure would pass for today's.
+        const now = mine();
+        setDues((old) => new Map([...old].filter(([id]) => !now.includes(id))));
+        if (now.includes(asked.current)) setDueLost(asked.current);
+      },
     );
+  }
   // 0067: invoices with an open remark ("Pending" badge and filter); null = not known.
   const [pending, setPending] = useState<Set<string> | null>(null);
   const [onlyPending, setOnlyPending] = useState(false);
@@ -191,12 +208,11 @@ export function SalesHistoryScreen() {
     return () => window.removeEventListener('dsb-locale-change', h);
   }, []);
 
-  // The last invoice tapped is the one that opens, whichever answer comes first.
-  const asked = useRef('');
   async function viewSale(id: string) {
     asked.current = id;
     setBusy(true);
     setError('');
+    setDueLost('');
     // Read again each time: a payment may have been taken on another phone since the list was read.
     void loadDues([id]);
     try {
@@ -372,6 +388,9 @@ export function SalesHistoryScreen() {
           </dl>
           {viewing.invoice.status === 'FINALIZED' && !isStockClose(viewing.invoice.doc_no) && (
             <>
+              {viewDue === undefined && dueLost === viewing.invoice.id && (
+                <p class="alert">What is due could not be read. Open the invoice again.</p>
+              )}
               {viewDue !== undefined && (
                 <div
                   class={`bd-due${BigInt(viewDue) > 0n ? '' : ' paid'}`}
@@ -402,13 +421,14 @@ export function SalesHistoryScreen() {
               label="📤 WhatsApp"
               build={async () => {
                 const c = customerOf(viewing.invoice.customer_id);
-                // The customer reads this: what is due is asked for now, never taken from the list.
-                const [prof, now] = await Promise.all([
+                // The customer reads this: the invoice (it may be voided by now) and what is due are asked for now.
+                const [prof, sale, now] = await Promise.all([
                   loadShopProfile(shopId),
+                  getSaleReceipt(viewing.invoice.id),
                   isStockClose(viewing.invoice.doc_no) ? null : listSaleDues([viewing.invoice.id]),
                 ]);
                 return saleInvoiceDoc(
-                  viewing,
+                  sale,
                   prof.profile,
                   c ? { name: c.name, phone: c.phone } : null,
                   now?.get(viewing.invoice.id),

@@ -114,7 +114,8 @@ export function OrdersScreen() {
     o: OnlineOrder,
     run: () => Promise<{ expired?: boolean; status?: OrderStatus }>,
     ok: string,
-    reason?: string,
+    /** What the customer is told; `o` is the order as it was before this step. */
+    tell = (to: OrderStatus) => orderMessage(o, to, shopInfo),
   ) {
     setBusy(o.id);
     setError('');
@@ -126,11 +127,10 @@ export function OrdersScreen() {
         r.expired ? `Order ${o.publicRef} had expired and was cancelled; its stock is free.` : ok,
       );
       const to = r.status ?? (r.expired ? 'CANCELLED' : undefined);
-      if (to) setNotify({ order: o, text: orderMessage(o, to, shopInfo, reason) });
-      return true;
+      if (to) setNotify({ order: o, text: tell(to) });
     } catch (e) {
-      setError(errorText(e));
-      return false;
+      // Named: by now another order may be open.
+      setError(`Order ${o.publicRef}: ${errorText(e)}`);
     } finally {
       setBusy('');
       await load();
@@ -159,7 +159,9 @@ export function OrdersScreen() {
         return r;
       },
       `Order ${o.publicRef} changed.`,
-    ).then((saved) => saved && setNotify({ order: o, text: changedMessage(o) }));
+      // Never the usual words for its status: they carry the total from before the change.
+      () => changedMessage(o),
+    );
   }
   const changedMessage = (o: OnlineOrder) =>
     `Hello ${o.contactName}, ${shopInfo.name}: we changed your order ${o.publicRef} as discussed. Please check the updated list and total on your order page.`;
@@ -171,7 +173,7 @@ export function OrdersScreen() {
       o,
       () => setOnlineOrderStatus(o.id, 'CANCELLED', o.revision, reason),
       `Order ${o.publicRef} cancelled.`,
-      reason,
+      (to) => orderMessage(o, to, shopInfo, reason),
     );
   }
   function handOver(o: OnlineOrder) {
