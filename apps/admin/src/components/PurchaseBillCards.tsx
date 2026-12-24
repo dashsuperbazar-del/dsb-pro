@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   listItemPurchasePrices,
   type Item,
+  type ItemChanges,
   type ItemPurchasePrice,
   type Party,
 } from '@dsb-pro/adapters';
@@ -21,6 +22,7 @@ import {
   ownFigures,
   saidOnRead,
   waitsForAnswer,
+  withCorrectedItem,
   withCreatedItem,
   withItem,
   switchCostMode,
@@ -63,6 +65,7 @@ import {
 import { CameraScanner } from './CameraScanner';
 import { learnedPresets } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
+import { ItemFixForm } from './ItemFixForm';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
@@ -155,6 +158,8 @@ export function PurchaseBillCards(props: {
   photoScope?: string;
   /** Creates an item with the Add item adapter and refreshes the item list; absent = no "+ Create". */
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item & { mapped?: boolean }>;
+  /** Corrects an item's name, units or pack size; absent = no "Edit item" on the lines. */
+  onEditItem?: (item: Item, changes: ItemChanges, relabel: boolean) => Promise<Item>;
   /** onCreateItem also works offline (saves the item on this device; it syncs before the bill). */
   createsOffline?: boolean;
   /** Current sale prices per item id. Absent = the user's role cannot set prices: no sale price box. */
@@ -184,6 +189,8 @@ export function PurchaseBillCards(props: {
   const [newForms, setNewForms] = useState<Record<string, NewItemForm>>({});
   const formsRef = useRef(newForms);
   formsRef.current = newForms;
+  // The line whose item is being corrected.
+  const [fixing, setFixing] = useState('');
   const [savingAll, setSavingAll] = useState(false);
   const savingAllRef = useRef(false);
   // Cards whose create just succeeded (read by Save all, whose view of the forms can lag a render).
@@ -449,6 +456,19 @@ export function PurchaseBillCards(props: {
   }
   function patch(key: string, edit: (c: BillCard) => BillCard) {
     change(latest.current.cards.map((c) => (c.key === key ? edit(c) : c)));
+  }
+  /** Every line with a corrected item shows it as it is now; a new item goes only on the line it was made for. */
+  function fixed(key: string, old: Item, saved: Item, how: 'changed' | 'new') {
+    setFixing('');
+    const has = (c: BillCard) => (how === 'new' ? c.key === key : c.item?.id === old.id);
+    if (latest.current.disabled)
+      return latest.current.onMessage(`${saved.name} is saved, but the bill is locked.`);
+    change(latest.current.cards.map((c) => (has(c) ? withCorrectedItem(c, saved) : c)));
+    latest.current.onMessage(
+      how === 'new'
+        ? `Saved ${saved.name} as a new item and put it on this line. Check the quantity and rate.`
+        : `Saved ${saved.name}. Check the quantity and rate.`,
+    );
   }
   /** The item cannot be sold yet: no retail price is saved or typed (known only once prices have loaded). */
   function noSalePrice(c: BillCard): boolean {
@@ -1176,6 +1196,18 @@ export function PurchaseBillCards(props: {
                   </small>
                 </button>
               )}
+              {item && props.onEditItem && (
+                <button
+                  type="button"
+                  class="bill-row-edit"
+                  aria-expanded={fixing === card.key}
+                  aria-label={`Edit the item on item ${n}`}
+                  disabled={disabled}
+                  onClick={() => setFixing(fixing === card.key ? '' : card.key)}
+                >
+                  ✎ Edit item
+                </button>
+              )}
               {hasMore && (
                 <button
                   type="button"
@@ -1199,6 +1231,21 @@ export function PurchaseBillCards(props: {
                 </button>
               )}
             </div>
+            {item && fixing === card.key && props.onEditItem && (
+              <ItemFixForm
+                key={item.id}
+                item={item}
+                items={items}
+                aria={`Item ${n} `}
+                id={card.key}
+                learned={learnedUnitPresets}
+                disabled={disabled}
+                onSave={props.onEditItem}
+                onCreate={props.onCreateItem}
+                onCancel={() => setFixing('')}
+                onDone={(saved, how) => fixed(card.key, item, saved, how)}
+              />
+            )}
             {typedTotal && (
               <CostDerivation
                 derived={deriveUnitCostFromTotal(card.qty, card.price)}

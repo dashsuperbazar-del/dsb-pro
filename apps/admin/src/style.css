@@ -2212,6 +2212,14 @@ p.bill-card-new-name {
 .bill-fold-all {
   justify-self: end;
 }
+.bill-row-edit {
+  min-height: var(--touch);
+  padding: 6px 10px;
+  font-weight: 650;
+}
+.item-fix {
+  border-color: var(--accent);
+}
 .bill-row-more {
   margin-left: auto;
   min-height: var(--touch);

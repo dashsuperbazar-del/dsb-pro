@@ -347,6 +347,29 @@ export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepT
   });
 }
 
+/** The line's item was corrected (its units, or a new item in its place): the quantity and rate stay with the unit
+ * they were typed in ("24 pcs" stays 24 pcs when pcs becomes the small unit of a carton). */
+export function withCorrectedItem<T extends BillCardDraft>(c: T, item: Item): T {
+  if (!c.item) return c;
+  const old = c.item;
+  const levels = [1, 2, 3] as const;
+  const name = (i: Item, l: 1 | 2 | 3) => unitNameAt(i, l).toLowerCase();
+  const stays = (l: 1 | 2 | 3) => name(old, l) === name(item, l);
+  const level = stays(c.unitLevel)
+    ? c.unitLevel
+    : (levels.find((l) => name(item, l) === name(old, c.unitLevel)) ??
+      (name(item, c.unitLevel) ? c.unitLevel : 1));
+  return settleRead({
+    ...c,
+    item,
+    search: item.name,
+    unitLevel: level,
+    // Typed sale prices belong to unit levels: they stay only while every unit is where it was.
+    sale: levels.every((l) => !name(old, l) || stays(l)) ? c.sale : undefined,
+    suggested: undefined,
+  });
+}
+
 /** The unit names an item can be bought in, base first (old DSB "PURCHASED IN" buttons). */
 export function unitChoices(item: Item): { level: 1 | 2 | 3; name: string }[] {
   const out: { level: 1 | 2 | 3; name: string }[] = [{ level: 1, name: item.unit1 }];

@@ -147,6 +147,55 @@ export async function createItem(input: {
   const read = await sb.from('items').select().eq('id', itemId).single();
   return { ...(must(read.data, read.error) as Item), mapped };
 }
+export type ItemChanges = Partial<
+  Record<'name' | 'unit1' | 'unit2' | 'unit3' | 'conv1' | 'conv2', string | null>
+>;
+/** Why the server did not make an edit, for the screens that offer another way. */
+export class ItemEditError extends Error {
+  /** in_use: the pack size is fixed by stock, bills, a price or a barcode. relabel: needs a clear yes. */
+  readonly code: 'in_use' | 'relabel' | 'other';
+  constructor(code: 'in_use' | 'relabel' | 'other', message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+/**
+ * Corrects an item's name, unit names or pack size (0106). Only the changed fields are sent, so an old phone never
+ * puts old units back. Sending the same edit twice changes nothing more. Returns the item as saved.
+ */
+export async function updateItem(
+  itemId: string,
+  changes: ItemChanges,
+  relabel = false,
+): Promise<Item> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.rpc('update_item', {
+    p_item_id: itemId,
+    p_changes: changes,
+    p_relabel: relabel,
+  });
+  if (error) {
+    const raw = String((error as { message?: unknown }).message ?? '');
+    const code = raw.includes('DSB_ITEM_IN_USE')
+      ? 'in_use'
+      : raw.includes('DSB_ITEM_RELABEL')
+        ? 'relabel'
+        : 'other';
+    const taken = /DSB_ITEM_NAME_TAKEN: an item called (.*) already exists/.exec(raw);
+    throw new ItemEditError(
+      code,
+      taken
+        ? `“${taken[1]}” already exists. Give this item another name.`
+        : raw.includes('DSB_')
+          ? raw.replace(/^.*?DSB_[A-Z_]+: /, '').replace(/^./, (c) => c.toUpperCase()) + '.'
+          : friendly(error),
+    );
+  }
+  if ((data as { itemId?: unknown } | null)?.itemId !== itemId)
+    throw new Error('The item edit returned an unexpected answer. Check the item before going on.');
+  const read = await sb.from('items').select().eq('id', itemId).single();
+  return must(read.data, read.error) as Item;
+}
 export async function setItemMinStock(itemId: string, minStock: number): Promise<Item> {
   if (!Number.isFinite(minStock) || minStock < 0)
     throw new Error('Minimum stock must be zero or more.');

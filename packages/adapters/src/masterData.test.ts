@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectPaginatedRows, createItem } from './masterData';
+import { collectPaginatedRows, createItem, updateItem } from './masterData';
 
 const client = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('./client', () => ({ getSupabaseClient: () => client }));
@@ -113,5 +113,41 @@ describe('createItem (0073: online create shares create_item_v2 lock and rule)',
     await expect(
       createItem({ tenantId: 't1', name: 'Tea', unit1: 'kg', clientId: C }),
     ).rejects.toThrow();
+  });
+});
+
+describe('updateItem', () => {
+  const refuse = (message: string) => {
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message, code: 'P0001' } });
+    return updateItem('i', { unit1: 'pcs' }).then(
+      () => null,
+      (e: { code: string; message: string }) => ({ code: e.code, message: e.message }),
+    );
+  };
+  it('sends only the changes and returns the item as saved', async () => {
+    client.rpc.mockResolvedValueOnce({ data: { itemId: 'i', changed: true }, error: null });
+    const single = vi.fn().mockResolvedValue({ data: { id: 'i', name: 'Vim' }, error: null });
+    client.from.mockReturnValue({ select: () => ({ eq: () => ({ single }) }) });
+    expect(await updateItem('i', { name: 'Vim' }, true)).toEqual({ id: 'i', name: 'Vim' });
+    expect(client.rpc).toHaveBeenLastCalledWith('update_item', {
+      p_item_id: 'i',
+      p_changes: { name: 'Vim' },
+      p_relabel: true,
+    });
+  });
+  it('says in plain words why an edit was refused, and which way is left', async () => {
+    expect(
+      await refuse(
+        'DSB_ITEM_IN_USE: this item already has stock or bills, so its pack size cannot change',
+      ),
+    ).toEqual({
+      code: 'in_use',
+      message: 'This item already has stock or bills, so its pack size cannot change.',
+    });
+    expect((await refuse('DSB_ITEM_RELABEL: converts nothing'))!.code).toBe('relabel');
+    expect(await refuse('DSB_ITEM_NAME_TAKEN: an item called Soap already exists')).toEqual({
+      code: 'other',
+      message: '“Soap” already exists. Give this item another name.',
+    });
   });
 });

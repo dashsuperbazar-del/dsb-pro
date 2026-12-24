@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
-import type { Item } from '@dsb-pro/adapters';
+import type { Item, ItemChanges } from '@dsb-pro/adapters';
 import { PurchaseBillCards } from './PurchaseBillCards';
 import {
   billFromCards,
@@ -37,6 +37,7 @@ function Harness(props: {
   onMessage?: (m: string) => void;
   findBarcode?: (code: string) => Promise<{ item: Item; unitLevel: 1 | 2 | 3 } | null>;
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item>;
+  onEditItem?: (item: Item, changes: ItemChanges, relabel: boolean) => Promise<Item>;
   disabled?: boolean;
 }) {
   const [cards, setCards] = useState(props.start);
@@ -62,6 +63,7 @@ function Harness(props: {
       canSeePrices
       onMessage={props.onMessage ?? (() => {})}
       findBarcode={props.findBarcode}
+      onEditItem={props.onEditItem}
       disabled={props.disabled}
     />
   );
@@ -978,4 +980,41 @@ test('speaking another item on an AI row drops the units and price read for the 
   expect(current[0]!.proposed).toBeUndefined();
   expect(current[0]!.sale).toBeUndefined();
   expect(host.textContent).not.toContain('Bag; 10 Pkt per Bag');
+});
+
+test('✎ Edit item corrects the item on every line that has it and keeps what was typed', async () => {
+  const a = items[0]!;
+  const fixed = { ...a, unit1: 'ctn', unit2: 'piece', conv1: 24 } as Item;
+  const edit = vi.fn(async () => fixed);
+  const line = (qty: string) => ({ ...emptyCard(), item: a, search: a.name, qty, price: '5' });
+  const said: string[] = [];
+  await act(async () =>
+    render(
+      <Harness
+        start={[line('2'), line('3'), { ...emptyCard(), item: items[1]!, search: 'Item C' }]}
+        onEditItem={edit}
+        onMessage={(m) => said.push(m)}
+      />,
+      host,
+    ),
+  );
+  await click(byLabel('Edit the item on item 1'));
+  await type('Item 1 correct big unit', 'ctn');
+  await type('Item 1 correct small unit', 'piece');
+  await type('Item 1 correct small units per big', '24');
+  await click(button('Save changes'));
+  expect(edit).toHaveBeenCalledWith(a, { unit1: 'ctn', unit2: 'piece', conv1: '24' }, false);
+  // 2 pieces stay 2 pieces, on both lines; the other item is untouched.
+  expect(current.map((c) => [c.item!.id, c.unitLevel, c.qty, c.price])).toEqual([
+    ['a', 2, '2', '5'],
+    ['a', 2, '3', '5'],
+    ['c', 1, '', ''],
+  ]);
+  expect(byLabel('Item 1 correct name')).toBeNull();
+  expect(said.at(-1)).toContain('Check the quantity and rate');
+});
+
+test('without the right to change items there is no Edit item button', async () => {
+  await mount([{ ...emptyCard(), item: items[0]!, search: 'Item A' }]);
+  expect(byLabel('Edit the item on item 1')).toBeNull();
 });

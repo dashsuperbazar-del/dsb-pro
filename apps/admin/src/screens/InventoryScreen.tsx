@@ -6,9 +6,11 @@ import { ItemsBrowser } from '../components/ItemsBrowser';
 import { ItemSheet } from '../components/ItemSheet';
 import { loadItemLookup } from '../lib/itemLookup';
 import { UnitFields } from '../components/UnitFields';
+import { ItemFixForm } from '../components/ItemFixForm';
 import { learnedUnits } from '../lib/unitLearning';
 import { learnedPresets } from '../lib/unitExample';
 import {
+  describeItemUnits,
   ITEM_FIELD_LABELS,
   ITEM_UNITS_HINT,
   mappedItemMessage,
@@ -85,6 +87,8 @@ import {
   findSupplierBillDuplicates,
   postQuickPurchaseOutcome,
   QUICK_BILL_CHARGE,
+  updateItem,
+  type ItemChanges,
 } from '@dsb-pro/adapters';
 import {
   buildLegacyDsbImportPlan,
@@ -135,6 +139,7 @@ import {
   runSyncNow,
   type OfflineItemRecord,
   waitForOfflineRuntime,
+  getLocalSyncSummary,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -1946,6 +1951,24 @@ export function InventoryScreen({
     void refresh(true).catch(() => {});
     return item;
   }
+  /** Corrects a saved item (name, unit names, pack size). Online only: the server alone knows if it was ever used. */
+  async function editItem(item: Item, changes: ItemChanges, relabel: boolean): Promise<Item> {
+    if (!online) throw new Error("You're offline. An item can be changed once you're back online.");
+    if (queuedItemIds.has(item.id))
+      throw new Error('This item is not on the server yet. Change it after the next sync.');
+    // An entry of this phone that has not been sent was counted in the item's old units.
+    if (Object.keys(changes).some((k) => k !== 'name')) {
+      const { pending } = await getLocalSyncSummary();
+      if (pending)
+        throw new Error(
+          'This phone still has entries to send. Open Sync, let them finish, then change the units.',
+        );
+    }
+    const saved = await updateItem(item.id, changes, relabel);
+    setItems((now) => now.map((i) => (i.id === saved.id ? saved : i)));
+    void refresh(true).catch(() => {});
+    return saved;
+  }
   async function addBarcode(ev: Event) {
     ev.preventDefault();
     if (!tenantId) {
@@ -3293,6 +3316,23 @@ export function InventoryScreen({
           notices={notices}
           edit={
             <div id="stock-item-details">
+              <ItemFixForm
+                key={`fix:${selectedItem.id}:${describeItemUnits(selectedItem)}:${selectedItem.name}`}
+                item={selectedItem}
+                items={items}
+                aria=""
+                id="sheet"
+                learned={learnedUnitPresets}
+                disabled={!tenantId}
+                onSave={editItem}
+                onCreate={createItemFromCard}
+                onDone={(saved, how) => {
+                  setMessage(
+                    how === 'new' ? `Saved ${saved.name} as a new item.` : `Saved ${saved.name}.`,
+                  );
+                  if (how === 'new') setSelected(saved.id);
+                }}
+              />
               <label>
                 Photo <input type="file" accept="image/*" onChange={changeImage} />
               </label>
@@ -3919,6 +3959,7 @@ export function InventoryScreen({
               onMessage={setMessage}
               findBarcode={findBarcodeForCard}
               onCreateItem={tenantId ? createItemFromCard : undefined}
+              onEditItem={canSetSalePrices ? editItem : undefined}
               createsOffline={!!draftPrefix}
               showAdd={false}
               focusCard={focusCard}

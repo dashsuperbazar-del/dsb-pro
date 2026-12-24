@@ -1,4 +1,4 @@
-import type { Item } from '@dsb-pro/adapters';
+import type { Item, ItemChanges } from '@dsb-pro/adapters';
 
 // One mapping from typed item fields to the createItem adapter, shared by the Inventory "Add item" form and
 // the "+ Create" form inside a purchase bill card, so both create items under exactly the same rules:
@@ -96,3 +96,39 @@ export function exactItemMatch<T extends Pick<Item, 'name'>>(
   if (!key) return undefined;
   return items.find((i) => i.name.trim().toLowerCase() === key);
 }
+
+type FixFields = Required<Omit<NewItemFields, 'sku'>>;
+const plain = (n: number | string | null | undefined) =>
+  n === null || n === undefined ? '' : String(Number(n));
+/** A saved item as the text of the edit form. */
+export const itemFields = (i: Pick<Item, 'name'> & Units): FixFields => ({
+  name: i.name,
+  unit1: i.unit1,
+  unit2: i.unit2 ?? '',
+  conv1: plain(i.conv1),
+  unit3: i.unit3 ?? '',
+  conv2: plain(i.conv2),
+});
+/** Only what differs from the saved item ("24.0" is 24), blank = none. */
+export function itemChanges(i: Pick<Item, 'name'> & Units, f: FixFields): ItemChanges {
+  const was = itemFields(i);
+  const out: ItemChanges = {};
+  for (const key of ['name', 'unit1', 'unit2', 'conv1', 'unit3', 'conv2'] as const) {
+    const now = text(f[key]);
+    const same = key.startsWith('conv') ? plain(now || null) === was[key] : now === was[key];
+    if (!same) out[key] = now || null;
+  }
+  return out;
+}
+/** "5 ctn will read 5 pcs" for every unit whose name changes. */
+export function renamedUnits(i: Units, f: FixFields): string {
+  return (['unit1', 'unit2', 'unit3'] as const)
+    .filter((k) => i[k] && text(f[k]) && i[k] !== text(f[k]))
+    .map((k) => `5 ${i[k]} will read 5 ${text(f[k])}`)
+    .join(', ');
+}
+/** A name of its own for the corrected item: "Vim Bar 5/- · ctn 144". */
+export const packName = (f: FixFields): string =>
+  `${text(f.name)} · ${text(f.unit1)}${text(f.conv1) ? ` ${text(f.conv1)}` : ''}${
+    text(f.conv2) ? `×${text(f.conv2)}` : ''
+  }`;

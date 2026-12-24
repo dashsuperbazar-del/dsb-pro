@@ -14,6 +14,7 @@ import {
   unitChoices,
   withItem,
   type BillCard,
+  withCorrectedItem,
 } from './billCards';
 import { purchaseLineTotalPaise } from '@dsb-pro/core';
 
@@ -309,4 +310,36 @@ test('an AI item: its figures decide the unit while they are there; once cleared
   expect(withItem({ ...ai, proposed: { ...proposed, typed } }, C, 1)).toMatchObject({ qty: '' });
   const fixed = { ...ai, proposed: { ...proposed, conv1: '10', typed: { ...typed, conv1: '12' } } };
   expect(withItem(fixed, C, 1)).toMatchObject({ unitLevel: 2, qty: '12' });
+});
+
+const plainItem = (over: Partial<Item>) =>
+  ({
+    id: 'v',
+    name: 'Vim',
+    unit1: 'ctn',
+    unit2: null,
+    unit3: null,
+    conv1: null,
+    conv2: null,
+    ...over,
+  }) as Item;
+
+test('a corrected item keeps the quantity and rate with the unit they were typed in', () => {
+  const card = { ...emptyCard(), item: plainItem({}), search: 'Vim', qty: '2', price: '820' };
+  // "ctn" only becomes ctn of 144 pcs: still 2 ctn at 820.
+  const pack = withCorrectedItem(card, plainItem({ unit2: 'pcs', conv1: 144 }));
+  expect(pack).toMatchObject({ unitLevel: 1, qty: '2', price: '820' });
+  // Typed in "pcs", and pcs becomes the small unit: 24 pcs must never become 24 ctn.
+  const pcs = { ...card, item: plainItem({ unit1: 'pcs' }), qty: '24', price: '5' };
+  const moved = withCorrectedItem(pcs, plainItem({ unit2: 'PCS', conv1: 144 }));
+  expect(moved).toMatchObject({ unitLevel: 2, qty: '24', price: '5' });
+  // The unit was only misnamed: the same level under its new name.
+  expect(withCorrectedItem(card, plainItem({ unit1: 'box' })).unitLevel).toBe(1);
+});
+
+test('sale prices typed on the line stay only while every unit is where it was', () => {
+  const sale = { level: 1 as const, retail: '10' };
+  const card = { ...emptyCard(), item: plainItem({ unit1: 'pcs' }), qty: '1', price: '5', sale };
+  expect(withCorrectedItem(card, plainItem({ unit1: 'pcs', name: 'Vim Bar' })).sale).toBe(sale);
+  expect(withCorrectedItem(card, plainItem({ unit2: 'pcs', conv1: 12 })).sale).toBeUndefined();
 });
