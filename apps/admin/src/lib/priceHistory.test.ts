@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ItemPurchasePrice } from '@dsb-pro/adapters';
 import { chartPoints, newestPurchase, pricePoints, priceSummary } from './priceHistory';
 
 const row = (date: string, baseQty: number, lineTotalPaise: number, createdAt = date) =>
@@ -58,4 +59,17 @@ it('the newest purchase goes by bill date, not by when it was typed, and skips f
     newest,
   );
   expect(newestPurchase([])).toBeNull();
+});
+it('takes the later line of one bill as the last price, whichever way the rows arrive', () => {
+  const line = (lineNo: number, total: number) => ({
+    ...(row('2026-10-17', 10, total) as ItemPurchasePrice),
+    lineNo,
+  });
+  for (const rows of [
+    [line(1, 1000), line(2, 1200)],
+    [line(2, 1200), line(1, 1000)],
+  ]) {
+    expect(priceSummary(pricePoints(rows))!.last).toBe(120);
+    expect(newestPurchase(rows)!.lineNo).toBe(2);
+  }
 });

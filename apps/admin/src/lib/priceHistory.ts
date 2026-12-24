@@ -14,9 +14,12 @@ export function pricePoints(rows: ItemPurchasePrice[]): PricePoint[] {
         perBasePaise: Math.round(r.lineTotalPaise / r.baseQty),
         row: r,
       }))
-      // Same business date: the bill entered later is the later purchase.
+      // Same business date: the bill entered later is the later purchase, and on one bill the later line.
       .sort(
-        (a, b) => a.date.localeCompare(b.date) || a.row.createdAt.localeCompare(b.row.createdAt),
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.row.createdAt.localeCompare(b.row.createdAt) ||
+          a.row.lineNo - b.row.lineNo,
       )
   );
 }
