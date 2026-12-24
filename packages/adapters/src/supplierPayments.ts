@@ -49,6 +49,8 @@ export type SupplierPayment = {
   status: 'POSTED' | 'VOID';
   created_at: string;
   allocated_paise: number;
+  /** What this payment settled, bill by bill (posted matches only). */
+  bills?: { purchase_bill_id: string; amount_paise: number }[];
 };
 export type SupplierLedgerEntry = {
   date: string;
@@ -279,40 +281,64 @@ export async function listSupplierBillsForDuplicateCheck(
   return (data ?? []) as unknown as DuplicateCheckBill[];
 }
 
+// One read stops at the server's row cap without saying so: after years with one supplier the newest bills or the oldest
+// payments would silently be missing from the page (and from its totals). So every page is read, or it throws.
+const ROWS = 500;
+async function everyRow(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<unknown[]> {
+  const all: unknown[] = [];
+  for (;;) {
+    const { data, error } = await read(all.length, all.length + ROWS - 1);
+    if (error) throw new Error(friendly(error));
+    const rows = (data ?? []) as unknown[];
+    all.push(...rows);
+    if (rows.length < ROWS) return all;
+  }
+}
+
 export async function listSupplierBills(shopId: string, partyId: string): Promise<SupplierBill[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('purchase_bill_outstanding' as never)
-    .select(
-      'purchase_bill_id,bill_no,business_date,total_paise,returned_paise,allocated_paise,outstanding_paise',
-    )
-    .eq('shop_id', shopId)
-    .eq('party_id', partyId)
-    .order('business_date')
-    .order('purchase_bill_id');
-  if (error) throw new Error(friendly(error));
-  return (data ?? []) as unknown as SupplierBill[];
+  return (await everyRow((from, to) =>
+    getSupabaseClient()
+      .from('purchase_bill_outstanding' as never)
+      .select(
+        'purchase_bill_id,bill_no,business_date,total_paise,returned_paise,allocated_paise,outstanding_paise',
+      )
+      .eq('shop_id', shopId)
+      .eq('party_id', partyId)
+      .order('business_date')
+      .order('purchase_bill_id')
+      .range(from, to),
+  )) as SupplierBill[];
 }
 
 export async function listSupplierPayments(
   shopId: string,
   partyId: string,
 ): Promise<SupplierPayment[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('payments')
-    .select(
-      'id,business_date,amount_paise,mode,reference,status,created_at,payment_allocations(amount_paise,status),opening_settlements(amount_paise,status)',
-    )
-    .eq('shop_id', shopId)
-    .eq('party_id', partyId)
-    .eq('kind', 'party')
-    .eq('direction', 'out')
-    .order('business_date', { ascending: false })
-    .order('created_at', { ascending: false });
-  if (error) throw new Error(friendly(error));
+  const rows = await everyRow((from, to) =>
+    getSupabaseClient()
+      .from('payments')
+      .select(
+        'id,business_date,amount_paise,mode,reference,status,created_at,payment_allocations(purchase_bill_id,amount_paise,status),opening_settlements(amount_paise,status)',
+      )
+      .eq('shop_id', shopId)
+      .eq('party_id', partyId)
+      .eq('kind', 'party')
+      .eq('direction', 'out')
+      .order('business_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to),
+  );
   return (
-    (data ?? []) as unknown as Array<
-      Omit<SupplierPayment, 'allocated_paise'> & {
-        payment_allocations: { amount_paise: number; status: string }[];
+    rows as Array<
+      Omit<SupplierPayment, 'allocated_paise' | 'bills'> & {
+        payment_allocations: {
+          purchase_bill_id: string | null;
+          amount_paise: number;
+          status: string;
+        }[];
         opening_settlements?: { amount_paise: number; status: string }[] | null;
       }
     >
@@ -322,6 +348,11 @@ export async function listSupplierPayments(
     allocated_paise: [...payment_allocations, ...(opening_settlements ?? [])]
       .filter((a) => a.status === 'POSTED')
       .reduce((s, a) => s + a.amount_paise, 0),
+    bills: payment_allocations.flatMap((a) =>
+      a.status === 'POSTED' && a.purchase_bill_id
+        ? [{ purchase_bill_id: a.purchase_bill_id, amount_paise: a.amount_paise }]
+        : [],
+    ),
   }));
 }
 

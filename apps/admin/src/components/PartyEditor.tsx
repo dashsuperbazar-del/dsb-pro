@@ -108,7 +108,7 @@ export function PartyEditor({
       open={open}
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary>Edit details</summary>
+      <summary>Edit</summary>
       {open && (
         <form onSubmit={submit} class="grid-form party-editor">
           <label>

@@ -16,7 +16,9 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   await page.getByLabel('Name').fill('Reset Test Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByRole('dialog', { name: 'Customer detail' })).toBeVisible();
-  await expect(page.locator('option', { hasText: 'Reset Test Customer' })).toHaveCount(1);
+  await expect(page.getByTestId('owed-row').filter({ hasText: 'Reset Test Customer' })).toHaveCount(
+    1,
+  );
 
   await page.goto('/settings');
   const panel = page.getByRole('region', { name: 'Reset everything' });
@@ -45,8 +47,10 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   const recover = page.getByTestId('home-recover');
   await expect(recover).toContainText('Recover old data (30 days left)');
   await page.goto('/customers');
-  await expect(page.getByRole('combobox', { name: /^Customer\b/ })).toBeVisible();
-  await expect(page.locator('option', { hasText: 'Reset Test Customer' })).toHaveCount(0);
+  await expect(page.getByText('No customers yet.')).toBeVisible();
+  await expect(page.getByTestId('owed-row').filter({ hasText: 'Reset Test Customer' })).toHaveCount(
+    0,
+  );
 
   await page.goto('/settings');
   const p2 = page.getByRole('region', { name: 'Reset everything' });
@@ -63,5 +67,7 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
     await top(page.getByLabel('Search everything')),
   );
   await page.goto('/customers');
-  await expect(page.locator('option', { hasText: 'Reset Test Customer' })).toHaveCount(1);
+  await expect(page.getByTestId('owed-row').filter({ hasText: 'Reset Test Customer' })).toHaveCount(
+    1,
+  );
 });

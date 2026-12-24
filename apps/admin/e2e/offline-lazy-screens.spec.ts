@@ -43,7 +43,7 @@ test('screens that load on demand open offline without ever being opened online'
     timeout: 15000,
   });
   await page.goto('/customers');
-  await expect(page.getByRole('heading', { name: 'Customers & ledger' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
   await page.goto('/sales-history');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByText('This screen could not be loaded')).toHaveCount(0);

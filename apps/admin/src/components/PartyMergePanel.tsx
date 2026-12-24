@@ -83,7 +83,7 @@ export function PartyMergePanel(props: {
 
   return (
     <details class="party-merge" data-testid="party-merge">
-      <summary>Merge into another supplier…</summary>
+      <summary>Merge</summary>
       <p class="muted">
         Use this when {party.name} was entered twice. All of its bills, payments, returns, opening
         balance and schedule move to the supplier you keep, unchanged, and {party.name} is archived.

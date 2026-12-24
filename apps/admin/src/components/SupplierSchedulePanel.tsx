@@ -50,6 +50,7 @@ export function SupplierSchedulePanel(props: {
   }
   useEffect(() => {
     setMessage('');
+    fill(null); // the last supplier's day must not stay on this one
     void load();
   }, [shopId, partyId]);
 
@@ -97,8 +98,17 @@ export function SupplierSchedulePanel(props: {
   }
 
   return (
-    <section class="card" aria-label="Payment schedule">
-      <h2>Payment schedule — {props.partyName}</h2>
+    <details class="card ps-schedule" aria-label="Payment schedule">
+      <summary>
+        Payment schedule
+        {current
+          ? ` · day ${current.dueDay} of each month${current.active ? '' : ' (paused)'}`
+          : loaded
+            ? ' · none'
+            : error
+              ? ' · could not be read'
+              : ''}
+      </summary>
       <p class="hint">
         A monthly reminder only. It does not pay or record anything; it shows on Home until a
         payment to this supplier is recorded this month.
@@ -157,6 +167,6 @@ export function SupplierSchedulePanel(props: {
           )}
         </>
       )}
-    </section>
+    </details>
   );
 }

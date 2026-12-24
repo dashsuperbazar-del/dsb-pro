@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { fillBillItem, stockTask } from './design-helpers';
+import { fillBillItem, stockTask, openParty } from './design-helpers';
 import { setupPosShop } from './pos-shop-setup';
 // D5 design evidence: Purchases + Suppliers at phone and desktop size, light and dark. Screenshots only;
 // the assertions are page-load waits. Set DESIGN_SHOTS_DIR to collect the PNGs in one folder. The same
@@ -45,8 +45,8 @@ test('design screenshots: D5 Purchases + Suppliers', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await each(async (tag) => {
     await page.goto('/suppliers');
-    await expect(page.getByRole('heading', { name: 'Suppliers & payments' })).toBeVisible();
-    await expect(page.getByText('Find supplier')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
+    await expect(page.getByTestId('suppliers-empty')).toBeVisible();
     await page.waitForTimeout(800);
     await shot(`suppliers-empty-${tag}`);
   });
@@ -81,11 +81,11 @@ test('design screenshots: D5 Purchases + Suppliers', async ({ page }, info) => {
   });
   await each(async (tag) => {
     await page.goto('/suppliers');
-    await expect(page.getByRole('button', { name: /Sharma Traders/ }).first()).toBeVisible();
+    await expect(page.getByTestId('owed-row').first()).toContainText('Sharma Traders');
     await page.waitForTimeout(800);
     await shot(`suppliers-data-${tag}`);
-    await page.getByRole('button', { name: 'Sharma Traders', exact: true }).first().click();
-    await expect(page.getByRole('heading', { name: 'Open bills' })).toBeVisible();
+    await openParty(page, 'Sharma Traders');
+    await expect(page.getByTestId('supplier-bill').first()).toBeVisible();
     await page.waitForTimeout(800);
     await shot(`supplier-detail-${tag}`);
   });

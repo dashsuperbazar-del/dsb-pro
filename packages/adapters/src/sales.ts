@@ -91,15 +91,33 @@ function must<T>(value: T | null, error: unknown): T {
   return value;
 }
 
+// One read stops at the server's row cap without saying so: a customer left out would be missing from the list, or look
+// like they owe nothing. So every page is read, or it throws.
+const ROWS = 500;
+async function everyRow<T>(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (;;) {
+    const { data, error } = await read(all.length, all.length + ROWS - 1);
+    if (error) throw new Error(friendly(error));
+    const rows = (data ?? []) as T[];
+    all.push(...rows);
+    if (rows.length < ROWS) return all;
+  }
+}
+
 export async function listCustomers(): Promise<Customer[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('customers')
-    .select(
-      'id,name,phone,address,gstin,credit_limit_paise,sale_credit_limit_paise,notes,erased_at',
-    )
-    .order('name');
-  if (error) throw new Error(friendly(error));
-  return (data ?? []) as Customer[];
+  return everyRow<Customer>((from, to) =>
+    getSupabaseClient()
+      .from('customers')
+      .select(
+        'id,name,phone,address,gstin,credit_limit_paise,sale_credit_limit_paise,notes,erased_at',
+      )
+      .order('name')
+      .order('id')
+      .range(from, to),
+  );
 }
 
 export async function createCustomer(input: {
@@ -224,11 +242,13 @@ export async function listRecentSales(shopId: string, limit = 50): Promise<SaleI
 }
 
 export async function listCustomerBalances(): Promise<CustomerBalance[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('customer_balances')
-    .select('customer_id,balance_paise');
-  if (error) throw new Error(friendly(error));
-  return (data ?? []) as CustomerBalance[];
+  return everyRow<CustomerBalance>((from, to) =>
+    getSupabaseClient()
+      .from('customer_balances')
+      .select('customer_id,balance_paise')
+      .order('customer_id')
+      .range(from, to),
+  );
 }
 
 export async function listCustomerLedger(customerId: string): Promise<CustomerLedgerRow[]> {

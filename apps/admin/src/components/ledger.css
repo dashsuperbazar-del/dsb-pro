@@ -1,0 +1,407 @@
+/* Daily Ledger in the old-DSB look: four figures, underline tabs, flush rows. --page-gutter is the padding of `main`. */
+.supplier-screen,
+.customer-screen {
+  --page-gutter: 16px;
+}
+@media (max-width: 640px) {
+  .supplier-screen,
+  .customer-screen {
+    --page-gutter: 12px;
+  }
+}
+.supplier-screen .kit-stat-value.num,
+.customer-screen .kit-stat-value.num {
+  text-align: left;
+}
+.ledger-head {
+  flex-wrap: nowrap;
+}
+.ledger-head > h1 {
+  margin: 0 auto 0 0;
+  font-size: 22px;
+  white-space: nowrap;
+}
+.ledger-head > .kit-btn {
+  flex: none;
+  min-height: 40px;
+}
+.ledger-in {
+  color: var(--success);
+}
+main > section.ledger-overview:not(.receipt-print) {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ledger-overview .kit-stats {
+  margin: 12px 0;
+}
+.ledger-tabs {
+  margin: 0 calc(-1 * var(--page-gutter));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.ledger-tabs > .kit-tabs {
+  margin: 0;
+  padding: 0 calc(var(--page-gutter) - 8px);
+}
+.ledger-tabs .kit-tab {
+  min-height: 44px;
+}
+.ledger-note {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.ledger-empty {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 24px 16px;
+  text-align: center;
+}
+.ledger-day h3,
+.owed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--page-gutter));
+  padding: 8px var(--page-gutter);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.ledger-rows,
+.owed-rows {
+  margin: 0 calc(-1 * var(--page-gutter));
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+}
+.ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px var(--page-gutter);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: normal;
+  text-align: left;
+  text-decoration: none;
+}
+.ledger-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-weight: 700;
+}
+.ledger-mark.out {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.ledger-mark.in {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.ledger-who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ledger-row small,
+.owed-rows small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ledger-side,
+.owed-side {
+  flex: none;
+  text-align: right;
+}
+main > section.owed-list:not(.receipt-print) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.owed-head h2 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.owed-head > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+.owed-search {
+  margin: 0 calc(-1 * var(--page-gutter));
+  padding: 10px var(--page-gutter);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.owed-search input[type='search'] {
+  width: 100%;
+  margin: 0;
+}
+.owed-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px var(--page-gutter);
+  border-bottom: 1px solid var(--border);
+}
+.owed-rows > li.current {
+  background: var(--brand-subtle);
+}
+.owed-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.owed-main > strong,
+.ledger-who > strong {
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+}
+.owed-main .kit-badge {
+  margin-left: 6px;
+  padding: 1px 7px;
+}
+.owed-side {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+.owed-side > strong,
+.ledger-side > strong {
+  font-size: 15px;
+}
+.owed-side > .kit-btn {
+  min-height: 34px;
+}
+.owed-rest {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.owed-rest > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Supplier or customer popup. */
+.ps-meta {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.ps-tools > details[open] {
+  flex-basis: 100%;
+}
+.ps-tools summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 40px;
+}
+.ps-tools > .kit-btn {
+  min-height: 40px;
+}
+.party-sheet > section {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.party-sheet > section > h2 {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.led-bill {
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.led-bill-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  color: var(--text);
+  text-decoration: none;
+}
+.led-bill-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.led-bill-side {
+  flex: none;
+}
+.led-bill small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.led-bill-main small {
+  color: var(--text-muted);
+}
+.led-bill-block {
+  padding: 6px 14px 10px;
+  border-top: 1px solid var(--border);
+}
+.led-bill-block h4 {
+  margin: 0 0 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.led-bill-block p {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.led-bill-block ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.led-bill-block li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.led-bill-block li:last-child {
+  border-bottom: 0;
+}
+.led-bill-block li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.led-bill-block li > .num {
+  font-weight: 600;
+}
+.pay-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pay-cards > li {
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pay-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pay-cards small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.pay-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pay-cards .led-bill-block {
+  margin: 8px -14px -12px;
+}
+.ledger-add {
+  margin: 12px 0;
+}
+.ledger-add > summary {
+  min-height: 44px;
+  padding: 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+}
+.ledger-add > summary::-webkit-details-marker {
+  display: none;
+}
+.party-sheet > .ps-schedule,
+.party-sheet > .recovery-tools {
+  margin: 0;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.party-sheet > .ps-schedule > summary,
+.party-sheet > .recovery-tools > summary {
+  min-height: 40px;
+  padding: 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* The smallest phones: one line for the title and its buttons, and two figures side by side. */
+@media (max-width: 360px) {
+  .ledger-head > h1 {
+    font-size: 18px;
+  }
+  .ledger-head > .kit-btn {
+    padding-inline: 10px;
+  }
+  .supplier-screen .kit-stats,
+  .customer-screen .kit-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .supplier-screen .kit-stat,
+  .customer-screen .kit-stat {
+    padding-inline: 10px;
+  }
+  .supplier-screen .kit-stat-value,
+  .customer-screen .kit-stat-value {
+    font-size: 17px;
+  }
+}

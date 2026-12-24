@@ -162,8 +162,8 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
   await page.getByRole('button', { name: 'Close bill viewer' }).click();
   async function capture(name: string) {
     const health = page.locator('.health-summary');
-    // D4: the strip is hidden on the POS and purchase entry; wait for it only on the screens that show it.
-    if (!/\/(pos|purchases)\b/.test(new URL(page.url()).pathname)) {
+    // D4: the strip is hidden on the POS, purchase entry and the ledger; wait for it only on the screens that show it.
+    if (!/\/(pos|purchases|suppliers|customers)\b/.test(new URL(page.url()).pathname)) {
       await expect(health.locator(':scope > summary')).not.toContainText('Checking…');
       if ((await health.getAttribute('open')) !== null)
         await health.locator(':scope > summary').click();
@@ -231,7 +231,7 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
   expect(await readFile(downloadedPath)).toEqual(pdfBody);
   await photo.getByRole('button', { name: 'Close bill viewer' }).click();
   await detail.getByRole('link', { name: 'Record Payment', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Suppliers & payments' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
   // The linked bill starts ticked and its due fills the amount.
   const payForm = page.getByTestId('pay-supplier');
   await expect(payForm.getByLabel(/Bill DSB-2 /)).toBeChecked();
@@ -247,7 +247,7 @@ test('DSB purchase detail, repeat and contextual payment use the same financial 
     payForm.locator('[data-testid="offline-supplier-payment"][data-status="SYNCED"]'),
   ).toHaveCount(1, { timeout: 20000 });
   await expect(
-    page.getByRole('heading', { name: 'Summary', exact: true }).locator('..'),
+    page.getByRole('dialog', { name: 'Supplier detail' }).locator('.kit-stat').first(),
   ).toContainText('₹380.00');
   await capture('14-context-payment-phone');
   await page.goto('/purchases');

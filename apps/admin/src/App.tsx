@@ -74,10 +74,12 @@ const AuditLogScreen = lazyScreen(() => import('./rareScreens').then((m) => m.Au
 const OrdersScreen = lazyScreen(() => import('./rareScreens').then((m) => m.OrdersScreen));
 const OnlineShopScreen = lazyScreen(() => import('./rareScreens').then((m) => m.OnlineShopScreen));
 
-// POS and purchase entry keep the money first: the health pill stays on Home/Settings (D4).
+// POS, purchase entry and the ledger keep the money first: the health pill stays on Home/Settings (D4).
 const onPath = (path: string, route: string) => path === route || path.startsWith(route + '/');
 export const isCounterEntryPath = (path: string) =>
-  onPath(path, appRoute.pos) || onPath(path, appRoute.purchases);
+  [appRoute.pos, appRoute.purchases, appRoute.suppliers, appRoute.customers].some((r) =>
+    onPath(path, r),
+  );
 
 // D7: an unknown address used to show Home silently, so a stale or mistyped link looked like it worked.
 // Home itself (and the install/start addresses that always meant Home) still open Home.

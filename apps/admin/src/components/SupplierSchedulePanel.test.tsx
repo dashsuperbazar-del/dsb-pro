@@ -82,3 +82,25 @@ test('a failed load shows the error and no form', async () => {
   await vi.waitFor(() => expect(host.textContent).toContain('offline'));
   expect(host.textContent).not.toContain('Due day of month');
 });
+
+test('closed, it says "none" only when that is known, and never another supplier’s day', async () => {
+  const title = () => host.querySelector('summary')!.textContent;
+  const show = (partyId: string) =>
+    act(async () =>
+      render(<SupplierSchedulePanel shopId="shop" partyId={partyId} partyName="Acme" />, host),
+    );
+  api.listSupplierSchedules.mockResolvedValueOnce([
+    { id: 's1', partyId: 'p', dueDay: 7, expectedAmountPaise: null, note: null, active: false },
+  ]);
+  await show('p');
+  await vi.waitFor(() => expect(title()).toBe('Payment schedule · day 7 of each month (paused)'));
+  let answer!: (v: unknown) => void;
+  api.listSupplierSchedules.mockReturnValueOnce(new Promise((r) => (answer = r)));
+  await show('q');
+  expect(title()).toBe('Payment schedule');
+  await act(async () => answer([]));
+  await vi.waitFor(() => expect(title()).toBe('Payment schedule · none'));
+  api.listSupplierSchedules.mockRejectedValueOnce(new Error('offline'));
+  await show('r');
+  await vi.waitFor(() => expect(title()).toBe('Payment schedule · could not be read'));
+});

@@ -1,6 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { addByTap } from './pos-shop-setup';
-import { addItemForm, reviewPayment, stockTask, fillBillItem, openItem } from './design-helpers';
+import {
+  addItemForm,
+  reviewPayment,
+  stockTask,
+  fillBillItem,
+  openItem,
+  openParty,
+} from './design-helpers';
 test('professional phone workspace preserves drafts across task views and has reachable controls', async ({
   page,
 }, testInfo) => {
@@ -21,8 +28,8 @@ test('professional phone workspace preserves drafts across task views and has re
       true,
     );
     const healthPanel = page.locator('.health-summary');
-    // D4: the strip is hidden on the POS and purchase entry; wait for it only on the screens that show it.
-    if (!/\/(pos|purchases)\b/.test(new URL(page.url()).pathname)) {
+    // D4: the strip is hidden on the POS, purchase entry and the ledger; wait for it only on the screens that show it.
+    if (!/\/(pos|purchases|suppliers|customers)\b/.test(new URL(page.url()).pathname)) {
       await expect(healthPanel.locator('summary').first()).not.toContainText('Checking…');
       if ((await healthPanel.getAttribute('open')) !== null)
         await healthPanel.locator('summary').first().click();
@@ -96,15 +103,11 @@ test('professional phone workspace preserves drafts across task views and has re
     page.getByRole('status').filter({ hasText: 'Sale finalized' }).first(),
   ).toBeVisible();
   await nav.getByRole('link', { name: 'Ledger', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Suppliers & payments' })).toBeVisible();
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Daily Traders' });
+  await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
+  await openParty(page, 'Daily Traders');
   const tasks = page.getByRole('navigation', { name: 'Supplier tasks' });
-  await expect(page.getByRole('heading', { name: 'Open bills', exact: true })).toBeVisible();
-  await expect(
-    page
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Open bills', exact: true }) }),
-  ).toContainText('PREVIEW-1');
+  await expect(page.getByRole('heading', { name: 'Purchase ledger', exact: true })).toBeVisible();
+  await expect(page.getByTestId('supplier-bill').first()).toContainText('PREVIEW-1');
   await capture('05-parties-phone');
   await tasks.getByRole('button', { name: 'Record payment', exact: true }).click();
   const payForm = page.getByTestId('pay-supplier');

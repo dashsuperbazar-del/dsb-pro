@@ -5,6 +5,8 @@ import {
   fillBillItem,
   openAllScreens,
   acceptNoSupplier,
+  openParty,
+  customerTask,
 } from './design-helpers';
 // V002 verifier findings VF-005/006/007: a write whose outcome is unknown is stored on the device
 // before it is sent, survives reload, is retried with the same request id, and is never replaced by
@@ -283,7 +285,7 @@ test('customer receipt: switching to a customer with an unresolved receipt canno
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer B');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   // B gets a receipt whose answer is lost after commit (UNKNOWN on this device).
   let calls = 0;
   await page.route('**/rpc/record_customer_payment_v2', async (route) => {
@@ -298,6 +300,9 @@ test('customer receipt: switching to a customer with an unresolved receipt canno
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer A');
   await page.getByRole('button', { name: 'Create customer' }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('heading', { name: 'Customer A', exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('alert', { name: 'Unresolved receipts' })).toHaveCount(0);
 
   // Hold B's ledger answer, then switch to B and try to submit while B is still loading.
@@ -307,11 +312,8 @@ test('customer receipt: switching to a customer with an unresolved receipt canno
     await ledgerGate;
     await route.continue();
   });
-  await page
-    .locator('select')
-    .filter({ has: page.locator('option', { hasText: 'Customer B' }) })
-    .first()
-    .selectOption({ label: 'Customer B' });
+  await openParty(page, 'Customer B');
+  await customerTask(page, 'Receive payment');
   const submit = page
     .locator('form')
     .filter({ has: page.getByLabel('Amount ₹') })
@@ -367,14 +369,11 @@ test('customer receipt: a second window waits for the first and then refuses to 
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Two Window Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   const other = await page.context().newPage();
   await other.goto('/customers');
-  await other
-    .locator('select')
-    .filter({ has: other.locator('option', { hasText: 'Two Window Customer' }) })
-    .first()
-    .selectOption({ label: 'Two Window Customer' });
+  await openParty(other, 'Two Window Customer');
+  await customerTask(other, 'Receive payment');
   await expect(other.getByRole('button', { name: 'Record payment' })).toBeEnabled();
 
   let calls = 0;
@@ -410,14 +409,11 @@ test('customer receipt: when the first window succeeds, the waiting window does 
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Success Window Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   const other = await page.context().newPage();
   await other.goto('/customers');
-  await other
-    .locator('select')
-    .filter({ has: other.locator('option', { hasText: 'Success Window Customer' }) })
-    .first()
-    .selectOption({ label: 'Success Window Customer' });
+  await openParty(other, 'Success Window Customer');
+  await customerTask(other, 'Receive payment');
   await expect(other.getByRole('button', { name: 'Record payment' })).toBeEnabled();
 
   let calls = 0;
@@ -523,12 +519,12 @@ test('customer receipt: finishing customer A’s receipt after switching to B ne
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer B');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer A');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer A created/)).toBeVisible();
-  await expect(page.locator('strong', { hasText: 'Customer A' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Customer A' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record payment' })).toBeEnabled();
 
   let release: () => void = () => undefined;
@@ -544,20 +540,17 @@ test('customer receipt: finishing customer A’s receipt after switching to B ne
   await page.getByRole('button', { name: 'Record payment' }).click();
   await expect.poll(() => committed).toBe(true);
 
-  await page
-    .locator('select')
-    .filter({ has: page.locator('option', { hasText: 'Customer B' }) })
-    .first()
-    .selectOption({ label: 'Customer B' });
+  await openParty(page, 'Customer B');
+  await customerTask(page, 'Receive payment');
   release(); // A's receipt completes while B is selected
   await expect(page.getByText(/Payment recorded/)).toBeVisible();
   const ledger = page
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Customer ledger', includeHidden: true }) });
-  await expect(page.locator('strong', { hasText: 'Customer B' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Customer B' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record payment' })).toBeEnabled();
   await expect(ledger.getByRole('button', { name: 'Void payment' })).toHaveCount(0);
-  await expect(ledger).not.toContainText('PAYMENT');
+  await expect(ledger).not.toContainText('Payment received');
 });
 
 test('purchase without a supplier: a 502 after commit is retried in the same window and posts once (V4 review)', async ({

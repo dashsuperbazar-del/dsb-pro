@@ -11,6 +11,7 @@ import {
   type PurchaseRecord,
   type SupplierOutstandingRow,
 } from '@dsb-pro/adapters';
+import { dayText } from '../lib/dayText';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { oldestUnpaidDays } from '../lib/partyNames';
@@ -45,16 +46,6 @@ const EMPTY: Data = {
   age: new Map(),
   today: '',
 };
-
-function shortDate(d: string) {
-  const [y, m, day] = d.split('-').map(Number);
-  if (!y || !m || !day) return d;
-  return new Date(y, m - 1, day).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
 
 export function HomeOverview(props: {
   rev: number;
@@ -211,7 +202,7 @@ export function HomeOverview(props: {
                 key={b.id}
                 party={(b.party_id && d.names.get(b.party_id)) || 'No supplier'}
                 docNo={b.bill_code || b.bill_no || 'Bill'}
-                date={shortDate(b.business_date)}
+                date={dayText(b.business_date)}
                 amount={rupees(b.total_paise)}
                 status={b.status === 'VOID' ? 'void' : undefined}
                 onOpen={() => (window.location.href = `${appRoute.purchases}?bill=${b.id}`)}

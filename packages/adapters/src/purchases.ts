@@ -228,3 +228,42 @@ export async function listSupplierPurchaseLines(
   out.sort((a, b) => a.i - b.i || a.line.line_no - b.line.line_no);
   return out.map((o) => o.line);
 }
+
+/** What the supplier page prints under a bill: name, quantity and total of each line. */
+export type SupplierBillLine = {
+  purchase_bill_id: string;
+  line_no: number;
+  item_name_snapshot: string;
+  unit_name_snapshot: string;
+  qty: string;
+  line_total_paise: string;
+};
+/** Lines of the given bills (at most 50 bills a call), complete or it throws: never a silently shortened bill. */
+export async function listSupplierBillLines(
+  shopId: string,
+  billIds: string[],
+): Promise<Map<string, SupplierBillLine[]>> {
+  if (billIds.length > 50) throw new Error('Too many bills to read at once.');
+  const out = new Map<string, SupplierBillLine[]>(billIds.map((id) => [id, []]));
+  if (!billIds.length) return out;
+  await authorize(shopId);
+  for (let page = 0; ; page++) {
+    if (page >= MAX_LINE_PAGES) throw new Error('Too many supplier bill lines to read.');
+    const { data, error } = await getSupabaseClient()
+      .from('purchase_bill_items')
+      .select(
+        'purchase_bill_id,line_no,item_name_snapshot,unit_name_snapshot,qty::text,line_total_paise::text',
+      )
+      .eq('shop_id', shopId)
+      .in('purchase_bill_id', billIds)
+      .is('deleted_at', null)
+      .order('purchase_bill_id')
+      .order('line_no')
+      .order('id')
+      .range(page * LINE_PAGE, page * LINE_PAGE + LINE_PAGE - 1);
+    if (error) throw new Error(errorMessage(classifyError(error), error));
+    if (!Array.isArray(data)) throw new Error('Supplier bill lines could not be read.');
+    for (const l of data as unknown as SupplierBillLine[]) out.get(l.purchase_bill_id)?.push(l);
+    if (data.length < LINE_PAGE) return out;
+  }
+}

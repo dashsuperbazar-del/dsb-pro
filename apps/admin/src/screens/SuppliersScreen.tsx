@@ -1,4 +1,9 @@
 import { Sheet, StatGrid, StatTile } from '../components/Kit';
+import { LedgerOverview, owedTotal } from '../components/LedgerOverview';
+import { OwedList, type OwedRow } from '../components/OwedList';
+import { SupplierBillCards } from '../components/SupplierBillCards';
+import { BackClose } from '../lib/backClose';
+import { dayText } from '../lib/dayText';
 import { useNewDay } from '../lib/businessDay';
 import { confirmNewPartyName, oldestUnpaidDays } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
@@ -17,7 +22,7 @@ import {
   createParty,
   getSupplierPaymentsDue,
   getAgingReportV2,
-  listPurchaseHistory,
+  listLastSupplierPayments,
   listSupplierAllocations,
   listSupplierBills,
   listSupplierPayments,
@@ -34,6 +39,7 @@ import {
   discardFinancialDraft,
   editFinancialDraft,
   listFinancialDrafts,
+  listOfflineSupplierPayments,
   listOpenFinancialAttempts,
   newFinancialDraft,
   reconcileFinancialAttempt,
@@ -85,7 +91,6 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
         : 'bills';
   const contextUsed = useRef('');
   const targetBillUsed = useRef('');
-  const [supplierSearch, setSupplierSearch] = useState('');
   const [view, setView] = useState<'bills' | 'payment' | 'history' | 'ledger'>('bills');
   const [role, setRole] = useState<Role | null>(null);
   const [shopId, setShopId] = useState('');
@@ -97,9 +102,11 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   const [tenantId, setTenantId] = useState('');
   // The first read of the supplier list has finished (the empty state shows only then, never while loading).
   const [baseLoaded, setBaseLoaded] = useState(false);
-  // Display-only hints for the cards: latest bill date per supplier and who has a payment overdue.
+  // Display-only hints for the list: when each supplier was last paid and who has a payment overdue.
   // Read separately and ignored on any failure; they never change a figure or a payment.
-  const [lastBill, setLastBill] = useState<Map<string, string>>(new Map());
+  const [lastPaid, setLastPaid] = useState<Awaited<
+    ReturnType<typeof listLastSupplierPayments>
+  > | null>(null);
   const [overdue, setOverdue] = useState<Map<string, number>>(new Map());
   // Age of the oldest bill still owed per supplier (owner: bills are usually paid in 2–4 months).
   // Old-DSB ledger: '+ Payment' and 'Bulk Pay' open as sheets; ?pay=1 (Home 'Pay supplier') opens the first.
@@ -108,7 +115,10 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   );
   const [bulkOpen, setBulkOpen] = useState(false);
   const [unpaidAge, setUnpaidAge] = useState<Map<string, number>>(new Map());
-  const [sortOldest, setSortOldest] = useState(false);
+  // Goes up each time the balances were read, so the payments above them are read again too.
+  const [rev, setRev] = useState(0);
+  // Payments saved on this phone that the server does not have yet: no figure here includes them.
+  const [unsent, setUnsent] = useState<{ count: number; paise: bigint } | null>(null);
   const [summary, setSummary] = useState<SupplierOutstandingRow[]>([]);
   const [partyId, setPartyId] = useState('');
   // The supplier on screen right now; refreshes from actions that started under another supplier are
@@ -187,6 +197,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     setAllParties(parties);
     setBusinessDate(d);
     setBaseLoaded(true);
+    setRev((n) => n + 1);
     void loadCardHints(shop, d, m.role);
     setSnapshotAt(null);
     putSnapshot<SupplierBaseSnapshot>('suppliers', userId, shop, { summary: s, parties });
@@ -194,21 +205,9 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   function loadCardHints(shop: string, date: string, r: Role) {
     if (r !== 'owner' && r !== 'manager') return Promise.resolve();
     const hints = [
-      // The list is newest first (business date), so a supplier's first posted bill found in this page is its
-      // true latest bill; a supplier with none in the page gets no date (never a wrong, older one).
       Promise.resolve()
-        .then(() => listPurchaseHistory(shop, 0))
-        .then((bills) => {
-          const next = new Map<string, string>();
-          for (const b of bills)
-            if (
-              b.status === 'POSTED' &&
-              b.party_id &&
-              (next.get(b.party_id) ?? '') < b.business_date
-            )
-              next.set(b.party_id, b.business_date);
-          setLastBill(next);
-        }),
+        .then(() => listLastSupplierPayments(shop))
+        .then(setLastPaid),
       Promise.resolve()
         .then(() => getSupplierPaymentsDue(shop, date))
         .then((due) => {
@@ -234,6 +233,7 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
   async function createSupplier(v: { name: string; phone: string; gstin: string }) {
     if (!tenantId) throw new Error('Shop data is still loading. Try again in a moment.');
     if (!confirmNewPartyName(v.name, allParties)) return;
+    const before = partyRef.current;
     const made = await createParty({
       tenantId,
       name: v.name,
@@ -242,7 +242,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       clientId: crypto.randomUUID(),
     });
     await refreshBase();
-    await changeParty(made.id);
+    // Another supplier opened while this one was being saved stays open.
+    if (partyRef.current === before) await changeParty(made.id);
     setMessage(`Created supplier ${made.name}.`);
   }
   async function refreshParty(shop = shopId, party = partyRef.current) {
@@ -300,6 +301,27 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     },
   );
   const noParty = useLoad(() => refreshParty(), [shopId, partyId, paid]);
+  useEffect(() => {
+    if (!shopId) return;
+    let live = true;
+    listOfflineSupplierPayments(shopId)
+      .then((all) => {
+        const waiting = all.filter((r) => r.status === 'QUEUED');
+        if (live)
+          setUnsent(
+            waiting.length
+              ? {
+                  count: waiting.length,
+                  paise: waiting.reduce((a, r) => a + BigInt(r.amountPaise), 0n),
+                }
+              : null,
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [shopId, paid, rev]);
   useEffect(() => {
     const onPaid = () => setPaid((n) => n + 1);
     window.addEventListener('dsb-offline-supplier-payments', onPaid);
@@ -415,11 +437,17 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     }
   }
   function report(a: FinancialAttempt) {
-    if (a.state === 'COMMITTED') setMessage('Recorded and confirmed by the server.');
-    else if (a.state === 'REJECTED') setError(`Not recorded: ${a.errorMessage ?? a.errorCode}`);
+    // Another supplier may have been opened meanwhile: then the result says whose it is.
+    const of =
+      a.accountId === partyRef.current
+        ? ''
+        : `${allParties.find((p) => p.id === a.accountId)?.name ?? 'Another supplier'}: `;
+    if (a.state === 'COMMITTED') setMessage(`${of}Recorded and confirmed by the server.`);
+    else if (a.state === 'REJECTED')
+      setError(`${of}Not recorded: ${a.errorMessage ?? a.errorCode}`);
     else if (a.state === 'UNKNOWN')
       setError(
-        'The server answer was lost. Do NOT record this payment again — use “Check status” below.',
+        `${of}The server answer was lost. Do NOT record this payment again — use “Check status” below.`,
       );
   }
   const submitRecord = () =>
@@ -483,32 +511,62 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     );
   }
   const party = summary.find((s) => s.partyId === partyId);
+  const details = allParties.find((p) => p.id === partyId);
+  const partyName = details?.name ?? party?.partyName ?? 'Supplier';
+  const net = BigInt(party?.netLedgerBalance ?? 0);
+  const openParty = (id: string, next: typeof view) => changeParty(id).then(() => setView(next));
+  const paidText = (id: string) => {
+    if (!lastPaid) return '';
+    const last = lastPaid.last.get(id);
+    if (last) return `Last paid: ${dayText(last)}`;
+    return lastPaid.since ? `Last paid: before ${dayText(lastPaid.since)}` : 'Last paid: Never';
+  };
+  const owedRows: OwedRow[] = [
+    ...summary.map((s) => {
+      const late = overdue.get(s.partyId);
+      return {
+        id: s.partyId,
+        name: s.partyName,
+        balance: s.netLedgerBalance,
+        age: unpaidAge.get(s.partyId),
+        meta: paidText(s.partyId),
+        phone: allParties.find((p) => p.id === s.partyId)?.phone,
+        extra: (late !== undefined || s.strandedAllocationsOnVoidBills > 0) && (
+          <>
+            {late !== undefined && (
+              <span class="kit-badge credit" data-testid="supplier-overdue">
+                Payment overdue · {late} day{late === 1 ? '' : 's'}
+              </span>
+            )}
+            {s.strandedAllocationsOnVoidBills > 0 && (
+              <span class="alert">
+                ⚠ {s.strandedAllocationsOnVoidBills} payment(s) on void bills — owner must release
+              </span>
+            )}
+          </>
+        ),
+      };
+    }),
+    // Suppliers with no bills or payments yet can still receive an advance.
+    ...allParties
+      .filter((p) => !summary.some((s) => s.partyId === p.id))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        phone: p.phone,
+        balance: '0',
+        meta: 'No bills yet',
+      })),
+  ];
   const unresolved = open.filter((a) => a.state !== 'READY' || a.id !== draft?.id);
   const pl = payload();
   const allocTotal = pl.allocations.reduce((s, a) => s + Number(a.amountPaise), 0);
   // The older on-page form stays only to finish a draft it saved before; new payments use the simple form.
   const legacyPay = canPost && (!!draft || confirming);
 
-  return (
-    <main class="supplier-screen">
-      <div class="row ledger-head">
-        <h1>{t('suppliers')}</h1>
-        <button type="button" class="kit-btn small" onClick={() => setBulkOpen(true)}>
-          Bulk Pay
-        </button>
-        <button type="button" class="kit-btn small primary" onClick={() => setPayOpen(true)}>
-          + Payment
-        </button>
-        <nav class="party-tabs" aria-label="Party type">
-          <a href={appRoute.suppliers} aria-current="page">
-            Suppliers
-          </a>
-          <a href={appRoute.customers}>Customers</a>
-        </nav>
-      </div>
-      <p class="hint">
-        This app records money you have already paid a supplier. It does not send money.
-      </p>
+  // Said on top of what the user is looking at: behind an open popup nobody would read it.
+  const notices = (
+    <>
       {[error, noList || noParty].map(
         (m) =>
           m && (
@@ -518,6 +576,26 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
           ),
       )}
       {message && <p role="status">{message}</p>}
+    </>
+  );
+  return (
+    <main class="supplier-screen">
+      <div class="ledger-head">
+        <h1>Daily Ledger</h1>
+        <button type="button" class="kit-btn small" onClick={() => setBulkOpen(true)}>
+          Bulk Pay
+        </button>
+        <button type="button" class="kit-btn small primary" onClick={() => setPayOpen(true)}>
+          + Payment
+        </button>
+      </div>
+      <nav class="party-tabs" aria-label="Party type">
+        <a href={appRoute.suppliers} aria-current="page">
+          Suppliers
+        </a>
+        <a href={appRoute.customers}>Customers</a>
+      </nav>
+      {!partyId && notices}
       <Sheet open={payOpen} title="Record payment" onClose={() => setPayOpen(false)}>
         <PaySupplierPanel />
       </Sheet>
@@ -543,151 +621,55 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
         )}
       </Sheet>
 
-      <section class="mobile-records">
-        <h2>Summary</h2>
-        <label class="search-field">
-          Find supplier
-          <input
-            value={supplierSearch}
-            onInput={(e) => setSupplierSearch(e.currentTarget.value)}
-            placeholder="Supplier name"
-          />
-        </label>
-        {baseLoaded && snapshotAt === null && summary.length === 0 && (
-          <SupplierEmptyState
-            canAdd={canPost}
-            title={allParties.length ? 'No supplier bills yet' : 'No suppliers yet'}
-            onCreate={createSupplier}
-          />
-        )}
-        {unpaidAge.size > 0 && (
-          <label>
-            <input
-              type="checkbox"
-              checked={sortOldest}
-              onChange={(e) => setSortOldest(e.currentTarget.checked)}
-            />
-            Oldest unpaid first
-          </label>
-        )}
-        <ul class="supplier-cards">
-          {summary
-            .filter((s) => s.partyName.toLowerCase().includes(supplierSearch.toLowerCase()))
-            .sort((a, b) =>
-              sortOldest ? (unpaidAge.get(b.partyId) ?? -1) - (unpaidAge.get(a.partyId) ?? -1) : 0,
-            )
-            .map((s) => {
-              const age = unpaidAge.get(s.partyId);
-              const net = BigInt(s.netLedgerBalance);
-              const late = overdue.get(s.partyId);
-              const last = lastBill.get(s.partyId);
-              return (
-                <li
-                  key={s.partyId}
-                  class={`supplier-card${partyId === s.partyId ? ' current' : ''}`}
-                >
-                  <div class="supplier-card-head">
-                    <button class="link" onClick={() => void changeParty(s.partyId)}>
-                      {s.partyName}
-                    </button>
-                    {age !== undefined && age > 0 && (
-                      <span
-                        class={`badge ${age > 120 ? 'settle-unpaid' : age > 60 ? 'settle-partial' : 'muted'}`}
-                        data-testid="supplier-unpaid-age"
-                      >
-                        Unpaid {age} day{age === 1 ? '' : 's'}
-                      </span>
-                    )}
-                    {late !== undefined && (
-                      <span class="badge settle-unpaid" data-testid="supplier-overdue">
-                        Payment overdue · {late} day{late === 1 ? '' : 's'}
-                      </span>
-                    )}
-                  </div>
-                  <p class="supplier-owed">
-                    <span class="muted">{net < 0n ? 'Credit with supplier' : 'You owe'}</span>{' '}
-                    <strong class="num">
-                      {rupees(net < 0n ? (-net).toString() : s.netLedgerBalance)}
-                    </strong>
-                  </p>
-                  <p class="muted supplier-meta">
-                    {[
-                      last ? `Last bill ${last}` : '',
-                      s.grossOpenBills !== s.netLedgerBalance
-                        ? `Open bills ${rupees(s.grossOpenBills)}`
-                        : '',
-                      BigInt(s.unallocatedCashAdvances) > 0n
-                        ? `Advance ${rupees(s.unallocatedCashAdvances)}`
-                        : '',
-                      BigInt(s.returnCredits) > 0n
-                        ? `Return credits ${rupees(s.returnCredits)}`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  {s.strandedAllocationsOnVoidBills > 0 && (
-                    <p class="alert">
-                      ⚠ {s.strandedAllocationsOnVoidBills} payment(s) on void bills — owner must
-                      release
-                    </p>
-                  )}
-                  <div class="supplier-card-actions">
-                    {canPost && (
-                      <a
-                        class="kit-btn small"
-                        href={`${appRoute.purchases}?new=1&supplier=${s.partyId}`}
-                      >
-                        + New bill
-                      </a>
-                    )}
-                    {net > 0n && (
-                      <button
-                        type="button"
-                        class="kit-btn small primary"
-                        onClick={() => {
-                          void changeParty(s.partyId).then(() => setView('payment'));
-                        }}
-                      >
-                        Pay now
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-        </ul>
-        <label>
-          Supplier{' '}
-          <select
-            value={partyId}
-            onChange={(e) => void changeParty((e.target as HTMLSelectElement).value)}
-            aria-label="Supplier"
-          >
-            <option value="">Select…</option>
-            {[
-              ...summary.map((s) => ({ partyId: s.partyId, partyName: s.partyName })),
-              // Suppliers with no bills or payments yet can still receive an advance.
-              ...allParties
-                .filter((p) => !summary.some((s) => s.partyId === p.id))
-                .map((p) => ({ partyId: p.id, partyName: p.name })),
-            ].map((s) => (
-              <option key={s.partyId} value={s.partyId}>
-                {s.partyName}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
+      {unsent && (
+        <p class="banner warning" role="status" data-testid="unsent-payments">
+          {unsent.count} payment{unsent.count === 1 ? '' : 's'} ({rupees(unsent.paise.toString())})
+          saved on this phone and not sent yet. The figures below do not include{' '}
+          {unsent.count === 1 ? 'it' : 'them'}: do not enter {unsent.count === 1 ? 'it' : 'them'}{' '}
+          again.
+        </p>
+      )}
+      {shopId && businessDate && (
+        <LedgerOverview
+          shopId={shopId}
+          today={businessDate}
+          rev={rev}
+          side="out"
+          full
+          owed={owedTotal(summary.map((s) => s.netLedgerBalance))}
+          balances={new Map(summary.map((s) => [s.partyId, s.netLedgerBalance]))}
+          onOpen={(id) => void openParty(id, 'bills')}
+        />
+      )}
+      {baseLoaded && snapshotAt === null && summary.length === 0 ? (
+        <SupplierEmptyState
+          canAdd={canPost}
+          title={allParties.length ? 'No supplier bills yet' : 'No suppliers yet'}
+          onCreate={createSupplier}
+        />
+      ) : null}
+      {owedRows.length > 0 && (
+        <OwedList
+          title="Outstanding summary"
+          label="Search supplier"
+          rows={owedRows}
+          owing="Nothing is due to any supplier."
+          credit="with them"
+          action={canPost ? 'Pay Now' : undefined}
+          onAction={(id) => void openParty(id, 'payment')}
+          onOpen={(id) => void openParty(id, 'bills')}
+          currentId={partyId}
+        />
+      )}
+      {baseLoaded && snapshotAt === null && summary.length > 0 && canPost && (
+        <SupplierEmptyState canAdd onCreate={createSupplier} />
+      )}
 
       {partyId && (
         <div class="party-sheet" role="dialog" aria-label="Supplier detail">
+          <BackClose onClose={() => void changeParty('')} />
           <header class="ps-head">
-            <h2>
-              {allParties.find((p) => p.id === partyId)?.name ??
-                summary.find((r) => r.partyId === partyId)?.partyName ??
-                'Supplier'}
-            </h2>
+            <h2>{partyName}</h2>
             <button
               type="button"
               class="ps-close"
@@ -697,80 +679,98 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
               ×
             </button>
           </header>
-          {(() => {
-            const row = summary.find((r) => r.partyId === partyId);
-            if (!row) return null;
-            const net = BigInt(row.netLedgerBalance);
-            return (
-              <StatGrid>
-                <StatTile
-                  label={net < 0n ? 'Credit with supplier' : 'Outstanding'}
-                  value={rupees(net < 0n ? (-net).toString() : row.netLedgerBalance)}
-                  tone={net > 0n ? 'danger' : 'success'}
-                />
-                <StatTile label="Open bills" value={rupees(row.grossOpenBills)} />
-              </StatGrid>
-            );
-          })()}
+          {notices}
+          <StatGrid>
+            <StatTile
+              label={net < 0n ? 'Credit with supplier' : 'Outstanding'}
+              value={party || baseLoaded ? rupees((net < 0n ? -net : net).toString()) : '…'}
+              tone={net > 0n ? 'danger' : 'success'}
+            />
+            <StatTile
+              label="Total purchased"
+              value={
+                loadedParty === partyId ? rupees(bills.reduce((a, b) => a + b.total_paise, 0)) : '…'
+              }
+            />
+          </StatGrid>
+          <p class="ps-meta">
+            {[
+              details?.phone ? `📞 ${details.phone}` : '',
+              party && party.grossOpenBills !== party.netLedgerBalance
+                ? `Open bills ${rupees(party.grossOpenBills)}`
+                : '',
+              party && BigInt(party.unallocatedCashAdvances) > 0n
+                ? `Advance ${rupees(party.unallocatedCashAdvances)}`
+                : '',
+              party && BigInt(party.returnCredits) > 0n
+                ? `Return credits ${rupees(party.returnCredits)}`
+                : '',
+              details?.gstin ? `GSTIN ${details.gstin}` : '',
+              details?.address ?? '',
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'No extra info'}
+          </p>
           <div class="ps-tools">
-            {canPost &&
-              partyId &&
-              snapshotAt === null &&
-              (() => {
-                const party = allParties.find((p) => p.id === partyId);
-                if (!party) return null;
-                return (
-                  <>
-                    <PartyEditor
-                      key={party.id}
-                      kind="supplier"
-                      initial={{
-                        name: party.name,
-                        phone: party.phone,
-                        gstin: party.gstin,
-                        address: party.address ?? null,
-                      }}
-                      onSave={async (v) => {
-                        const saved = await updateParty({
-                          id: party.id,
-                          ...v,
-                          existing: {
-                            phone: party.phone,
-                            gstin: party.gstin,
-                            address: party.address,
-                          },
-                        });
-                        await refreshBase();
-                        setMessage(`Details of ${saved.name} saved.`);
-                      }}
-                      onArchive={async () => {
-                        await archiveParty(party.id);
-                        await changeParty('');
-                        await refreshBase();
-                        setMessage(`${party.name} archived.`);
-                      }}
-                    />
-                    <PartyMergePanel
-                      shopId={shopId}
-                      party={{ id: party.id, name: party.name }}
-                      others={allParties
-                        .filter((p) => p.id !== party.id)
-                        .map((p) => ({ id: p.id, name: p.name }))}
-                      blockedReason={
-                        open.length > 0 || draft
-                          ? `A payment to ${party.name} is waiting or saved as a draft. Send or discard it first.`
-                          : null
-                      }
-                      onMerged={async (targetId, targetName) => {
-                        await changeParty(targetId);
-                        await refreshBase();
-                        setMessage(`${party.name} merged into ${targetName}. Nothing was deleted.`);
-                        setMergedInto({ id: targetId, name: targetName });
-                      }}
-                    />
-                  </>
-                );
-              })()}
+            {canPost && (
+              <a
+                class="kit-btn small primary"
+                href={appRoute.purchases + '?new=1&supplier=' + encodeURIComponent(partyId)}
+              >
+                + New bill
+              </a>
+            )}
+            {canPost && snapshotAt === null && details && (
+              <>
+                <PartyEditor
+                  key={details.id}
+                  kind="supplier"
+                  initial={{
+                    name: details.name,
+                    phone: details.phone,
+                    gstin: details.gstin,
+                    address: details.address ?? null,
+                  }}
+                  onSave={async (v) => {
+                    const saved = await updateParty({
+                      id: details.id,
+                      ...v,
+                      existing: {
+                        phone: details.phone,
+                        gstin: details.gstin,
+                        address: details.address,
+                      },
+                    });
+                    await refreshBase();
+                    setMessage(`Details of ${saved.name} saved.`);
+                  }}
+                  onArchive={async () => {
+                    await archiveParty(details.id);
+                    await changeParty('');
+                    await refreshBase();
+                    setMessage(`${details.name} archived.`);
+                  }}
+                />
+                <PartyMergePanel
+                  shopId={shopId}
+                  party={{ id: details.id, name: details.name }}
+                  others={allParties
+                    .filter((p) => p.id !== details.id)
+                    .map((p) => ({ id: p.id, name: p.name }))}
+                  blockedReason={
+                    open.length > 0 || draft
+                      ? `A payment to ${details.name} is waiting or saved as a draft. Send or discard it first.`
+                      : null
+                  }
+                  onMerged={async (targetId, targetName) => {
+                    await changeParty(targetId);
+                    await refreshBase();
+                    setMessage(`${details.name} merged into ${targetName}. Nothing was deleted.`);
+                    setMergedInto({ id: targetId, name: targetName });
+                  }}
+                />
+              </>
+            )}
             {shopId && mergedInto && mergedInto.id === partyId && (
               <DuplicateBillsCheck
                 shopId={shopId}
@@ -779,20 +779,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
               />
             )}
           </div>
-          {canPost && (
-            <p class="context-actions">
-              <a href={appRoute.purchases + '?new=1&supplier=' + encodeURIComponent(partyId)}>
-                New purchase for this supplier
-              </a>
-              <a href={appRoute.purchases}>Purchase bills</a>
-            </p>
-          )}
           {canPost && shopId && partyId && (
-            <SupplierSchedulePanel
-              shopId={shopId}
-              partyId={partyId}
-              partyName={summary.find((r) => r.partyId === partyId)?.partyName ?? ''}
-            />
+            <SupplierSchedulePanel shopId={shopId} partyId={partyId} partyName={partyName} />
           )}
           <TaskTabs
             label="Supplier tasks"
@@ -840,9 +828,18 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
             </section>
           )}
 
-          <section class="mobile-records" hidden={view !== 'bills' && view !== 'payment'}>
-            <h2>Open bills</h2>
-            {legacyPay && view === 'payment' && (
+          <section hidden={view !== 'bills'}>
+            <h2>Purchase ledger</h2>
+            {loadedParty === partyId ? (
+              <SupplierBillCards key={partyId} shopId={shopId} bills={bills} payments={payments} />
+            ) : (
+              <p class="muted">Loading bills…</p>
+            )}
+          </section>
+          {/* Only to finish a payment draft saved by the older form. */}
+          {legacyPay && view === 'payment' && (
+            <section class="mobile-records">
+              <h2>Open bills</h2>
               <button
                 type="button"
                 disabled={busy || confirming || !amount || unresolved.length > 0}
@@ -850,29 +847,27 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
               >
                 Auto · oldest first
               </button>
-            )}
-            <table>
-              <thead>
-                <tr>
-                  <th>Bill</th>
-                  <th>Date</th>
-                  <th>Total</th>
-                  <th>Returned</th>
-                  <th>Paid</th>
-                  <th>Outstanding</th>
-                  {legacyPay && <th>Allocate ₹</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {bills.map((b) => (
-                  <tr key={b.purchase_bill_id}>
-                    <td data-label="Bill">{b.bill_no ?? b.purchase_bill_id.slice(0, 8)}</td>
-                    <td data-label="Date">{b.business_date}</td>
-                    <td data-label="Total">{rupees(b.total_paise)}</td>
-                    <td data-label="Returned">{rupees(b.returned_paise)}</td>
-                    <td data-label="Paid">{rupees(b.allocated_paise)}</td>
-                    <td data-label="Outstanding">{rupees(b.outstanding_paise)}</td>
-                    {legacyPay && (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Bill</th>
+                    <th>Date</th>
+                    <th>Total</th>
+                    <th>Returned</th>
+                    <th>Paid</th>
+                    <th>Outstanding</th>
+                    <th>Allocate ₹</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bills.map((b) => (
+                    <tr key={b.purchase_bill_id}>
+                      <td data-label="Bill">{b.bill_no ?? b.purchase_bill_id.slice(0, 8)}</td>
+                      <td data-label="Date">{b.business_date}</td>
+                      <td data-label="Total">{rupees(b.total_paise)}</td>
+                      <td data-label="Returned">{rupees(b.returned_paise)}</td>
+                      <td data-label="Paid">{rupees(b.allocated_paise)}</td>
+                      <td data-label="Outstanding">{rupees(b.outstanding_paise)}</td>
                       <td>
                         {b.outstanding_paise > 0 && (
                           <>
@@ -912,12 +907,12 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
                           </>
                         )}
                       </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {canPost && loadedParty === partyId && !legacyPay && view === 'payment' && (
             <section>
@@ -1011,8 +1006,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
               ) : (
                 <div aria-label="Confirm payment">
                   <p>
-                    Record a payment <strong>already made</strong> to{' '}
-                    <strong>{party?.partyName}</strong> on {businessDate} by {mode}
+                    Record a payment <strong>already made</strong> to <strong>{partyName}</strong>{' '}
+                    on {businessDate} by {mode}
                     {reference && ` (ref ${reference})`}.
                   </p>
                   <p>
@@ -1032,43 +1027,31 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
 
           <section hidden={view !== 'history'}>
             <h2>Payment history</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Amount</th>
-                  <th>Assigned</th>
-                  <th>Advance left</th>
-                  <th>Mode</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {payments.map((p) => (
-                  <PaymentRow
-                    key={p.id}
-                    p={p}
-                    bills={bills}
-                    canPost={canPost && unresolved.length === 0}
-                    isOwner={isOwner}
-                    busy={busy}
-                    onAllocate={(billId, amt) =>
-                      void oneOff('supplier.allocate.v1', {
-                        paymentId: p.id,
-                        allocations: [{ purchaseBillId: billId, amountPaise: toPaiseText(amt) }],
-                      })
-                    }
-                    onVoid={(reason) =>
-                      void oneOff('supplier.void.v1', { paymentId: p.id, reason })
-                    }
-                    onRelease={(allocationId, reason) =>
-                      void oneOff('supplier.release.v1', { allocationId, reason })
-                    }
-                  />
-                ))}
-              </tbody>
-            </table>
+            {loadedParty === partyId && payments.length === 0 && (
+              <p class="muted">No payments yet.</p>
+            )}
+            <ul class="pay-cards">
+              {payments.map((p) => (
+                <PaymentRow
+                  key={p.id}
+                  p={p}
+                  bills={bills}
+                  canPost={canPost && unresolved.length === 0}
+                  isOwner={isOwner}
+                  busy={busy}
+                  onAllocate={(billId, amt) =>
+                    void oneOff('supplier.allocate.v1', {
+                      paymentId: p.id,
+                      allocations: [{ purchaseBillId: billId, amountPaise: toPaiseText(amt) }],
+                    })
+                  }
+                  onVoid={(reason) => void oneOff('supplier.void.v1', { paymentId: p.id, reason })}
+                  onRelease={(allocationId, reason) =>
+                    void oneOff('supplier.release.v1', { allocationId, reason })
+                  }
+                />
+              ))}
+            </ul>
           </section>
 
           {view === 'ledger' && shopId && partyId && businessDate && (
@@ -1110,85 +1093,108 @@ function PaymentRow(props: {
     const r = prompt(`${label} — reason (required)`);
     return r && r.trim() ? r.trim() : null;
   };
+  const billName = (id: string) =>
+    props.bills.find((b) => b.purchase_bill_id === id)?.bill_no ?? id.slice(0, 8);
   return (
-    <>
-      <tr>
-        <td>{p.business_date}</td>
-        <td>{rupees(p.amount_paise)}</td>
-        <td>{rupees(p.allocated_paise)}</td>
-        <td>{rupees(left)}</td>
-        <td>
-          {p.mode}
-          {p.reference && ` · ${p.reference}`}
-        </td>
-        <td>{p.status}</td>
-        <td>
-          <button onClick={() => void listSupplierAllocations(p.id).then(setAllocs)}>Bills</button>
-          {p.status === 'POSTED' && props.canPost && left > 0 && (
-            <>
-              {' '}
-              <button
-                disabled={props.busy}
-                onClick={() => {
-                  const open = props.bills.filter((b) => b.outstanding_paise > 0);
-                  const bill = prompt(
-                    `Allocate advance to which bill?\n${open.map((b) => b.bill_no ?? b.purchase_bill_id).join(', ')}`,
-                  );
-                  const target = open.find(
-                    (b) => (b.bill_no ?? b.purchase_bill_id) === bill?.trim(),
-                  );
-                  const amt = target && prompt('Amount ₹ to allocate');
-                  if (target && amt) props.onAllocate(target.purchase_bill_id, amt);
-                }}
-              >
-                Allocate advance
-              </button>
-            </>
+    <li data-testid="supplier-payment">
+      <div class="pay-card-head">
+        <span>
+          <strong class="num">{rupees(p.amount_paise)}</strong>{' '}
+          {p.status === 'VOID' && <span class="kit-badge void">Void</span>}
+          <small>
+            {p.mode.toUpperCase()}
+            {p.reference && ` · ${p.reference}`}
+          </small>
+        </span>
+        <span class="ledger-side">
+          {dayText(p.business_date)}
+          {p.status === 'POSTED' && (
+            <small>{left > 0 ? `Advance left ${rupees(left)}` : 'Fully assigned'}</small>
           )}
-          {p.status === 'POSTED' && props.isOwner && (
-            <>
-              {' '}
-              <button
-                disabled={props.busy}
-                onClick={() => {
-                  const r = ask('Void this payment record');
-                  if (r) props.onVoid(r);
-                }}
-              >
-                Void
-              </button>
-            </>
+        </span>
+      </div>
+      <div class="pay-card-actions">
+        <button
+          type="button"
+          class="kit-btn small"
+          aria-expanded={!!allocs}
+          onClick={() =>
+            allocs ? setAllocs(null) : void listSupplierAllocations(p.id).then(setAllocs)
+          }
+        >
+          Bills
+        </button>
+        {p.status === 'POSTED' && props.canPost && left > 0 && (
+          <button
+            type="button"
+            class="kit-btn small"
+            disabled={props.busy}
+            onClick={() => {
+              const open = props.bills.filter((b) => b.outstanding_paise > 0);
+              const bill = prompt(
+                `Allocate advance to which bill?\n${open.map((b) => b.bill_no ?? b.purchase_bill_id).join(', ')}`,
+              );
+              const target = open.find((b) => (b.bill_no ?? b.purchase_bill_id) === bill?.trim());
+              const amt = target && prompt('Amount ₹ to allocate');
+              if (target && amt) props.onAllocate(target.purchase_bill_id, amt);
+            }}
+          >
+            Allocate advance
+          </button>
+        )}
+        {p.status === 'POSTED' && props.isOwner && (
+          <button
+            type="button"
+            class="kit-btn small"
+            disabled={props.busy}
+            onClick={() => {
+              const r = ask('Void this payment record');
+              if (r) props.onVoid(r);
+            }}
+          >
+            Void
+          </button>
+        )}
+      </div>
+      {allocs && (
+        <div class="led-bill-block">
+          {allocs.length === 0 && (
+            <p class="muted">
+              {left > 0 ? 'Not matched to any bill.' : 'Paid an opening balance, not a bill.'}
+            </p>
           )}
-        </td>
-      </tr>
-      {allocs &&
-        allocs.map((a) => (
-          <tr key={a.id} class="sub">
-            <td colSpan={2}>
-              → bill{' '}
-              {props.bills.find((b) => b.purchase_bill_id === a.purchase_bill_id)?.bill_no ??
-                a.purchase_bill_id.slice(0, 8)}
-            </td>
-            <td>{rupees(a.amount_paise)}</td>
-            <td>{a.effective_date}</td>
-            <td />
-            <td>{a.status}</td>
-            <td>
-              {a.status === 'POSTED' && props.isOwner && (
-                <button
-                  disabled={props.busy}
-                  onClick={() => {
-                    const r = ask('Release this bill match (cash stays recorded)');
-                    if (r) props.onRelease(a.id, r);
-                  }}
-                >
-                  Release
-                </button>
-              )}
-            </td>
-          </tr>
-        ))}
-    </>
+          <ul>
+            {allocs.map((a) => (
+              <li key={a.id}>
+                <span>
+                  Bill {billName(a.purchase_bill_id)}{' '}
+                  <span class="muted">
+                    {dayText(a.effective_date)}
+                    {a.status !== 'POSTED' && ' · released'}
+                  </span>
+                </span>
+                <span>
+                  <span class="num">{rupees(a.amount_paise)}</span>{' '}
+                  {a.status === 'POSTED' && props.isOwner && (
+                    <button
+                      type="button"
+                      class="kit-btn small"
+                      disabled={props.busy}
+                      onClick={() => {
+                        const r = ask('Release this bill match (cash stays recorded)');
+                        if (r) props.onRelease(a.id, r);
+                      }}
+                    >
+                      Release
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
   );
 }
 

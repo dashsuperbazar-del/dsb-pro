@@ -61,7 +61,28 @@ export async function openPurchaseFilter(page: Page) {
 export async function openVoidPanel(detail: Locator) {
   await detail.getByRole('button', { name: 'Delete Bill', exact: true }).click();
 }
+/** Ledger page: opens a supplier's or customer's popup from the list, closing the one that is open. */
+export async function openParty(page: Page, name: string) {
+  const open = page.getByRole('button', { name: /^Close (supplier|customer)$/ });
+  if (await open.count()) await open.click();
+  await page.getByRole('searchbox', { name: /^Search (supplier|customer)$/ }).fill(name);
+  await page.getByTestId('owed-row').filter({ hasText: name }).locator('.owed-main').click();
+  await expect(
+    page
+      .getByRole('dialog', { name: /^(Supplier|Customer) detail$/ })
+      .getByRole('heading', { name, exact: true }),
+  ).toBeVisible();
+}
+/** The customer popup's task tab. */
+export async function customerTask(page: Page, name: 'Receive payment' | 'Ledger') {
+  await page
+    .getByRole('navigation', { name: 'Customer tasks' })
+    .getByRole('button', { name, exact: true })
+    .click();
+}
 export async function addCustomerForm(page: Page) {
+  const popup = page.getByRole('button', { name: 'Close customer' });
+  if (await popup.count()) await popup.click();
   const details = page
     .locator('details')
     .filter({ has: page.locator('summary').filter({ hasText: /^Add customer$/ }) });

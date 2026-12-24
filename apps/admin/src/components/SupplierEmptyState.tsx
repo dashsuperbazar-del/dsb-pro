@@ -5,7 +5,8 @@ import { errorText } from '../lib/friendlyError';
 // the same createParty path as "Add a supplier" in purchase entry; it records no money.
 export function SupplierEmptyState(props: {
   canAdd: boolean;
-  title: string;
+  /** Left out below a list that already has suppliers: then only the button shows. */
+  title?: string;
   onCreate: (v: { name: string; phone: string; gstin: string }) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -38,14 +39,25 @@ export function SupplierEmptyState(props: {
     }
   }
   return (
-    <div class="empty-state" data-testid="suppliers-empty">
-      <h3>{props.title}</h3>
-      <p class="muted">
-        Add the people you buy from. Then each purchase bill shows what you owe them.
-      </p>
+    <div
+      class={props.title ? 'empty-state' : undefined}
+      data-testid={props.title ? 'suppliers-empty' : 'supplier-add'}
+    >
+      {props.title && (
+        <>
+          <h3>{props.title}</h3>
+          <p class="muted">
+            Add the people you buy from. Then each purchase bill shows what you owe them.
+          </p>
+        </>
+      )}
       {props.canAdd ? (
         !open ? (
-          <button type="button" class="primary" onClick={() => setOpen(true)}>
+          <button
+            type="button"
+            class={props.title ? 'primary' : 'kit-btn wide'}
+            onClick={() => setOpen(true)}
+          >
             Add a supplier
           </button>
         ) : (

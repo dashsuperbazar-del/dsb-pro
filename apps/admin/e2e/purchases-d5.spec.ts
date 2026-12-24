@@ -118,15 +118,16 @@ test('suppliers: an empty shop gets an empty state whose action adds a supplier'
   const empty = page.getByTestId('suppliers-empty');
   await expect(empty).toContainText('No suppliers yet');
   // No stray Home link next to the Suppliers / Customers tabs.
-  await expect(
-    page.getByRole('main').locator('.row').first().getByRole('link', { name: 'Home' }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('link', { name: 'Home' })).toHaveCount(0);
   await empty.getByRole('button', { name: 'Add a supplier' }).click();
   await empty.getByLabel('Supplier name').fill('First Supplier');
   await empty.getByRole('button', { name: 'Save supplier' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Created supplier' })).toBeVisible();
   // The supplier is now selected and has no bills yet; the card says so instead of "No suppliers yet".
-  await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue(/.+/);
-  await expect(page.getByLabel('Supplier', { exact: true })).toContainText('First Supplier');
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Supplier detail' })
+      .getByRole('heading', { name: 'First Supplier' }),
+  ).toBeVisible();
   await expect(page.getByTestId('suppliers-empty')).toContainText('No supplier bills yet');
 });
