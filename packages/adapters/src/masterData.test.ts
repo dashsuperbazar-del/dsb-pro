@@ -117,9 +117,9 @@ describe('createItem (0073: online create shares create_item_v2 lock and rule)',
 });
 
 describe('updateItem', () => {
-  const refuse = (message: string) => {
-    client.rpc.mockResolvedValueOnce({ data: null, error: { message, code: 'P0001' } });
-    return updateItem('i', { unit1: 'pcs' }).then(
+  const refuse = (message: string, code = 'P0001') => {
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message, code } });
+    return updateItem('i', { unit1: 'pcs' }, 'n').then(
       () => null,
       (e: { code: string; message: string }) => ({ code: e.code, message: e.message }),
     );
@@ -128,12 +128,42 @@ describe('updateItem', () => {
     client.rpc.mockResolvedValueOnce({ data: { itemId: 'i', changed: true }, error: null });
     const single = vi.fn().mockResolvedValue({ data: { id: 'i', name: 'Vim' }, error: null });
     client.from.mockReturnValue({ select: () => ({ eq: () => ({ single }) }) });
-    expect(await updateItem('i', { name: 'Vim' }, true)).toEqual({ id: 'i', name: 'Vim' });
+    expect(await updateItem('i', { name: 'Vim' }, 'n', true)).toEqual({
+      item: { id: 'i', name: 'Vim' },
+      replaced: false,
+      pricesLeft: 0,
+    });
     expect(client.rpc).toHaveBeenLastCalledWith('update_item', {
       p_item_id: 'i',
       p_changes: { name: 'Vim' },
       p_relabel: true,
+      p_new_id: 'n',
+      p_client_id: 'n',
     });
+  });
+  it('reads the new item when the wrong one was replaced, and refuses an answer about any other', async () => {
+    const eq = vi.fn(() => ({
+      single: vi.fn().mockResolvedValue({ data: { id: 'n' }, error: null }),
+    }));
+    client.from.mockReturnValue({ select: () => ({ eq }) });
+    client.rpc.mockResolvedValueOnce({
+      data: { itemId: 'n', changed: true, replaced: true, pricesLeft: 2 },
+      error: null,
+    });
+    expect(await updateItem('i', { conv1: '24' }, 'n')).toEqual({
+      item: { id: 'n' },
+      replaced: true,
+      pricesLeft: 2,
+    });
+    expect(eq).toHaveBeenLastCalledWith('id', 'n');
+    client.rpc.mockResolvedValueOnce({ data: { itemId: 'x', replaced: true }, error: null });
+    await expect(updateItem('i', { conv1: '24' }, 'n')).rejects.toMatchObject({ code: 'unknown' });
+  });
+  it('tells a refusal from a lost answer, which may have been saved', async () => {
+    expect((await refuse('DSB_ITEM_NOT_FOUND: this item is not on the server'))!.code).toBe(
+      'refused',
+    );
+    expect((await refuse('TypeError: Failed to fetch', ''))!.code).toBe('unknown');
   });
   it('says in plain words why an edit was refused, and which way is left', async () => {
     expect(
@@ -146,7 +176,7 @@ describe('updateItem', () => {
     });
     expect((await refuse('DSB_ITEM_RELABEL: converts nothing'))!.code).toBe('relabel');
     expect(await refuse('DSB_ITEM_NAME_TAKEN: an item called Soap already exists')).toEqual({
-      code: 'other',
+      code: 'refused',
       message: '“Soap” already exists. Give this item another name.',
     });
   });

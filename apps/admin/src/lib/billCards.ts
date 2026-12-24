@@ -9,7 +9,7 @@ import { normalizeUnitWord } from '@dsb-pro/core';
 import type { Item } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
-import { sameUnits } from './newItem';
+import { describeItemUnits, sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
 import { packWords, type BillRead } from './billRead';
@@ -65,6 +65,8 @@ export const unitNameAt = (
   u: { unit1: string; unit2?: string | null; unit3?: string | null },
   level: 1 | 2 | 3,
 ) => [u.unit1, u.unit2, u.unit3][level - 1]?.trim() ?? '';
+/** "pcs" and "piece" are one unit. */
+const sameWord = (a: string, b: string) => normalizeUnitWord(a) === normalizeUnitWord(b);
 const sameUnitName = (item: Item, p: ProposedUnits) =>
   !!unitNameAt(p, p.level) &&
   unitNameAt(item, p.level).toLowerCase() === unitNameAt(p, p.level).toLowerCase();
@@ -348,26 +350,62 @@ export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepT
 }
 
 /** The line's item was corrected (its units, or a new item in its place): the quantity and rate stay with the unit
- * they were typed in ("24 pcs" stays 24 pcs when pcs becomes the small unit of a carton). */
+ * they were typed in ("24 pcs" stays 24 pcs when pcs becomes the small unit of a carton). When that unit is gone they
+ * are cleared: 288 pieces must never become 288 cartons. */
 export function withCorrectedItem<T extends BillCardDraft>(c: T, item: Item): T {
   if (!c.item) return c;
   const old = c.item;
-  const levels = [1, 2, 3] as const;
-  const name = (i: Item, l: 1 | 2 | 3) => unitNameAt(i, l).toLowerCase();
-  const stays = (l: 1 | 2 | 3) => name(old, l) === name(item, l);
-  const level = stays(c.unitLevel)
-    ? c.unitLevel
-    : (levels.find((l) => name(item, l) === name(old, c.unitLevel)) ??
-      (name(item, c.unitLevel) ? c.unitLevel : 1));
+  const typed = unitNameAt(old, c.unitLevel).toLowerCase();
+  const units = unitChoices(item);
+  const now =
+    units.find((u) => u.name.trim().toLowerCase() === typed) ??
+    units.find((u) => !!normalizeUnitWord(typed) && sameWord(u.name, typed));
+  const gone = now ? {} : { qty: '', price: '', costMode: defaultCostMode(), unitHint: undefined };
   return settleRead({
     ...c,
     item,
     search: item.name,
-    unitLevel: level,
-    // Typed sale prices belong to unit levels: they stay only while every unit is where it was.
-    sale: levels.every((l) => !name(old, l) || stays(l)) ? c.sale : undefined,
+    unitLevel: now?.level ?? 1,
+    ...gone,
+    // The figures of the paper wait for a unit again.
+    ...(!now && c.read ? { read: { ...readAgain(c)!, otherUnit: true } } : {}),
+    // Typed sale prices belong to these units: any change in them, and they are typed again.
+    sale: describeItemUnits(old) === describeItemUnits(item) ? c.sale : undefined,
     suggested: undefined,
   });
+}
+
+/** A saved draft's line whose item was corrected, archived or merged since: the item is asked for again, and the
+ * figures wait beside the line, in the unit they were typed in. */
+export function askItemAgain<T extends BillCardDraft>(c: T): T {
+  if (!c.item) return c;
+  const { name } = c.item;
+  const total = c.costMode === 'total';
+  const paise = total && c.price.trim() ? Math.round(Number(c.price) * 100) : null;
+  const typed = !!c.qty.trim() || !!c.price.trim();
+  return {
+    ...c,
+    item: null,
+    search: name,
+    unitLevel: 1,
+    qty: '',
+    price: '',
+    costMode: defaultCostMode(),
+    unitHint: undefined,
+    sale: undefined,
+    suggested: undefined,
+    read: typed
+      ? {
+          text: `${name}, ${c.qty.trim() || '?'} ${unitNameAt(c.item, c.unitLevel)}`,
+          qty: c.qty.trim(),
+          price: total ? '' : c.price.trim(),
+          totalPaise: Number.isSafeInteger(paise) ? paise : null,
+          otherUnit: true,
+          changed: true,
+          ...(c.read?.strip ? { strip: c.read.strip } : {}),
+        }
+      : undefined,
+  };
 }
 
 /** The unit names an item can be bought in, base first (old DSB "PURCHASED IN" buttons). */

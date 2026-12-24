@@ -19,6 +19,7 @@ const host = document.createElement('div');
 const onSave = vi.fn();
 const onCreate = vi.fn();
 const onDone = vi.fn();
+const UUID = expect.stringMatching(/^[0-9a-f-]{36}$/);
 const refused = (code: string, message: string) => Object.assign(new Error(message), { code });
 const box = (label: string) =>
   host.querySelector<HTMLInputElement>(`[aria-label="Item 1 correct ${label}"]`)!;
@@ -59,15 +60,15 @@ afterEach(async () => {
 });
 
 test('only what was changed is sent', async () => {
-  const saved = { ...vim, unit2: 'pcs', conv1: 144 } as Item;
-  onSave.mockResolvedValue(saved);
+  const saved = { ...vim, id: 'new', unit2: 'pcs', conv1: 144 } as Item;
+  onSave.mockResolvedValue({ item: saved, replaced: true, pricesLeft: 1 });
   await mount();
   expect(box('name').value).toBe('Vim Bar 5/-');
   await type('small unit', 'pcs');
   await type('small units per big', '144');
   await click('Save changes');
-  expect(onSave).toHaveBeenCalledWith(vim, { unit2: 'pcs', conv1: '144' }, false);
-  expect(onDone).toHaveBeenCalledWith(saved, 'changed');
+  expect(onSave).toHaveBeenCalledWith(vim, { unit2: 'pcs', conv1: '144' }, UUID, false);
+  expect(onDone).toHaveBeenCalledWith(saved, 'replaced', 1);
 });
 
 test('a pack size without its unit, and a name in use, are refused before anything is sent', async () => {
@@ -84,14 +85,14 @@ test('a pack size without its unit, and a name in use, are refused before anythi
 
 test('a new unit name on a used item says what it does and waits for a yes', async () => {
   onSave.mockRejectedValueOnce(refused('relabel', 'converts nothing'));
-  onSave.mockResolvedValueOnce({ ...vim, unit1: 'pcs' });
+  onSave.mockResolvedValueOnce({ item: { ...vim, unit1: 'pcs' }, replaced: false, pricesLeft: 0 });
   await mount();
   await type('big unit', 'pcs');
   await click('Save changes');
   expect(host.textContent).toContain('5 ctn will read 5 pcs');
   expect(onDone).not.toHaveBeenCalled();
   await click('Yes, rename the unit');
-  expect(onSave).toHaveBeenLastCalledWith(vim, { unit1: 'pcs' }, true);
+  expect(onSave).toHaveBeenLastCalledWith(vim, { unit1: 'pcs' }, UUID, true);
   expect(onDone).toHaveBeenCalledTimes(1);
 });
 
@@ -121,5 +122,20 @@ test('a pack size that can no longer change becomes a new item with its own name
   await click('Save as a new item');
   expect(onCreate.mock.calls[0]![1]).toBe(onCreate.mock.calls[1]![1]);
   expect(onCreate.mock.calls[1]![0]).toMatchObject({ unit1: 'ctn', unit2: 'pcs', conv1: '144' });
-  expect(onDone).toHaveBeenCalledWith(made, 'new');
+  expect(onDone).toHaveBeenCalledWith(made, 'new', 0);
+});
+
+test('no clear answer: the fields stay as sent and the retry is the same edit; a refusal opens them again', async () => {
+  onSave
+    .mockRejectedValueOnce(refused('unknown', 'No answer from the server.'))
+    .mockRejectedValueOnce(refused('refused', '“Soap” already exists.'));
+  await mount();
+  await type('small unit', 'pcs');
+  await type('small units per big', '144');
+  await click('Save changes');
+  expect(box('small units per big').readOnly).toBe(true);
+  await click('Save changes');
+  const [first, again] = onSave.mock.calls;
+  expect(again![2]).toBe(first![2]);
+  expect(box('small units per big').readOnly).toBe(false);
 });

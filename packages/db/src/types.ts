@@ -6516,7 +6516,13 @@ export type Database = {
         Returns: number
       }
       update_item: {
-        Args: { p_changes: Json; p_item_id: string; p_relabel?: boolean }
+        Args: {
+          p_changes: Json
+          p_client_id?: string
+          p_item_id: string
+          p_new_id?: string
+          p_relabel?: boolean
+        }
         Returns: Json
       }
       update_shop_contact: {

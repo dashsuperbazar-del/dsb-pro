@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import type { Item } from '@dsb-pro/adapters';
 import {
   addLineAsCard,
+  askItemAgain,
+  asksUnit,
   billFromCards,
   cardDrafts,
   cardFromLine,
@@ -9,6 +11,7 @@ import {
   emptyCard,
   evaluateCard,
   isBlankCard,
+  readInUnit,
   summarizeBill,
   switchCostMode,
   unitChoices,
@@ -333,8 +336,22 @@ test('a corrected item keeps the quantity and rate with the unit they were typed
   const pcs = { ...card, item: plainItem({ unit1: 'pcs' }), qty: '24', price: '5' };
   const moved = withCorrectedItem(pcs, plainItem({ unit2: 'PCS', conv1: 144 }));
   expect(moved).toMatchObject({ unitLevel: 2, qty: '24', price: '5' });
-  // The unit was only misnamed: the same level under its new name.
-  expect(withCorrectedItem(card, plainItem({ unit1: 'box' })).unitLevel).toBe(1);
+  // The big unit's pack was wrong: 2 ctn stays 2 ctn.
+  expect(
+    withCorrectedItem({ ...card, item: plainItem({ unit2: 'pcs', conv1: 12 }) }, pack.item!),
+  ).toMatchObject({ unitLevel: 1, qty: '2', price: '820' });
+  // "piece" and "pcs" are one unit.
+  const word = { ...card, item: plainItem({ unit1: 'piece' }), qty: '288' };
+  expect(withCorrectedItem(word, plainItem({ unit2: 'pcs', conv1: 144 }))).toMatchObject({
+    unitLevel: 2,
+    qty: '288',
+  });
+  // The unit is gone: 288 pieces must never become 288 boxes at the piece's rate.
+  expect(withCorrectedItem(word, plainItem({ unit1: 'box' }))).toMatchObject({
+    unitLevel: 1,
+    qty: '',
+    price: '',
+  });
 });
 
 test('sale prices typed on the line stay only while every unit is where it was', () => {
@@ -342,4 +359,43 @@ test('sale prices typed on the line stay only while every unit is where it was',
   const card = { ...emptyCard(), item: plainItem({ unit1: 'pcs' }), qty: '1', price: '5', sale };
   expect(withCorrectedItem(card, plainItem({ unit1: 'pcs', name: 'Vim Bar' })).sale).toBe(sale);
   expect(withCorrectedItem(card, plainItem({ unit2: 'pcs', conv1: 12 })).sale).toBeUndefined();
+  // The same names with another pack: a carton's price is not the new carton's.
+  const ctn = plainItem({ unit2: 'pcs', conv1: 12 });
+  expect(
+    withCorrectedItem({ ...card, item: ctn }, plainItem({ unit2: 'pcs', conv1: 24 })).sale,
+  ).toBeUndefined();
+});
+
+test('a line whose paper figures were in a unit that is gone waits for the owner again', () => {
+  const read = { text: 'Vim 288', qty: '288', price: '4', totalPaise: null };
+  const card = readInUnit(
+    { ...emptyCard(), item: plainItem({ unit1: 'pcs' }), read } as BillCard,
+    1,
+  );
+  expect(card.qty).toBe('288');
+  const box = withCorrectedItem(card, plainItem({ unit1: 'box' }));
+  expect([box.qty, box.price, box.read?.qty]).toEqual(['', '', '288']);
+  const pack = withCorrectedItem(card, plainItem({ unit1: 'box', unit2: 'pkt', conv1: 6 }));
+  expect([pack.qty, asksUnit(pack)]).toEqual(['', true]);
+});
+
+test('a saved line whose item is gone asks for the item and keeps its figures beside it, in their unit', () => {
+  const pack = plainItem({ unit2: 'pcs', conv1: 12 });
+  const typed = { ...emptyCard(), item: pack, unitLevel: 2 as const, qty: '24', price: '5' };
+  const asked = askItemAgain({ ...typed, sale: { level: 2 as const, retail: '10' } });
+  expect(asked).toMatchObject({ item: null, qty: '', price: '', search: pack.name });
+  expect(asked.sale).toBeUndefined();
+  expect(asked.read).toMatchObject({ text: `${pack.name}, 24 pcs`, qty: '24', price: '5' });
+  expect(evaluateCard(asked).kind).toBe('problem');
+  // The corrected item: 24 of what? is asked, never guessed as 24 ctn.
+  const picked = withItem(asked, plainItem({ unit2: 'pcs', conv1: 144 }));
+  expect([asksUnit(picked), picked.qty]).toEqual([true, '']);
+  expect(readInUnit(picked, 2)).toMatchObject({ unitLevel: 2, qty: '24', price: '5' });
+  // One unit, and not the one it was typed in: nothing goes on the line by itself.
+  expect(withItem(asked, plainItem({ unit1: 'box' })).qty).toBe('');
+  expect(withItem(asked, plainItem({ unit1: 'pcs' })).qty).toBe('24');
+  // A typed amount stays the amount.
+  const total = askItemAgain({ ...typed, price: '120.50', costMode: 'total' as const });
+  expect(total.read).toMatchObject({ price: '', totalPaise: 12050 });
+  expect(askItemAgain({ ...emptyCard(), item: pack }).read).toBeUndefined();
 });

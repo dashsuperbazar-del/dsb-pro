@@ -2279,7 +2279,7 @@ do $$ begin
 end $$;
 select (select present from _itemedit_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_proc where oid=to_regprocedure('public.update_item(uuid,jsonb,boolean)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.update_item(uuid,jsonb,boolean)'),'execute'),false)),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.update_item(uuid,jsonb,boolean,uuid,text)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.update_item(uuid,jsonb,boolean,uuid,text)'),'execute'),false)),
    (exists(select 1 from pg_trigger where tgrelid=to_regclass('public.items') and tgname='items_edit_guard' and tgenabled in ('O','A')))
  ) p(ok) where ok);
 SQL

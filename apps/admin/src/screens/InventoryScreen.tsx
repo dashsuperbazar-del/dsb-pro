@@ -89,6 +89,7 @@ import {
   QUICK_BILL_CHARGE,
   updateItem,
   type ItemChanges,
+  type ItemEdit,
 } from '@dsb-pro/adapters';
 import {
   buildLegacyDsbImportPlan,
@@ -139,7 +140,7 @@ import {
   runSyncNow,
   type OfflineItemRecord,
   waitForOfflineRuntime,
-  getLocalSyncSummary,
+  countUnsentWork,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -203,6 +204,7 @@ import {
   removePurchaseDrafts,
   staleDrafts,
   clearPurchaseDrafts,
+  reopenPurchaseDraft,
   restorePurchaseDraft,
   hasTypedPurchaseInput,
   draftDocuments,
@@ -1667,7 +1669,7 @@ export function InventoryScreen({
     )
       return;
     try {
-      const d = restorePurchaseDraft(saved.draft, lists.items, lists.parties);
+      const { draft: d, lost } = reopenPurchaseDraft(saved.draft, lists.items, lists.parties);
       contextApplied.current = purchaseSupplierId + ':' + purchaseRepeatId + ':' + purchaseEditId;
       // A restored draft is always a new bill.
       setPurchaseEditOf('');
@@ -1701,7 +1703,11 @@ export function InventoryScreen({
       }
       // Opened from the drafts list: go on to the bill form with the restored draft.
       if (u.searchParams.has('drafts')) route(appRoute.purchases + '?new=1', true);
-      setMessage('Saved purchase draft restored. Review it before posting.');
+      setMessage(
+        lost.length
+          ? `Saved purchase draft restored. Changed or archived since, choose again: ${lost.join(', ')}.`
+          : 'Saved purchase draft restored. Review it before posting.',
+      );
     } catch (e) {
       setError(errorText(e));
     }
@@ -1952,22 +1958,33 @@ export function InventoryScreen({
     return item;
   }
   /** Corrects a saved item (name, unit names, pack size). Online only: the server alone knows if it was ever used. */
-  async function editItem(item: Item, changes: ItemChanges, relabel: boolean): Promise<Item> {
+  async function editItem(
+    item: Item,
+    changes: ItemChanges,
+    newId: string,
+    relabel: boolean,
+  ): Promise<ItemEdit> {
     if (!online) throw new Error("You're offline. An item can be changed once you're back online.");
     if (queuedItemIds.has(item.id))
       throw new Error('This item is not on the server yet. Change it after the next sync.');
-    // An entry of this phone that has not been sent was counted in the item's old units.
+    // An entry of this phone that has not been sent names the old item: it would be refused once that is archived.
     if (Object.keys(changes).some((k) => k !== 'name')) {
-      const { pending } = await getLocalSyncSummary();
-      if (pending)
+      const unsent = await countUnsentWork(4000).catch(() => null);
+      if (!unsent || unsent.pending || unsent.conflicts)
         throw new Error(
-          'This phone still has entries to send. Open Sync, let them finish, then change the units.',
+          unsent
+            ? 'This phone still has entries to send or settle. Open Sync, let them finish, then change the units.'
+            : 'This phone could not check for entries still to be sent. Try again in a moment.',
         );
     }
-    const saved = await updateItem(item.id, changes, relabel);
-    setItems((now) => now.map((i) => (i.id === saved.id ? saved : i)));
-    void refresh(true).catch(() => {});
-    return saved;
+    try {
+      const saved = await updateItem(item.id, changes, newId, relabel);
+      setItems((now) => now.map((i) => (i.id === item.id ? saved.item : i)));
+      return saved;
+    } finally {
+      // Also when the answer was lost: the list then shows what the server has.
+      void refresh(true).catch(() => {});
+    }
   }
   async function addBarcode(ev: Event) {
     ev.preventDefault();
@@ -3328,11 +3345,13 @@ export function InventoryScreen({
                   disabled={!tenantId}
                   onSave={editItem}
                   onCreate={createItemFromCard}
-                  onDone={(saved, how) => {
+                  onDone={(saved, how, pricesLeft) => {
                     setMessage(
-                      how === 'new' ? `Saved ${saved.name} as a new item.` : `Saved ${saved.name}.`,
+                      `Saved ${saved.name}${how === 'new' ? ' as a new item' : ''}.${
+                        pricesLeft ? ' Its sale prices were for the old units: set them again.' : ''
+                      }`,
                     );
-                    if (how === 'new') setSelected(saved.id);
+                    if (how !== 'changed') setSelected(saved.id);
                   }}
                 />
               </details>

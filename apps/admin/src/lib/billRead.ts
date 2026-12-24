@@ -19,6 +19,8 @@ export type BillRead = {
   billed?: string;
   /** The figures are in a unit the item may not have: never put on an item with one unit. */
   otherUnit?: boolean;
+  /** Not from a photo: typed in a saved draft whose item was changed or archived since. */
+  changed?: boolean;
   /** The figures the owner said aloud for the item chosen, without naming the unit. They count over the paper's. */
   said?: { qty: string; price: string; costMode: 'unit' | 'total' };
   /** Not there: the line waits for the owner's answer. 'placed': its figures went on the line after the answer.

@@ -90,6 +90,7 @@ export {
   updateItem,
   ItemEditError,
   type ItemChanges,
+  type ItemEdit,
   setItemTaxRate,
   listArchivedItems,
   restoreItem,

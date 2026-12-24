@@ -1,7 +1,7 @@
 import { canonicalQuantity, quantityTimesPaise } from '@dsb-pro/core';
 import { BILL_DOCUMENT_PATH, type Item, type Party, type BillDocument } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
-import type { BillCardDraft } from './billCards';
+import { askItemAgain, type BillCardDraft } from './billCards';
 import { hasTypedSale } from './billSalePrices';
 import { validRead } from './billRead';
 
@@ -293,6 +293,19 @@ export function clearPurchaseDrafts(prefix: string, clientId: string) {
 export function draftDocuments(d: PurchaseDraft): BillDocument[] {
   return d.documents ?? (d.document ? [d.document] : []);
 }
+/** The item as it is now, or null when it is gone or its units are not the ones the figures were typed in. */
+function currentItem(items: Item[], old: Item, level: 1 | 2 | 3): Item | null {
+  const item = items.find((i) => i.id === old.id);
+  const unit = (i: Item) => (level === 1 ? i.unit1 : level === 2 ? i.unit2 : i.unit3);
+  return item &&
+    unit(item) &&
+    unit(item) === unit(old) &&
+    Number(item.conv1 ?? 1) === Number(old.conv1 ?? 1) &&
+    Number(item.conv2 ?? 1) === Number(old.conv2 ?? 1)
+    ? item
+    : null;
+}
+/** Strict: every line's item must still be the one it was typed for. Checked again before a bill is posted. */
 export function restorePurchaseDraft(
   draft: PurchaseDraft,
   items: Item[],
@@ -302,17 +315,10 @@ export function restorePurchaseDraft(
   if (draft.supplier && !parties.some((p) => p.id === draft.supplier))
     throw new Error('The saved supplier is unavailable. The draft has been kept.');
   function current(old: Item, level: 1 | 2 | 3) {
-    const item = items.find((i) => i.id === old.id);
-    const unit = (i: Item) => (level === 1 ? i.unit1 : level === 2 ? i.unit2 : i.unit3);
-    if (
-      !item ||
-      !unit(item) ||
-      unit(item) !== unit(old) ||
-      Number(item.conv1 ?? 1) !== Number(old.conv1 ?? 1) ||
-      Number(item.conv2 ?? 1) !== Number(old.conv2 ?? 1)
-    )
+    const item = currentItem(items, old, level);
+    if (!item)
       throw new Error(
-        `${old.name || old.id}: item or units changed. The draft has been kept; review its original units before re-entering.`,
+        `${old.name || old.id}: item or units changed. Choose the item again on its line; the draft has been kept.`,
       );
     return item;
   }
@@ -328,6 +334,30 @@ export function restorePurchaseDraft(
           })),
         }
       : {}),
+  };
+}
+/** Opens a saved draft for editing. A line whose item was changed or archived since does not lock the whole bill: its
+ * item is asked for again (`lost` names it), beside the figures that were typed. */
+export function reopenPurchaseDraft(
+  draft: PurchaseDraft,
+  items: Item[],
+  parties: Party[],
+): { draft: PurchaseDraft; lost: string[] } {
+  if (!draft.cards) return { draft: restorePurchaseDraft(draft, items, parties), lost: [] };
+  const lost: string[] = [];
+  const cards = checked(draft).cards!.map((c) => {
+    if (!c.item || currentItem(items, c.item, c.unitLevel)) return c;
+    lost.push(c.item.name || c.item.id);
+    return askItemAgain(c);
+  });
+  // The cards are the bill: the finished lines are worked out from them again.
+  return {
+    draft: restorePurchaseDraft(
+      { ...draft, cards, ...(lost.length ? { cart: [], lineItem: null, editingLine: null } : {}) },
+      items,
+      parties,
+    ),
+    lost,
   };
 }
 /** Local photo ids held only by the discarded drafts (another snapshot of the same bill may still use one). */

@@ -150,37 +150,47 @@ export async function createItem(input: {
 export type ItemChanges = Partial<
   Record<'name' | 'unit1' | 'unit2' | 'unit3' | 'conv1' | 'conv2', string | null>
 >;
+export type ItemEditCode = 'in_use' | 'relabel' | 'refused' | 'unknown';
 /** Why the server did not make an edit, for the screens that offer another way. */
 export class ItemEditError extends Error {
-  /** in_use: the pack size is fixed by stock, bills, a price or a barcode. relabel: needs a clear yes. */
-  readonly code: 'in_use' | 'relabel' | 'other';
-  constructor(code: 'in_use' | 'relabel' | 'other', message: string) {
+  /** in_use: it has stock or bills. relabel: needs a clear yes. refused: nothing was saved. unknown: no clear answer
+   * came back, so it may have been saved; only the same edit with the same id may be sent again. */
+  readonly code: ItemEditCode;
+  constructor(code: ItemEditCode, message: string) {
     super(message);
     this.code = code;
   }
 }
+/** replaced: `item` is a new one in the place of the wrong one, which is archived with its sale prices. */
+export type ItemEdit = { item: Item; replaced: boolean; pricesLeft: number };
 /**
- * Corrects an item's name, unit names or pack size (0106). Only the changed fields are sent, so an old phone never
- * puts old units back. Sending the same edit twice changes nothing more. Returns the item as saved.
+ * Corrects an item's name, unit names or pack size (0106). An item's pack never changes: the corrected item is made
+ * under `newId` and the wrong one archived in the same step. Only the changed fields are sent, so an old phone never
+ * puts old units back. Sending the same edit with the same id again changes nothing more.
  */
 export async function updateItem(
   itemId: string,
   changes: ItemChanges,
+  newId: string,
   relabel = false,
-): Promise<Item> {
+): Promise<ItemEdit> {
   const sb = getSupabaseClient();
   const { data, error } = await sb.rpc('update_item', {
     p_item_id: itemId,
     p_changes: changes,
     p_relabel: relabel,
+    p_new_id: newId,
+    p_client_id: newId,
   });
   if (error) {
     const raw = String((error as { message?: unknown }).message ?? '');
-    const code = raw.includes('DSB_ITEM_IN_USE')
+    const code: ItemEditCode = raw.includes('DSB_ITEM_IN_USE')
       ? 'in_use'
       : raw.includes('DSB_ITEM_RELABEL')
         ? 'relabel'
-        : 'other';
+        : (error as { code?: string }).code // the database's own answer: nothing was saved
+          ? 'refused'
+          : 'unknown';
     const taken = /DSB_ITEM_NAME_TAKEN: an item called (.*) already exists/.exec(raw);
     throw new ItemEditError(
       code,
@@ -191,10 +201,21 @@ export async function updateItem(
           : friendly(error),
     );
   }
-  if ((data as { itemId?: unknown } | null)?.itemId !== itemId)
-    throw new Error('The item edit returned an unexpected answer. Check the item before going on.');
-  const read = await sb.from('items').select().eq('id', itemId).single();
-  return must(read.data, read.error) as Item;
+  const answer = data as { itemId?: unknown; replaced?: unknown; pricesLeft?: unknown } | null;
+  const replaced = answer?.replaced === true;
+  if (answer?.itemId !== (replaced ? newId : itemId))
+    throw new ItemEditError(
+      'unknown',
+      'The item edit returned an unexpected answer. Check the item before going on.',
+    );
+  const read = await sb
+    .from('items')
+    .select()
+    .eq('id', replaced ? newId : itemId)
+    .single();
+  if (read.error || !read.data)
+    throw new ItemEditError('unknown', `The item is saved, but not read back. Try again.`);
+  return { item: read.data as Item, replaced, pricesLeft: Number(answer.pricesLeft) || 0 };
 }
 export async function setItemMinStock(itemId: string, minStock: number): Promise<Item> {
   if (!Number.isFinite(minStock) || minStock < 0)

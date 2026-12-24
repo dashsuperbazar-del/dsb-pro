@@ -6,6 +6,7 @@ import {
   listItemPurchasePrices,
   type Item,
   type ItemChanges,
+  type ItemEdit,
   type ItemPurchasePrice,
   type Party,
 } from '@dsb-pro/adapters';
@@ -159,7 +160,12 @@ export function PurchaseBillCards(props: {
   /** Creates an item with the Add item adapter and refreshes the item list; absent = no "+ Create". */
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item & { mapped?: boolean }>;
   /** Corrects an item's name, units or pack size; absent = no "Edit item" on the lines. */
-  onEditItem?: (item: Item, changes: ItemChanges, relabel: boolean) => Promise<Item>;
+  onEditItem?: (
+    item: Item,
+    changes: ItemChanges,
+    newId: string,
+    relabel: boolean,
+  ) => Promise<ItemEdit>;
   /** onCreateItem also works offline (saves the item on this device; it syncs before the bill). */
   createsOffline?: boolean;
   /** Current sale prices per item id. Absent = the user's role cannot set prices: no sale price box. */
@@ -458,16 +464,36 @@ export function PurchaseBillCards(props: {
     change(latest.current.cards.map((c) => (c.key === key ? edit(c) : c)));
   }
   /** Every line with a corrected item shows it as it is now; a new item goes only on the line it was made for. */
-  function fixed(key: string, old: Item, saved: Item, how: 'changed' | 'new') {
+  function fixed(
+    key: string,
+    old: Item,
+    saved: Item,
+    how: 'changed' | 'replaced' | 'new',
+    pricesLeft: number,
+  ) {
     setFixing('');
     const has = (c: BillCard) => (how === 'new' ? c.key === key : c.item?.id === old.id);
     if (latest.current.disabled)
       return latest.current.onMessage(`${saved.name} is saved, but the bill is locked.`);
-    change(latest.current.cards.map((c) => (has(c) ? withCorrectedItem(c, saved) : c)));
+    const was = latest.current.cards.filter(has);
+    const now = was.map((c) => withCorrectedItem(c, saved));
+    // Its unit is gone: the figures are not carried into another one, so what they were is said once.
+    const cleared = was.filter((c, i) => c.qty.trim() && !now[i]!.qty.trim());
+    change(latest.current.cards.map((c) => now[was.indexOf(c)] ?? c));
     latest.current.onMessage(
-      how === 'new'
-        ? `Saved ${saved.name} as a new item and put it on this line. Check the quantity and rate.`
-        : `Saved ${saved.name}. Check the quantity and rate.`,
+      [
+        `Saved ${saved.name}${how === 'new' ? ' as a new item and put it on this line' : ''}.`,
+        cleared.length
+          ? `Enter the quantity and rate again (was ${cleared
+              .map((c) => `${c.qty.trim()} ${unitName(old, c.unitLevel)}`)
+              .join(', ')}).`
+          : 'Check the quantity and rate.',
+        pricesLeft || was.some((c, i) => c.sale && !now[i]!.sale)
+          ? 'Its sale prices were for the old units: enter them again.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
   }
   /** The item cannot be sold yet: no retail price is saved or typed (known only once prices have loaded). */
@@ -1243,7 +1269,7 @@ export function PurchaseBillCards(props: {
                 onSave={props.onEditItem}
                 onCreate={props.onCreateItem}
                 onCancel={() => setFixing('')}
-                onDone={(saved, how) => fixed(card.key, item, saved, how)}
+                onDone={(saved, how, left) => fixed(card.key, item, saved, how, left)}
               />
             )}
             {typedTotal && (

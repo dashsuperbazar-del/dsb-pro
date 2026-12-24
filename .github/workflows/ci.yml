@@ -1897,9 +1897,9 @@ jobs:
           psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "update app_migration_receipts set checksum_sha256=repeat('0',64) where version='0106'"
           if scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL"; then echo '0106 tamper accepted'; exit 1; fi
           psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "update app_migration_receipts set checksum_sha256='$expected_checksum' where version='0106'"
-          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "grant execute on function public.update_item(uuid,jsonb,boolean) to anon;"
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "grant execute on function public.update_item(uuid,jsonb,boolean,uuid,text) to anon;"
           if scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL"; then echo 'Anonymous itemedit access accepted'; exit 1; fi
-          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "revoke execute on function public.update_item(uuid,jsonb,boolean) from anon;"
+          psql "$PROOF_DB_URL" -X -v ON_ERROR_STOP=1 -c "revoke execute on function public.update_item(uuid,jsonb,boolean,uuid,text) from anon;"
           grep -Fx 'needs_upgrade=false' <<<"$(scripts/inspect-phase6-upgrade-state.sh "$PROOF_DB_URL")" >/dev/null
           echo 'DISPOSABLE ITEMEDIT UPGRADE: PASS'
       - name: Stop and erase the disposable target

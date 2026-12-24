@@ -79,11 +79,16 @@ export function BillReadLine(props: {
       <p class="bill-read-says">
         <strong>{says}</strong>
         <small class="muted">
-          On the bill: “{read.text}”{read.workedOut ? ' · quantity worked out from the amount' : ''}
+          {read.changed ? 'You had typed' : 'On the bill'}: “{read.text}”
+          {read.workedOut ? ' · quantity worked out from the amount' : ''}
         </small>
       </p>
-      {!card.item && !card.search.trim() && (
-        <p class="bill-read-ask">Name not clear. Which item is this?</p>
+      {!card.item && (read.changed || !card.search.trim()) && (
+        <p class="bill-read-ask">
+          {read.changed
+            ? 'This item was changed or archived since. Which item is it now?'
+            : 'Name not clear. Which item is this?'}
+        </p>
       )}
       {offers.length > 0 && (
         <div class="bill-card-like" role="group" aria-label={`Likely items for item ${n}`}>
