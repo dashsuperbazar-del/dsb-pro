@@ -177,6 +177,46 @@ test('a changed quantity is saved with its reason, and the items are read again'
   await vi.waitFor(() => expect(sheet()!.textContent).toContain('2 Pkt × ₹100.00'));
 });
 
+test('a list asked for before the change, answered after it, does not bring the old total back; hand-over takes the new one', async () => {
+  vi.stubGlobal('prompt', () => 'Agreed on phone');
+  const asked: string[] = [];
+  vi.stubGlobal('confirm', (m: string) => (asked.push(m), true));
+  const was = order({ status: 'READY' });
+  api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) => (open ? [was] : []));
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  await mount();
+  await tap('Active');
+  await tap('Meena');
+  // The 30-second refresh asks now and is answered last.
+  let late!: () => void;
+  const slow = new Promise<void>((r) => (late = r));
+  api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) => {
+    await slow;
+    return open ? [was] : [];
+  });
+  await act(async () => void vi.advanceTimersByTime(30000));
+  vi.useRealTimers();
+  await settle();
+  await tap('Change quantities');
+  const box = host.querySelector<HTMLInputElement>('.qty-edit')!;
+  await act(async () => {
+    box.value = '2';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  api.adjustOnlineOrder.mockResolvedValue({ status: 'READY', revision: 4, totalPaise: '22000' });
+  api.listOnlineOrders.mockRejectedValue(new Error('no connection'));
+  await tap('Save changes');
+  await act(async () => late());
+  await settle();
+  expect(sheet()!.querySelector('header')!.textContent).toContain('₹220.00');
+  api.fulfilOnlineOrder.mockResolvedValue({ status: 'DELIVERED' });
+  await tap('Hand over');
+  expect(asked.at(-1)).toContain('₹220.00');
+  expect(api.fulfilOnlineOrder).toHaveBeenCalledWith('o1', 4, [
+    { mode: 'cash', amount_paise: 22000 },
+  ]);
+});
+
 test('an order handed over meanwhile stays open under Done, without any step to press', async () => {
   api.listOnlineOrders.mockImplementation(async (_s: string, open: boolean) =>
     open ? [] : [order({ status: 'DELIVERED' })],

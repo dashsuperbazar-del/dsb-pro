@@ -1,5 +1,5 @@
 import { DocCard, Tabs, type DocStatus } from '../components/Kit';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { BackClose } from '../lib/backClose';
 import { useLoad } from '../lib/useLoad';
 import {
@@ -65,9 +65,14 @@ export function OrdersScreen() {
   // After a step: the ready-to-send WhatsApp update for that customer (one tap sends it from this phone).
   const [notify, setNotify] = useState<{ order: OnlineOrder; text: string } | null>(null);
 
+  // Lists asked for, and the newest one shown: an older answer that comes late is dropped.
+  const reads = useRef({ asked: 0, shown: 0 });
   async function read(shop: string) {
     await expireDueOnlineOrders(shop).catch(() => 0);
+    const n = ++reads.current.asked;
     const [o, d] = await Promise.all([listOnlineOrders(shop, true), listOnlineOrders(shop, false)]);
+    if (n < reads.current.shown) return;
+    reads.current.shown = n;
     setOpen(o);
     setDone(d);
   }
@@ -152,6 +157,8 @@ export function OrdersScreen() {
         const r = await adjustOnlineOrder(o.id, o.revision, changes, reason);
         // The new total at once: until the list is read again, every message and button here would carry the old one.
         const totalPaise = Number(r.totalPaise);
+        // Lists asked for before this change are out of date.
+        reads.current.shown = ++reads.current.asked;
         setOpen((list) =>
           list.map((x) =>
             x.id === o.id
