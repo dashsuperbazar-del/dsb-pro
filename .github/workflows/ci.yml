@@ -223,8 +223,9 @@ jobs:
     # secrets. It exercises the same manifest and script as the attended live
     # upgrade, starting from a genuine Phase 5-only schema. Every resumable
     # boundary is inspected with the same classifier used by the live job.
+    # Takes 22-34 minutes, and each new upgrade group adds up to 46 s: a slow machine passed 35 on 24 Dec and stopped a deploy.
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
