@@ -24,8 +24,7 @@ const paper = (page: Page, text: string) =>
     return c.toDataURL('image/png').split(',')[1]!;
   }, text);
 
-test('a bill scanned in the app is read and posted once, with both pages', async ({ page }) => {
-  test.setTimeout(120000);
+async function newShop(page: Page) {
   await page.goto('/signup');
   await page
     .getByLabel('Email')
@@ -69,6 +68,12 @@ test('a bill scanned in the app is read and posted once, with both pages', async
         },
       }),
     );
+  return { staff, ai, dir };
+}
+
+test('a bill scanned in the app is read and posted once, with both pages', async ({ page }) => {
+  test.setTimeout(120000);
+  const { staff, ai, dir } = await newShop(page);
   expect(ai('scans')).toEqual([]);
 
   await page.goto('/purchases');
@@ -94,13 +99,14 @@ test('a bill scanned in the app is read and posted once, with both pages', async
   await box.getByRole('button', { name: 'Cancel' }).click();
   await expect(box.getByRole('img')).toHaveCount(0);
 
-  const scans = ai('scans') as { id: string; pages: string[] }[];
+  const scans = ai('scans') as { id: string; note: string | null; pages: string[] }[];
   expect(scans).toHaveLength(1);
   expect(scans[0]!.pages).toHaveLength(2);
   const saved = ai('scan-photo', scans[0]!.pages[0]!, join(dir, 'p1')) as { saved: string };
   expect(readFileSync(saved.saved).subarray(8, 12).toString()).toBe('WEBP');
   const draft = {
     id: scans[0]!.id,
+    scan_note: scans[0]!.note,
     proposed_supplier_name: 'Scan Traders',
     bill_no: 'SC-1',
     printed_total_paise: 50000,
@@ -136,4 +142,112 @@ test('a bill scanned in the app is read and posted once, with both pages', async
   expect(bills).toEqual([{ client_id: scans[0]!.id, total_paise: 50000 }]);
   // The posted bill itself holds both pages, not only the form before it.
   expect(await staff('purchase_bill_images?select=sort_order')).toHaveLength(2);
+});
+
+// 0105 (owner, 24 Dec: "it stops me on every second bill, most are handwritten"): no supplier and no readable name. The
+// owner answers once, without a new photo; the bill is filled, picked and posted, and the same writing is known next time.
+test('a handwritten bill with unclear names never stops', async ({ page }) => {
+  test.setTimeout(120000);
+  const { staff, ai, dir } = await newShop(page);
+  const item = (name: string, unit1: string, unit2: string | null, conv1: number | null) => {
+    const id = crypto.randomUUID();
+    return staff('rpc/create_item_v2', {
+      p_item_id: id,
+      p_client_id: id,
+      p_item: { name, unit1, unit2, conv1, tax_rate_bp: 0 },
+    });
+  };
+  await item('Toy Car', 'Pcs', null, null);
+  await item('Teddy Bear', 'Ctn', 'Pcs', 20);
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+  const box = page.getByRole('region', { name: 'Scan bill' });
+  await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
+  await box.getByLabel('Bill photos').setInputFiles({
+    name: 'hand.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(await paper(page, 'taaraa 20 x 140 = 2800'), 'base64'),
+  });
+  await box.getByRole('button', { name: 'Send this bill (1 page)' }).click();
+  await expect(box.getByText('Waiting to be read')).toBeVisible();
+  const [scan] = ai('scans') as { id: string; note: string | null }[];
+  expect(scan!.note).toBeNull();
+  ai('unreadable', scan!.id, 'Supplier not clear');
+
+  await page.reload();
+  await expect(box.getByText('Could not be read: Supplier not clear')).toBeVisible();
+  await box.getByRole('button', { name: 'Answer, read again' }).click();
+  await box.getByLabel('Who is this bill from?').fill('Toy House');
+  await box.getByLabel('Hard to read? Say the item names (optional)').fill('car, teddy');
+  await box.getByRole('button', { name: 'Save, read again' }).click();
+  await expect(box.getByText('Waiting to be read')).toBeVisible();
+  expect(ai('scans')).toMatchObject([
+    { id: scan!.id, supplier: 'Toy House', note: 'car, teddy', supplier_id: null },
+  ]);
+
+  const line = (text: string, top: number) => ({
+    flags: ['name_unclear'],
+    source_text: text,
+    qty: 20,
+    unit_price_paise: 14000,
+    printed_line_total_paise: 280000,
+    strip: { page: 1, top, bottom: top + 5 },
+  });
+  const read = (scan_note: string | null) => {
+    writeFileSync(
+      join(dir, 'hand.json'),
+      JSON.stringify({
+        id: scan!.id,
+        scan_note,
+        printed_total_paise: 560000,
+        lines: [line('taaraa', 7), line('taay', 13)],
+      }),
+    );
+    return ai('draft', join(dir, 'hand.json'));
+  };
+  // Read before the names were given: refused, with the new names, instead of losing them.
+  expect(() => read(null)).toThrow(/now: car, teddy/);
+  read('car, teddy');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open in New Bill' }).click();
+  const first = page.getByRole('region', { name: 'Item 1', exact: true });
+  const second = page.getByRole('region', { name: 'Item 2', exact: true });
+  await expect(first.getByAltText('This line on the bill')).toBeVisible();
+  await expect(page.getByTestId('not-ready')).toContainText('2 items not ready');
+  if (process.env.SHOTS)
+    await page.screenshot({ path: `${process.env.SHOTS}/unclear.png`, fullPage: true });
+  await page.getByRole('button', { name: '+ Add Toy House' }).click();
+  await first.getByLabel('Item 1 name', { exact: true }).fill('car');
+  await first.getByRole('button', { name: 'Toy Car', exact: true }).click();
+  await expect(first.getByLabel('Item 1 quantity')).toHaveValue('20');
+  await second.getByLabel('Item 2 name', { exact: true }).fill('teddy');
+  await second.getByRole('button', { name: 'Teddy Bear', exact: true }).click();
+  await expect(second.getByText('20 of what?')).toBeVisible();
+  await expect(page.getByTestId('not-ready')).toContainText('1 item not ready');
+  if (process.env.SHOTS)
+    await page.screenshot({ path: `${process.env.SHOTS}/unit.png`, fullPage: true });
+  await second
+    .getByRole('group', { name: 'Item 2 purchased in' })
+    .getByRole('button', { name: 'Pcs' })
+    .click();
+  await expect(page.getByTestId('printed-total')).toHaveText('Written on the bill₹5,600.00');
+  await page.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (2 items)' }),
+  ).toBeVisible();
+  expect(
+    await staff(
+      'purchase_bills?select=client_id,total_paise,parties!purchase_bills_party_id_fkey(name)',
+    ),
+  ).toEqual([{ client_id: scan!.id, total_paise: 560000, parties: { name: 'Toy House' } }]);
+  // The list links the posted bill to its draft; the same writing is then known for this supplier.
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+  await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
+  await expect
+    .poll(() => ai('learned', 'Toy House').posted[0]?.lines, { timeout: 15000 })
+    .toMatchObject([
+      { written: 'taaraa', item: 'Toy Car' },
+      { written: 'taay', item: 'Teddy Bear', unitName: 'Pcs' },
+    ]);
 });

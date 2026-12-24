@@ -434,6 +434,7 @@ export type {
   AiDraftStatus,
   AiKey,
   BillScan,
+  BillScanAbout,
   BillScanSent,
 } from './aiEntries';
 export {
@@ -451,5 +452,6 @@ export {
   listBillScans,
   removeBillScan,
   sendBillScan,
+  setBillScanAbout,
 } from './aiEntries';
 export * from './stockClose';

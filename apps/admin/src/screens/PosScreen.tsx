@@ -4,6 +4,7 @@ import { formatQuantity } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
 import { createBurstDetector, isScanTarget } from '../lib/scanBurst';
 import { haptic } from '../lib/haptics';
+import { stockText } from '../lib/priceDeskCard';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   billRoundOff,
@@ -1821,9 +1822,7 @@ export function PosScreen() {
                         {[
                           i.sku,
                           `per ${unit}`,
-                          stock === null
-                            ? ''
-                            : `${formatQuantity(stock) || '0'} ${i.unit1} in stock`,
+                          stock === null ? '' : `${stockText(i, stock)} in stock`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

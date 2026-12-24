@@ -123,3 +123,32 @@ and `unreadable` (the reason is shown in the app; the bill stays until a person 
 bill is refused, also after its picture is cleaned up (the hash stays); the photo of a voided bill is accepted. Limits: 6 pages a bill, 100 bills a day, 150 MB of draft photos in all; photos the device
 said it kept (`purchase_draft_photos_kept`) are dropped 7 days after posting (0103); a page that could not be attached stays and stops
 the posting until it is added by hand.
+
+## 12. Handwritten bills never stop on a name (owner, 24 Dec; MIG 0105)
+
+On a handwritten bill the figures check themselves (quantity × rate = amount, lines = total); names, units and often the supplier do
+not. So names are asked for, figures are not:
+
+- Scan screen: "Who is this bill from?" (chips, most used first, or a new name) and an optional box for the item names, typed or
+  spoken, top to bottom. Both may stay empty. A waiting or unreadable bill takes them later ("Add names" / "Answer, read again"),
+  which puts it back in the queue without a new photo.
+- `scans` returns `supplier_id`, `supplier`, `note`. The supplier the owner picked always wins over the one that was read.
+- Line flags: `name_unclear` (no item is ever stored; an `item_id` sent with it becomes `proposed_item.guess_item_id`), `unit_unclear`,
+  `qty_unclear`, `qty_from_amount`; `strip` {page, top, bottom} in % of the page's height.
+- New Bill shows such a line with its strip of the photo and its figures. The owner names the item (the reader's guess and this
+  supplier's items at nearly the same rate are offered, none is chosen) and the unit if there is more than one. Until then the line is
+  "not ready", so the bill cannot post without it. The total written on the bill is compared with the items.
+- A line has one state (`BillRead.state`): waiting (no quantity boxes, one question), `placed` (the paper's figures are on it; the wrong
+  item or unit can be tapped again and they follow) `shown` (an ordinary line, the paper only beside it) or `own`
+  (other figures were said, for another item or before one was picked: the boxes are empty). A figure the owner typed or said
+  never goes back to the one that was read. Figures in a unit the item does not have are never put on it: an unclear name with
+  a pack written ("2 dz") is flagged `unit_unclear` too, and the app also looks for the word itself.
+- Said aloud on such a line: the item is chosen; figures said without a unit wait for it like the paper's (`BillRead.said`). The
+  paper's rate or amount stays beside a quantity said alone only when that quantity is the paper's, or could not be read.
+- A rate nobody could read is sent as 0 with the line's amount and is blank on New Bill, not free (free = the amount is 0 too).
+- The owner can give names while a bill is being read: the draft carries `scan_note` as it was read, and the server refuses it with
+  the newer names instead of losing them (spacing aside; a draft that does not say which names it used is refused as well). The names
+  form sends only what was changed. `unreadable` has no such check: an answer that crosses it is kept, and needs one more tap.
+- Once posted, `learned` gives the same writing back for that supplier (0100 pairs lines by item or equal quantity, so not for a line
+  whose name and quantity were both unclear). A name nobody can read and nobody has said is asked for: one tap
+  on the item, one on the unit if it has more than one, and the quantity if that could not be read either.
