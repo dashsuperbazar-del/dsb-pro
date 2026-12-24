@@ -12,9 +12,18 @@ export type ItemPurchasePrice = {
   unitLevel: number;
   qty: number;
   baseQty: number;
+  /** The rate as typed on the bill: without the line's own discount and GST. */
   unitPricePaise: number;
   lineTotalPaise: number;
+  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count (paise, not rounded). */
+  costPaise: number;
 };
+
+/**
+ * Not rounded: a paisa lost here would be multiplied by the pack size. The screens round it at the unit they show.
+ * Bill-level discount, charges and round-off are not in it; nothing is stored or posted from it.
+ */
+const unitCost = (lineTotalPaise: number, qty: number) => (qty > 0 ? lineTotalPaise / qty : 0);
 
 const fail = () => new Error('The server sent an unexpected price history. Nothing is shown.');
 const num = (v: unknown) => {
@@ -70,6 +79,7 @@ export async function listItemPurchasePrices(
       baseQty: num(l.base_qty),
       unitPricePaise: num(l.unit_price_paise),
       lineTotalPaise: num(l.line_total_paise),
+      costPaise: unitCost(num(l.line_total_paise), num(l.qty)),
     });
     if (out.length >= limit) break;
   }
@@ -82,18 +92,16 @@ export async function listItemPurchasePrices(
  */
 export async function listLastPurchaseCosts(
   shopId: string,
-): Promise<
-  Array<{ itemId: string; unitLevel: number; unitPricePaise: number; createdAt: string }>
-> {
+): Promise<Array<{ itemId: string; unitLevel: number; costPaise: number; createdAt: string }>> {
   const client = getSupabaseClient();
   const lines: Array<Record<string, unknown>> = [];
   for (let from = 0; ; from += 1000) {
     const r = await client
       .from('purchase_bill_items')
-      .select('item_id,purchase_bill_id,unit_level,unit_price_paise,created_at,line_no')
+      .select('item_id,purchase_bill_id,unit_level,qty,line_total_paise,created_at,line_no')
       .eq('shop_id', shopId)
       .is('deleted_at', null)
-      .gt('unit_price_paise', 0) // free (bonus) lines are not a cost
+      .gt('line_total_paise', 0) // free (bonus) lines are not a cost
       .order('created_at', { ascending: false })
       .order('line_no', { ascending: false })
       .order('id')
@@ -117,7 +125,7 @@ export async function listLastPurchaseCosts(
   }
   const out = new Map<
     string,
-    { itemId: string; unitLevel: number; unitPricePaise: number; createdAt: string }
+    { itemId: string; unitLevel: number; costPaise: number; createdAt: string }
   >();
   // Same order as the server's cost: bill date, then line time, then line number (newest first).
   const date = (l: Record<string, unknown>) => posted.get(l.purchase_bill_id as string) ?? '';
@@ -133,7 +141,7 @@ export async function listLastPurchaseCosts(
     out.set(itemId, {
       itemId,
       unitLevel: num(l.unit_level),
-      unitPricePaise: num(l.unit_price_paise),
+      costPaise: unitCost(num(l.line_total_paise), num(l.qty)),
       createdAt: String(l.created_at),
     });
   }
@@ -146,7 +154,8 @@ export type LastPurchase = {
   partyName: string | null;
   businessDate: string;
   unitLevel: number;
-  unitPricePaise: number;
+  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count (paise, not rounded). */
+  costPaise: number;
 };
 /**
  * The newest posted purchase of each given item (the rows on screen), in few small reads. Voided bills and free
@@ -163,13 +172,13 @@ export async function listLastPurchases(
     const r = await getSupabaseClient()
       .from('purchase_bill_items')
       .select(
-        'item_id,line_no,unit_level,unit_price_paise,created_at,bill:purchase_bills!purchase_items_bill_same_tenant_fk!inner(status,business_date,party:parties!purchase_bills_party_id_fkey(id,name))',
+        'item_id,line_no,unit_level,qty,line_total_paise,created_at,bill:purchase_bills!purchase_items_bill_same_tenant_fk!inner(status,business_date,party:parties!purchase_bills_party_id_fkey(id,name))',
       )
       .eq('shop_id', shopId)
       .in('item_id', ask)
       .eq('bill.status', 'POSTED')
       .is('deleted_at', null)
-      .gt('unit_price_paise', 0)
+      .gt('line_total_paise', 0)
       .order('created_at', { ascending: false })
       .limit(1000);
     if (r.error) throw new Error(errorMessage(classifyError(r.error), r.error));
@@ -191,7 +200,7 @@ export async function listLastPurchases(
         partyName: bill.party?.name ?? null,
         businessDate: bill.business_date,
         unitLevel: num(l.unit_level),
-        unitPricePaise: num(l.unit_price_paise),
+        costPaise: unitCost(num(l.line_total_paise), num(l.qty)),
         sort,
       });
     }

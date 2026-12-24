@@ -42,7 +42,7 @@ export function StockTimeline(props: { shopId: string; itemId: string; baseUnit:
           {rows.map((r, i) => (
             <li key={i}>
               <span>{new Date(r.at).toLocaleString()}</span> · {movementLabel(r.sourceType)} ·{' '}
-              <strong class="num">
+              <strong class={`num ${r.qtyBase < 0 ? 'money-negative' : 'money-positive'}`}>
                 {r.qtyBase > 0 ? '+' : ''}
                 {formatQuantity(r.qtyBase)} {props.baseUnit}
               </strong>

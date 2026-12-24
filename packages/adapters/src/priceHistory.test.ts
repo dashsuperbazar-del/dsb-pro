@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { __setSupabaseClientForTest, type DsbSupabaseClient } from './client';
-import { listItemPurchasePrices, listLastPurchases } from './priceHistory';
+import { listItemPurchasePrices, listLastPurchaseCosts, listLastPurchases } from './priceHistory';
 
 function fake(lines: unknown[], bills: unknown[]) {
   const calls: Record<string, unknown[]> = {};
@@ -45,6 +45,22 @@ describe('listItemPurchasePrices', () => {
     ]);
     expect(calls.purchase_bill_items).toContainEqual(['eq', 'shop_id', 'shop']);
     expect(calls.purchase_bill_items).toContainEqual(['eq', 'item_id', 'item']);
+  });
+  it('costs a bought unit with the discount and GST typed on its line', async () => {
+    fake(
+      [
+        { ...line('b1'), qty: '10', unit_price_paise: 5000, line_total_paise: 52500 }, // + 5% GST
+        { ...line('b1'), qty: '10', unit_price_paise: 5000, line_total_paise: 45000 }, // 10% off
+        { ...line('b1'), qty: '24', unit_price_paise: 5208, line_total_paise: 125000 },
+      ],
+      [{ id: 'b1', business_date: '2026-10-01', status: 'POSTED', party_id: null }],
+    );
+    const out = await listItemPurchasePrices('shop', 'item');
+    expect(out.map((r) => [r.unitPricePaise, r.costPaise])).toEqual([
+      [5000, 5250],
+      [5000, 4500],
+      [5208, 125000 / 24], // not rounded: the screens round it at the unit they show
+    ]);
   });
   it('returns nothing without asking for bills when the item was never bought', async () => {
     const calls = fake([], []);
@@ -93,26 +109,35 @@ describe('listLastPurchases', () => {
     } as unknown as DsbSupabaseClient);
     return { asked, filters };
   };
-  const buy = (item_id: string, business_date: string, price: number, name = 'Gupta') => ({
+  const buy = (
+    item_id: string,
+    business_date: string,
+    total: number,
+    name = 'Gupta',
+    qty = '1',
+  ) => ({
     item_id,
     line_no: 1,
     unit_level: 1,
-    unit_price_paise: price,
+    qty,
+    line_total_paise: total,
     created_at: '2026-12-01',
     bill: { status: 'POSTED', business_date, party: { id: 'p', name } },
   });
   it('keeps the newest bill date per item and skips voided bills and free lines', async () => {
-    const { filters } = rows([[buy('a', '2026-12-01', 100), buy('a', '2026-12-09', 120)]]);
+    const { filters } = rows([
+      [buy('a', '2026-12-01', 100), buy('a', '2026-12-09', 52500, 'Gupta', '10')],
+    ]);
     const out = await listLastPurchases('shop', ['a', 'b']);
     expect(out.get('a')).toMatchObject({
-      unitPricePaise: 120,
+      costPaise: 5250,
       businessDate: '2026-12-09',
       partyName: 'Gupta',
     });
     expect(out.has('b')).toBe(false);
     expect(filters).toContainEqual(['eq', 'shop_id', 'shop']);
     expect(filters).toContainEqual(['eq', 'bill.status', 'POSTED']);
-    expect(filters).toContainEqual(['gt', 'unit_price_paise', 0]);
+    expect(filters).toContainEqual(['gt', 'line_total_paise', 0]);
   });
   it('asks again for the items a very busy item pushed out of a full answer', async () => {
     const { asked } = rows([
@@ -121,10 +146,54 @@ describe('listLastPurchases', () => {
     ]);
     const out = await listLastPurchases('shop', ['a', 'b']);
     expect(asked).toEqual([['a', 'b'], ['b']]);
-    expect(out.get('b')?.unitPricePaise).toBe(50);
+    expect(out.get('b')?.costPaise).toBe(50);
   });
   it('refuses a malformed row instead of showing a wrong cost', async () => {
     rows([[{ ...buy('a', '2026-12-09', 1), bill: null }]]);
     await expect(listLastPurchases('shop', ['a'])).rejects.toThrow(/unexpected/);
+  });
+});
+
+describe('listLastPurchaseCosts', () => {
+  it('gives the newest bill date per item, its cost with line discount and GST, and no voided bill', async () => {
+    const l = (item_id: string, bill: string, qty: string, total: number) => ({
+      item_id,
+      purchase_bill_id: bill,
+      unit_level: 1,
+      qty,
+      line_total_paise: total,
+      created_at: '2026-12-01',
+      line_no: 1,
+    });
+    const answers: Record<string, unknown[]> = {
+      purchase_bill_items: [
+        l('a', 'old', '1', 100),
+        l('a', 'new', '10', 52500),
+        l('b', 'void', '1', 9),
+      ],
+      purchase_bills: [
+        { id: 'old', status: 'POSTED', business_date: '2026-12-01' },
+        { id: 'new', status: 'POSTED', business_date: '2026-12-09' },
+        { id: 'void', status: 'VOID', business_date: '2026-12-10' },
+      ],
+    };
+    const filters: unknown[][] = [];
+    __setSupabaseClientForTest({
+      from: (t: string) => {
+        const b: Record<string, unknown> = {};
+        for (const m of ['select', 'eq', 'is', 'gt', 'order', 'range', 'in'])
+          b[m] = (...args: unknown[]) => {
+            filters.push([m, ...args]);
+            return m === 'range' || m === 'in'
+              ? Promise.resolve({ data: answers[t], error: null })
+              : b;
+          };
+        return b;
+      },
+    } as unknown as DsbSupabaseClient);
+    expect(await listLastPurchaseCosts('shop')).toEqual([
+      { itemId: 'a', unitLevel: 1, costPaise: 5250, createdAt: '2026-12-01' },
+    ]);
+    expect(filters).toContainEqual(['gt', 'line_total_paise', 0]);
   });
 });

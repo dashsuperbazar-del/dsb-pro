@@ -17,13 +17,13 @@ import { currentPricePaise } from '../lib/billSalePrices';
 import {
   isLow,
   lastCosts,
-  newestPurchase,
   savedTime,
   SLOW_MS,
   smallUnit,
   stockLines,
   unitsText,
 } from '../lib/itemView';
+import { newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getDevicePrices } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
@@ -40,6 +40,42 @@ export type PriceState = { rows: ItemPrice[]; state: 'loading' | 'failed' | 'sav
 const canSeeCosts = (role: string) => ['owner', 'manager', 'accountant'].includes(role);
 const canEdit = (role: string) => role === 'owner' || role === 'manager';
 const pct = (bp: number) => `${(bp / 100).toFixed(1)}%`;
+
+/** A sale price and what it earns over the last cost. The profit is left out when the price or the cost is not known. */
+function PriceCell(props: {
+  kind: 'retail' | 'wholesale';
+  paise: number | null;
+  cost: number | null;
+  mrp?: number | null;
+}) {
+  const p = profitAt(props.paise, props.cost);
+  return (
+    <td class={`num item-${props.kind}`}>
+      <small>{props.kind === 'retail' ? 'Retail' : 'Wholesale'} </small>
+      {props.paise === null ? (
+        <span class="unset">not set</span>
+      ) : (
+        <strong class={props.paise >= 1_00_000_00 ? 'long' : undefined}>
+          {rupees(props.paise)}
+        </strong>
+      )}
+      {p && (
+        <small class={`item-profit ${p.paise > 0 ? 'money-positive' : 'money-negative'}`}>
+          {' '}
+          {p.paise === 0 ? (
+            'No profit'
+          ) : (
+            <>
+              {p.paise < 0 ? 'Loss' : 'Profit'} {rupees(Math.abs(p.paise))}
+              {p.marginBp != null && ` (${pct(Math.abs(p.marginBp))})`}
+            </>
+          )}
+        </small>
+      )}
+      {props.mrp != null && <small class="item-mrp"> MRP {rupees(props.mrp)}</small>}
+    </td>
+  );
+}
 
 /** One item, as old DSB showed it: a sheet over the page you are on. Back or × returns to that page. */
 export function ItemSheet(props: {
@@ -102,13 +138,6 @@ export function ItemSheet(props: {
   const supplierNames = [
     ...new Set((bought ?? []).map((r) => (r.partyId && names.get(r.partyId)) || '')),
   ].filter(Boolean);
-  const margins = (['retail', 'wholesale'] as const).flatMap((kind) => {
-    for (const [level] of [...levelsOf(item)].reverse()) {
-      const p = profitAt(currentPricePaise(prices.rows, shopId, kind, level), costOf(level));
-      if (p?.marginBp != null) return [{ kind, bp: p.marginBp }];
-    }
-    return [];
-  });
   return (
     <Sheet open title={item.name} onClose={props.onClose}>
       <div class="item-sheet">
@@ -146,38 +175,57 @@ export function ItemSheet(props: {
             {item.name} · Stock {stock === null ? '…' : formatQuantity(stock)} {unit}
           </span>
           <StatGrid>
-            <div class="kit-stat">
+            <div
+              class={`kit-stat item-stock-tile${low || (stock ?? 1) <= 0 ? ' item-stock-low' : ''}`}
+            >
               <div class="kit-stat-label">Current stock</div>
-              <div
-                class={`kit-stat-value num ${low || (stock ?? 0) <= 0 ? 'danger' : 'brand'}`}
-                data-testid="item-stock"
-              >
-                {shown ? shown.main : '…'}
+              <div class="kit-stat-value num" data-testid="item-stock">
+                {/* A number stays with its unit when the stock takes two lines. */}
+                {shown ? shown.main.replace(/(\d) /g, '$1\u00a0') : '…'}
               </div>
               {shown?.total && <small class="muted num">{shown.total} in all</small>}
               {low && <span class="chip warning">Low stock</span>}
             </div>
             {costs && (
-              <div class="kit-stat">
-                <div class="kit-stat-label">Purchase rate</div>
+              <div class="kit-stat item-rate-tile">
+                <div class="kit-stat-label">Last cost</div>
                 <div class="kit-stat-value num" data-testid="item-rate">
                   {boughtError
                     ? '—'
                     : bought === null
                       ? '…'
                       : last
-                        ? rupees(last.unitPricePaise)
+                        ? rupees(Math.round(last.costPaise))
                         : 'Not bought'}
                 </div>
                 {last && <small class="muted">per {last.unitName}</small>}
+                {last && Math.abs(last.costPaise - last.unitPricePaise) > 1 && (
+                  <small class="item-rate-bill muted">
+                    Bill rate {rupees(last.unitPricePaise)}, with its GST and discount
+                  </small>
+                )}
+                {cost
+                  .filter((c) => c.level !== last?.unitLevel)
+                  .map((c) => (
+                    <div key={c.level} class="item-rate-other num">
+                      <strong>{rupees(c.paise)}</strong> <small class="muted">per {c.unit}</small>
+                    </div>
+                  ))}
               </div>
             )}
           </StatGrid>
-          <section class="item-block" aria-label="Sale prices">
+          <section class="item-block item-prices" aria-label="Sale prices">
             <h3>
               Sale prices
               {prices.state === 'saved' && <span class="muted"> · saved copy</span>}
             </h3>
+            {costs && (
+              <p class="hint">
+                Profit is the sale price minus the last cost. The sale price is counted with its GST
+                inside. The cost counts the GST and discount typed on the item's line, not a
+                discount or charge on the whole bill. The % is of the sale price.
+              </p>
+            )}
             {prices.state === 'loading' ? (
               <p class="muted">Loading…</p>
             ) : prices.state === 'failed' ? (
@@ -196,18 +244,9 @@ export function ItemSheet(props: {
                     )?.price_paise;
                     return (
                       <tr key={level}>
-                        <th scope="row">
-                          {name}
-                          {mrp != null && <small class="muted"> MRP {rupees(mrp)}</small>}
-                        </th>
-                        <td class="item-retail num">
-                          <small>Retail </small>
-                          {retail === null ? <span class="unset">not set</span> : rupees(retail)}
-                        </td>
-                        <td class="num">
-                          <small>Wholesale </small>
-                          {ws === null ? <span class="unset">not set</span> : rupees(ws)}
-                        </td>
+                        <th scope="row">{name}</th>
+                        <PriceCell kind="retail" paise={retail} cost={costOf(level)} mrp={mrp} />
+                        <PriceCell kind="wholesale" paise={ws} cost={costOf(level)} />
                       </tr>
                     );
                   })}
@@ -216,32 +255,17 @@ export function ItemSheet(props: {
             )}
           </section>
         </div>
-        {cost.length > 0 && (
-          <section class="item-block" aria-label="Last cost">
-            <h3>Last cost</h3>
-            {[...cost].reverse().map((c, n) => (
-              <div key={c.level} class={n === 0 ? 'item-cost-main num' : 'item-cost num'}>
-                {rupees(c.paise)} <small>/ {c.unit}</small>
-              </div>
-            ))}
-          </section>
-        )}
-        {(margins.length > 0 || supplierNames.length > 0) && (
+        {supplierNames.length > 0 && (
           <p class="item-facts">
-            {margins.map((m) => (
-              <span key={m.kind}>
-                {m.kind === 'retail' ? 'Retail' : 'Wholesale'} margin:{' '}
-                <strong class={m.bp > 0 ? 'money-positive' : 'money-negative'}>{pct(m.bp)}</strong>
-                {' · '}
-              </span>
-            ))}
-            {supplierNames.length > 0 && <>Suppliers: {supplierNames.join(', ')}</>}
+            Suppliers: <strong>{supplierNames.join(', ')}</strong>
           </p>
         )}
         {costs && (
           <>
             <h3 class="kit-section">Purchase history</h3>
+            <p class="hint">Item prices before any bill discount, extra charges or round-off.</p>
             <PriceHistoryView
+              noteAbove
               rows={bought}
               failed={boughtError}
               baseUnit={unit}

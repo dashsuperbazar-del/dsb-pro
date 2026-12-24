@@ -56,3 +56,17 @@ test('a failed read says unavailable; no purchases says so', async () => {
   await mount();
   await vi.waitFor(() => expect(host.textContent).toContain('No purchases of this item yet.'));
 });
+
+test('free pieces stay in the list but are never the last price or the range', async () => {
+  api.listItemPurchasePrices.mockResolvedValue([
+    { ...row('2026-10-03', 0), createdAt: 'later' },
+    row('2026-10-02', 1100),
+    row('2026-10-01', 1000),
+  ]);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('Last purchase price ₹1.10 per pcs'));
+  expect(host.textContent).toContain('up ₹0.10');
+  expect(host.textContent).toContain('range ₹1.00–₹1.10');
+  expect(host.textContent).toContain('Free');
+  expect(host.querySelectorAll('circle')).toHaveLength(2);
+});

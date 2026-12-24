@@ -26,6 +26,19 @@ function headingAbove(hint: Element): HTMLElement | null {
   return first && !hint.contains(first) ? (first as HTMLElement) : null;
 }
 
+const noteIds = (head: HTMLElement) => (head.dataset.info ?? '').split(' ').filter(Boolean);
+/** An ⓘ leaves with its last note: it would stay behind as a dot that shows nothing. */
+function dropEmptyDots() {
+  document.querySelectorAll<HTMLElement>('[data-info]').forEach((el) => {
+    if (noteIds(el).some((id) => document.getElementById(id))) return;
+    if (el.matches('.info-dot')) el.remove();
+    else {
+      delete el.dataset.info;
+      el.removeAttribute('aria-describedby');
+    }
+  });
+}
+
 let seq = 0;
 function adopt(hint: HTMLElement) {
   if (hint.dataset.infoDone) return;
@@ -42,15 +55,15 @@ function adopt(hint: HTMLElement) {
     head.setAttribute('aria-label', 'About this');
     hint.before(head);
   }
-  const ids = (head.dataset.info ? head.dataset.info + ' ' : '') + hint.id;
+  // Notes that have left the page are dropped from the heading.
+  const ids = [...noteIds(head).filter((id) => document.getElementById(id)), hint.id].join(' ');
   head.dataset.info = ids;
   head.setAttribute('aria-describedby', ids);
 }
 
 function show(head: HTMLElement) {
   hide();
-  const text = (head.dataset.info ?? '')
-    .split(' ')
+  const text = noteIds(head)
     .map((id) => document.getElementById(id)?.textContent?.trim())
     .filter(Boolean);
   if (!text.length) return;
@@ -70,7 +83,10 @@ function hide() {
 
 export function useInfoNotes(): void {
   useEffect(() => {
-    const scan = () => document.querySelectorAll<HTMLElement>('p.hint, small.hint').forEach(adopt);
+    const scan = () => {
+      dropEmptyDots();
+      document.querySelectorAll<HTMLElement>('p.hint, small.hint').forEach(adopt);
+    };
     let queued = false;
     const obs = new MutationObserver(() => {
       if (queued) return;

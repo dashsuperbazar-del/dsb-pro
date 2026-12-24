@@ -14,9 +14,12 @@ export function pricePoints(rows: ItemPurchasePrice[]): PricePoint[] {
         perBasePaise: Math.round(r.lineTotalPaise / r.baseQty),
         row: r,
       }))
-      // Same business date: the bill entered later is the later purchase.
+      // Same business date: the bill entered later is the later purchase, and on one bill the later line.
       .sort(
-        (a, b) => a.date.localeCompare(b.date) || a.row.createdAt.localeCompare(b.row.createdAt),
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.row.createdAt.localeCompare(b.row.createdAt) ||
+          a.row.lineNo - b.row.lineNo,
       )
   );
 }
@@ -46,3 +49,17 @@ export function chartPoints(points: PricePoint[], w = 320, h = 100, pad = 12) {
     point: p,
   }));
 }
+
+/** The purchases that cost something, newest first: bill date, then entry time, then line (the server's cost order). */
+export const paidPurchases = (rows: readonly ItemPurchasePrice[]): ItemPurchasePrice[] =>
+  rows
+    .filter((r) => r.lineTotalPaise > 0)
+    .sort(
+      (a, b) =>
+        b.businessDate.localeCompare(a.businessDate) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.lineNo - a.lineNo,
+    );
+/** The purchase every "last cost" in the app comes from. */
+export const newestPurchase = (rows: readonly ItemPurchasePrice[]): ItemPurchasePrice | null =>
+  paidPurchases(rows)[0] ?? null;

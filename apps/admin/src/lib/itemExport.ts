@@ -3,7 +3,8 @@
 // One row per unit level with a retail or wholesale price (Calculator 0.0.111 contract, 5 Dec): price = retail
 // (wholesale when there is no retail), wprice = wholesale or empty. price/wprice/cost in rupees with 2 decimals per that
 // unit; cost only when the owner ticks "include cost" (last buy cost converted to that unit); gst in percent.
-import { paiseForTier, toRupeeString, type UnitTier } from '@dsb-pro/core';
+import { toRupeeString } from '@dsb-pro/core';
+import { costInUnit } from './priceDesk';
 import { toCsv, type Cell } from './csv';
 
 export type ExportItem = {
@@ -43,13 +44,6 @@ export function itemsToCsv(
   const sorted = [...items].sort((a, b) => a.name.localeCompare(b.name));
   for (const item of sorted) {
     const ps = byItem.get(item.id) ?? [];
-    const units = {
-      conv1: item.conv1 ?? undefined,
-      conv2: item.conv2 ?? undefined,
-      unit1: item.unit1,
-      unit2: item.unit2 ?? undefined,
-      unit3: item.unit3 ?? undefined,
-    };
     const costs = ps
       .filter((p) => p.kind === 'cost_last')
       .sort((a, b) => a.unit_level - b.unit_level);
@@ -66,18 +60,8 @@ export function itemsToCsv(
       let costText = '';
       const cost = costs.find((c) => c.unit_level === level) ?? costs[0];
       if (opts.includeCost && cost) {
-        try {
-          costText = rupees(
-            paiseForTier(
-              units,
-              cost.price_paise,
-              String(cost.unit_level) as UnitTier,
-              String(level) as UnitTier,
-            ),
-          );
-        } catch {
-          costText = '';
-        }
+        const paise = costInUnit(item, cost.price_paise, cost.unit_level, level);
+        if (paise !== null) costText = rupees(paise);
       }
       rows.push([
         { num: '1' },

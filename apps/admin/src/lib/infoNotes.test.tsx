@@ -84,3 +84,52 @@ test('opening a folding row shows no note over it: the note has its own ⓘ insi
   document.body.click();
   render(null, host);
 });
+
+function Coming({ note }: { note: boolean }) {
+  useInfoNotes();
+  return (
+    <div>
+      <button type="button">Scan</button>
+      {note && <p class="hint">One bill at a time.</p>}
+    </div>
+  );
+}
+
+test('the ⓘ of a note that leaves the page leaves with it, and comes back with it', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  const show = async (note: boolean) => {
+    await act(async () => render(<Coming note={note} />, host));
+    await frame();
+    await frame();
+    return host.querySelectorAll('.info-dot').length;
+  };
+  expect(await show(true)).toBe(1);
+  expect(await show(false)).toBe(0);
+  expect(await show(true)).toBe(1);
+  render(null, host);
+});
+
+function Titled({ note }: { note: boolean }) {
+  useInfoNotes();
+  return (
+    <section>
+      <h2>Bills</h2>
+      {note && <p class="hint">Tap a bill to open it.</p>}
+    </section>
+  );
+}
+
+test('a heading loses its ⓘ with its last note', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  for (const note of [true, false, true]) {
+    await act(async () => render(<Titled note={note} />, host));
+    await frame();
+    await frame();
+    expect(host.querySelector('h2')!.hasAttribute('data-info')).toBe(note);
+  }
+  render(null, host);
+});

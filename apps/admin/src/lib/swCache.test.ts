@@ -50,6 +50,27 @@ const js = () => new Response('x', { headers: { 'content-type': 'text/javascript
 const json = (body: string) =>
   new Response(body, { headers: { 'content-type': 'application/json' } });
 
+/** A page being opened (a script cannot make a request with mode "navigate" itself). */
+const navigation = (url: string, cache: RequestCache = 'default') =>
+  Object.defineProperty(new Request(url, { cache }), 'mode', { value: 'navigate' });
+
+test('a page the browser brings back from its own old copy still asks the server for the current one', async () => {
+  const asked: string[] = [];
+  const { listeners } = boot(async (req) => {
+    if (req.url.endsWith('/precache.json')) return json('[]');
+    asked.push(req.cache);
+    return html('NEW');
+  });
+  let answer: Promise<Response>;
+  listeners.fetch({
+    request: navigation('https://shop.test/pos', 'force-cache'),
+    respondWith: (p: Promise<Response>) => (answer = p),
+    waitUntil: () => undefined,
+  });
+  expect(await (await answer!).text()).toBe('NEW');
+  expect(asked).toEqual(['no-cache']);
+});
+
 test('an HTML 200 for a build-file URL is served but never cached', async () => {
   const { listeners, stores } = boot(async () => html('<!doctype html>'));
   let answer: Promise<Response> | undefined;
@@ -118,7 +139,7 @@ test('a page with no answer opens from the saved copy after 3 s; a late new page
   });
   const open = () => {
     let answer: Promise<Response>;
-    const request = { method: 'GET', mode: 'navigate', url: 'https://shop.test/pos' };
+    const request = navigation('https://shop.test/pos');
     listeners.fetch({
       request,
       respondWith: (p: Promise<Response>) => (answer = p),
@@ -152,5 +173,44 @@ test('a page with no answer opens from the saved copy after 3 s; a late new page
     expect(store().has('https://shop.test/assets/new.js')).toBe(kept === 'NEWER');
     missing = '';
   }
+  vi.useRealTimers();
+});
+
+test('a new version saves its other screens too, and GitHub Pages addresses answered 404 open the live app', async () => {
+  vi.useFakeTimers();
+  let files = '["assets/a.js"]';
+  const asked: string[] = [];
+  const { listeners, stores } = boot(async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.startsWith('/assets/')) asked.push(`${path} ${req.cache}`);
+    if (path === '/precache.json') return json(files);
+    if (path.startsWith('/assets/')) return js();
+    return path === '/' ? html('LIVE') : new Response('not here', { status: 404 });
+  });
+  const open = async () => {
+    const later: Promise<unknown>[] = [];
+    let answer: Promise<Response>;
+    listeners.fetch({
+      request: navigation('https://shop.test/pos'),
+      respondWith: (p: Promise<Response>) => (answer = p),
+      waitUntil: (p: Promise<unknown>) => later.push(p),
+    });
+    const text = await (await answer!).text();
+    // The screen being opened comes first: nothing else is asked for yet.
+    await vi.advanceTimersByTimeAsync(5000);
+    const early = asked.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    for (let i = 0; i < later.length; i++) await later[i];
+    expect(asked.length).toBe(early + 1);
+    return text;
+  };
+  expect(await open()).toBe('LIVE');
+  files = '["assets/a.js","assets/quick-new.js"]';
+  expect(await open()).toBe('LIVE');
+  const store = stores.get('dsb-pro-shell-t')!;
+  expect(store.has('https://shop.test/assets/quick-new.js')).toBe(true);
+  expect(await store.get('https://shop.test/pos')!.clone().text()).toBe('LIVE');
+  // A page answered for a file in the middle of a deploy must not stay in the browser's own cache.
+  expect(asked).toEqual(['/assets/a.js no-store', '/assets/quick-new.js no-store']);
   vi.useRealTimers();
 });

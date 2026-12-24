@@ -46,6 +46,8 @@ export function PriceHistoryView(props: {
   failed: boolean;
   baseUnit: string;
   names: Map<string, string>;
+  /** The note on what the prices are stands with the page's own heading. */
+  noteAbove?: boolean;
   /** Opens the bill of a purchase; without it the rows are plain text. */
   onOpen?: (href: string) => (e: Event) => void;
 }) {
@@ -54,25 +56,37 @@ export function PriceHistoryView(props: {
   if (props.failed) return <p class="muted">Purchase price history is unavailable right now.</p>;
   if (rows === null) return <p class="muted">Loading purchase prices…</p>;
   const points = pricePoints(rows);
-  const summary = priceSummary(points);
-  if (!summary) return <p class="muted">No purchases of this item yet.</p>;
-  const pts = chartPoints(points);
+  if (!points.length) return <p class="muted">No purchases of this item yet.</p>;
+  // Free pieces stay in the list, but they are not a price.
+  const paid = points.filter((p) => p.row.lineTotalPaise > 0);
+  const summary = priceSummary(paid);
+  const pts = chartPoints(paid);
   const name = (id: string | null) =>
     id === null ? 'No supplier' : (props.names.get(id) ?? 'Supplier');
   const newest = [...points].reverse();
   return (
     <section aria-label="Purchase price history" class="price-history">
-      <p>
-        Last purchase price {rupees(summary.last)} per {baseUnit}
-        {summary.changeFromPrevious !== null && summary.changeFromPrevious !== 0 && (
-          <>
-            {' '}
-            ({summary.changeFromPrevious > 0 ? 'up' : 'down'}{' '}
-            {rupees(Math.abs(summary.changeFromPrevious))})
-          </>
-        )}{' '}
-        · range {rupees(summary.min)}–{rupees(summary.max)}
-      </p>
+      {/* One purchase says it all in its own line below. */}
+      {summary && paid.length > 1 && (
+        <p>
+          Last purchase price <strong class="num">{rupees(summary.last)}</strong> per {baseUnit}
+          {summary.changeFromPrevious !== null && summary.changeFromPrevious !== 0 && (
+            <>
+              {' '}
+              <strong class={summary.changeFromPrevious > 0 ? 'money-negative' : 'money-positive'}>
+                ({summary.changeFromPrevious > 0 ? 'up' : 'down'}{' '}
+                {rupees(Math.abs(summary.changeFromPrevious))})
+              </strong>
+            </>
+          )}
+          {summary.min !== summary.max && (
+            <>
+              {' '}
+              · range {rupees(summary.min)}–{rupees(summary.max)}
+            </>
+          )}
+        </p>
+      )}
       {pts.length > 1 && (
         <svg viewBox="0 0 320 100" role="img" aria-label="Purchase cost trend" class="price-chart">
           <polyline
@@ -116,11 +130,11 @@ export function PriceHistoryView(props: {
                 </small>
               </span>
               <span class="buy-side num">
-                <strong>{rupees(p.row.lineTotalPaise)}</strong>
+                <strong>{p.row.lineTotalPaise > 0 ? rupees(p.row.lineTotalPaise) : 'Free'}</strong>
                 <small>
                   {formatQuantity(p.row.qty)} {p.row.unitName} × {rupees(p.row.unitPricePaise)}
                 </small>
-                {p.row.unitName !== baseUnit && (
+                {p.row.unitName !== baseUnit && p.row.lineTotalPaise > 0 && (
                   <small>
                     {rupees(p.perBasePaise)} per {baseUnit}
                   </small>
@@ -135,7 +149,9 @@ export function PriceHistoryView(props: {
           Show {newest.length - 5} more
         </button>
       )}
-      <p class="hint field">Item prices before any bill discount, extra charges or round-off.</p>
+      {!props.noteAbove && (
+        <p class="hint field">Item prices before any bill discount, extra charges or round-off.</p>
+      )}
     </section>
   );
 }

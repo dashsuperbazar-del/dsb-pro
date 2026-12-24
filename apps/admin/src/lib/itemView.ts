@@ -1,6 +1,6 @@
 export { dayText } from './dayText';
 import { itemMatcher } from '@dsb-pro/core';
-import type { Item, ItemPurchasePrice, LastPurchase } from '@dsb-pro/adapters';
+import type { Item, LastPurchase } from '@dsb-pro/adapters';
 import { costAt, levelsOf, type DeskItem, type Level } from './priceDesk';
 import { stockText } from './priceDeskCard';
 
@@ -30,10 +30,10 @@ export function stockLines(i: DeskItem, qty: number): { main: string; total: str
   return { main, total: main === small ? null : small };
 }
 export type CostLevel = { level: Level; unit: string; paise: number };
-/** The last bought rate at every unit of the item (same conversion as Items Price Desk). */
+/** The last purchase cost at every unit of the item (same conversion as Items Price Desk). */
 export function lastCosts(
   i: DeskItem,
-  last: Pick<LastPurchase, 'unitLevel' | 'unitPricePaise'> | null | undefined,
+  last: Pick<LastPurchase, 'unitLevel' | 'costPaise'> | null | undefined,
 ): CostLevel[] {
   if (!last) return [];
   const rows = [
@@ -41,26 +41,13 @@ export function lastCosts(
       item_id: i.id,
       kind: 'cost_last',
       unit_level: last.unitLevel,
-      price_paise: last.unitPricePaise,
+      price_paise: last.costPaise,
     },
   ];
   return levelsOf(i).flatMap(([level, unit]) => {
     const paise = costAt(i, rows, level);
     return paise == null ? [] : [{ level, unit, paise }];
   });
-}
-/** The newest purchase that had a price: bill date, then entry time, then line (the server's own cost order). */
-export function newestPurchase(rows: readonly ItemPurchasePrice[]): ItemPurchasePrice | null {
-  return (
-    [...rows]
-      .filter((r) => r.unitPricePaise > 0)
-      .sort(
-        (a, b) =>
-          b.businessDate.localeCompare(a.businessDate) ||
-          b.createdAt.localeCompare(a.createdAt) ||
-          b.lineNo - a.lineNo,
-      )[0] ?? null
-  );
 }
 /** Every typed word must be in the name or SKU, in any order; names that start with the text come first. */
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });

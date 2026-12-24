@@ -19,7 +19,6 @@ import {
   type ItemPrice,
   type Party,
 } from '@dsb-pro/adapters';
-import { paiseForTier, type UnitTier } from '@dsb-pro/core';
 import { costChangeSuggestion } from '../lib/billSalePrices';
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -28,6 +27,7 @@ import { FullScreenPage } from '../components/FullScreenPage';
 import { PriceHistory } from '../components/PriceHistory';
 import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
+import { paidPurchases } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
 import { RepackForm } from '../components/RepackForm';
@@ -40,6 +40,7 @@ import {
   parsePriceText,
   priceSeries,
   saveAll,
+  costInUnit,
   withPurchaseCosts,
   type DeskPrice,
   type Level,
@@ -145,38 +146,29 @@ export function ItemPriceScreen() {
       listItemPriceHistory(itemId),
       listItemPurchasePrices(shop, itemId, 200),
     ]);
-    // Same "last" as the desk: newest entered line (then highest line number).
-    const last = [...buys].sort(
-      (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
-    )[0];
+    // Same "last" as the desk and the item page, here and in the "cost changed" line below.
+    const paid = paidPurchases(buys);
+    const last = paid[0];
     setPrices(
       withPurchaseCosts(
         cur,
-        last ? [{ itemId, unitLevel: last.unitLevel, unitPricePaise: last.unitPricePaise }] : [],
+        last ? [{ itemId, unitLevel: last.unitLevel, costPaise: last.costPaise }] : [],
       ),
     );
-    // Cost line of the trend chart = what was actually paid per purchase (unit price at its bought unit).
+    // Cost line of the trend chart = what was actually paid per purchase, per bought unit.
     setBuyPoints(
-      buys.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.unitPricePaise })),
+      paid.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.costPaise })),
     );
     setHistory(hist.filter((h) => h.kind !== 'cost_last' || !last));
-    // U5: the two newest purchases, for "cost changed since the sale price was set".
-    const paid = buys.filter(
-      (b) =>
-        b.unitPricePaise > 0 &&
-        Math.abs(Math.round(b.qty * b.unitPricePaise) - b.lineTotalPaise) <= 1,
-    );
-    const sorted = [...paid].sort(
-      (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
-    );
-    const prev = sorted.find((b) => b.billId !== sorted[0]?.billId);
+    // U5: the newest bill and the one before it, for "cost changed since the sale price was set".
+    const prev = paid.find((b) => b.billId !== last?.billId);
     setBuyPair(
-      sorted[0] && prev
+      last && prev
         ? {
-            at: sorted[0].createdAt,
-            date: sorted[0].businessDate,
-            last: { level: sorted[0].unitLevel, paise: sorted[0].unitPricePaise },
-            prev: { level: prev.unitLevel, paise: prev.unitPricePaise },
+            at: last.createdAt,
+            date: last.businessDate,
+            last: { level: last.unitLevel, paise: last.costPaise },
+            prev: { level: prev.unitLevel, paise: prev.costPaise },
           }
         : null,
     );
@@ -340,25 +332,8 @@ export function ItemPriceScreen() {
     const byDate = new Map<string, number>();
     for (const b of [...buyPoints].reverse()) {
       if (b.date < since) continue;
-      try {
-        byDate.set(
-          b.date,
-          paiseForTier(
-            {
-              unit1: item.unit1,
-              unit2: item.unit2 ?? undefined,
-              unit3: item.unit3 ?? undefined,
-              conv1: item.conv1 ?? undefined,
-              conv2: item.conv2 ?? undefined,
-            },
-            b.paise,
-            String(b.level) as UnitTier,
-            String(level) as UnitTier,
-          ),
-        );
-      } catch {
-        // unit factors missing: leave the point out rather than show a wrong cost
-      }
+      const paise = costInUnit(item, b.paise, b.level, level);
+      if (paise !== null) byDate.set(b.date, paise); // no pack size: no point rather than a wrong cost
     }
     return [...byDate]
       .map(([date, value]) => ({ date, value }))
@@ -534,28 +509,12 @@ export function ItemPriceScreen() {
                   (setAt && Date.parse(setAt) >= Date.parse(buyPair.at))
                 )
                   return null;
-                try {
-                  const u = {
-                    unit1: item.unit1,
-                    unit2: item.unit2 ?? undefined,
-                    unit3: item.unit3 ?? undefined,
-                    conv1: item.conv1 ?? undefined,
-                    conv2: item.conv2 ?? undefined,
-                  };
-                  const at = (x: { level: number; paise: number }) =>
-                    paiseForTier(
-                      u,
-                      x.paise,
-                      String(x.level) as UnitTier,
-                      String(c.level) as UnitTier,
-                    );
-                  const oldC = at(buyPair.prev);
-                  const newC = at(buyPair.last);
-                  const sug = costChangeSuggestion(oldC, newC, cur);
-                  return sug && { ...sug, oldC, newC };
-                } catch {
-                  return null;
-                }
+                const at = (x: { level: number; paise: number }) =>
+                  costInUnit(item, x.paise, x.level, c.level);
+                const oldC = at(buyPair.prev);
+                const newC = at(buyPair.last);
+                const sug = costChangeSuggestion(oldC, newC, cur);
+                return sug && { ...sug, oldC: oldC!, newC: newC! };
               })();
               return (
                 <Fragment key={kind}>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chartPoints, pricePoints, priceSummary } from './priceHistory';
+import type { ItemPurchasePrice } from '@dsb-pro/adapters';
+import { chartPoints, newestPurchase, pricePoints, priceSummary } from './priceHistory';
 
 const row = (date: string, baseQty: number, lineTotalPaise: number, createdAt = date) =>
   ({
@@ -48,4 +49,27 @@ describe('same-day purchases', () => {
     ]);
     expect(priceSummary(pts)).toMatchObject({ last: 110, changeFromPrevious: 10 });
   });
+});
+
+it('the newest purchase goes by bill date, not by when it was typed, and skips free lines', () => {
+  const buy = (businessDate: string, createdAt: string, lineTotalPaise: number) =>
+    ({ businessDate, createdAt, lineTotalPaise, lineNo: 1 }) as never;
+  const newest = buy('2026-12-10', 'b', 500);
+  expect(newestPurchase([buy('2026-12-01', 'z', 400), newest, buy('2026-12-12', 'c', 0)])).toBe(
+    newest,
+  );
+  expect(newestPurchase([])).toBeNull();
+});
+it('takes the later line of one bill as the last price, whichever way the rows arrive', () => {
+  const line = (lineNo: number, total: number) => ({
+    ...(row('2026-10-17', 10, total) as ItemPurchasePrice),
+    lineNo,
+  });
+  for (const rows of [
+    [line(1, 1000), line(2, 1200)],
+    [line(2, 1200), line(1, 1000)],
+  ]) {
+    expect(priceSummary(pricePoints(rows))!.last).toBe(120);
+    expect(newestPurchase(rows)!.lineNo).toBe(2);
+  }
 });

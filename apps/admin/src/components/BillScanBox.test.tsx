@@ -15,6 +15,7 @@ vi.mock('../lib/prepareBillDocument', () => ({
   prepareBillDocument: vi.fn(async (f: File) => new Blob([f.name], { type: 'image/webp' })),
 }));
 vi.mock('../lib/aiDraftPhoto', () => ({ blobBase64: async (b: Blob) => `b64:${b.size}` }));
+const { hasDirty } = await import('../lib/dirtyGuard');
 const { BillScanBox } = await import('./BillScanBox');
 
 const host = document.createElement('div');
@@ -396,5 +397,29 @@ test('while listening for one bill, the forms of the others stay as they are', a
   expect(button('Add names')!.disabled).toBe(true);
   const cancels = [...host.querySelectorAll('button')].filter((b) => b.textContent === 'Cancel');
   expect(cancels.at(-1)!.disabled).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+test('leaving asks while photos or names are not sent yet, and never after they are sent, cancelled, saved or removed', async () => {
+  vi.stubGlobal('confirm', () => true);
+  api.removeBillScan.mockResolvedValue(undefined);
+  api.setBillScanAbout.mockResolvedValue(undefined);
+  api.listBillScans.mockResolvedValue([waitingBill({})]);
+  await mount();
+  await vi.waitFor(() => expect(button('Add names')).toBeDefined());
+  expect(hasDirty()).toBe(false);
+  for (const done of ['Send this bill', 'Cancel']) {
+    await pick(photo('one'));
+    expect(hasDirty()).toBe(true);
+    await press(done);
+    expect(hasDirty()).toBe(false);
+  }
+  for (const done of ['Save', 'Remove']) {
+    await press('Add names');
+    await type('scanNote', 'toy 20');
+    expect(hasDirty()).toBe(true);
+    await press(done);
+    expect(hasDirty()).toBe(false);
+  }
   vi.unstubAllGlobals();
 });

@@ -10,6 +10,7 @@ import {
 } from '@dsb-pro/adapters';
 import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { blobBase64 } from '../lib/aiDraftPhoto';
+import { useDirtyGuard } from '../lib/dirtyGuard';
 import { BillAbout, NO_ABOUT, type About } from './BillAbout';
 
 type Page = { blob: Blob; url: string };
@@ -82,6 +83,8 @@ export function BillScanBox(props: {
   const shown = useRef<Page[]>([]);
   shown.current = pages;
   useEffect(() => () => shown.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  // Photos not sent yet exist nowhere else: leaving the page, or updating the app, asks first.
+  useDirtyGuard(pages.length > 0 || Object.values(typed).some((t) => !!inWords(t)));
 
   useEffect(() => {
     // A bill that leaves the list closes its form, and the names being said with it: the next look waits.
@@ -196,7 +199,7 @@ export function BillScanBox(props: {
   }
 
   function close(id: string) {
-    setOpen('');
+    setOpen((now) => (now === id ? '' : now));
     setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k]) => k !== id)));
   }
 
@@ -226,6 +229,7 @@ export function BillScanBox(props: {
     try {
       await removeBillScan(scan.id);
       seen.current = seen.current.filter((id) => id !== scan.id);
+      close(scan.id);
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Not removed: ${(e as Error).message}`);

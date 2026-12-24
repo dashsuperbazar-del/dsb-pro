@@ -51,7 +51,10 @@ export function DemandChart(props: {
   return (
     <section aria-label="Weekly demand" class="demand-chart">
       <p>
-        Sold in last {WEEKS} weeks: {formatQty(total)} {props.baseUnit}{' '}
+        Sold in last {WEEKS} weeks:{' '}
+        <strong class="num demand-total">
+          {formatQty(total)} {props.baseUnit}
+        </strong>{' '}
         {data.returnsIncluded ? '(net of returns)' : 'units sold (returns not included)'}
       </p>
       {data.truncated && <p class="muted">Very many sales: older weeks may be incomplete.</p>}

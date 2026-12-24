@@ -117,6 +117,16 @@ describe('price desk', () => {
 });
 
 describe('last purchase cost', () => {
+  it('is rounded only at the unit shown, so a big pack never turns a profit into a loss', async () => {
+    const { costInUnit } = await import('./priceDesk');
+    const box = { unit1: 'Box', unit2: 'Pcs', unit3: null, conv1: 1000, conv2: null };
+    // 5000 Pcs for ₹1,732.50 = ₹0.3465 each: a Box cost ₹346.50 (1000 × ₹0.35 would say ₹350).
+    expect(costInUnit(box, 173250 / 5000, 2, 1)).toBe(34650);
+    expect(costInUnit(box, 173250 / 5000, 2, 2)).toBe(35);
+    expect(costInUnit(box, 34650, 1, 2)).toBe(35);
+    const three = { unit1: 'Case', unit2: 'Box', unit3: 'Pc', conv1: 6, conv2: 10 };
+    expect([1, 2, 3].map((to) => costInUnit(three, 1000, 2, to))).toEqual([6000, 1000, 100]);
+  });
   it('replaces a hand-set cost row only for bought items', async () => {
     const { withPurchaseCosts } = await import('./priceDesk');
     const out = withPurchaseCosts(
@@ -125,7 +135,7 @@ describe('last purchase cost', () => {
         { item_id: 'b', kind: 'cost_last', unit_level: 1, price_paise: 200 },
         { item_id: 'a', kind: 'retail', unit_level: 1, price_paise: 150 },
       ],
-      [{ itemId: 'a', unitLevel: 2, unitPricePaise: 9 }],
+      [{ itemId: 'a', unitLevel: 2, costPaise: 9 }],
     );
     expect(out).toEqual([
       { item_id: 'b', kind: 'cost_last', unit_level: 1, price_paise: 200 },
