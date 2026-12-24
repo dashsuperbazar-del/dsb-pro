@@ -110,3 +110,26 @@ test('the ⓘ of a note that leaves the page leaves with it, and comes back with
   expect(await show(true)).toBe(1);
   render(null, host);
 });
+
+function Titled({ note }: { note: boolean }) {
+  useInfoNotes();
+  return (
+    <section>
+      <h2>Bills</h2>
+      {note && <p class="hint">Tap a bill to open it.</p>}
+    </section>
+  );
+}
+
+test('a heading loses its ⓘ with its last note', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  for (const note of [true, false, true]) {
+    await act(async () => render(<Titled note={note} />, host));
+    await frame();
+    await frame();
+    expect(host.querySelector('h2')!.hasAttribute('data-info')).toBe(note);
+  }
+  render(null, host);
+});

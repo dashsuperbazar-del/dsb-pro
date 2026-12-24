@@ -14,6 +14,7 @@ import {
 } from '@dsb-pro/adapters';
 import { aiPhotoToBillDocument, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
+import { confirmDiscard } from '../lib/dirtyGuard';
 import { BillScanBox } from './BillScanBox';
 import { partyNamed } from '../lib/partyNames';
 import { savePurchaseDraft, type SavedPurchaseDraft } from '../lib/purchaseDraft';
@@ -116,6 +117,8 @@ export function AiDraftsPanel(props: {
   }
 
   async function open(d: AiDraft) {
+    // Bill photos in the scan box above that are not sent yet would be lost.
+    if (!confirmDiscard()) return;
     // The newest copy holds the owner's latest edits (the screen saves its own copy as they type).
     const mine = props.existing
       .filter((s) => s.draft.clientId === d.id)
