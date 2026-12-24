@@ -2220,6 +2220,14 @@ p.bill-card-new-name {
 .item-fix {
   border-color: var(--accent);
 }
+.app-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
 .bill-row-more {
   margin-left: auto;
   min-height: var(--touch);
