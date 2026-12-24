@@ -115,7 +115,7 @@ export function BillReadLine(props: {
           {!read.qty
             ? 'Quantity not clear: enter it below.'
             : read.otherUnit && unitChoices(card.item).length === 1
-              ? 'The bill counts in a unit this item does not have: enter the quantity and rate below.'
+              ? 'The bill may count in another unit (dozen, carton): enter the quantity and rate below.'
               : 'Enter the quantity below.'}
         </p>
       )}

@@ -169,26 +169,82 @@ export function asksUnit(c: BillCardDraft): boolean {
 }
 /** Puts the paper's quantity and rate on the line, in the unit the owner named. */
 export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
-  return c.read
-    ? { ...c, unitLevel, ...paperFigures(c.read), read: { ...c.read, state: 'placed' } }
-    : c;
+  return c.read ? { ...c, unitLevel, ...readFigures(c), read: { ...c.read, state: 'placed' } } : c;
+}
+const sameNumber = (a: string, b: string) =>
+  a.trim() === b.trim() || (!!a.trim() && !!b.trim() && Number(a) === Number(b));
+/** "2 bag" is on the paper, and Bag is this item's only unit: the figures are in it after all. */
+function writtenInItsUnit(r: BillRead, item: Item): boolean {
+  const plain = (s: string) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const qty = plain(r.billed ?? r.qty);
+  return (
+    !!qty &&
+    !!item.unit1.trim() &&
+    new RegExp(`(^|[^\\d.])${qty}\\s*${plain(item.unit1)}s?(?![a-z])`, 'i').test(r.text)
+  );
+}
+/** The item has one unit, and the paper may count in another one. */
+const notInItsUnit = (r: BillRead, item: Item) =>
+  !!r.otherUnit && unitChoices(item).length === 1 && !writtenInItsUnit(r, item);
+/** What goes on the line: the paper's figures, or the ones the owner said. The paper's rate or amount stays beside a
+ * quantity said without one only when it belongs to it: the same quantity, or one that could not be read. */
+function readFigures(c: BillCardDraft): ReturnType<typeof paperFigures> {
+  const r = c.read!;
+  const paper = paperFigures(r);
+  if (!r.said) return paper;
+  const { qty, price, costMode = 'unit' } = r.said;
+  const paid =
+    !price && !!qty && !!c.item && !notInItsUnit(r, c.item) && (!r.qty || sameNumber(qty, r.qty));
+  return paid ? { ...paper, qty } : { ...paper, qty, price, costMode };
+}
+/** An item said aloud on a line from a photo. Figures said without a unit wait for it, like the paper's: "rabbit 20 140"
+ * must never become 20 cartons. */
+export function saidOnRead<T extends BillCardDraft>(
+  c: T,
+  v: {
+    item: Item;
+    level: 1 | 2 | 3 | null;
+    qty: string;
+    price: string;
+    costMode?: 'unit' | 'total' | null;
+  },
+  usual: 1 | 2 | 3,
+): T {
+  const chosen = withItem(c, v.item, v.level ?? usual);
+  // Only the name was said: the paper's own figures stay.
+  if (!v.qty && !v.price) return v.level && asksUnit(chosen) ? readInUnit(chosen, v.level) : chosen;
+  const said = { qty: v.qty, price: v.price, ...(v.costMode ? { costMode: v.costMode } : {}) };
+  const read: BillRead = { ...chosen.read!, said, state: undefined };
+  const waits: T = { ...chosen, qty: '', price: '', read };
+  if (!v.level) return unitChoices(v.item).length > 1 ? waits : readInUnit(waits, 1);
+  // Said in this unit: another unit tapped later clears them, as always.
+  const placed = readInUnit(waits, v.level);
+  return { ...placed, read: { ...placed.read!, said: undefined } };
 }
 /** The line holds the paper's own figures, as placed: nothing on it was typed by the owner. */
 function holdsPaper(c: BillCardDraft): boolean {
   if (c.read?.state !== 'placed') return false;
-  const paper = paperFigures(c.read);
-  return c.qty === paper.qty && c.price === paper.price && c.costMode === paper.costMode;
+  const paper = readFigures(c);
+  return (
+    sameNumber(c.qty, paper.qty) &&
+    sameNumber(c.price, paper.price) &&
+    c.costMode === paper.costMode
+  );
 }
 /** The wrong item was tapped: its figures wait for the right one. Once the owner typed any, they never come back. */
 function readAgain(c: BillCardDraft): BillRead | undefined {
   const refused = c.read?.state === 'shown' && c.read.otherUnit && !c.qty.trim() && !c.price.trim();
-  return refused || holdsPaper(c) ? { ...c.read!, state: undefined } : c.read;
+  // What was said was for the first item.
+  return refused || holdsPaper(c)
+    ? { ...c.read!, said: undefined, state: undefined }
+    : c.read && { ...c.read, said: undefined };
 }
-/** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. */
+/** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. So does the amount
+ * for a rate nobody could read, unless fewer came than it was written for. */
 export function paperFigures(
-  r: Pick<BillRead, 'qty' | 'price' | 'totalPaise'>,
+  r: Pick<BillRead, 'qty' | 'price' | 'totalPaise' | 'billed'>,
 ): Pick<BillCardDraft, 'qty' | 'price' | 'costMode' | 'unitHint' | 'suggested'> {
-  const byTotal = !r.qty && r.totalPaise !== null;
+  const byTotal = r.totalPaise !== null && (!r.qty || (!r.price && !r.billed));
   return {
     qty: r.qty,
     price: byTotal ? paiseToDecimal(r.totalPaise!) : r.price,
@@ -207,7 +263,9 @@ export function pickUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T
 function settleRead<T extends BillCardDraft>(c: T): T {
   if (!asksUnit(c) || unitChoices(c.item!).length > 1) return c;
   // Read in a unit this item does not have: "2 cartons at ₹1,400" must never become 2 pieces at ₹1,400.
-  return c.read!.otherUnit ? { ...c, read: { ...c.read!, state: 'shown' } } : readInUnit(c, 1);
+  return notInItsUnit(c.read!, c.item!)
+    ? { ...c, read: { ...c.read!, state: 'shown' } }
+    : readInUnit(c, 1);
 }
 
 function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3): T {

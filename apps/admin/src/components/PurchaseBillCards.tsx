@@ -18,6 +18,7 @@ import {
   moreBadges,
   pickUnit,
   readInUnit,
+  saidOnRead,
   waitsForAnswer,
   withCreatedItem,
   withItem,
@@ -30,7 +31,7 @@ import {
 } from '../lib/billCards';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { deriveUnitCostFromTotal } from '../lib/purchaseCost';
-import { readPurchaseVoice } from '../lib/purchaseVoice';
+import { readPurchaseVoice, type PurchaseVoice } from '../lib/purchaseVoice';
 import { dayText } from '../lib/itemView';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -525,7 +526,8 @@ export function PurchaseBillCards(props: {
     const now = latest.current.cards;
     const index = now.findIndex((c) => c.key === key);
     if (index < 0) return null;
-    if (isUntouchedCard(now[index]!)) {
+    // A line of a photo waiting for its unit is still that line: a second one would put it on the bill twice.
+    if (isUntouchedCard(now[index]!) || waitsForAnswer(now[index]!)) {
       change(now.map((c, i) => (i === index ? fill(c) : c)));
       return index + 1;
     }
@@ -536,10 +538,17 @@ export function PurchaseBillCards(props: {
     return now.length + 1;
   }
 
+  function focusUnits(key: string) {
+    host.current
+      ?.querySelector<HTMLButtonElement>(`[data-card="${key}"] .bill-card-units button`)
+      ?.focus();
+  }
   // Enter in the item name picks the item when the typed name settles it (an exact name, or the only
   // match), then goes to the quantity; otherwise it goes to the first match to tap. Never posts.
   function nameEnter(card: BillCard) {
     const { items: list } = latest.current;
+    // Waiting for its unit, the quantity box is not there yet: the unit chips are next.
+    if (asksUnit(card)) return focusUnits(card.key);
     if (card.item) return setFocusKey(`${card.key}|qty`);
     const search = card.search.trim();
     if (!search) return;
@@ -784,7 +793,22 @@ export function PurchaseBillCards(props: {
                 name={`Speak item ${n}`}
                 disabled={disabled}
                 onText={(text) => {
-                  const v = readPurchaseVoice(text, latest.current.items);
+                  // The figures are on the paper: an item's whole name ("toy 80") is that item, not 80 toys.
+                  const plain = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+                  const named = card.read
+                    ? latest.current.items.filter((i) => plain(i.name) === plain(text))
+                    : [];
+                  const v: PurchaseVoice =
+                    named.length === 1
+                      ? {
+                          kind: 'line',
+                          item: named[0]!,
+                          level: null,
+                          qty: '',
+                          price: '',
+                          costMode: null,
+                        }
+                      : readPurchaseVoice(text, latest.current.items);
                   if (v.kind === 'nothing') {
                     props.onMessage(
                       `Did not understand “${text}”. Say the item name, then the quantity.`,
@@ -798,7 +822,7 @@ export function PurchaseBillCards(props: {
                     // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
                     const search = titleCaseName(v.name);
                     const at = place(card.key, (c) => ({
-                      ...c,
+                      ...(c.item ? dropItem(c, search) : c),
                       item: null,
                       proposed: undefined,
                       sale: undefined,
@@ -816,15 +840,11 @@ export function PurchaseBillCards(props: {
                     );
                     return;
                   }
+                  let put = card;
                   const at = place(card.key, (c) => {
-                    const chosen = withItem(c, v.item, v.level ?? usualLevel(v.item));
-                    // Only the name was said for a line read from the photo: its own figures stay.
-                    if (c.read && !v.qty && !v.price)
-                      return v.level && asksUnit(chosen) ? readInUnit(chosen, v.level) : chosen;
+                    if (c.read) return (put = saidOnRead(c, v, usualLevel(v.item)));
                     return {
-                      ...chosen,
-                      // Figures were said: they count, and the paper's are only there to compare with.
-                      ...(c.read ? { read: { ...c.read, state: 'placed' as const } } : {}),
+                      ...withItem(c, v.item, v.level ?? usualLevel(v.item)),
                       ...(v.costMode ? { costMode: v.costMode } : {}),
                       unitHint: undefined,
                       qty: v.qty,
@@ -833,7 +853,9 @@ export function PurchaseBillCards(props: {
                   });
                   if (at === null) return;
                   props.onMessage(
-                    `Heard “${text}”. Check item ${at}: ${v.item.name}, the unit, quantity and rate.`,
+                    `Heard “${text}”. ${
+                      asksUnit(put) ? `Item ${at}: tap the unit of` : `Check item ${at}:`
+                    } ${v.item.name}${asksUnit(put) ? '.' : ', the unit, quantity and rate.'}`,
                   );
                 }}
               />

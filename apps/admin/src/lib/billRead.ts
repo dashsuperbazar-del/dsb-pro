@@ -19,6 +19,8 @@ export type BillRead = {
   billed?: string;
   /** The figures are in a unit the item may not have: never put on an item with one unit. */
   otherUnit?: boolean;
+  /** What the owner said aloud for the item chosen, without naming the unit. It counts over the paper's figures. */
+  said?: { qty: string; price: string; costMode?: 'unit' | 'total' };
   /** Not there: the line waits for the owner's answer. 'placed': its figures went on the line after the answer.
    * 'shown': only there to compare with; the line is an ordinary one. */
   state?: 'placed' | 'shown';
@@ -57,6 +59,7 @@ export function validRead(r: unknown): boolean {
     [v.text, v.qty, v.price].every((x) => typeof x === 'string') &&
     (v.totalPaise === null || Number.isSafeInteger(v.totalPaise)) &&
     [undefined, 'placed', 'shown'].includes(v.state) &&
+    (v.said === undefined || [v.said?.qty, v.said?.price].every((x) => typeof x === 'string')) &&
     (s === undefined || (!!s && [s.page, s.top, s.bottom].every((x) => Number.isFinite(x))))
   );
 }

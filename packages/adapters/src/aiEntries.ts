@@ -189,16 +189,21 @@ export type BillScan = {
   scan_supplier_name: string | null;
   scan_note: string | null;
 };
-/** 0105: what the owner says about a bill while scanning: who it is from, and the names that are hard to read. */
+/** 0105: what the owner says about a bill while scanning: who it is from, and the names that are hard to read. What is
+ * left out stays as it is on the server. */
 export type BillScanAbout = {
   supplierId?: string | null;
   supplierName?: string | null;
   note?: string | null;
 };
 const aboutJson = (a: BillScanAbout) => ({
-  supplier_id: a.supplierId || null,
-  supplier_name: a.supplierId ? null : a.supplierName?.trim() || null,
-  note: a.note?.trim() || null,
+  ...(a.supplierId === undefined && a.supplierName === undefined
+    ? {}
+    : {
+        supplier_id: a.supplierId || null,
+        supplier_name: a.supplierId ? null : a.supplierName?.trim() || null,
+      }),
+  ...(a.note === undefined ? {} : { note: a.note?.trim() || null }),
 });
 
 /**

@@ -10,13 +10,21 @@ import {
   isBlankCard,
   pickUnit,
   readInUnit,
+  saidOnRead,
   summarizeBill,
   withCreatedItem,
   withItem,
 } from './billCards';
 import { readMatches, validRead, type BillRead } from './billRead';
 import { purchaseDraftPrefix, savePurchaseDraft } from './purchaseDraft';
-import { switchCostMode, dropItem, waitsForAnswer } from './billCards';
+import {
+  switchCostMode,
+  dropItem,
+  waitsForAnswer,
+  emptyCard,
+  evaluateCard,
+  paperFigures,
+} from './billCards';
 import type { UsualItem } from './usualItems';
 
 const piece = { id: 'p', name: 'Toy 20', unit1: 'Pcs' } as unknown as Item;
@@ -327,4 +335,86 @@ describe('what is offered for an unclear name', () => {
     expect(validRead({ ...read, qty: 20 })).toBe(false);
     expect(validRead({ ...read, strip: { page: 1 } })).toBe(false);
   });
+});
+
+// Second review, 24 Dec: what is spoken on a line of a photographed bill.
+describe('a line said aloud', () => {
+  const waiting = (o: Partial<BillRead> = {}) => ({
+    ...emptyCard(),
+    costMode: 'unit' as const,
+    read: { text: 'TAAY', qty: '20', price: '140', totalPaise: 280000, ...o },
+  });
+  const say = (o: { item: Item; level?: 1 | 2 | 3; qty?: string; price?: string }) => ({
+    level: null,
+    qty: '',
+    price: '',
+    ...o,
+  });
+  it('name and figures without a unit: the unit is still asked for, and the figures wait', () => {
+    const c = saidOnRead(waiting(), say({ item: carton, qty: '20', price: '140' }), 1);
+    expect(asksUnit(c)).toBe(true);
+    expect([c.qty, c.price]).toEqual(['', '']);
+    expect(evaluateCard(c)).toMatchObject({ kind: 'problem' });
+    expect(pickUnit(c, 2)).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+  });
+  it('figures said count over the ones on the paper, which stay to compare with', () => {
+    const c = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
+    expect(c.read).toMatchObject({ qty: '20', price: '140', said: { qty: '18', price: '150' } });
+    expect(pickUnit(c, 1)).toMatchObject({ unitLevel: 1, qty: '18', price: '150' });
+  });
+  it('another item tapped after that: what was said was for the first one, the paper’s figures wait', () => {
+    const c = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
+    expect(withItem(c, piece)).toMatchObject({ qty: '20', price: '140', costMode: 'unit' });
+  });
+  it('a unit said is the unit', () => {
+    const c = saidOnRead(waiting(), say({ item: carton, level: 2, qty: '20', price: '140' }), 1);
+    expect(c).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+    expect(waitsForAnswer(c)).toBe(false);
+  });
+  it('the rate on the paper stays when only the same quantity was said, never beside another quantity', () => {
+    const same = saidOnRead(waiting(), say({ item: piece, qty: '20' }), 1);
+    expect(same).toMatchObject({ qty: '20', price: '140', costMode: 'unit' });
+    const other = saidOnRead(waiting(), say({ item: piece, qty: '18' }), 1);
+    expect(other).toMatchObject({ qty: '18', price: '' });
+    // Two dozen on the paper: "teddy 2" must not become 2 pieces at the dozen's rate.
+    const dozen = saidOnRead(
+      waiting({ qty: '2', otherUnit: true }),
+      say({ item: piece, qty: '2' }),
+      1,
+    );
+    expect(dozen).toMatchObject({ qty: '2', price: '' });
+  });
+  it('a quantity nobody could read, then said, keeps the amount written on the line', () => {
+    const c = saidOnRead(waiting({ qty: '' }), say({ item: piece, qty: '20' }), 1);
+    expect(c).toMatchObject({ qty: '20', price: '2800.00', costMode: 'total' });
+    expect(evaluateCard(c)).toMatchObject({ kind: 'ok', amountPaise: 280000 });
+  });
+  it('is saved and opened again with what was said', () => {
+    const c = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
+    expect(validRead(c.read)).toBe(true);
+    expect(validRead({ ...c.read, said: { qty: 5 } })).toBe(false);
+  });
+});
+
+it('switching the cost box to Total and back leaves the paper’s figures following the unit', () => {
+  const c = readInUnit(
+    withItem(
+      {
+        ...emptyCard(),
+        costMode: 'unit' as const,
+        read: { text: 'T', qty: '20', price: '140', totalPaise: 280000 },
+      },
+      carton,
+    ),
+    1,
+  );
+  const back = switchCostMode(switchCostMode(c, 'total'), 'unit');
+  expect(pickUnit(back, 2)).toMatchObject({ unitLevel: 2, qty: '20' });
+});
+
+it('a rate that could not be read is blank, not free; the amount gives it', () => {
+  const read = { text: 'T', qty: '20', price: '', totalPaise: 280000 };
+  expect(paperFigures(read)).toMatchObject({ qty: '20', price: '2800.00', costMode: 'total' });
+  // The amount is for what was billed, not for the fewer that came.
+  expect(paperFigures({ ...read, qty: '18', billed: '20' })).toMatchObject({ price: '' });
 });

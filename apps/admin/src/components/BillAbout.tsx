@@ -26,13 +26,16 @@ export function BillAbout(props: {
   onChange: (next: About) => void;
   disabled?: boolean;
   onListening?: (listening: boolean) => void;
+  /** A supplier this phone's list does not have was chosen before (on another phone). It stays until one is tapped. */
+  chosenEarlier?: boolean;
 }) {
   const { value, disabled, onChange } = props;
   // Speech ends long after it began: it is added to what is in the box by then.
   const now = useRef(props);
   now.current = props;
-  // Closed while listening: the microphone is gone, so Send must not stay off.
-  useEffect(() => () => now.current.onListening?.(false), []);
+  // Closed while listening: the microphone is gone, so Send must not stay off. Another form's microphone goes on.
+  const mine = useRef(false);
+  useEffect(() => () => void (mine.current && now.current.onListening?.(false)), []);
   const name = value.supplier.trim();
   return (
     <div class="bill-about">
@@ -75,6 +78,9 @@ export function BillAbout(props: {
           </button>
         ))}
       </div>
+      {props.chosenEarlier && !name && (
+        <small class="muted">Supplier chosen earlier. Tap another one to change it.</small>
+      )}
       {name && !value.supplierId && (
         <small class="muted">“{name}” is not in your list: it goes along as a new name.</small>
       )}
@@ -94,7 +100,10 @@ export function BillAbout(props: {
         name="Say the item names"
         continuous
         disabled={disabled}
-        onListening={props.onListening}
+        onListening={(on) => {
+          mine.current = on;
+          props.onListening?.(on);
+        }}
         onText={(text) => {
           const { value: v, onChange: change } = now.current;
           change({

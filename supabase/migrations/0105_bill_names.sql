@@ -39,11 +39,14 @@ begin
  if v_d.status<>'scan' then raise exception 'DSB_SCAN_READ: this bill has just been read; it is under AI drafts now'; end if;
  if p_about is null or jsonb_typeof(p_about)<>'object' then raise exception 'DSB_SCAN_INVALID: supplier or names expected'; end if;
  -- A supplier merged into another since (this phone's list can be older) is that other one.
- v_party:=dsb_party_canonical(nullif(p_about->>'supplier_id','')::uuid);
- v_name:=case when v_party is null then nullif(btrim(p_about->>'supplier_name'),'') end;
- v_note:=nullif(btrim(p_about->>'note'),'');
- if v_party is not null and not exists(select 1 from parties where id=v_party and tenant_id=v_d.tenant_id and deleted_at is null)
- then raise exception 'DSB_SCAN_INVALID: this supplier is no longer in your list'; end if;
+ -- What is left out stays: another phone may have said it meanwhile.
+ if p_about ? 'supplier_id' or p_about ? 'supplier_name' then
+   v_party:=dsb_party_canonical(nullif(p_about->>'supplier_id','')::uuid);
+   v_name:=case when v_party is null then nullif(btrim(p_about->>'supplier_name'),'') end;
+   if v_party is not null and not exists(select 1 from parties where id=v_party and tenant_id=v_d.tenant_id and deleted_at is null)
+   then raise exception 'DSB_SCAN_INVALID: this supplier is no longer in your list'; end if;
+ else v_party:=v_d.scan_supplier_id; v_name:=v_d.scan_supplier_name; end if;
+ v_note:=case when p_about ? 'note' then nullif(btrim(p_about->>'note'),'') else v_d.scan_note end;
  if char_length(v_name)>120 then raise exception 'DSB_SCAN_INVALID: supplier name up to 120 letters'; end if;
  if char_length(v_note)>1000 then raise exception 'DSB_SCAN_INVALID: names up to 1000 letters'; end if;
  update purchase_drafts set scan_supplier_id=v_party,scan_supplier_name=v_name,scan_note=v_note,scan_problem=null where id=v_d.id;
@@ -113,7 +116,7 @@ begin
    if not found then raise exception 'DSB_AI_INVALID: draft not found'; end if;
    if v_d.status not in ('ai_draft','scan') then raise exception 'DSB_AI_DRAFT_LOCKED: the owner is reviewing or has closed this draft'; end if;
    -- Reading takes minutes. Names the owner gave meanwhile are not lost: the reader is told, and reads with them.
-   if v_d.status='scan' and p_draft ? 'scan_note' and v_d.scan_note is distinct from nullif(btrim(p_draft->>'scan_note'),'')
+   if v_d.status='scan' and coalesce(btrim(regexp_replace(v_d.scan_note,'\s+',' ','g')),'') is distinct from coalesce(btrim(regexp_replace(p_draft->>'scan_note','\s+',' ','g')),'')
    then raise exception 'DSB_AI_CHANGED: the owner changed the names since you read it; now: %',coalesce(left(v_d.scan_note,200),'none'); end if;
    v_id:=v_d.id; v_ver:=v_d.version+1;
    v_party:=dsb_party_canonical(v_d.scan_supplier_id);

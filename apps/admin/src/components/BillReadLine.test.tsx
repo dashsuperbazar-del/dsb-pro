@@ -8,7 +8,13 @@ import { billFromCards, emptyCard, type BillCard } from '../lib/billCards';
 import type { UsualItem } from '../lib/usualItems';
 
 vi.mock('@dsb-pro/adapters', () => ({ listItemPurchasePrices: vi.fn().mockResolvedValue([]) }));
-vi.mock('./CameraScanner', () => ({ CameraScanner: () => null }));
+vi.mock('./CameraScanner', () => ({
+  CameraScanner: (p: { onCode: (code: string) => void }) => (
+    <button type="button" onClick={() => p.onCode('8901')}>
+      Fake scan
+    </button>
+  ),
+}));
 const store = vi.hoisted(() => ({ readLocalDocument: vi.fn() }));
 vi.mock('../lib/billDocumentStore', () => store);
 const { PurchaseBillCards } = await import('./PurchaseBillCards');
@@ -54,6 +60,7 @@ function Harness(props: { start: BillCard[]; rows?: UsualItem[] }) {
       onMessage={() => {}}
       usualRows={props.rows}
       photoScope="scope:"
+      findBarcode={async () => ({ item: carton, unitLevel: 1 })}
     />
   );
 }
@@ -71,8 +78,19 @@ const type = (value: string) =>
 beforeEach(() => {
   document.body.append(host);
   store.readLocalDocument.mockReset().mockResolvedValue(null);
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      constructor() {
+        mic = this as Fake;
+      }
+      start() {}
+      stop() {}
+    },
+  );
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await act(async () => render(null, host));
   host.remove();
 });
@@ -156,10 +174,61 @@ test('figures in a unit the item does not have: the boxes open empty, with the r
   await tap('Toy 20');
   expect(cards[0]).toMatchObject({ item: piece, qty: '', price: '' });
   expect(boxesHidden()).toBe(false);
-  expect(host.textContent).toContain('a unit this item does not have');
+  expect(host.textContent).toContain('may count in another unit');
 });
 
 test('a short delivery is written on the line', async () => {
   await mount([unclear({ qty: '18', billed: '20' })]);
   expect(host.textContent).toContain('billed 20, received 18 × ₹140 = ₹2,800');
+});
+
+// Second review, 24 Dec: speaking and scanning on a line of the paper.
+type Fake = { onresult?: (e: unknown) => void; onend?: () => void };
+let mic: Fake;
+async function speak(text: string) {
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Speak item 1"]')!.click(),
+  );
+  await act(async () => {
+    mic.onresult!({ results: [[{ transcript: text }]] });
+    mic.onend?.();
+  });
+}
+test('the name said with figures but no unit: the unit is asked for, never guessed', async () => {
+  await mount([unclear()]);
+  await speak('toy 80 20 140');
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toMatchObject({ item: carton, qty: '', price: '' });
+  expect(billFromCards(cards).itemsTotalPaise).toBe(0);
+  await tap('Pcs');
+  expect(cards[0]).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+  expect(billFromCards(cards).itemsTotalPaise).toBe(280000);
+});
+test('speaking or scanning on a line waiting for its unit stays on that line', async () => {
+  await mount([unclear()]);
+  await speak('toy 80');
+  expect(cards[0]).toMatchObject({ item: carton, qty: '' });
+  await speak('toy 80 20 pcs 140');
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+
+  await act(async () => render(null, host));
+  await mount([unclear()]);
+  await speak('toy 80');
+  await act(async () => {
+    button('Fake scan').click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toMatchObject({ item: carton, qty: '' });
+});
+test('Enter in the name box while the unit is asked for goes to the unit, not to a hidden box', async () => {
+  await mount([unclear()]);
+  await speak('toy 80');
+  await act(async () => {
+    host
+      .querySelector('[aria-label="Item 1 name"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  expect(document.activeElement!.closest('.bill-card-units')).not.toBeNull();
 });

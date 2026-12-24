@@ -20,7 +20,8 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
 4. `learned "<supplier>"` (blank when there is none): what the owner corrected before and what this supplier's bills became.
 5. Numbers first, names after. Quantity × rate = amount on each line, and the lines = the bill total (₹1 tolerance). Use that to
    read an unclear digit: a quantity from amount ÷ rate gets the flag `qty_from_amount`; one that cannot be worked out is
-   sent as `qty: 1` with `printed_line_total_paise` and the flag `qty_unclear`. What still does not add up: keep what is
+   sent as `qty: 1` with `printed_line_total_paise` and the flag `qty_unclear`. A rate you cannot read is amount ÷ quantity; without
+   an amount send `unit_price_paise: 0`, it is asked for. What still does not add up: keep what is
    written, flag it, say so in `ai_note`.
 6. Then each name, in this order, stopping at the first that settles it:
    a. the owner's `note`: item names in the order of the bill, top to bottom. Same count as the lines: line by line. Another count:
@@ -28,7 +29,8 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    b. `learned`: the same writing from this supplier;
    c. `catalog "<word>"`: one item whose name fits the writing AND whose last cost fits the rate;
    d. none: flag `name_unclear`, `source_text` = what can be made out, no `proposed_item_name`. Put your best guess in `item_id` if
-   you have one: with this flag it is only offered to the owner, never used by itself.
+   you have one: with this flag it is only offered to the owner, never used by itself. A unit written on such a line (dz, ctn, bag):
+   also flag `unit_unclear`, and keep it in `source_text` ("2 dz TAADY"), so dozens never become pieces.
    A clear name that is not in the catalog is a new item: `proposed_item_name` with its units in `proposed_item`.
    The unit is not written, not known from `learned` and the item has more than one: flag `unit_unclear`.
 7. On every line with one of these flags add `"strip": {"page": 1, "top": 14, "bottom": 19}`: where the line is on that page (1 = the first

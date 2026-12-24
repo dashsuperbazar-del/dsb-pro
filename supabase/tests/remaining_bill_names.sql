@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(35);
+select plan(40);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -83,6 +83,10 @@ select is(jsonb_array_length(ai_scans()),1,'an unreadable bill is not offered');
 reset role; set role authenticated;
 select pg_temp.act('1');
 select lives_ok($$select set_bill_scan_about(pg_temp.id('u'),jsonb_build_object('supplier_name',' Titly ','note','toy'))$$,'the owner answers it');
+select lives_ok($$select set_bill_scan_about(pg_temp.id('u'),'{"note":"toy"}')$$,'names alone are saved');
+select is((select (d).scan_supplier_name||':'||(d).scan_note from pg_temp.d('u') d),'Titly:toy','the supplier said before stays');
+select lives_ok($$select set_bill_scan_about(pg_temp.id('u'),'{"supplier_name":"Titly"}')$$,'a supplier alone is saved');
+select is((select (d).scan_supplier_name||':'||(d).scan_note from pg_temp.d('u') d),'Titly:toy','the names said before stay');
 select is((select (d).scan_supplier_name||coalesce((d).scan_problem,'') from pg_temp.d('u') d),'Titly','the problem is gone, a new supplier is kept by name');
 reset role; set role anon;
 select pg_temp.ai(current_setting('ai.k'));
@@ -97,8 +101,9 @@ select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'sc
 select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'scan_note','toy 20 wala, teddy 80 wala','supplier_id',current_setting('ai.party2'),'proposed_supplier_name','Shyam','printed_total_paise',560000,'lines',jsonb_build_array(
    jsonb_build_object('item_id',current_setting('ai.item'),'flags',jsonb_build_array('name_unclear'),'source_text','TAARAA toy 20-00','qty',20,'unit_price_paise',14000,'printed_line_total_paise',280000,'strip',jsonb_build_object('page',1,'top',14.5,'bottom',19,'junk',repeat('x',5000))),
    jsonb_build_object('flags',jsonb_build_array('name_unclear','qty_from_amount'),'source_text','TAAY toy 80-00','qty',20,'unit_price_paise',14000,'printed_line_total_paise',280000,'strip',jsonb_build_object('page',1,'top',24,'bottom',19)))))->>'version','2','a bill with two unclear names is filled');
-select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'lines',jsonb_build_array(jsonb_build_object('qty',1,'unit_price_paise',100))))->>'error','%purchase_draft_lines_check%','a line with no name must say so');
-select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'supplier_id',current_setting('ai.party2'),'lines',pg_temp.line()))->>'version','2','the second bill is filled');
+select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'scan_note','toy','lines',jsonb_build_array(jsonb_build_object('qty',1,'unit_price_paise',100))))->>'error','%purchase_draft_lines_check%','a line with no name must say so');
+select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'lines',pg_temp.line()))->>'error','%changed the names%','a reading that does not say which names it used is refused');
+select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'scan_note',E' toy\n','supplier_id',current_setting('ai.party2'),'lines',pg_temp.line()))->>'version','2','the second bill is filled: spacing is no difference');
 select set_config('ai.n',ai_draft_upsert(jsonb_build_object('client_id','none','lines',pg_temp.line()))->>'id',false);
 select isnt(current_setting('ai.n'),'','a bill with no supplier on it is no refusal either');
 reset role; set role authenticated;

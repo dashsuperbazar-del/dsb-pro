@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import { aiDraftToPurchaseDraft, paiseText } from './aiDraftImport';
+import { evaluateCard, withItem } from './billCards';
 
 const item = { id: 'i1', name: 'Sugar', unit1: 'KG', unit2: 'BAG', conv1: 50 } as unknown as Item;
 const party = { id: 'p1', name: 'Banti' } as unknown as Party;
@@ -204,5 +205,56 @@ describe('unit the item lacks', () => {
     const l = newLine({ unit1: 'Bag', unit2: 'Pkt', conv1: 10 }, { item_id: 'gone' });
     const d = aiDraftToPurchaseDraft(draft, [l], [item], [party], 't', 1);
     expect(d.cards?.[0]!.proposed).toBeUndefined();
+  });
+});
+
+// Second review, 24 Dec.
+describe('a line the reader could not settle', () => {
+  const one = { id: 'i2', name: 'Teddy', unit1: 'Pcs' } as unknown as Item;
+  const open = (o: Partial<AiDraftLine>) =>
+    aiDraftToPurchaseDraft(draft, [line(o)], [item, one], [party], 't', 1);
+  const unclear = { item_id: null, unit_level: 1 as const, qty: 2, unit_price_paise: 24000 };
+  it('dozens on the paper never become pieces of an item sold by the piece', () => {
+    for (const o of [
+      { flags: ['name_unclear', 'unit_unclear'], source_text: 'TAADY 240' },
+      { flags: ['name_unclear'], source_text: '2 dz TAADY 240 480' },
+      { flags: ['name_unclear'], source_text: 'TAADY 2ctn' },
+    ]) {
+      const card = withItem(open({ ...unclear, ...o }).cards![0]!, one);
+      expect(card).toMatchObject({ qty: '', price: '' });
+      expect(evaluateCard(card).kind).toBe('problem');
+    }
+    const pcs = withItem(open({ ...unclear, flags: ['name_unclear'] }).cards![0]!, one);
+    expect(pcs).toMatchObject({ qty: '2', price: '240' });
+  });
+  it('a quantity that is not clear is never told as 1 in the notes', () => {
+    const lost = { flags: ['qty_unclear'], qty: 1, printed_line_total_paise: 280000 };
+    for (const o of [
+      { ...lost, item_id: null, unit_level: 1 as const, proposed_item_name: 'Toy 90' },
+      { ...lost, item_id: 'gone' },
+      { ...lost, item_id: 'i2', unit_level: 2 as const },
+      {
+        ...lost,
+        item_id: null,
+        unit_level: 1 as const,
+        proposed_item_name: 'Toy 90',
+        proposed_item: { unit1: 'Ctn' },
+      },
+    ]) {
+      const { aiNote } = open(o);
+      expect(aiNote).not.toMatch(/billed 1\b/);
+      expect(aiNote).toContain('quantity not clear');
+      expect(aiNote).toContain('₹2800');
+    }
+  });
+  it('a rate sent as 0 because it could not be read is blank; a free item stays free', () => {
+    const o = { item_id: 'i2', unit_level: 1 as const, qty: 20, unit_price_paise: 0 };
+    expect(open(o).cards![0]).toMatchObject({ qty: '20', price: '' });
+    expect(open({ ...o, printed_line_total_paise: 280000 }).cards![0]).toMatchObject({
+      qty: '20',
+      price: '2800.00',
+      costMode: 'total',
+    });
+    expect(open({ ...o, printed_line_total_paise: 0 }).cards![0]).toMatchObject({ price: '0' });
   });
 });

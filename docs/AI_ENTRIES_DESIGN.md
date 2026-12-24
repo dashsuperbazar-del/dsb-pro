@@ -140,8 +140,14 @@ not. So names are asked for, figures are not:
   "not ready", so the bill cannot post without it. The total written on the bill is compared with the items.
 - A line has one state (`BillRead.state`): waiting (no quantity boxes, one question), `placed` (the paper's figures are on it; the wrong
   item or unit can be tapped again and they follow) or `shown` (an ordinary line, the paper only beside it). A figure the owner typed
-  never goes back to the one that was read. Figures in a unit the item does not have are never put on it.
+  never goes back to the one that was read. Figures in a unit the item does not have are never put on it: an unclear name with
+  a pack written ("2 dz") is flagged `unit_unclear` too, and the app also looks for the word itself.
+- Said aloud on such a line: the item is chosen; figures said without a unit wait for it like the paper's (`BillRead.said`). The
+  paper's rate or amount stays beside a quantity said alone only when that quantity is the paper's, or could not be read.
+- A rate nobody could read is sent as 0 with the line's amount and is blank on New Bill, not free (free = the amount is 0 too).
 - The owner can give names while a bill is being read: the draft carries `scan_note` as it was read, and the server refuses it with
-  the newer names instead of losing them.
-- Once posted, `learned` gives the same writing back for that supplier. A name nobody can read and nobody has said is asked for: one tap
+  the newer names instead of losing them (spacing aside; a draft that does not say which names it used is refused as well). The names
+  form sends only what was changed. `unreadable` has no such check: an answer that crosses it is kept, and needs one more tap.
+- Once posted, `learned` gives the same writing back for that supplier (0100 pairs lines by item or equal quantity, so not for a line
+  whose name and quantity were both unclear). A name nobody can read and nobody has said is asked for: one tap
   on the item, one on the unit if it has more than one, and the quantity if that could not be read either.
