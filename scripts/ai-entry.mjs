@@ -76,6 +76,16 @@ const CALLS = {
     if (!a) throw new Error('draft needs a JSON file');
     const draft = JSON.parse(read(a));
     checkLines(draft?.lines);
+    // The owner can add names while a bill is being read: the server compares, so they are never missed.
+    if (draft?.id && draft.scan_note === undefined)
+      throw new Error('scan_note is needed with id: the note as `scans` listed it, or null');
+    // A guess is only ever offered: it never travels as the item, whatever version the server is.
+    (draft?.lines ?? []).forEach((l) => {
+      if (!l?.flags?.includes?.('name_unclear')) return;
+      if (l.item_id) l.proposed_item = { ...l.proposed_item, guess_item_id: l.item_id };
+      delete l.item_id;
+      delete l.proposed_item_name;
+    });
     return ['ai_draft_upsert', { p_draft: draft }];
   },
   mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],

@@ -1,6 +1,7 @@
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import type { PurchaseDraft } from './purchaseDraft';
 import {
+  evaluateCard,
   paperFigures,
   unitNameAt,
   withItem,
@@ -37,6 +38,11 @@ function proposedUnits(l: AiDraftLine, name: string): ProposedUnits | null {
   return units;
 }
 const text = (v: unknown) => (typeof v === 'number' ? paiseText(v) : '');
+const FLAG_WORDS: Record<string, string> = {
+  unit_unclear: 'the bill does not say which unit',
+  qty_unclear: 'quantity not clear',
+  qty_from_amount: 'quantity worked out from the amount',
+};
 
 /**
  * Turns an AI draft into a normal saved New Bill draft (posting identity = the AI draft id), so the owner
@@ -56,21 +62,38 @@ export function aiDraftToPurchaseDraft(
   const cards: BillCardDraft[] = lines.map((l) => {
     // 0105: a quantity nobody could read is never filled in; the line's amount is.
     const lost = l.flags.includes('qty_unclear');
-    const read = readFromLine(
-      l,
-      lost ? '' : qtyText(l.received_qty ?? l.qty),
-      paiseText(l.unit_price_paise),
-    );
-    const says = `${lost ? 'quantity not clear' : read.qty} × ₹${read.price || '?'}`;
+    const received =
+      !lost && l.received_qty != null && l.received_qty < l.qty ? l.received_qty : null;
+    const came = received != null ? { billed: qtyText(l.qty) } : {};
+    const paper = (more: Parameters<typeof readFromLine>[3] = {}) =>
+      readFromLine(l, lost ? '' : qtyText(received ?? l.qty), paiseText(l.unit_price_paise), {
+        ...came,
+        ...more,
+      });
+    const says = `${lost ? 'quantity not clear' : qtyText(l.qty)} × ₹${paiseText(l.unit_price_paise) || '?'}`;
+    const p = l.proposed_item ?? {};
+    const retail = text(p.retail_paise ?? p.retailPaise);
+    const ws = text(p.wholesale_paise ?? p.wholesalePaise);
+    const prices = `${retail ? `, sale price ₹${retail}` : ''}${ws ? `, wholesale ₹${ws}` : ''}`;
+    const short = (name: string) =>
+      received != null &&
+      notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
+    // A unit the item may not have: the figures are shown, and wait for the owner.
+    const other = l.unit_level > 1 ? { otherUnit: true } : {};
     // A name nobody could read: the figures are kept beside the paper's own line; nothing is picked.
     if (l.flags.includes('name_unclear')) {
-      notes.push(`Line ${l.line_no} “${read.text}”: name not clear, ${says}, pick the item`);
+      const read = paper(other);
+      short(`Line ${l.line_no}`);
+      notes.push(
+        `Line ${l.line_no} “${read.text}”: name not clear, ${says}${prices}, pick the item`,
+      );
       return { item: null, search: '', unitLevel: 1, qty: '', price: '', costMode: 'unit', read };
     }
     const item = l.item_id ? (items.find((i) => i.id === l.item_id) ?? null) : null;
     // The name is clear, the unit the quantity is in is not written: asked for, never guessed.
     if (item && l.flags.includes('unit_unclear')) {
-      notes.push(`${item.name}: ${says}, the bill does not say which unit`);
+      short(item.name);
+      notes.push(`${item.name}: ${says}${prices}, the bill does not say which unit`);
       const blank: BillCardDraft = {
         item: null,
         search: '',
@@ -78,7 +101,7 @@ export function aiDraftToPurchaseDraft(
         qty: '',
         price: '',
         costMode: 'unit',
-        read,
+        read: paper(other),
       };
       return withItem(blank, item);
     }
@@ -86,23 +109,19 @@ export function aiDraftToPurchaseDraft(
     const unitOk =
       item && (l.unit_level === 1 ? item.unit1 : l.unit_level === 2 ? item.unit2 : item.unit3);
     const proposed = !item && !l.item_id ? proposedUnits(l, name) : null;
-    const known = !!unitOk || !!proposed;
-    const p = l.proposed_item ?? {};
-    const retail = text(p.retail_paise ?? p.retailPaise);
-    const ws = text(p.wholesale_paise ?? p.wholesalePaise);
+    // A new item with units, but the bill does not say which one the quantity is in.
+    const asks = !!proposed && l.flags.includes('unit_unclear');
+    const known = (!!unitOk || !!proposed) && !asks;
     // Prices are per the line's unit: with that unit unknown they are only told, never filled in (a pack's
     // ₹260 would become the bag's price).
-    const told = known
-      ? ''
-      : `${retail ? `, sale price ₹${retail}` : ''}${ws ? `, wholesale ₹${ws}` : ''}`;
-    const received = l.received_qty != null && l.received_qty < l.qty ? l.received_qty : null;
-    if (received != null)
-      notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
+    const told = known ? '' : prices;
+    short(name);
     // Matched by the AI but missing here (archived, or merged): calling it "new" would invite a duplicate.
     if (!item && l.item_id)
       notes.push(
         `${name}: the matched item is no longer in your list, billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}${told}, pick the right one`,
       );
+    else if (asks) notes.push(`${name}: new item, ${says}${told}, check it and save it`);
     else if (proposed)
       notes.push(
         `${name}: new item, billed ${qtyText(l.qty)} ${unitNameAt(proposed, proposed.level)} at ₹${paiseText(l.unit_price_paise)}, check it and save it`,
@@ -115,7 +134,7 @@ export function aiDraftToPurchaseDraft(
       notes.push(
         `${name}: billed ${qtyText(l.qty)} in unit ${l.unit_level} at ₹${paiseText(l.unit_price_paise)}${told}, enter qty and rate`,
       );
-    if (l.flags.length) notes.push(`${name}: ${l.flags.join(', ')}`);
+    if (l.flags.length) notes.push(`${name}: ${l.flags.map((f) => FLAG_WORDS[f] ?? f).join(', ')}`);
     const level = (known ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
@@ -125,13 +144,18 @@ export function aiDraftToPurchaseDraft(
       qty: known && !lost ? qtyText(received ?? l.qty) : '',
       price: known ? paiseText(l.unit_price_paise) : '',
       costMode: 'unit',
-      ...(known && lost ? paperFigures(read) : {}),
+      ...(known && lost ? paperFigures(paper()) : {}),
       ...(known && (retail || ws)
         ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }
         : {}),
       ...(proposed ? { proposed } : {}),
-      // Its unit is not known: the figures wait on the line for the unit, instead of hiding in the note.
-      ...(known ? {} : { read }),
+      // Its unit is not known: the figures wait on the line for the unit, instead of hiding in the note. A
+      // quantity that was worked out, or is missing, is shown beside the handwriting.
+      ...(!known
+        ? { read: paper(l.item_id ? { otherUnit: true } : asks ? {} : other) }
+        : lost || l.flags.includes('qty_from_amount')
+          ? { read: paper({ state: 'shown' }) }
+          : {}),
     };
   });
   // The AI's choice, or a party added since with exactly the name on the bill. A near match is only offered.
@@ -147,6 +171,7 @@ export function aiDraftToPurchaseDraft(
   if (draft.paid_cash_marked) notes.unshift('Bill marked paid in cash');
   if (draft.printed_total_paise != null)
     notes.push(`Bill total printed: ₹${paiseText(draft.printed_total_paise)}`);
+  if (draft.scan_note) notes.push(`You said: ${draft.scan_note}`);
   if (draft.ai_note) notes.push(draft.ai_note);
   return {
     version: 2,
@@ -159,18 +184,13 @@ export function aiDraftToPurchaseDraft(
     businessDate: draft.bill_date ?? today,
     discount: '',
     extra: '',
-    cart: cards.flatMap((c) =>
-      c.item && c.price
-        ? [
-            {
-              item: c.item,
-              unitLevel: c.unitLevel,
-              qty: c.qty,
-              unitPricePaise: Math.round(Number(c.price) * 100),
-            },
-          ]
-        : [],
-    ),
+    // The older form of the lines: finished ones only, or the saved bill could not be opened again.
+    cart: cards.flatMap((c) => {
+      const r = evaluateCard(c);
+      if (r.kind !== 'ok') return [];
+      const { item, unitLevel, qty, unitPricePaise } = r.line;
+      return [{ item, unitLevel, qty, unitPricePaise }];
+    }),
     search: '',
     lineItem: null,
     unitLevel: 1,

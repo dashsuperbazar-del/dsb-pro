@@ -115,3 +115,22 @@ test('draft: what a handwritten bill does not say is flagged, never a refusal', 
   assert.throws(() => send({ item_id: 'x', flags: ['qty_unclear'], qty: 1 }), /printed_line_total/);
   assert.ok(send({ item_id: 'x', flags: ['qty_unclear'], qty: 1, printed_line_total_paise: 5 }));
 });
+
+test('draft: a guess never travels as the item; a waiting bill is sent with the note it was read with', () => {
+  const body = (d) =>
+    JSON.parse(buildRequest('draft', 'b.json', {}, () => JSON.stringify(d)).init.body);
+  const l = {
+    flags: ['name_unclear'],
+    source_text: 'TAAY',
+    qty: 1,
+    item_id: 'g',
+    proposed_item_name: 'Taay',
+  };
+  const sent = body({ client_id: 'c', lines: [l] }).p_draft.lines[0];
+  assert.equal(sent.item_id, undefined);
+  assert.equal(sent.proposed_item_name, undefined);
+  assert.deepEqual(sent.proposed_item, { guess_item_id: 'g' });
+  const ok = { item_id: 'i', qty: 1, unit_price_paise: 1 };
+  assert.throws(() => body({ id: 's1', lines: [ok] }), /scan_note is needed/);
+  assert.equal(body({ id: 's1', scan_note: null, lines: [ok] }).p_draft.scan_note, null);
+});

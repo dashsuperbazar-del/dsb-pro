@@ -33,8 +33,9 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    The unit is not written, not known from `learned` and the item has more than one: flag `unit_unclear`.
 7. On every line with one of these flags add `"strip": {"page": 1, "top": 14, "bottom": 19}`: where the line is on that page (1 = the first
    page listed), in % of the page's height, so the owner sees the handwriting beside the question.
-8. Write the draft JSON with `"id": "<scan id>"` (NOT client_id) and send it with `draft <file>`. It fills that same bill;
+8. Write the draft JSON with `"id": "<scan id>"` (NOT client_id) and `"scan_note"`: the bill's `note` exactly as `scans` listed it, or null.
+   Send it with `draft <file>`. "the owner changed the names": run `scans` again and read the bill with the new names. It fills that same bill;
    the photos are already on it, so do not run `photo`. Copy numbers exactly; money in paise.
-9. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills
+9. Before `unreadable`, run `scans` once more: a new `note` or supplier means the owner has answered; read it again. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills
    in one set ("Two bills in one photo, send them separately"). Unclear names are never a reason.
 10. End with one line per bill: supplier, total, what the owner must pick. The owner posts it from Bills → AI bills.

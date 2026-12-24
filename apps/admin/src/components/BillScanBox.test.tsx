@@ -259,3 +259,64 @@ test('a bill that could not be read is answered without a new photo, and keeps w
   await vi.waitFor(() => expect(host.textContent).toContain('read again at the next check'));
   expect(field('scanNote')).toBeNull();
 });
+
+const waitingBill = (o: object) => ({
+  id: 's2',
+  created_at: '2026-12-22T04:00:00Z',
+  scan_problem: null,
+  scan_supplier_id: null,
+  scan_supplier_name: null,
+  scan_note: null,
+  ...o,
+});
+test('a supplier added on another phone stays chosen when the names are saved here', async () => {
+  api.listBillScans.mockResolvedValue([waitingBill({ scan_supplier_id: 'elsewhere' })]);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('Supplier chosen earlier'));
+  await press('Add names');
+  await type('scanNote', 'toy 20');
+  await press('Save');
+  expect(api.setBillScanAbout.mock.calls[0]![1]).toMatchObject({
+    supplierId: 'elsewhere',
+    note: 'toy 20',
+  });
+});
+
+test('names typed for one bill are still there after opening another', async () => {
+  api.listBillScans.mockResolvedValue([waitingBill({}), waitingBill({ id: 's3' })]);
+  await mount();
+  await vi.waitFor(() => expect(button('Add names')).toBeDefined());
+  await press('Add names');
+  await type('scanNote', 'toy 20');
+  await press('Add names');
+  expect(field('scanNote').value).toBe('');
+  await press('Add names');
+  expect(field('scanNote').value).toBe('toy 20');
+});
+
+test('the microphone of a bill that was read meanwhile never leaves Send switched off', async () => {
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      start() {}
+      stop() {}
+      abort() {}
+    },
+  );
+  api.listBillScans.mockResolvedValue([waitingBill({})]);
+  await mount();
+  await vi.waitFor(() => expect(button('Add names')).toBeDefined());
+  await pick(photo('one'));
+  await press('Add names');
+  await act(async () =>
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Say the item names"]')]
+      .at(-1)!
+      .click(),
+  );
+  expect(button('Send this bill')!.disabled).toBe(true);
+  api.listBillScans.mockResolvedValue([]);
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await vi.waitFor(() => expect(button('Save')).toBeUndefined());
+  await vi.waitFor(() => expect(button('Send this bill')!.disabled).toBe(false));
+  vi.unstubAllGlobals();
+});

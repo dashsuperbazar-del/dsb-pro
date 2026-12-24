@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Item } from '@dsb-pro/adapters';
 import { readLocalDocument } from '../lib/billDocumentStore';
-import { asksUnit, unitName, type BillCard } from '../lib/billCards';
+import { asksUnit, unitName, waitsForAnswer, type BillCard } from '../lib/billCards';
 import { readMatches, type BillRead, type ReadMatch } from '../lib/billRead';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -61,8 +61,14 @@ export function BillReadLine(props: {
   const { card, n } = props;
   const read = card.read!;
   const says =
-    [read.qty || 'quantity not clear', read.price && `₹${read.price}`].filter(Boolean).join(' × ') +
-    (read.totalPaise !== null ? ` = ${rupees(read.totalPaise)}` : '');
+    [
+      read.billed
+        ? `billed ${read.billed}, received ${read.qty}`
+        : read.qty || 'quantity not clear',
+      read.price && `₹${read.price}`,
+    ]
+      .filter(Boolean)
+      .join(' × ') + (read.totalPaise !== null ? ` = ${rupees(read.totalPaise)}` : '');
   const offers =
     card.item || card.search.trim()
       ? []
@@ -102,6 +108,15 @@ export function BillReadLine(props: {
       {asksUnit(card) && (
         <p class="bill-read-ask">
           {read.qty ? `${read.qty} of what?` : 'Bought in which unit?'} Tap the unit below.
+        </p>
+      )}
+      {card.item && !waitsForAnswer(card) && !card.qty.trim() && (
+        <p class="bill-read-ask">
+          {!read.qty
+            ? 'Quantity not clear: enter it below.'
+            : read.otherUnit
+              ? 'The bill counts in a unit this item does not have: enter the quantity and rate below.'
+              : 'Enter the quantity below.'}
         </p>
       )}
     </div>

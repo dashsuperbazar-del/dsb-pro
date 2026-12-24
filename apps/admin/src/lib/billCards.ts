@@ -137,16 +137,51 @@ export function isUntouchedCard(c: BillCardDraft): boolean {
 /** Put an item (and unit) on a card. A different item or unit clears quantity and cost, because they were
  * entered for the old one ("2 x Rs 1800" per carton must never become 2 pieces at Rs 1800). */
 export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3 = 1): T {
-  return settleRead(putItem(c, item, unitLevel));
+  const read = c.item && c.item.id !== item.id ? readAgain(c) : c.read;
+  return settleRead({ ...putItem(c, item, unitLevel), ...(read ? { read } : {}) });
+}
+/** Typing over a chosen item drops it, with the quantity and cost entered for it. */
+export function dropItem<T extends BillCardDraft>(c: T, search: string): T {
+  return {
+    ...c,
+    search,
+    item: null,
+    unitLevel: 1,
+    qty: '',
+    price: '',
+    costMode: defaultCostMode(),
+    unitHint: undefined,
+    sale: undefined,
+    discount: undefined,
+    gst: undefined,
+    suggested: undefined,
+    ...(c.read ? { read: readAgain(c) } : {}),
+  };
 }
 
+/** A line from a photo that still needs an answer: which item, or which unit its quantity is in. */
+export function waitsForAnswer(c: BillCardDraft): boolean {
+  return !!c.read && !c.read.state;
+}
 /** The figures of an unclear line still wait for the unit they are in ("20 of what?"). */
 export function asksUnit(c: BillCardDraft): boolean {
-  return !!c.read && !!c.item && !c.qty.trim() && !c.price.trim();
+  return waitsForAnswer(c) && !!c.item;
 }
 /** Puts the paper's quantity and rate on the line, in the unit the owner named. */
 export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
-  return c.read ? { ...c, unitLevel, ...paperFigures(c.read) } : c;
+  return c.read
+    ? { ...c, unitLevel, ...paperFigures(c.read), read: { ...c.read, state: 'placed' } }
+    : c;
+}
+/** The line holds the paper's own figures, as placed: nothing on it was typed by the owner. */
+function holdsPaper(c: BillCardDraft): boolean {
+  if (c.read?.state !== 'placed') return false;
+  const paper = paperFigures(c.read);
+  return c.qty === paper.qty && c.price === paper.price && c.costMode === paper.costMode;
+}
+/** The wrong item was tapped: its figures wait for the right one. Once the owner typed any, they never come back. */
+function readAgain(c: BillCardDraft): BillRead | undefined {
+  return holdsPaper(c) ? { ...c.read!, state: undefined } : c.read;
 }
 /** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. */
 export function paperFigures(
@@ -165,14 +200,13 @@ export function paperFigures(
  * owner typed were for the old unit and are cleared, as always. */
 export function pickUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
   if (!c.item) return c;
-  const paper = c.read && paperFigures(c.read);
-  const untouched =
-    paper && c.qty === paper.qty && c.price === paper.price && c.costMode === paper.costMode;
-  return asksUnit(c) || untouched ? readInUnit(c, unitLevel) : withItem(c, c.item, unitLevel);
+  return asksUnit(c) || holdsPaper(c) ? readInUnit(c, unitLevel) : withItem(c, c.item, unitLevel);
 }
 /** With one unit there is nothing to ask; with more, cartons must never be taken for pieces. */
 function settleRead<T extends BillCardDraft>(c: T): T {
-  return asksUnit(c) && unitChoices(c.item!).length === 1 ? readInUnit(c, 1) : c;
+  if (!asksUnit(c) || unitChoices(c.item!).length > 1) return c;
+  // Read in a unit this item does not have: "2 cartons at ₹1,400" must never become 2 pieces at ₹1,400.
+  return c.read!.otherUnit ? { ...c, read: { ...c.read!, state: 'shown' } } : readInUnit(c, 1);
 }
 
 function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3): T {
@@ -259,6 +293,7 @@ export function evaluateCard(c: BillCardDraft): CardResult {
   if (isBlankCard(c)) return { kind: 'blank' };
   const item = c.item;
   if (!item) return { kind: 'problem', message: 'Choose the item.' };
+  if (asksUnit(c)) return { kind: 'problem', message: 'Tap the unit it was bought in.' };
   if (!unitChoices(item).some((u) => u.level === c.unitLevel))
     return { kind: 'problem', message: 'Choose the unit it was bought in.' };
   let qty: string;

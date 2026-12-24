@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(35);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -88,9 +88,14 @@ reset role; set role anon;
 select pg_temp.ai(current_setting('ai.k'));
 select is(jsonb_array_length(ai_scans()),2,'and it is offered to be read again');
 
+-- Names given while the bill was being read
+select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'scan_note','toy 20 wala','lines',pg_temp.line()))->>'error','%changed the names%teddy 80 wala%','a reading that missed the newer names is refused, and told them');
+select is(pg_temp.waiting('s')->>'note','toy 20 wala, teddy 80 wala','the bill still waits');
+select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'scan_note',null,'lines',pg_temp.line()))->>'error','%changed the names%','a reading from before any names too');
+
 -- Reading: the owner's supplier stands, an unclear name is a line, not a refusal
-select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'supplier_id',current_setting('ai.party2'),'proposed_supplier_name','Shyam','printed_total_paise',560000,'lines',jsonb_build_array(
-   jsonb_build_object('item_id',current_setting('ai.item'),'flags',jsonb_build_array('name_unclear'),'source_text','TAARAA toy 20-00','qty',20,'unit_price_paise',14000,'printed_line_total_paise',280000,'strip',jsonb_build_object('page',1,'top',14.5,'bottom',19)),
+select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'scan_note','toy 20 wala, teddy 80 wala','supplier_id',current_setting('ai.party2'),'proposed_supplier_name','Shyam','printed_total_paise',560000,'lines',jsonb_build_array(
+   jsonb_build_object('item_id',current_setting('ai.item'),'flags',jsonb_build_array('name_unclear'),'source_text','TAARAA toy 20-00','qty',20,'unit_price_paise',14000,'printed_line_total_paise',280000,'strip',jsonb_build_object('page',1,'top',14.5,'bottom',19,'junk',repeat('x',5000))),
    jsonb_build_object('flags',jsonb_build_array('name_unclear','qty_from_amount'),'source_text','TAAY toy 80-00','qty',20,'unit_price_paise',14000,'printed_line_total_paise',280000,'strip',jsonb_build_object('page',1,'top',24,'bottom',19)))))->>'version','2','a bill with two unclear names is filled');
 select alike(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'lines',jsonb_build_array(jsonb_build_object('qty',1,'unit_price_paise',100))))->>'error','%purchase_draft_lines_check%','a line with no name must say so');
 select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.u'),'supplier_id',current_setting('ai.party2'),'lines',pg_temp.line()))->>'version','2','the second bill is filled');
@@ -105,6 +110,7 @@ select is((select jsonb_agg(jsonb_build_object('i',item_id,'g',proposed_item->>'
   'an unclear name never carries an item, only a guess; an upside-down strip is left out');
 select throws_like($$select set_bill_scan_about(pg_temp.id('s'),'{"note":"late"}')$$,'%has just been read%','names said after the reading are refused, not lost in silence');
 select is(send_bill_scan_about(pg_temp.id('shop'),'n1',jsonb_build_array(pg_temp.pg('image/png','a')),'{"note":"late"}')->>'status','ai_draft','a late retry of the send says it was read');
+
 reset role;
 update parties set deleted_at=1 where id=pg_temp.id('party');
 set role anon;
@@ -112,6 +118,18 @@ select pg_temp.ai(current_setting('ai.k'));
 select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.s'),'supplier_id',current_setting('ai.party2'),'lines',pg_temp.line()))->>'version','3','a picked supplier that was deleted since does not block the bill');
 reset role;
 select is((select (d).supplier_id from pg_temp.d('s') d),pg_temp.id('party2'),'the one that was read is used then');
+update parties set deleted_at=null where id=pg_temp.id('party');
+set role authenticated;
+select pg_temp.act('1');
+-- The picked supplier was merged into another before the bill was read
+select set_config('ai.m',send_bill_scan_about(pg_temp.id('shop'),'n5',jsonb_build_array(pg_temp.pg('image/jpeg','c')),jsonb_build_object('supplier_id',current_setting('ai.party')))->>'id',false);
+select merge_parties(pg_temp.id('party'),pg_temp.id('party2'),'ai-merge');
+reset role; set role anon;
+select pg_temp.ai(current_setting('ai.k'));
+select is(pg_temp.waiting('m')->>'supplier','Shyam Stores','a supplier merged since is the one it was merged into');
+select is(ai_draft_upsert(jsonb_build_object('id',current_setting('ai.m'),'proposed_supplier_name','Ram','lines',pg_temp.line()))->>'version','2','that bill is filled');
+reset role;
+select is((select (d).supplier_id from pg_temp.d('m') d),pg_temp.id('party2'),'for the supplier it was merged into');
 select ok(not has_function_privilege('anon','set_bill_scan_about(uuid,jsonb)','execute') and not has_function_privilege('anon','send_bill_scan_about(uuid,text,jsonb,jsonb)','execute')
   and not has_function_privilege('authenticated','ai_draft_upsert(jsonb)','execute') and not has_function_privilege('authenticated','dsb_photo_strip_ok(jsonb)','execute'),'each side only has its own functions');
 select * from finish();

@@ -1,5 +1,5 @@
 import { paiseForTier, parseRupeesToPaise, titleCaseName, type UnitTier } from '@dsb-pro/core';
-import { defaultCostMode, rememberCostMode } from '../lib/costModePref';
+import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@dsb-pro/adapters';
 import {
   asksUnit,
+  dropItem,
   emptyCard,
   evaluateCard,
   isBlankCard,
@@ -17,6 +18,7 @@ import {
   moreBadges,
   pickUnit,
   readInUnit,
+  waitsForAnswer,
   withCreatedItem,
   withItem,
   switchCostMode,
@@ -338,13 +340,17 @@ export function PurchaseBillCards(props: {
         // read stay while their unit does.
         const placed = withCreatedItem(now[index]!, item, keepFigures);
         patch(key, (c) => withCreatedItem(c, item, keepFigures));
-        if (!keepFigures && !placed.qty) setFocusKey(`${key}|qty`);
+        if (!keepFigures && !placed.qty && !asksUnit(placed)) setFocusKey(`${key}|qty`);
         latest.current.onMessage(
           placed.qty
             ? item.mapped
               ? `${made} It is on item ${index + 1}. Check its quantity and cost.`
               : `Created ${item.name} for item ${index + 1}. Check its quantity and cost.`
-            : `${made} Enter the quantity and cost for item ${index + 1}.`,
+            : `${made} ${
+                asksUnit(placed)
+                  ? `Tap the unit item ${index + 1} was bought in.`
+                  : `Enter the quantity and cost for item ${index + 1}.`
+              }`,
         );
       } else
         latest.current.onMessage(
@@ -506,9 +512,11 @@ export function PurchaseBillCards(props: {
   // A chosen item starts in the unit it was last bought in from this supplier (shown as a pressed chip);
   // then the quantity is typed.
   function choose(key: string, item: Item) {
+    const from = latest.current.cards.find((c) => c.key === key);
+    const next = from && withItem(from, item, usualLevel(item));
     patch(key, (c) => withItem(c, item, usualLevel(item)));
     // A line read from a photo brings its own figures: no keyboard over the unit chips or the next line.
-    if (!latest.current.cards.find((c) => c.key === key)?.read) setFocusKey(`${key}|qty`);
+    if (!next?.read || (!asksUnit(next) && !next.qty)) setFocusKey(`${key}|qty`);
   }
   // Scan and voice results: fill the card they were started from while nothing is chosen or entered on it,
   // otherwise open a new card, so a result never overwrites an item already on the bill. Returns the
@@ -631,7 +639,7 @@ export function PurchaseBillCards(props: {
         const result = evaluateCard(card);
         const searching = card.search.trim() && !item;
         // Its figures are shown with the paper's line until the item (and unit) is named: no empty boxes to fill.
-        const waits = !!card.read && !card.qty.trim() && !card.price.trim();
+        const waits = waitsForAnswer(card);
         const picker = searching ? boundedItemOptions(items, card.search, '', MATCH_LIMIT) : null;
         const typedTotal = card.costMode === 'total' && card.qty.trim() && card.price.trim();
         const priceLabel = card.costMode === 'total' ? 'total ₹' : 'rate ₹';
@@ -735,22 +743,7 @@ export function PurchaseBillCards(props: {
                     updateForm(card.key, { name: search, error: '' });
                   // Typing over a chosen item drops it, with the quantity and cost entered for it.
                   patch(card.key, (c) =>
-                    c.item && search !== c.item.name
-                      ? {
-                          ...c,
-                          search,
-                          item: null,
-                          unitLevel: 1,
-                          qty: '',
-                          price: '',
-                          costMode: defaultCostMode(),
-                          unitHint: undefined,
-                          sale: undefined,
-                          discount: undefined,
-                          gst: undefined,
-                          suggested: undefined,
-                        }
-                      : { ...c, search },
+                    c.item && search !== c.item.name ? dropItem(c, search) : { ...c, search },
                   );
                 }}
               />
@@ -765,10 +758,20 @@ export function PurchaseBillCards(props: {
                         props.onMessage(`Barcode ${code} is not linked to any item.`);
                         return;
                       }
-                      const at = place(card.key, (c) => withItem(c, hit.item, hit.unitLevel));
+                      let put = card;
+                      const at = place(
+                        card.key,
+                        (c) => (put = withItem(c, hit.item, hit.unitLevel)),
+                      );
                       if (at === null) return;
                       props.onMessage(
-                        `Scanned ${hit.item.name} into item ${at}. Enter the quantity and cost.`,
+                        `Scanned ${hit.item.name} into item ${at}. ${
+                          asksUnit(put)
+                            ? 'Tap the unit it was bought in.'
+                            : put.qty
+                              ? 'Check its quantity and cost.'
+                              : 'Enter the quantity and cost.'
+                        }`,
                       );
                     } catch (e) {
                       props.onMessage(`Barcode lookup failed: ${errorText(e)}`);
@@ -817,9 +820,11 @@ export function PurchaseBillCards(props: {
                     const chosen = withItem(c, v.item, v.level ?? usualLevel(v.item));
                     // Only the name was said for a line read from the photo: its own figures stay.
                     if (c.read && !v.qty && !v.price)
-                      return v.level ? readInUnit(chosen, v.level) : chosen;
+                      return v.level && asksUnit(chosen) ? readInUnit(chosen, v.level) : chosen;
                     return {
                       ...chosen,
+                      // Figures were said: they count, and the paper's are only there to compare with.
+                      ...(c.read ? { read: { ...c.read, state: 'placed' as const } } : {}),
                       ...(v.costMode ? { costMode: v.costMode } : {}),
                       unitHint: undefined,
                       qty: v.qty,
@@ -856,7 +861,7 @@ export function PurchaseBillCards(props: {
                   // Picked by its last rate: the rate on the paper is that unit's rate too.
                   patch(card.key, (c) => {
                     const chosen = withItem(c, m.item, m.row?.unitLevel ?? 1);
-                    return m.row ? readInUnit(chosen, m.row.unitLevel) : chosen;
+                    return m.row && asksUnit(chosen) ? readInUnit(chosen, m.row.unitLevel) : chosen;
                   })
                 }
               />

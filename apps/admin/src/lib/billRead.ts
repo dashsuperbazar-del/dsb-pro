@@ -15,13 +15,25 @@ export type BillRead = {
   totalPaise: number | null;
   /** The quantity was worked out from amount ÷ rate, because it could not be read. */
   workedOut?: boolean;
+  /** The quantity on the bill, when fewer came: `qty` is what came. */
+  billed?: string;
+  /** The figures are in a unit the item may not have: never put on an item with one unit. */
+  otherUnit?: boolean;
+  /** Not there: the line waits for the owner's answer. 'placed': its figures went on the line after the answer.
+   * 'shown': only there to compare with; the line is an ordinary one. */
+  state?: 'placed' | 'shown';
   /** The reader's best guess: offered first, never chosen. */
   guessId?: string;
   /** Where the line is on the bill's photos, in % of the picture's height. `doc` is the photo kept on this device. */
   strip?: { page: number; top: number; bottom: number; doc?: string };
 };
 
-export function readFromLine(l: AiDraftLine, qty: string, price: string): BillRead {
+export function readFromLine(
+  l: AiDraftLine,
+  qty: string,
+  price: string,
+  more: Pick<BillRead, 'billed' | 'otherUnit' | 'state'> = {},
+): BillRead {
   const guess = l.proposed_item?.guess_item_id;
   const s = l.photo_strip;
   return {
@@ -32,6 +44,7 @@ export function readFromLine(l: AiDraftLine, qty: string, price: string): BillRe
     ...(l.flags.includes('qty_from_amount') ? { workedOut: true } : {}),
     ...(typeof guess === 'string' ? { guessId: guess } : {}),
     ...(s ? { strip: { page: s.page, top: s.top, bottom: s.bottom } } : {}),
+    ...more,
   };
 }
 
@@ -43,6 +56,7 @@ export function validRead(r: unknown): boolean {
     !!v &&
     [v.text, v.qty, v.price].every((x) => typeof x === 'string') &&
     (v.totalPaise === null || Number.isSafeInteger(v.totalPaise)) &&
+    [undefined, 'placed', 'shown'].includes(v.state) &&
     (s === undefined || (!!s && [s.page, s.top, s.bottom].every((x) => Number.isFinite(x))))
   );
 }

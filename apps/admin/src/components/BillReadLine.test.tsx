@@ -128,3 +128,38 @@ test('the handwriting comes from the photo on this phone; without it the line st
   expect(store.readLocalDocument).not.toHaveBeenCalled();
   expect(host.textContent).toContain('Name not clear');
 });
+
+const boxesHidden = () => host.querySelector<HTMLElement>('.bill-row-figs')!.hidden;
+test('a corrected quantity: the same unit chip again never brings the misread one back', async () => {
+  await mount([unclear()]);
+  await type('Toy 8');
+  await tap('Toy 80');
+  expect(boxesHidden()).toBe(true);
+  await tap('Pcs');
+  expect(boxesHidden()).toBe(false);
+  const qty = host.querySelector<HTMLInputElement>('[aria-label="Item 1 quantity"]')!;
+  await act(async () => {
+    qty.value = '26';
+    qty.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await tap('Ctn');
+  expect(boxesHidden()).toBe(false);
+  expect(cards[0]).toMatchObject({ qty: '', price: '', unitLevel: 1 });
+  expect(host.textContent).toContain('Enter the quantity below');
+  await tap('Ctn');
+  expect(cards[0]!.qty).toBe('');
+});
+
+test('figures in a unit the item does not have: the boxes open empty, with the reason', async () => {
+  await mount([unclear({ qty: '2', price: '1400', otherUnit: true })]);
+  await type('Toy 2');
+  await tap('Toy 20');
+  expect(cards[0]).toMatchObject({ item: piece, qty: '', price: '' });
+  expect(boxesHidden()).toBe(false);
+  expect(host.textContent).toContain('a unit this item does not have');
+});
+
+test('a short delivery is written on the line', async () => {
+  await mount([unclear({ qty: '18', billed: '20' })]);
+  expect(host.textContent).toContain('billed 20, received 18 × ₹140 = ₹2,800');
+});

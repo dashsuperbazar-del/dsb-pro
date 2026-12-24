@@ -26,12 +26,14 @@ const toSend = (a: About) => ({
   supplierName: a.supplier,
   note: a.note,
 });
-/** What was said about a waiting bill. A supplier missing from this list (deleted since) is asked for again. */
+/** What was said about a waiting bill. A supplier this list does not have (added on another phone) stays chosen: saving
+ * the names must not drop it. */
 function aboutOf(s: BillScan, suppliers: Party[]): About {
   const p = s.scan_supplier_id ? suppliers.find((x) => x.id === s.scan_supplier_id) : undefined;
   return {
-    supplier: p?.name ?? s.scan_supplier_name ?? '',
-    supplierId: p?.id ?? '',
+    supplier:
+      p?.name ?? (s.scan_supplier_id ? 'Supplier chosen earlier' : (s.scan_supplier_name ?? '')),
+    supplierId: s.scan_supplier_id ?? '',
     note: s.scan_note ?? '',
   };
 }
@@ -55,8 +57,10 @@ export function BillScanBox(props: {
   const [tick, setTick] = useState(0);
   const [listening, setListening] = useState(false);
   const [about, setAbout] = useState<About>(NO_ABOUT);
-  // The waiting bill whose supplier and names are being filled in.
-  const [answering, setAnswering] = useState<{ id: string; about: About } | null>(null);
+  // The waiting bill whose supplier and names are being filled in, and what is typed for each: opening another one
+  // does not drop it.
+  const [open, setOpen] = useState('');
+  const [typed, setTyped] = useState<Record<string, About>>({});
   // One id per set of pages: a retry after a lost answer is the same scan, a changed set is a new one.
   const clientId = useRef('');
   const camera = useRef<HTMLInputElement>(null);
@@ -166,14 +170,20 @@ export function BillScanBox(props: {
     }
   }
 
+  function close(id: string) {
+    setOpen('');
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k]) => k !== id)));
+  }
+
   async function answer() {
-    if (!answering) return;
-    setBusy(answering.id);
+    const id = open;
+    if (!typed[id]) return;
+    setBusy(id);
     setError('');
     setMessage('');
     try {
-      await setBillScanAbout(answering.id, toSend(answering.about));
-      setAnswering(null);
+      await setBillScanAbout(id, toSend(typed[id]));
+      close(id);
       setMessage('Saved. The bill is read again at the next check, without a new photo.');
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}`);
@@ -282,7 +292,7 @@ export function BillScanBox(props: {
       {error && <p role="alert">{error}</p>}
       {waiting.map((s) => {
         const said = aboutOf(s, props.suppliers);
-        const open = answering?.id === s.id;
+        const answering = open === s.id ? typed[s.id] : undefined;
         return (
           <div class="bill-scan-waiting" key={s.id}>
             <div class="context-actions">
@@ -292,12 +302,15 @@ export function BillScanBox(props: {
                 sent {when(s.created_at)}
                 {said.note && <small class="muted"> · Names: {said.note}</small>}
               </span>
-              {!open && (
+              {!answering && (
                 <button
                   type="button"
                   class={s.scan_problem ? 'primary' : ''}
                   disabled={off}
-                  onClick={() => setAnswering({ id: s.id, about: said })}
+                  onClick={() => {
+                    setTyped((now) => ({ ...now, [s.id]: now[s.id] ?? said }));
+                    setOpen(s.id);
+                  }}
                 >
                   {s.scan_problem ? 'Answer, read again' : 'Add names'}
                 </button>
@@ -306,12 +319,13 @@ export function BillScanBox(props: {
                 Remove
               </button>
             </div>
-            {open && (
+            {answering && (
               <>
                 <BillAbout
                   suppliers={props.suppliers}
-                  value={answering.about}
-                  onChange={(next) => setAnswering({ id: s.id, about: next })}
+                  key={s.id}
+                  value={answering}
+                  onChange={(next) => setTyped((now) => ({ ...now, [s.id]: next }))}
                   onListening={setListening}
                   disabled={off}
                 />
@@ -324,14 +338,7 @@ export function BillScanBox(props: {
                   >
                     {busy === s.id ? 'Saving…' : s.scan_problem ? 'Save, read again' : 'Save'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={off}
-                    onClick={() => {
-                      setListening(false);
-                      setAnswering(null);
-                    }}
-                  >
+                  <button type="button" disabled={off} onClick={() => close(s.id)}>
                     Cancel
                   </button>
                 </div>

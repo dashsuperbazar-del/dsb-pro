@@ -27,6 +27,7 @@ import {
   type UsualItem,
 } from '../lib/usualItems';
 import {
+  asksUnit,
   billFromCards,
   summarizeBill,
   cardDrafts,
@@ -2265,7 +2266,11 @@ export function InventoryScreen({
               ? 'qty'
               : 'price';
       const badCard = form.querySelectorAll('.bill-card')[first.index];
-      const input = badCard?.querySelector<HTMLInputElement>(`[data-field="${field}"]`);
+      // A line that waits for its unit has no boxes yet: go to the unit buttons.
+      const input =
+        bad && asksUnit(bad)
+          ? badCard?.querySelector<HTMLElement>('.bill-card-units button')
+          : badCard?.querySelector<HTMLElement>(`[data-field="${field}"]`);
       input?.scrollIntoView?.({ block: 'center' });
       input?.focus();
       return;

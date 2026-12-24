@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AiDraft, AiDraftLine, Item } from '@dsb-pro/adapters';
 import { aiDraftToPurchaseDraft } from './aiDraftImport';
 import {
@@ -13,9 +13,10 @@ import {
   summarizeBill,
   withCreatedItem,
   withItem,
-  type BillCard,
 } from './billCards';
 import { readMatches, validRead, type BillRead } from './billRead';
+import { purchaseDraftPrefix, savePurchaseDraft } from './purchaseDraft';
+import { switchCostMode, dropItem, waitsForAnswer } from './billCards';
 import type { UsualItem } from './usualItems';
 
 const piece = { id: 'p', name: 'Toy 20', unit1: 'Pcs' } as unknown as Item;
@@ -116,12 +117,10 @@ describe('a line whose name could not be read', () => {
     // Typed over by the owner: those were for the old unit and go, as on any line.
     expect(pickUnit({ ...asPieces, qty: '18' }, 1)).toMatchObject({ qty: '', price: '' });
   });
-  it('another item picked instead asks the unit again; figures typed by the owner are kept', () => {
+  it('another item picked instead asks the unit again', () => {
     const c = readInUnit(withItem(open([line({})]).cards[0]!, carton), 1);
     expect(withItem(c, { ...carton, id: 'x' })).toMatchObject({ qty: '', price: '' });
     expect(withItem(c, piece)).toMatchObject({ qty: '20', price: '140', unitLevel: 1 });
-    const typed: BillCard = { ...open([line({})]).cards[0]!, qty: '18' };
-    expect(withItem(typed, piece)).toMatchObject({ qty: '18', price: '' });
   });
   it('a new item created for it gets the figures the same way', () => {
     const c = open([line({})]).cards[0]!;
@@ -158,6 +157,131 @@ describe('other lines the paper does not settle', () => {
     });
     const both = open([line({ flags: ['name_unclear', 'qty_unclear'], qty: 1 })]).cards[0]!;
     expect(withItem(both, piece)).toMatchObject({ qty: '', price: '2800.00', costMode: 'total' });
+  });
+});
+
+describe('what the review of 24 Dec found', () => {
+  const known = { item_id: 'p' };
+  const made = {
+    proposed_item_name: 'Toy 90',
+    proposed_item: { unit1: 'Ctn', unit2: 'Pcs', conv1: 20 },
+  };
+  it('every mix of flags opens: the saved bill is always readable', () => {
+    const flags = ['name_unclear', 'unit_unclear', 'qty_unclear', 'qty_from_amount'];
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      setItem: (k: string, v: string) => store.set(k, v),
+      getItem: (k: string) => store.get(k) ?? null,
+      removeItem: (k: string) => store.delete(k),
+      key: (n: number) => [...store.keys()][n] ?? null,
+      get length() {
+        return store.size;
+      },
+    });
+    for (let mask = 0; mask < 16; mask++)
+      for (const [name, base] of Object.entries({
+        none: {},
+        known,
+        carton: { item_id: 'c' },
+        made,
+      })) {
+        const f = flags.filter((_, n) => mask & (1 << n));
+        const { d } = open([line({ ...base, flags: f, qty: f.includes('qty_unclear') ? 1 : 20 })]);
+        expect(
+          () => savePurchaseDraft(purchaseDraftPrefix('u', 's'), 'w', d),
+          `${name} ${f.join('+')}`,
+        ).not.toThrow();
+      }
+    vi.unstubAllGlobals();
+  });
+  it('figures in a unit the item does not have are never put on it', () => {
+    const pack = { unit_level: 2 as const, qty: 2, unit_price_paise: 140000, flags: [] };
+    for (const o of [
+      { ...known, ...pack },
+      { ...pack, item_id: 'gone', unit_level: 1 as const },
+      { ...pack, flags: ['name_unclear'] },
+    ]) {
+      const c = withItem(open([line(o)]).cards[0]!, piece);
+      expect(c).toMatchObject({ item: piece, qty: '', price: '' });
+      // The boxes are there to fill, and the paper stays beside them.
+      expect(waitsForAnswer(c)).toBe(false);
+      expect(c.read).toMatchObject({ qty: '2', price: '1400' });
+    }
+  });
+  it('a new item whose unit is not written asks for it before and after it is saved', () => {
+    const c = open([line({ ...made, flags: ['unit_unclear'] })]).cards[0]!;
+    expect(c).toMatchObject({ item: null, qty: '', price: '', search: 'Toy 90' });
+    expect(c.proposed).toMatchObject({ unit1: 'Ctn', unit2: 'Pcs' });
+    const saved = withCreatedItem(c, { ...carton, id: 'n', name: 'Toy 90' }, false);
+    expect(asksUnit(saved)).toBe(true);
+    expect(billFromCards([saved]).lines).toEqual([]);
+    expect(pickUnit(saved, 2)).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+  });
+  it('a figure the owner corrected never goes back to the misread one', () => {
+    const placed = pickUnit(withItem(open([line({})]).cards[0]!, carton), 2);
+    const typed = { ...placed, qty: '26' };
+    // Another unit clears both, with the boxes there to fill; the same chip again changes nothing.
+    const moved = pickUnit(typed, 1);
+    expect(moved).toMatchObject({ qty: '', price: '', unitLevel: 1 });
+    expect(waitsForAnswer(moved)).toBe(false);
+    expect(pickUnit(moved, 1)).toMatchObject({ qty: '', price: '' });
+    expect(withItem(dropItem(typed, 'x'), piece)).toMatchObject({ qty: '', price: '' });
+    expect(withItem(typed, piece)).toMatchObject({ qty: '', price: '' });
+    // Nothing typed: the wrong item was tapped, and the paper's figures go to the right one.
+    expect(withItem(dropItem(placed, 'x'), piece)).toMatchObject({ qty: '20', price: '140' });
+  });
+  it('emptying the boxes never hides them', () => {
+    const both = open([line({ flags: ['name_unclear', 'qty_unclear'], qty: 1 })]).cards[0]!;
+    const c = switchCostMode(withItem(both, piece), 'unit');
+    expect(c).toMatchObject({ qty: '', price: '' });
+    expect(waitsForAnswer(c)).toBe(false);
+    expect(billFromCards([c]).problems[0]!.message).toContain('quantity');
+  });
+  it('a line waiting for its unit says so', () => {
+    const c = withItem(open([line({})]).cards[0]!, carton);
+    expect(billFromCards([c]).problems[0]!.message).toBe('Tap the unit it was bought in.');
+  });
+  it('a short delivery and the sale prices are told on every kind of line', () => {
+    for (const o of [{}, { item_id: 'c', flags: ['unit_unclear'] }, { ...known, flags: [] }]) {
+      const { d, cards } = open([line({ ...o, received_qty: 18 })]);
+      expect(d.aiNote).toContain('billed 20, received 18');
+      if (cards[0]!.read) expect(cards[0]!.read).toMatchObject({ qty: '18', billed: '20' });
+    }
+    expect(open([line({ received_qty: 30 })]).cards[0]!.read!.qty).toBe('20');
+    const prices = {
+      proposed_item: { retail_paise: 16000 },
+      item_id: 'c',
+      flags: ['unit_unclear'],
+    };
+    expect(open([line(prices)]).d.aiNote).toContain('sale price ₹160');
+  });
+  it('a quantity worked out or not clear on a known item shows the handwriting, and changes nothing else', () => {
+    const strip = { page: 1, top: 1, bottom: 3 };
+    const out = open([line({ ...known, flags: ['qty_from_amount'], photo_strip: strip })]);
+    const c = out.cards[0]!;
+    expect(c).toMatchObject({
+      item: piece,
+      qty: '20',
+      price: '140',
+      read: { workedOut: true, strip },
+    });
+    expect(waitsForAnswer(c)).toBe(false);
+    expect(out.d.aiNote).not.toContain('qty_from_amount');
+    const box = open([line({ item_id: 'c', flags: ['qty_from_amount'] })]).cards[0]!;
+    // Read in cartons: another unit clears it, as on any line.
+    expect(pickUnit(box, 2)).toMatchObject({ qty: '', price: '' });
+    expect(open([line({ ...known, flags: [] })]).cards[0]!.read).toBeUndefined();
+  });
+  it('the names the owner gave are shown beside the bill', () => {
+    const d = aiDraftToPurchaseDraft(
+      { ...draft, scan_note: 'toy 20, toy 80' },
+      [line({})],
+      [],
+      [],
+      '2026-12-24',
+      1,
+    );
+    expect(d.aiNote).toContain('You said: toy 20, toy 80');
   });
 });
 

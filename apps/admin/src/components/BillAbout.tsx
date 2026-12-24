@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Party } from '@dsb-pro/adapters';
 import { normalizePartyName, partyNamed } from '../lib/partyNames';
 import { VoiceEntryButton } from './VoiceEntryButton';
@@ -31,6 +31,8 @@ export function BillAbout(props: {
   // Speech ends long after it began: it is added to what is in the box by then.
   const now = useRef(props);
   now.current = props;
+  // Closed while listening: the microphone is gone, so Send must not stay off.
+  useEffect(() => () => now.current.onListening?.(false), []);
   const name = value.supplier.trim();
   return (
     <div class="bill-about">

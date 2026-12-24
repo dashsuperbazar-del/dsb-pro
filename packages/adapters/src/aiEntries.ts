@@ -19,6 +19,8 @@ export type AiDraft = {
   purchase_bill_id: string | null;
   review_note: string | null;
   created_at: string;
+  /** 0105: the item names the owner gave while scanning. */
+  scan_note?: string | null;
 };
 export type AiDraftLine = {
   id: string;
@@ -57,7 +59,7 @@ const friendly = (e: unknown) => {
 };
 
 const DRAFT_COLS =
-  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at';
+  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at,scan_note';
 
 export async function listAiDrafts(shopId: string, statuses: AiDraftStatus[]): Promise<AiDraft[]> {
   const { data, error } = await getSupabaseClient()

@@ -38,7 +38,8 @@ begin
  perform phase3_assert_shop(v_d.shop_id);
  if v_d.status<>'scan' then raise exception 'DSB_SCAN_READ: this bill has just been read; it is under AI drafts now'; end if;
  if p_about is null or jsonb_typeof(p_about)<>'object' then raise exception 'DSB_SCAN_INVALID: supplier or names expected'; end if;
- v_party:=nullif(p_about->>'supplier_id','')::uuid;
+ -- A supplier merged into another since (this phone's list can be older) is that other one.
+ v_party:=dsb_party_canonical(nullif(p_about->>'supplier_id','')::uuid);
  v_name:=case when v_party is null then nullif(btrim(p_about->>'supplier_name'),'') end;
  v_note:=nullif(btrim(p_about->>'note'),'');
  if v_party is not null and not exists(select 1 from parties where id=v_party and tenant_id=v_d.tenant_id and deleted_at is null)
@@ -71,7 +72,7 @@ begin
    (select coalesce(jsonb_agg(f.id order by f.page),'[]') from purchase_draft_photos f where f.draft_id=s.id and f.deleted_at is null)) order by s.created_at,s.id),'[]')
   into v_out from (select id,created_at,scan_supplier_id,scan_supplier_name,scan_note from purchase_drafts where tenant_id=v_key.tenant_id and shop_id=v_key.shop_id
    and status='scan' and scan_problem is null and deleted_at is null order by created_at,id limit 20) s
-   left join parties p on p.id=s.scan_supplier_id and p.tenant_id=v_key.tenant_id and p.deleted_at is null;
+   left join parties p on p.id=dsb_party_canonical(s.scan_supplier_id) and p.tenant_id=v_key.tenant_id and p.deleted_at is null;
  return v_out;
 end $$;
 
@@ -79,7 +80,7 @@ end $$;
 create or replace function ai_draft_upsert(p_draft jsonb) returns jsonb
 language plpgsql security definer set search_path=public as $$
 declare v_key ai_keys%rowtype; v_d purchase_drafts%rowtype; v_id uuid; v_client text; v_supplier uuid; v_lines jsonb;
- v_l jsonb; v_n int:=0; v_item uuid; v_flags text[]; v_ver int; v_name text; v_new jsonb; v_strip jsonb;
+ v_l jsonb; v_n int:=0; v_item uuid; v_flags text[]; v_ver int; v_name text; v_new jsonb; v_strip jsonb; v_party uuid;
 begin
  v_key:=dsb_ai_auth('ai_draft_upsert');
  begin
@@ -111,10 +112,14 @@ begin
     and (ai_key_id=v_key.id or status='scan') for update;
    if not found then raise exception 'DSB_AI_INVALID: draft not found'; end if;
    if v_d.status not in ('ai_draft','scan') then raise exception 'DSB_AI_DRAFT_LOCKED: the owner is reviewing or has closed this draft'; end if;
+   -- Reading takes minutes. Names the owner gave meanwhile are not lost: the reader is told, and reads with them.
+   if v_d.status='scan' and p_draft ? 'scan_note' and v_d.scan_note is distinct from nullif(btrim(p_draft->>'scan_note'),'')
+   then raise exception 'DSB_AI_CHANGED: the owner changed the names since you read it; now: %',coalesce(left(v_d.scan_note,200),'none'); end if;
    v_id:=v_d.id; v_ver:=v_d.version+1;
+   v_party:=dsb_party_canonical(v_d.scan_supplier_id);
    -- Who the bill is from is the owner's word, never the reader's: a supplier picked while scanning always stands.
-   if v_d.scan_supplier_id is not null and exists(select 1 from parties where id=v_d.scan_supplier_id and tenant_id=v_key.tenant_id and deleted_at is null)
-   then v_supplier:=v_d.scan_supplier_id;
+   if v_party is not null and exists(select 1 from parties where id=v_party and tenant_id=v_key.tenant_id and deleted_at is null)
+   then v_supplier:=v_party;
    elsif v_d.scan_supplier_name is not null then v_supplier:=null; v_name:=v_d.scan_supplier_name; end if;
    update purchase_drafts set version=v_ver,status='ai_draft',ai_key_id=v_key.id,scan_problem=null,supplier_id=v_supplier,proposed_supplier_name=v_name,
      bill_no=nullif(btrim(p_draft->>'bill_no'),''),bill_date=(p_draft->>'bill_date')::date,printed_total_paise=(p_draft->>'printed_total_paise')::bigint,
@@ -134,8 +139,9 @@ begin
    if 'name_unclear'=any(v_flags) and v_item is not null then
      v_new:=coalesce(v_new,'{}'::jsonb)||jsonb_build_object('guess_item_id',v_item); v_item:=null;
    end if;
-   -- Where the line is on the photo. A wrong one is left out: it is no reason to refuse a bill.
-   v_strip:=case when dsb_photo_strip_ok(v_l->'strip') then v_l->'strip' end;
+   -- Where the line is on the photo: these three numbers and nothing else. A wrong one is left out, never a refusal.
+   v_strip:=case when dsb_photo_strip_ok(v_l->'strip') then jsonb_build_object('page',(v_l->'strip'->>'page')::numeric::int,
+     'top',round((v_l->'strip'->>'top')::numeric,2),'bottom',round((v_l->'strip'->>'bottom')::numeric,2)) end;
    insert into purchase_draft_lines(tenant_id,draft_id,draft_version,line_no,item_id,proposed_item_name,unit_level,qty,unit_price_paise,
      printed_line_total_paise,source_text,confidence,flags,received_qty,proposed_item,photo_strip)
    values (v_key.tenant_id,v_id,v_ver,v_n,v_item,nullif(btrim(v_l->>'proposed_item_name'),''),coalesce((v_l->>'unit_level')::smallint,1),
