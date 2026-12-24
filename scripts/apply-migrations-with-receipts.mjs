@@ -96,6 +96,7 @@ const GROUP_ORDER = [
   'stockclose',
   'dbguard',
   'billscan',
+  'billnames',
 ];
 
 /**

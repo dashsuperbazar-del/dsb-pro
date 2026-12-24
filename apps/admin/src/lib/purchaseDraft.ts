@@ -3,6 +3,7 @@ import { BILL_DOCUMENT_PATH, type Item, type Party, type BillDocument } from '@d
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import type { BillCardDraft } from './billCards';
 import { hasTypedSale } from './billSalePrices';
+import { validRead } from './billRead';
 
 export type PurchaseDraft = {
   /** 2 = written by the bill-extras editor (payment type, notes, charges, discount/GST, photos). Older app
@@ -42,6 +43,8 @@ export type PurchaseDraft = {
   aiNote?: string;
   /** AI Entries: the supplier name written on the bill, kept so a party not in the list yet is still named. */
   supplierText?: string;
+  /** AI Entries: the total written on the bill, to compare with the items. Never decides the bill's total. */
+  printedTotalPaise?: number;
 };
 export type SavedPurchaseDraft = { key: string; draft: PurchaseDraft };
 /** N08: the purchase editor holds typed input (a preselected supplier alone does not count). */
@@ -69,6 +72,7 @@ export function hasTypedPurchaseInput(d: PurchaseDraft): boolean {
         c.price ||
         c.discount?.trim() ||
         c.gst?.trim() ||
+        c.read ||
         hasTypedSale(c),
     ),
   );
@@ -102,6 +106,8 @@ function checked(value: unknown): PurchaseDraft {
   if (d && d.aiNote !== undefined && typeof d.aiNote !== 'string')
     throw new Error('This saved draft is unreadable on this device.');
   if (d && d.supplierText !== undefined && typeof d.supplierText !== 'string')
+    throw new Error('This saved draft is unreadable on this device.');
+  if (d && d.printedTotalPaise !== undefined && !Number.isSafeInteger(d.printedTotalPaise))
     throw new Error('This saved draft is unreadable on this device.');
   if (
     !d ||
@@ -155,6 +161,7 @@ function checked(value: unknown): PurchaseDraft {
             (!!c.suggested &&
               typeof c.suggested.date === 'string' &&
               typeof c.suggested.price === 'string')) &&
+          validRead(c.read) &&
           (c.proposed === undefined ||
             (!!c.proposed &&
               [1, 2, 3].includes(c.proposed.level) &&

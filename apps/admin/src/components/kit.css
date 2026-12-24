@@ -1294,3 +1294,48 @@ details.ai-note > summary {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m13 13 4 4'/%3E%3C/svg%3E")
     12px center no-repeat;
 }
+/* 0105 (owner, 24 Dec): handwritten bills. The scan questions, and a line with what the paper says. */
+.bill-about,
+.bill-read {
+  display: grid;
+  gap: 8px;
+}
+.bill-about {
+  margin-top: 12px;
+}
+.bill-about label {
+  display: grid;
+  gap: 4px;
+}
+.bill-about .shortcut-chips {
+  margin: 0;
+}
+.bill-scan-waiting + .bill-scan-waiting {
+  border-top: 1px solid var(--border);
+}
+.bill-read {
+  grid-column: 1 / -1;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+.bill-read p {
+  margin: 0;
+}
+.bill-read-says {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.bill-read-strip {
+  display: block;
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  background: #fff;
+}
+.bill-read .bill-read-ask {
+  color: var(--warning);
+  font-weight: var(--weight-bold);
+}

@@ -19,6 +19,8 @@ export type AiDraft = {
   purchase_bill_id: string | null;
   review_note: string | null;
   created_at: string;
+  /** 0105: the item names the owner gave while scanning. */
+  scan_note?: string | null;
 };
 export type AiDraftLine = {
   id: string;
@@ -36,6 +38,8 @@ export type AiDraftLine = {
   flags: string[];
   received_qty: number | null;
   proposed_item: Record<string, unknown> | null;
+  /** 0105: the band of the photo the line is written in, in % of the picture's height. */
+  photo_strip?: { page: number; top: number; bottom: number } | null;
 };
 export type AiKey = {
   id: string;
@@ -55,7 +59,7 @@ const friendly = (e: unknown) => {
 };
 
 const DRAFT_COLS =
-  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at';
+  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at,scan_note';
 
 export async function listAiDrafts(shopId: string, statuses: AiDraftStatus[]): Promise<AiDraft[]> {
   const { data, error } = await getSupabaseClient()
@@ -77,7 +81,7 @@ export async function listAiDraftLines(
   const { data, error } = await getSupabaseClient()
     .from('purchase_draft_lines')
     .select(
-      'id,draft_id,draft_version,line_no,item_id,proposed_item_name,unit_level,qty,unit_price_paise,printed_line_total_paise,source_text,confidence,flags,received_qty,proposed_item',
+      'id,draft_id,draft_version,line_no,item_id,proposed_item_name,unit_level,qty,unit_price_paise,printed_line_total_paise,source_text,confidence,flags,received_qty,proposed_item,photo_strip',
     )
     .eq('draft_id', draft.id)
     .eq('draft_version', draft.version)
@@ -177,7 +181,30 @@ export async function keptAiDraftPhotos(draftId: string, photoIds: string[]): Pr
 }
 
 /** 0104: a bill photographed in the app, waiting to be read (scan_problem: why it could not be). */
-export type BillScan = { id: string; created_at: string; scan_problem: string | null };
+export type BillScan = {
+  id: string;
+  created_at: string;
+  scan_problem: string | null;
+  scan_supplier_id: string | null;
+  scan_supplier_name: string | null;
+  scan_note: string | null;
+};
+/** 0105: what the owner says about a bill while scanning: who it is from, and the names that are hard to read. What is
+ * left out stays as it is on the server. */
+export type BillScanAbout = {
+  supplierId?: string | null;
+  supplierName?: string | null;
+  note?: string | null;
+};
+const aboutJson = (a: BillScanAbout) => ({
+  ...(a.supplierId === undefined && a.supplierName === undefined
+    ? {}
+    : {
+        supplier_id: a.supplierId || null,
+        supplier_name: a.supplierId ? null : a.supplierName?.trim() || null,
+      }),
+  ...(a.note === undefined ? {} : { note: a.note?.trim() || null }),
+});
 
 /**
  * What became of a send: 'none' = stored now; 'send' = this very send (same clientId) had arrived before;
@@ -190,14 +217,25 @@ export async function sendBillScan(
   shopId: string,
   clientId: string,
   pages: { mime: string; data: string }[],
+  about: BillScanAbout = {},
 ): Promise<BillScanSent> {
-  const { data, error } = await getSupabaseClient().rpc('send_bill_scan', {
+  const { data, error } = await getSupabaseClient().rpc('send_bill_scan_about', {
     p_shop_id: shopId,
     p_client_id: clientId,
     p_pages: pages,
+    p_about: aboutJson(about),
   });
   if (error) throw new Error(friendly(error));
   return data as BillScanSent;
+}
+
+/** Says who a waiting bill is from and what is written on it. One that could not be read is then read again. */
+export async function setBillScanAbout(scanId: string, about: BillScanAbout): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('set_bill_scan_about', {
+    p_draft_id: scanId,
+    p_about: aboutJson(about),
+  });
+  if (error) throw new Error(friendly(error));
 }
 
 /** Takes back a bill nobody has read yet; one that was read meanwhile is refused and left alone. */
@@ -209,7 +247,7 @@ export async function removeBillScan(scanId: string): Promise<void> {
 export async function listBillScans(shopId: string): Promise<BillScan[]> {
   const { data, error } = await getSupabaseClient()
     .from('purchase_drafts')
-    .select('id,created_at,scan_problem')
+    .select('id,created_at,scan_problem,scan_supplier_id,scan_supplier_name,scan_note')
     .eq('shop_id', shopId)
     .eq('status', 'scan')
     .is('deleted_at', null)

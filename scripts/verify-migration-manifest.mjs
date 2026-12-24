@@ -92,6 +92,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'stockclose',
   'dbguard',
   'billscan',
+  'billnames',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -307,6 +308,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0102': ['stockclose', 'supabase/migrations/0102_stock_close.sql'],
   '0103': ['dbguard', 'supabase/migrations/0103_db_guard.sql'],
   '0104': ['billscan', 'supabase/migrations/0104_bill_scans.sql'],
+  '0105': ['billnames', 'supabase/migrations/0105_bill_names.sql'],
 });
 
 /**

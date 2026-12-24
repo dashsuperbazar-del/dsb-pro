@@ -2590,6 +2590,7 @@ export type Database = {
           id: string
           item_id: string | null
           line_no: number
+          photo_strip: Json | null
           printed_line_total_paise: number | null
           proposed_item: Json | null
           proposed_item_name: string | null
@@ -2613,6 +2614,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           line_no: number
+          photo_strip?: Json | null
           printed_line_total_paise?: number | null
           proposed_item?: Json | null
           proposed_item_name?: string | null
@@ -2636,6 +2638,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           line_no?: number
+          photo_strip?: Json | null
           printed_line_total_paise?: number | null
           proposed_item?: Json | null
           proposed_item_name?: string | null
@@ -2754,7 +2757,10 @@ export type Database = {
           review: Json | null
           review_note: string | null
           reviewer_id: string | null
+          scan_note: string | null
           scan_problem: string | null
+          scan_supplier_id: string | null
+          scan_supplier_name: string | null
           shop_id: string
           source: string
           status: string
@@ -2782,7 +2788,10 @@ export type Database = {
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
+          scan_note?: string | null
           scan_problem?: string | null
+          scan_supplier_id?: string | null
+          scan_supplier_name?: string | null
           shop_id: string
           source?: string
           status?: string
@@ -2810,7 +2819,10 @@ export type Database = {
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
+          scan_note?: string | null
           scan_problem?: string | null
+          scan_supplier_id?: string | null
+          scan_supplier_name?: string | null
           shop_id?: string
           source?: string
           status?: string
@@ -2832,6 +2844,13 @@ export type Database = {
             columns: ["purchase_bill_id"]
             isOneToOne: false
             referencedRelation: "purchase_bills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_drafts_scan_supplier_id_fkey"
+            columns: ["scan_supplier_id"]
+            isOneToOne: false
+            referencedRelation: "parties"
             referencedColumns: ["id"]
           },
           {
@@ -5385,6 +5404,7 @@ export type Database = {
         Args: { p_new: unknown; p_old: unknown }
         Returns: boolean
       }
+      dsb_photo_strip_ok: { Args: { p_strip: Json }; Returns: boolean }
       dsb_request_result: {
         Args: {
           p_client_id: string
@@ -6292,6 +6312,19 @@ export type Database = {
       send_bill_scan: {
         Args: { p_client_id: string; p_pages: Json; p_shop_id: string }
         Returns: Json
+      }
+      send_bill_scan_about: {
+        Args: {
+          p_about: Json
+          p_client_id: string
+          p_pages: Json
+          p_shop_id: string
+        }
+        Returns: Json
+      }
+      set_bill_scan_about: {
+        Args: { p_about: Json; p_draft_id: string }
+        Returns: undefined
       }
       set_device_label: {
         Args: { p_id: string; p_label: string }

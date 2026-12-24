@@ -10,7 +10,10 @@ export function VoiceEntryButton({
   compact,
   lang = 'en-IN',
   continuous = false,
+  onListening,
 }: {
+  /** What is being said reaches onText only when listening ends: nothing may be sent before that. */
+  onListening?: (listening: boolean) => void;
   /** Keep listening until Stop: each pause becomes ", " (one item per phrase); text arrives at the end. */
   continuous?: boolean;
   /** Recognition language, e.g. 'hi-IN' for Hindi. */
@@ -70,11 +73,13 @@ export function VoiceEntryButton({
       if (!alive.current) return;
       rec.current = null;
       setListening(false);
+      onListening?.(false);
       setHeard('');
       if (continuous && final) onText(final); // once, after Stop or when the phone stops listening
     };
     rec.current = r;
     setListening(true);
+    onListening?.(true);
     r.start();
   }
   return (
