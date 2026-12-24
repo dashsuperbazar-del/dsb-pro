@@ -82,7 +82,9 @@ async function saveMissingFiles(cache) {
     (await list.json()).map(async (file) => {
       const url = new URL(file, scopeRoot).toString();
       if (await cache.match(url)) return;
-      const res = await fetch(new Request(url));
+      // no-store: asked in the middle of a deploy, the server can answer with a page. The browser would keep that
+      // page under this file's address for a year, and the app would open blank.
+      const res = await fetch(new Request(url, { cache: 'no-store' }));
       if (!isAsset(res)) throw new Error('Unable to fetch ' + url);
       await cache.put(url, res);
     }),
@@ -163,7 +165,12 @@ self.addEventListener('fetch', (event) => {
             cache.put(scopeRoot, response.clone()),
           ]);
           // This version's other screens must open without a signal too, also when only the app changed, not this file.
-          event.waitUntil(saveMissingFiles(cache).catch(() => undefined));
+          // A little later: on a weak signal they must not slow down the screen being opened.
+          event.waitUntil(
+            new Promise((resolve) => setTimeout(resolve, 8000))
+              .then(() => saveMissingFiles(cache))
+              .catch(() => undefined),
+          );
           return response;
         })().catch(() => cachedNavigation(request));
         event.waitUntil(answer);
