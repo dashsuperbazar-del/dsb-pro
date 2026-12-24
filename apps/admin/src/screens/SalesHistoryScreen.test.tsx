@@ -121,6 +121,10 @@ test('money taken on another phone counts: due is read again on opening and for 
   // No money is on the invoice itself: a return or a later payment settled it.
   expect(totals.at(-1)).toBe('Nothing due');
   expect(totals).not.toContain('Balance due');
+  // The page says what the customer was told.
+  expect(host.querySelector('[data-testid="sale-receivable"]')!.textContent).toBe(
+    'Nothing due₹0.00',
+  );
 });
 
 test('an invoice voided on another phone goes out as void', async () => {
@@ -130,6 +134,7 @@ test('an invoice voided on another phone goes out as void', async () => {
   await tap('WhatsApp');
   await vi.waitFor(() => expect(shared.doc).toBeTruthy());
   expect((shared.doc as ReceiptDoc).title).toContain('VOID');
+  expect(sheet()!.textContent).not.toContain('Void sale');
 });
 
 test('a due that could not be read again is not shown as if it were known', async () => {

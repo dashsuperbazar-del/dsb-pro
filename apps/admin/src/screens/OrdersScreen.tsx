@@ -107,7 +107,7 @@ export function OrdersScreen() {
       const l = await listOnlineOrderLines(o.id);
       setLines((m) => ({ ...m, [o.id]: l }));
     } catch (e) {
-      setError(errorText(e));
+      setError(`Order ${o.publicRef}: ${errorText(e)}`);
     }
   }
   async function act(
@@ -150,6 +150,20 @@ export function OrdersScreen() {
       o,
       async () => {
         const r = await adjustOnlineOrder(o.id, o.revision, changes, reason);
+        // The new total at once: until the list is read again, every message and button here would carry the old one.
+        const totalPaise = Number(r.totalPaise);
+        setOpen((list) =>
+          list.map((x) =>
+            x.id === o.id
+              ? {
+                  ...x,
+                  totalPaise,
+                  subtotalPaise: totalPaise - x.deliveryFeePaise,
+                  revision: r.revision,
+                }
+              : x,
+          ),
+        );
         setEditing(null);
         setLines((m) => {
           const n = { ...m };

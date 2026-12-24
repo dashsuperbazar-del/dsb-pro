@@ -90,7 +90,7 @@ export function SalesHistoryScreen() {
   // An older question answered late never replaces a newer answer.
   const dueAsked = useRef({ last: 0, of: new Map<string, number>() });
   const [dueLost, setDueLost] = useState('');
-  function loadDues(ids: string[]) {
+  function readDues(ids: string[]) {
     const n = ++dueAsked.current.last;
     for (const id of ids) dueAsked.current.of.set(id, n);
     const mine = () => ids.filter((id) => dueAsked.current.of.get(id) === n);
@@ -98,15 +98,18 @@ export function SalesHistoryScreen() {
       (m) => {
         const now = mine();
         setDues((old) => new Map([...old, ...now.map((id) => [id, m.get(id) ?? '0'] as const)]));
+        return m;
       },
-      () => {
+      (e: unknown) => {
         // Not known now: an earlier figure would pass for today's.
         const now = mine();
         setDues((old) => new Map([...old].filter(([id]) => !now.includes(id))));
         if (now.includes(asked.current)) setDueLost(asked.current);
+        throw e;
       },
     );
   }
+  const loadDues = (ids: string[]) => readDues(ids).catch(() => undefined);
   // 0067: invoices with an open remark ("Pending" badge and filter); null = not known.
   const [pending, setPending] = useState<Set<string> | null>(null);
   const [onlyPending, setOnlyPending] = useState(false);
@@ -421,12 +424,14 @@ export function SalesHistoryScreen() {
               label="📤 WhatsApp"
               build={async () => {
                 const c = customerOf(viewing.invoice.customer_id);
-                // The customer reads this: the invoice (it may be voided by now) and what is due are asked for now.
+                // The customer reads this: the invoice (it may be voided by now) and what is due are asked for now,
+                // and the page then shows the same.
                 const [prof, sale, now] = await Promise.all([
                   loadShopProfile(shopId),
                   getSaleReceipt(viewing.invoice.id),
-                  isStockClose(viewing.invoice.doc_no) ? null : listSaleDues([viewing.invoice.id]),
+                  isStockClose(viewing.invoice.doc_no) ? null : readDues([viewing.invoice.id]),
                 ]);
+                setViewing((v) => (v?.invoice.id === sale.invoice.id ? sale : v));
                 return saleInvoiceDoc(
                   sale,
                   prof.profile,

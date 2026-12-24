@@ -365,6 +365,8 @@ async function typeReason(text: string) {
     reason.value = text;
     reason.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  // On a busy machine the bill can still be loading: a tap on the disabled button would do nothing.
+  await vi.waitFor(() => expect(voidBtn().disabled).toBe(false));
 }
 const creditDetail = (allocated = '0', returned = '0') => ({
   ...cashDetail,
@@ -528,9 +530,14 @@ test('"Edit bill" (0066): offered to owner/manager on a posted bill only when th
   expect(editLink()!.getAttribute('href')).toContain('?new=1&edit=cash1');
   // A database without 0066 (links unreadable): no edit is offered.
   await act(async () => render(null, host));
+  const before = api.getPurchaseEditLinks.mock.calls.length;
   api.getPurchaseEditLinks.mockResolvedValueOnce(null);
   await openCash('manager', extras('unpaid', 'credit'), creditDetail());
   await vi.waitFor(() => expect(host.textContent).toContain('Void bill'));
+  // Asked and answered: otherwise the next bill would get this answer.
+  await vi.waitFor(() =>
+    expect(api.getPurchaseEditLinks.mock.calls.length).toBeGreaterThan(before),
+  );
   expect(editLink()).toBeNull();
   // A corrected bill names its original.
   await act(async () => render(null, host));

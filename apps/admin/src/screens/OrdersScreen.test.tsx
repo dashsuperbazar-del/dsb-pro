@@ -148,19 +148,26 @@ test('a changed quantity is saved with its reason, and the items are read again'
     box.value = '2';
     box.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  api.adjustOnlineOrder.mockResolvedValue({ status: 'READY', totalPaise: '22000' });
+  api.adjustOnlineOrder.mockResolvedValue({ status: 'NEW', revision: 4, totalPaise: '22000' });
   api.listOnlineOrderLines.mockResolvedValue([line('2')]);
   // The list is slow to come back: the old total must not be offered to the customer meanwhile.
-  let read!: () => void;
+  const read: (() => void)[] = [];
   api.listOnlineOrders.mockImplementation(
-    () => new Promise((r) => (read = () => r([order({ totalPaise: 22000, revision: 4 })]))),
+    (_s: string, open: boolean) =>
+      new Promise((r) =>
+        read.push(() => r(open ? [order({ totalPaise: 22000, revision: 4 })] : [])),
+      ),
   );
   await tap('Save changes');
   const offer = () => host.querySelector('[data-testid="wa-notify"]')!;
   expect(offer().textContent).toContain('we changed your order ORD-7');
   expect(offer().textContent).not.toContain('520');
-  expect(offer().querySelector('a')!.href).not.toContain('520');
-  await act(async () => read());
+  expect(read).toHaveLength(2);
+  for (const a of sheet()!.querySelectorAll('a'))
+    expect(decodeURIComponent(a.href)).not.toContain('520');
+  expect(sheet()!.querySelector('header')!.textContent).toContain('₹220.00');
+  await act(async () => read.forEach((r) => r()));
+  expect(sheet()!.querySelector('header')!.textContent).toContain('₹220.00');
   expect(api.adjustOnlineOrder).toHaveBeenCalledWith(
     'o1',
     3,
