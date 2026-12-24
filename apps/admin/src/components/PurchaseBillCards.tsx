@@ -18,6 +18,7 @@ import {
   moreBadges,
   pickUnit,
   readInUnit,
+  ownFigures,
   saidOnRead,
   waitsForAnswer,
   withCreatedItem,
@@ -194,11 +195,12 @@ export function PurchaseBillCards(props: {
   useEffect(() => {
     if (!focusKey) return;
     const [key, field] = focusKey.split('|');
-    host.current
-      ?.querySelector<HTMLInputElement>(
-        `[data-card="${key}"] ${field ? `[data-field="${field}"]` : 'input'}`,
-      )
-      ?.focus();
+    const box = host.current?.querySelector<HTMLInputElement>(
+      `[data-card="${key}"] ${field ? `[data-field="${field}"]` : 'input'}`,
+    );
+    // The quantity box of a line from a photo is hidden while it waits for its unit: the unit chips are next.
+    if (box?.closest('[hidden]')) focusUnits(key!);
+    else box?.focus();
     setFocusKey('');
   }, [focusKey, cards]);
   // A create form belongs to a card that still has no item; it goes away once the card gets one (a tap,
@@ -828,6 +830,8 @@ export function PurchaseBillCards(props: {
                       sale: undefined,
                       search,
                       unitLevel: 1,
+                      // Other figures than the paper's were said: its own must not go on the item tapped next.
+                      ...(c.read && v.figures ? { read: ownFigures(c.read) } : {}),
                     }));
                     if (at === null) return;
                     const { matches } = boundedItemOptions(latest.current.items, search, '', 1);
@@ -836,7 +840,7 @@ export function PurchaseBillCards(props: {
                         ? `Heard “${text}”: no item matches “${v.name}”.`
                         : v.kind === 'unsure' && v.why !== 'item'
                           ? `Heard “${text}”: not sure of the ${v.why === 'unit' ? 'unit' : 'quantity'}. Tap the item in item ${at}, then type the quantity and rate.`
-                          : `Heard “${text}”: ${matches} item${matches === 1 ? '' : 's'} match. Tap the right one in item ${at}.`,
+                          : `Heard “${text}”: ${matches} item${matches === 1 ? '' : 's'} match. Tap the right one in item ${at}${v.figures ? ', then type the quantity and rate' : ''}.`,
                     );
                     return;
                   }

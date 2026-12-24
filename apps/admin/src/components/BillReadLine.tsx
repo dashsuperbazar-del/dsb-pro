@@ -107,16 +107,21 @@ export function BillReadLine(props: {
       )}
       {asksUnit(card) && (
         <p class="bill-read-ask">
-          {read.qty ? `${read.qty} of what?` : 'Bought in which unit?'} Tap the unit below.
+          {(read.said ?? read).qty
+            ? `${(read.said ?? read).qty} of what?`
+            : 'Bought in which unit?'}{' '}
+          Tap the unit below.
         </p>
       )}
       {card.item && !waitsForAnswer(card) && !card.qty.trim() && (
         <p class="bill-read-ask">
-          {!read.qty
-            ? 'Quantity not clear: enter it below.'
-            : read.otherUnit && unitChoices(card.item).length === 1
-              ? 'The bill may count in another unit (dozen, carton): enter the quantity and rate below.'
-              : 'Enter the quantity below.'}
+          {read.state === 'own'
+            ? 'You said other figures: enter the quantity and rate below.'
+            : !read.qty
+              ? 'Quantity not clear: enter it below.'
+              : read.otherUnit && unitChoices(card.item).length === 1
+                ? 'The bill may count in another unit (dozen, carton): enter the quantity and rate below.'
+                : 'Enter the quantity below.'}
         </p>
       )}
     </div>

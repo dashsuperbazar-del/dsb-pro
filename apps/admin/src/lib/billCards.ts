@@ -5,6 +5,7 @@ import {
   purchaseLineTotalPaise,
   quantityTimesPaise,
 } from '@dsb-pro/core';
+import { normalizeUnitWord } from '@dsb-pro/core';
 import type { Item } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
@@ -160,7 +161,7 @@ export function dropItem<T extends BillCardDraft>(c: T, search: string): T {
 }
 
 /** A line from a photo that still needs an answer: which item, or which unit its quantity is in. */
-export function waitsForAnswer(c: BillCardDraft): boolean {
+export function waitsForAnswer(c: Pick<BillCardDraft, 'read'>): boolean {
   return !!c.read && !c.read.state;
 }
 /** The figures of an unclear line still wait for the unit they are in ("20 of what?"). */
@@ -173,30 +174,24 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
 }
 const sameNumber = (a: string, b: string) =>
   a.trim() === b.trim() || (!!a.trim() && !!b.trim() && Number(a) === Number(b));
-/** "2 bag" is on the paper, and Bag is this item's only unit: the figures are in it after all. */
+/** "2 bag" is on the paper, and Bag is this item's only unit: the figures are in it after all. The same number before
+ * another word too ("10 box … 10 pcs") may be a pack's size, so nothing is taken from it. */
 function writtenInItsUnit(r: BillRead, item: Item): boolean {
-  const plain = (s: string) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const qty = plain(r.billed ?? r.qty);
-  return (
-    !!qty &&
-    !!item.unit1.trim() &&
-    new RegExp(`(^|[^\\d.])${qty}\\s*${plain(item.unit1)}s?(?![a-z])`, 'i').test(r.text)
-  );
+  const unit = (w: string) => normalizeUnitWord(w) ?? w.trim().toLowerCase().replace(/s$/, '');
+  const qty = r.billed ?? r.qty;
+  const after = [...r.text.matchAll(/(\d+(?:\.\d+)?)[\s-]*(\p{L}+)/gu)]
+    .filter((m) => !!qty.trim() && Number(m[1]) === Number(qty) && !/^(x|rs)$/i.test(m[2]!))
+    .map((m) => unit(m[2]!));
+  return after.length > 0 && after.every((w) => w === unit(item.unit1));
 }
 /** The item has one unit, and the paper may count in another one. */
 const notInItsUnit = (r: BillRead, item: Item) =>
   !!r.otherUnit && unitChoices(item).length === 1 && !writtenInItsUnit(r, item);
-/** What goes on the line: the paper's figures, or the ones the owner said. The paper's rate or amount stays beside a
- * quantity said without one only when it belongs to it: the same quantity, or one that could not be read. */
-function readFigures(c: BillCardDraft): ReturnType<typeof paperFigures> {
-  const r = c.read!;
-  const paper = paperFigures(r);
-  if (!r.said) return paper;
-  const { qty, price, costMode = 'unit' } = r.said;
-  const paid =
-    !price && !!qty && !!c.item && !notInItsUnit(r, c.item) && (!r.qty || sameNumber(qty, r.qty));
-  return paid ? { ...paper, qty } : { ...paper, qty, price, costMode };
-}
+/** What goes on the line: the paper's figures, or the ones the owner said. */
+const readFigures = (c: BillCardDraft): ReturnType<typeof paperFigures> => ({
+  ...paperFigures(c.read!),
+  ...c.read!.said,
+});
 /** An item said aloud on a line from a photo. Figures said without a unit wait for it, like the paper's: "rabbit 20 140"
  * must never become 20 cartons. */
 export function saidOnRead<T extends BillCardDraft>(
@@ -213,8 +208,19 @@ export function saidOnRead<T extends BillCardDraft>(
   const chosen = withItem(c, v.item, v.level ?? usual);
   // Only the name was said: the paper's own figures stay.
   if (!v.qty && !v.price) return v.level && asksUnit(chosen) ? readInUnit(chosen, v.level) : chosen;
-  const said = { qty: v.qty, price: v.price, ...(v.costMode ? { costMode: v.costMode } : {}) };
-  const read: BillRead = { ...chosen.read!, said, state: undefined };
+  const r = chosen.read!;
+  const paper = paperFigures(r);
+  // The paper's rate or amount stays beside a quantity said without one only when it belongs to it: none could be
+  // read, or it is the same quantity on a line that still waited (a carton's rate is not the next item's).
+  const waited = waitsForAnswer(c.item && c.item.id !== v.item.id ? { read: readAgain(c) } : c);
+  const paid =
+    !v.price && !notInItsUnit(r, v.item) && (!r.qty || (waited && sameNumber(v.qty, r.qty)));
+  const said = {
+    qty: v.qty,
+    price: paid ? paper.price : v.price,
+    costMode: paid ? paper.costMode : (v.costMode ?? 'unit'),
+  };
+  const read: BillRead = { ...r, said, state: undefined };
   const waits: T = { ...chosen, qty: '', price: '', read };
   if (!v.level) return unitChoices(v.item).length > 1 ? waits : readInUnit(waits, 1);
   // Said in this unit: another unit tapped later clears them, as always.
@@ -231,14 +237,16 @@ function holdsPaper(c: BillCardDraft): boolean {
     c.costMode === paper.costMode
   );
 }
-/** The wrong item was tapped: its figures wait for the right one. Once the owner typed any, they never come back. */
+/** The wrong item was tapped: its figures wait for the right one. Once the owner said or typed any, the paper's never
+ * come back. */
 function readAgain(c: BillCardDraft): BillRead | undefined {
-  const refused = c.read?.state === 'shown' && c.read.otherUnit && !c.qty.trim() && !c.price.trim();
-  // What was said was for the first item.
-  return refused || holdsPaper(c)
-    ? { ...c.read!, said: undefined, state: undefined }
-    : c.read && { ...c.read, said: undefined };
+  if (!c.read) return undefined;
+  if (c.read.said) return ownFigures(c.read);
+  const refused = c.read.state === 'shown' && c.read.otherUnit && !c.qty.trim() && !c.price.trim();
+  return refused || holdsPaper(c) ? { ...c.read, state: undefined } : c.read;
 }
+/** The owner said other figures than the paper's, and the line has no place for them yet. */
+export const ownFigures = (r: BillRead): BillRead => ({ ...r, said: undefined, state: 'own' });
 /** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. So does the amount
  * for a rate nobody could read, unless fewer came than it was written for. */
 export function paperFigures(

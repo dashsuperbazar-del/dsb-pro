@@ -292,10 +292,15 @@ test('names typed for one bill are still there after opening another', async () 
   expect(field('scanNote').value).toBe('toy 20');
 });
 
-test('the microphone of a bill that was read meanwhile never leaves Send switched off', async () => {
+test('a bill read while its names are being said: they are shown after it, and Send works again', async () => {
+  type Mic = { onresult?: (e: unknown) => void; onend?: () => void };
+  let mic: Mic = {};
   vi.stubGlobal(
     'webkitSpeechRecognition',
     class {
+      constructor() {
+        mic = this as Mic;
+      }
       start() {}
       stop() {}
       abort() {}
@@ -314,8 +319,16 @@ test('the microphone of a bill that was read meanwhile never leaves Send switche
   expect(button('Send this bill')!.disabled).toBe(true);
   api.listBillScans.mockResolvedValue([]);
   await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  expect(button('Save')).toBeDefined();
+  await act(async () => {
+    mic.onresult!({
+      results: [Object.assign([{ transcript: 'toy 20, teddy 80' }], { isFinal: true })],
+    });
+    mic.onend!();
+  });
   await vi.waitFor(() => expect(button('Save')).toBeUndefined());
-  await vi.waitFor(() => expect(button('Send this bill')!.disabled).toBe(false));
+  expect(button('Send this bill')!.disabled).toBe(false);
+  expect(host.querySelector('[role="status"]')!.textContent).toContain('toy 20, teddy 80');
   vi.unstubAllGlobals();
 });
 

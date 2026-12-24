@@ -46,26 +46,27 @@ const unclear = (o: Partial<NonNullable<BillCard['read']>> = {}): BillCard => ({
 });
 const host = document.createElement('div');
 let cards: BillCard[] = [];
-function Harness(props: { start: BillCard[]; rows?: UsualItem[] }) {
+const said: string[] = [];
+function Harness(props: { start: BillCard[]; rows?: UsualItem[]; items?: Item[] }) {
   const [list, setList] = useState(props.start);
   cards = list;
   return (
     <PurchaseBillCards
       cards={list}
-      items={[piece, carton]}
+      items={props.items ?? [piece, carton]}
       onChange={setList}
       shopId="shop"
       parties={[]}
       canSeePrices
-      onMessage={() => {}}
+      onMessage={(m) => said.push(m)}
       usualRows={props.rows}
       photoScope="scope:"
       findBarcode={async () => ({ item: carton, unitLevel: 1 })}
     />
   );
 }
-const mount = (start: BillCard[], rows?: UsualItem[]) =>
-  act(async () => render(<Harness start={start} rows={rows} />, host));
+const mount = (start: BillCard[], rows?: UsualItem[], items?: Item[]) =>
+  act(async () => render(<Harness start={start} rows={rows} items={items} />, host));
 const button = (text: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent!.trim().startsWith(text))!;
 const tap = (text: string) => act(async () => button(text).click());
@@ -231,4 +232,44 @@ test('Enter in the name box while the unit is asked for goes to the unit, not to
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   });
   expect(document.activeElement!.closest('.bill-card-units')).not.toBeNull();
+});
+
+// Third review, 24 Dec.
+const bigs = ['Teddy Big', 'Teddy Small'].map((name) => ({ id: name, name, unit1: 'Pcs' }) as Item);
+test('two items match the name said with other figures: the misread ones never go on the one tapped', async () => {
+  await mount([unclear()], undefined, bigs);
+  await speak('teddy 26 140');
+  expect(said.at(-1)).toContain('2 items match');
+  expect(said.at(-1)).toContain('then type the quantity and rate');
+  await tap('Teddy Big');
+  expect(cards[0]).toMatchObject({ item: bigs[0], qty: '', price: '' });
+  expect(host.querySelector('.bill-read')!.textContent).toContain('You said other figures');
+  expect(billFromCards(cards).itemsTotalPaise).toBe(0);
+});
+test('two items match the bare name: the paper’s figures go on the one tapped', async () => {
+  await mount([unclear()], undefined, bigs);
+  await speak('teddy');
+  await tap('Teddy Big');
+  expect(cards[0]).toMatchObject({ item: bigs[0], qty: '20', price: '140' });
+});
+test('the unit is asked for the quantity said, not the one on the paper', async () => {
+  await mount([unclear()]);
+  await speak('toy 80 26 140');
+  expect(host.querySelector('.bill-read')!.textContent).toContain('26 of what?');
+  await tap('Pcs');
+  expect(cards[0]).toMatchObject({ unitLevel: 2, qty: '26', price: '140' });
+});
+test('Enter in a rate goes to the next line’s unit when that is what it waits for', async () => {
+  await mount([
+    { ...emptyCard(), item: piece, search: 'Toy 20', qty: '2', price: '10' },
+    { ...unclear(), item: carton, search: 'Toy 80' },
+  ]);
+  await act(async () => {
+    host
+      .querySelector('[data-field="price"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  const at = document.activeElement!;
+  expect(at.closest('.bill-card-units')).not.toBeNull();
+  expect(at.closest('[data-card]')!.getAttribute('data-card')).toBe(cards[1]!.key);
 });

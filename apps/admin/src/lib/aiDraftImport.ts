@@ -40,7 +40,7 @@ function proposedUnits(l: AiDraftLine, name: string): ProposedUnits | null {
 const text = (v: unknown) => (typeof v === 'number' ? paiseText(v) : '');
 /** A unit of many pieces is written on the line, whether or not the reader flagged it. */
 const PACK_WORD =
-  /(^|[\d\s])(dz|doz|dozens?|ctns?|cartons?|box(es)?|bags?|bori|cases?|peti|bundles?|bdl|gross)\b/i;
+  /(^|[^a-z])(dzn?|doz|dozens?|darjan|ctns?|cartons?|box(es)?|bx|bags?|bori|cases?|peti|bundles?|bdl|gross|pkts?|packets?|packs?|sets?|jars?)\b|पेटी|दर्जन|बोरी|डिब्ब|कार्टन|पैकेट/i;
 const FLAG_WORDS: Record<string, string> = {
   unit_unclear: 'the bill does not say which unit',
   qty_unclear: 'quantity not clear',

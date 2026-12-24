@@ -28,6 +28,7 @@ import {
 import type { UsualItem } from './usualItems';
 
 const piece = { id: 'p', name: 'Toy 20', unit1: 'Pcs' } as unknown as Item;
+const doll = { id: 'd', name: 'Doll', unit1: 'Pcs' } as unknown as Item;
 const carton = {
   id: 'c',
   name: 'Toy 80',
@@ -362,9 +363,27 @@ describe('a line said aloud', () => {
     expect(c.read).toMatchObject({ qty: '20', price: '140', said: { qty: '18', price: '150' } });
     expect(pickUnit(c, 1)).toMatchObject({ unitLevel: 1, qty: '18', price: '150' });
   });
-  it('another item tapped after that: what was said was for the first one, the paper’s figures wait', () => {
-    const c = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
-    expect(withItem(c, piece)).toMatchObject({ qty: '20', price: '140', costMode: 'unit' });
+  it('another item after that: neither the figures said nor the paper’s wrong ones go on it', () => {
+    const waits = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
+    const placed = saidOnRead(waiting(), say({ item: piece, qty: '18', price: '150' }), 1);
+    const dozen = saidOnRead(waiting({ otherUnit: true }), say({ item: carton, qty: '18' }), 1);
+    expect(placed).toMatchObject({ qty: '18', price: '150' });
+    for (const c of [waits, placed, pickUnit(waits, 2), dozen])
+      for (const item of [piece, doll]) {
+        let next = withItem(dropItem(c, 'x'), item);
+        expect(next).toMatchObject({ item, qty: '', price: '' });
+        expect(evaluateCard(next)).toMatchObject({ kind: 'problem' });
+        // Nor on the one after it, or once a unit is named.
+        next = withItem(dropItem(next, 'y'), carton);
+        expect(pickUnit(next, 2)).toMatchObject({ unitLevel: 2, qty: '', price: '' });
+      }
+  });
+  it('a rate read for one item never lands on another beside a quantity said', () => {
+    // 5 cartons at ₹1,400 of a known item, its quantity worked out: only shown, not waiting.
+    const known = { ...waiting({ qty: '5', price: '1400', state: 'shown' }), search: 'x' };
+    const c = saidOnRead(known, say({ item: piece, qty: '5' }), 1);
+    expect(c).toMatchObject({ qty: '5', price: '' });
+    expect(evaluateCard(c)).toMatchObject({ kind: 'problem' });
   });
   it('a unit said is the unit', () => {
     const c = saidOnRead(waiting(), say({ item: carton, level: 2, qty: '20', price: '140' }), 1);
@@ -393,6 +412,19 @@ describe('a line said aloud', () => {
     const c = saidOnRead(waiting(), say({ item: carton, qty: '18', price: '150' }), 1);
     expect(validRead(c.read)).toBe(true);
     expect(validRead({ ...c.read, said: { qty: 5 } })).toBe(false);
+    expect(validRead({ ...c.read, said: { qty: '5', price: '', costMode: 'x' } })).toBe(false);
+    expect(validRead(withItem(c, piece).read)).toBe(true);
+  });
+  it('the unit after the number must be the item’s only unit, everywhere it stands', () => {
+    const on = (text: string, qty: string, item = piece) =>
+      withItem(waiting({ text, qty, otherUnit: true }), item).qty;
+    for (const t of ['10 box PEN 10 pcs 50 500', 'PEN 10 pcs 10 box', '10-box PEN 10 pcs'])
+      expect([t, on(t, '10')]).toEqual([t, '']);
+    expect(on('2 dz TAADY 2 pcs set', '2')).toBe('');
+    expect(on('2 पेटी TAADY 2 pcs', '2')).toBe('');
+    for (const t of ['2 pcs TAADY 140', 'TAADY 2 pc 2 x 140', '2pcs TAADY 12 dz', 'TAADY 2-piece'])
+      expect([t, on(t, '2')]).toEqual([t, '2']);
+    expect(on('12 pcs TAADY', '2')).toBe('');
   });
 });
 

@@ -19,11 +19,12 @@ export type BillRead = {
   billed?: string;
   /** The figures are in a unit the item may not have: never put on an item with one unit. */
   otherUnit?: boolean;
-  /** What the owner said aloud for the item chosen, without naming the unit. It counts over the paper's figures. */
-  said?: { qty: string; price: string; costMode?: 'unit' | 'total' };
+  /** The figures the owner said aloud for the item chosen, without naming the unit. They count over the paper's. */
+  said?: { qty: string; price: string; costMode: 'unit' | 'total' };
   /** Not there: the line waits for the owner's answer. 'placed': its figures went on the line after the answer.
-   * 'shown': only there to compare with; the line is an ordinary one. */
-  state?: 'placed' | 'shown';
+   * 'shown': only there to compare with; the line is an ordinary one. 'own': the owner said other figures, for another
+   * item or one still to be tapped; they type them, and the paper's never go on the line. */
+  state?: 'placed' | 'shown' | 'own';
   /** The reader's best guess: offered first, never chosen. */
   guessId?: string;
   /** Where the line is on the bill's photos, in % of the picture's height. `doc` is the photo kept on this device. */
@@ -58,8 +59,10 @@ export function validRead(r: unknown): boolean {
     !!v &&
     [v.text, v.qty, v.price].every((x) => typeof x === 'string') &&
     (v.totalPaise === null || Number.isSafeInteger(v.totalPaise)) &&
-    [undefined, 'placed', 'shown'].includes(v.state) &&
-    (v.said === undefined || [v.said?.qty, v.said?.price].every((x) => typeof x === 'string')) &&
+    [undefined, 'placed', 'shown', 'own'].includes(v.state) &&
+    (v.said === undefined ||
+      ([v.said?.qty, v.said?.price].every((x) => typeof x === 'string') &&
+        ['unit', 'total'].includes(v.said?.costMode))) &&
     (s === undefined || (!!s && [s.page, s.top, s.bottom].every((x) => Number.isFinite(x))))
   );
 }

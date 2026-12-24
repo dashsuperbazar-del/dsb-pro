@@ -219,6 +219,10 @@ describe('a line the reader could not settle', () => {
       { flags: ['name_unclear', 'unit_unclear'], source_text: 'TAADY 240' },
       { flags: ['name_unclear'], source_text: '2 dz TAADY 240 480' },
       { flags: ['name_unclear'], source_text: 'TAADY 2ctn' },
+      { flags: ['name_unclear'], source_text: '2-dz TAADY' },
+      { flags: ['name_unclear'], source_text: '2 pkt TAADY 240' },
+      { flags: ['name_unclear'], source_text: '2 पेटी TAADY' },
+      { flags: ['name_unclear'], source_text: '2 dzn TAADY 2 pcs set' },
     ]) {
       const card = withItem(open({ ...unclear, ...o }).cards![0]!, one);
       expect(card).toMatchObject({ qty: '', price: '' });

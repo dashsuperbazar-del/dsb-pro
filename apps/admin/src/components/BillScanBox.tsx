@@ -84,6 +84,8 @@ export function BillScanBox(props: {
   useEffect(() => () => shown.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   useEffect(() => {
+    // A bill that leaves the list closes its form, and the names being said with it: the next look waits.
+    if (listening) return;
     let live = true;
     const read = async () => {
       try {
@@ -123,7 +125,7 @@ export function BillScanBox(props: {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', back);
     };
-  }, [props.shopId, tick]);
+  }, [props.shopId, tick, listening]);
 
   function clear() {
     pages.forEach((p) => URL.revokeObjectURL(p.url));
