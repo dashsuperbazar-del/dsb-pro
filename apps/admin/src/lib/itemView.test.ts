@@ -1,13 +1,5 @@
 import { expect, test } from 'vitest';
-import {
-  isLow,
-  lastCosts,
-  newestPurchase,
-  searchItems,
-  smallUnit,
-  stockLines,
-  unitsText,
-} from './itemView';
+import { isLow, lastCosts, searchItems, smallUnit, stockLines, unitsText } from './itemView';
 
 const item = (o: Record<string, unknown> = {}) =>
   ({
@@ -42,15 +34,6 @@ test('a cost bought in the small unit converts to the big one', () => {
     { level: 2, unit: 'Pkt', paise: 46000 },
   ]);
   expect(lastCosts(item(), null)).toEqual([]);
-});
-test('the newest purchase goes by bill date, not by when it was typed, and skips free lines', () => {
-  const row = (businessDate: string, createdAt: string, lineTotalPaise: number) =>
-    ({ businessDate, createdAt, lineTotalPaise, lineNo: 1 }) as never;
-  const newest = row('2026-12-10', 'b', 500);
-  expect(newestPurchase([row('2026-12-01', 'z', 400), newest, row('2026-12-12', 'c', 0)])).toBe(
-    newest,
-  );
-  expect(newestPurchase([])).toBeNull();
 });
 test('search finds the words in any order, by SKU too, best matches first', () => {
   const list = [

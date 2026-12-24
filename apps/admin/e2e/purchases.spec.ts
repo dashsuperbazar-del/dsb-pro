@@ -8,6 +8,7 @@ import {
   openVoidPanel,
   acceptNoSupplier,
   openItem,
+  itemRow,
 } from './design-helpers';
 import { test, expect } from '@playwright/test';
 

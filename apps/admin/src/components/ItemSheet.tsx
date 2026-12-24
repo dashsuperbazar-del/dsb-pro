@@ -17,13 +17,13 @@ import { currentPricePaise } from '../lib/billSalePrices';
 import {
   isLow,
   lastCosts,
-  newestPurchase,
   savedTime,
   SLOW_MS,
   smallUnit,
   stockLines,
   unitsText,
 } from '../lib/itemView';
+import { newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getDevicePrices } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
@@ -46,6 +46,7 @@ function PriceCell(props: {
   kind: 'retail' | 'wholesale';
   paise: number | null;
   cost: number | null;
+  mrp?: number | null;
 }) {
   const p = profitAt(props.paise, props.cost);
   return (
@@ -54,7 +55,9 @@ function PriceCell(props: {
       {props.paise === null ? (
         <span class="unset">not set</span>
       ) : (
-        <strong>{rupees(props.paise)}</strong>
+        <strong class={props.paise >= 1_00_000_00 ? 'long' : undefined}>
+          {rupees(props.paise)}
+        </strong>
       )}
       {p && (
         <small class={`item-profit ${p.paise > 0 ? 'money-positive' : 'money-negative'}`}>
@@ -69,6 +72,7 @@ function PriceCell(props: {
           )}
         </small>
       )}
+      {props.mrp != null && <small class="item-mrp"> MRP {rupees(props.mrp)}</small>}
     </td>
   );
 }
@@ -191,12 +195,12 @@ export function ItemSheet(props: {
                     : bought === null
                       ? '…'
                       : last
-                        ? rupees(last.costPaise)
+                        ? rupees(Math.round(last.costPaise))
                         : 'Not bought'}
                 </div>
                 {last && <small class="muted">per {last.unitName}</small>}
                 {last && Math.abs(last.costPaise - last.unitPricePaise) > 1 && (
-                  <small class="item-rate-bill muted num">
+                  <small class="item-rate-bill muted">
                     Bill rate {rupees(last.unitPricePaise)}, with its GST and discount
                   </small>
                 )}
@@ -217,9 +221,9 @@ export function ItemSheet(props: {
             </h3>
             {costs && (
               <p class="hint">
-                Profit is the sale price minus the last cost. The cost counts the GST and discount
-                typed on the item's line, not a discount or charge on the whole bill. The % is of
-                the sale price.
+                Profit is the sale price minus the last cost. The sale price is counted with its GST
+                inside. The cost counts the GST and discount typed on the item's line, not a
+                discount or charge on the whole bill. The % is of the sale price.
               </p>
             )}
             {prices.state === 'loading' ? (
@@ -240,11 +244,8 @@ export function ItemSheet(props: {
                     )?.price_paise;
                     return (
                       <tr key={level}>
-                        <th scope="row">
-                          {name}
-                          {mrp != null && <small class="muted"> MRP {rupees(mrp)}</small>}
-                        </th>
-                        <PriceCell kind="retail" paise={retail} cost={costOf(level)} />
+                        <th scope="row">{name}</th>
+                        <PriceCell kind="retail" paise={retail} cost={costOf(level)} mrp={mrp} />
                         <PriceCell kind="wholesale" paise={ws} cost={costOf(level)} />
                       </tr>
                     );

@@ -1,6 +1,6 @@
 export { dayText } from './dayText';
 import { itemMatcher } from '@dsb-pro/core';
-import type { Item, ItemPurchasePrice, LastPurchase } from '@dsb-pro/adapters';
+import type { Item, LastPurchase } from '@dsb-pro/adapters';
 import { costAt, levelsOf, type DeskItem, type Level } from './priceDesk';
 import { stockText } from './priceDeskCard';
 
@@ -48,19 +48,6 @@ export function lastCosts(
     const paise = costAt(i, rows, level);
     return paise == null ? [] : [{ level, unit, paise }];
   });
-}
-/** The newest purchase that had a price: bill date, then entry time, then line (the server's own cost order). */
-export function newestPurchase(rows: readonly ItemPurchasePrice[]): ItemPurchasePrice | null {
-  return (
-    [...rows]
-      .filter((r) => r.lineTotalPaise > 0)
-      .sort(
-        (a, b) =>
-          b.businessDate.localeCompare(a.businessDate) ||
-          b.createdAt.localeCompare(a.createdAt) ||
-          b.lineNo - a.lineNo,
-      )[0] ?? null
-  );
 }
 /** Every typed word must be in the name or SKU, in any order; names that start with the text come first. */
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });

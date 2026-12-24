@@ -46,3 +46,17 @@ export function chartPoints(points: PricePoint[], w = 320, h = 100, pad = 12) {
     point: p,
   }));
 }
+
+/** The purchases that cost something, newest first: bill date, then entry time, then line (the server's cost order). */
+export const paidPurchases = (rows: readonly ItemPurchasePrice[]): ItemPurchasePrice[] =>
+  rows
+    .filter((r) => r.lineTotalPaise > 0)
+    .sort(
+      (a, b) =>
+        b.businessDate.localeCompare(a.businessDate) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.lineNo - a.lineNo,
+    );
+/** The purchase every "last cost" in the app comes from. */
+export const newestPurchase = (rows: readonly ItemPurchasePrice[]): ItemPurchasePrice | null =>
+  paidPurchases(rows)[0] ?? null;

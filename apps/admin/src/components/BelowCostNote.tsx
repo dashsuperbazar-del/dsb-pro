@@ -1,5 +1,6 @@
 import { listItemPurchasePrices, type Item } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
+import { newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 
 // Old DSB price-anomaly warning: a sale price below the last purchase cost. A warning only: it never
@@ -11,9 +12,9 @@ export function lastCostPerBase(shopId: string, itemId: string): Promise<number 
   const key = `${shopId}:${itemId}`;
   let p = costCache.get(key);
   if (!p) {
-    p = listItemPurchasePrices(shopId, itemId, 1).then(
+    p = listItemPurchasePrices(shopId, itemId, 30).then(
       (rows) => {
-        const r = rows[0];
+        const r = newestPurchase(rows); // the same purchase as on the item page, never a free line
         return r && r.baseQty > 0 ? r.lineTotalPaise / r.baseQty : null;
       },
       () => {

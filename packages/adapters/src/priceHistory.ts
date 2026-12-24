@@ -15,13 +15,15 @@ export type ItemPurchasePrice = {
   /** The rate as typed on the bill: without the line's own discount and GST. */
   unitPricePaise: number;
   lineTotalPaise: number;
-  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count. */
+  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count (paise, not rounded). */
   costPaise: number;
 };
 
-/** Rounded to a paisa for showing; nothing is stored or posted from it. Bill-level discount, charges and round-off are not in it. */
-const unitCost = (lineTotalPaise: number, qty: number) =>
-  qty > 0 ? Math.round(lineTotalPaise / qty) : 0;
+/**
+ * Not rounded: a paisa lost here would be multiplied by the pack size. The screens round it at the unit they show.
+ * Bill-level discount, charges and round-off are not in it; nothing is stored or posted from it.
+ */
+const unitCost = (lineTotalPaise: number, qty: number) => (qty > 0 ? lineTotalPaise / qty : 0);
 
 const fail = () => new Error('The server sent an unexpected price history. Nothing is shown.');
 const num = (v: unknown) => {
@@ -152,7 +154,7 @@ export type LastPurchase = {
   partyName: string | null;
   businessDate: string;
   unitLevel: number;
-  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count. */
+  /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count (paise, not rounded). */
   costPaise: number;
 };
 /**

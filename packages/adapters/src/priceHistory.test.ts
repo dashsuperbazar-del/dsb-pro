@@ -59,7 +59,7 @@ describe('listItemPurchasePrices', () => {
     expect(out.map((r) => [r.unitPricePaise, r.costPaise])).toEqual([
       [5000, 5250],
       [5000, 4500],
-      [5208, 5208],
+      [5208, 125000 / 24], // not rounded: the screens round it at the unit they show
     ]);
   });
   it('returns nothing without asking for bills when the item was never bought', async () => {

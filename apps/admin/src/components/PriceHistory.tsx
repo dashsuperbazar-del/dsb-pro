@@ -56,16 +56,18 @@ export function PriceHistoryView(props: {
   if (props.failed) return <p class="muted">Purchase price history is unavailable right now.</p>;
   if (rows === null) return <p class="muted">Loading purchase prices…</p>;
   const points = pricePoints(rows);
-  const summary = priceSummary(points);
-  if (!summary) return <p class="muted">No purchases of this item yet.</p>;
-  const pts = chartPoints(points);
+  if (!points.length) return <p class="muted">No purchases of this item yet.</p>;
+  // Free pieces stay in the list, but they are not a price.
+  const paid = points.filter((p) => p.row.lineTotalPaise > 0);
+  const summary = priceSummary(paid);
+  const pts = chartPoints(paid);
   const name = (id: string | null) =>
     id === null ? 'No supplier' : (props.names.get(id) ?? 'Supplier');
   const newest = [...points].reverse();
   return (
     <section aria-label="Purchase price history" class="price-history">
       {/* One purchase says it all in its own line below. */}
-      {points.length > 1 && (
+      {summary && paid.length > 1 && (
         <p>
           Last purchase price <strong class="num">{rupees(summary.last)}</strong> per {baseUnit}
           {summary.changeFromPrevious !== null && summary.changeFromPrevious !== 0 && (
@@ -128,11 +130,11 @@ export function PriceHistoryView(props: {
                 </small>
               </span>
               <span class="buy-side num">
-                <strong>{rupees(p.row.lineTotalPaise)}</strong>
+                <strong>{p.row.lineTotalPaise > 0 ? rupees(p.row.lineTotalPaise) : 'Free'}</strong>
                 <small>
                   {formatQuantity(p.row.qty)} {p.row.unitName} × {rupees(p.row.unitPricePaise)}
                 </small>
-                {p.row.unitName !== baseUnit && (
+                {p.row.unitName !== baseUnit && p.row.lineTotalPaise > 0 && (
                   <small>
                     {rupees(p.perBasePaise)} per {baseUnit}
                   </small>

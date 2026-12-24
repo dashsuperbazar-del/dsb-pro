@@ -1,6 +1,6 @@
 // Price Desk (owner decisions 4 Dec 2026): cost / retail / wholesale / margin per unit level, items with no sale
 // price first, inline edits saved one by one (each save = a new dated item_prices row, history kept).
-// Cost is converted between unit levels ONLY through paiseForTier (box ≠ pc can never give a wrong margin).
+// Cost is converted between unit levels ONLY through costInUnit (box ≠ pc can never give a wrong margin).
 import {
   marginBp,
   markupBp,
@@ -42,7 +42,7 @@ export type DeskCell = {
 };
 export type DeskRow = { item: DeskItem; cells: DeskCell[]; missing: boolean };
 
-const units = (i: DeskItem) => ({
+const units = (i: Pick<DeskItem, 'unit1' | 'unit2' | 'unit3' | 'conv1' | 'conv2'>) => ({
   unit1: i.unit1,
   unit2: i.unit2 ?? undefined,
   unit3: i.unit3 ?? undefined,
@@ -58,25 +58,33 @@ export const levelsOf = (i: DeskItem): Array<[Level, string]> =>
     ] as Array<[Level, string | null]>
   ).filter((x): x is [Level, string] => !!x[1]);
 
+/**
+ * A cost at one unit level as the cost of another, rounded to a paisa only here. The last purchase cost comes in
+ * unrounded: 1,000 pieces at ₹0.3465 are ₹346.50, not 1,000 × ₹0.35. Null when a pack size is missing.
+ */
+export function costInUnit(
+  i: Pick<DeskItem, 'unit1' | 'unit2' | 'unit3' | 'conv1' | 'conv2'>,
+  paise: number,
+  from: number,
+  to: number,
+): number | null {
+  if (from === to) return Math.round(paise);
+  try {
+    const small = (level: number) => smallestUnitsPerTier(units(i), String(level) as UnitTier);
+    const out = Math.round((paise * small(to)) / small(from));
+    return Number.isSafeInteger(out) ? out : null;
+  } catch {
+    return null; // unit factors missing: show no cost rather than a wrong one
+  }
+}
+
 /** Last buy cost at a unit level: that level's own cost row, else converted from the lowest level that has one. */
 export function costAt(item: DeskItem, prices: readonly DeskPrice[], level: Level): number | null {
   const rows = prices
     .filter((p) => p.item_id === item.id && p.kind === 'cost_last')
     .sort((a, b) => a.unit_level - b.unit_level);
-  const own = rows.find((r) => r.unit_level === level);
-  if (own) return own.price_paise;
-  const from = rows[0];
-  if (!from) return null;
-  try {
-    return paiseForTier(
-      units(item),
-      from.price_paise,
-      String(from.unit_level) as UnitTier,
-      String(level) as UnitTier,
-    );
-  } catch {
-    return null; // unit factors missing: show no cost rather than a wrong one
-  }
+  const row = rows.find((r) => r.unit_level === level) ?? rows[0];
+  return row ? costInUnit(item, row.price_paise, row.unit_level, level) : null;
 }
 
 export function deskRows(items: readonly DeskItem[], prices: readonly DeskPrice[]): DeskRow[] {
