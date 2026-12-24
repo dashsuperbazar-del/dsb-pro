@@ -1,5 +1,5 @@
 import { stockTask, addItemForm, fillBillItem, acceptNoSupplier, openItem } from './design-helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 
 // A confirmed bill frees the form at once; the stock reload that follows may be slow and finishes later.
 const PASSWORD = 'TestOnly-2026!pw';

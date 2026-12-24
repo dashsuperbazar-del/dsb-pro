@@ -1968,6 +1968,13 @@ jobs:
           if-no-files-found: ignore
       - name: Repeat held-cart resume scenario 10 times
         run: pnpm --filter @dsb-pro/admin exec playwright test e2e/pos-cart.spec.ts --repeat-each=10
+      - name: Show what the page said when a browser test failed
+        # Test shops only, never real data. The trace below needs a download; this is readable in the log.
+        if: failure()
+        run: |
+          find apps/admin/test-results -name error-context.md | head -5 | while read -r f; do
+            echo "::group::$f"; head -c 12000 "$f"; echo; echo "::endgroup::"
+          done
       - name: Upload Playwright trace and report on failure
         if: failure()
         uses: actions/upload-artifact@v4

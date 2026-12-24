@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import { swReady } from './sw-ready';
 import { fillBillItem, stockTask, openItem, itemRow, closeItem } from './design-helpers';
 

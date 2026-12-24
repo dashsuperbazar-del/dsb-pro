@@ -11,12 +11,7 @@ import {
 // V002 verifier findings VF-005/006/007: a write whose outcome is unknown is stored on the device
 // before it is sent, survives reload, is retried with the same request id, and is never replaced by
 // a new id. Each case commits on the real local database and then loses or withholds the answer.
-import { test, expect as strict, type Page, type Route } from '@playwright/test';
-
-// These cases are about what is kept and sent once, not about speed. A test server that paused for more than 5 s failed
-// them twice (23 and 24 Dec); the request had only not been answered yet.
-test.describe.configure({ timeout: 90_000 });
-const expect = strict.configure({ timeout: 20_000 });
+import { test, expect, type Page, type Route } from './test';
 
 const PASSWORD = 'TestOnly-2026!pw';
 const email = () => `recovery-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;

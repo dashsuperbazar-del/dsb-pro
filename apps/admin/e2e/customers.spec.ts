@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import { openAllScreens, openParty } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';

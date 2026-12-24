@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import type { Browser } from '@playwright/test';
 import {
   PASSWORD,

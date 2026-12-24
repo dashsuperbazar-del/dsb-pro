@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import { setupPosShop } from './pos-shop-setup';
 // D6: Expenses shows a money-first total and a collapsible "Recent expenses" read from the expenses
 // table (RLS: own shop, POST_EXPENSES / VIEW_REPORTS). A failed read leaves only the list out.

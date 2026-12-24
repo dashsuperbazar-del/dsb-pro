@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { setupPosShop } from './pos-shop-setup';
 
 /** How many sale prices this device holds. */

@@ -8,7 +8,7 @@ import {
   openItem,
 } from './design-helpers';
 import { swReady } from './sw-ready';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import { addByTap } from './pos-shop-setup';
 
 const PASSWORD = 'TestOnly-2026!pw';

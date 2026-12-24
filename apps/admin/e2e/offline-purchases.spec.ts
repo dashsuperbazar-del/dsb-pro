@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from './test';
 import { swReady } from './sw-ready';
 import { setLastSyncDate } from './last-sync-date';
 import {
