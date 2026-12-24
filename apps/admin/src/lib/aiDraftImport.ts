@@ -1,8 +1,15 @@
 import type { AiDraft, AiDraftLine, Item, Party } from '@dsb-pro/adapters';
 import type { PurchaseDraft } from './purchaseDraft';
-import { unitNameAt, type BillCardDraft, type ProposedUnits } from './billCards';
+import {
+  paperFigures,
+  unitNameAt,
+  withItem,
+  type BillCardDraft,
+  type ProposedUnits,
+} from './billCards';
 import { newItemProblem } from './newItem';
 import { partyNamed } from './partyNames';
+import { readFromLine } from './billRead';
 
 /** Paise → rupees as the New Bill form types them ("125", "12.5"); null/blank stays blank. */
 export function paiseText(p: number | null | undefined): string {
@@ -47,7 +54,34 @@ export function aiDraftToPurchaseDraft(
 ): PurchaseDraft {
   const notes: string[] = [];
   const cards: BillCardDraft[] = lines.map((l) => {
+    // 0105: a quantity nobody could read is never filled in; the line's amount is.
+    const lost = l.flags.includes('qty_unclear');
+    const read = readFromLine(
+      l,
+      lost ? '' : qtyText(l.received_qty ?? l.qty),
+      paiseText(l.unit_price_paise),
+    );
+    const says = `${lost ? 'quantity not clear' : read.qty} × ₹${read.price || '?'}`;
+    // A name nobody could read: the figures are kept beside the paper's own line; nothing is picked.
+    if (l.flags.includes('name_unclear')) {
+      notes.push(`Line ${l.line_no} “${read.text}”: name not clear, ${says}, pick the item`);
+      return { item: null, search: '', unitLevel: 1, qty: '', price: '', costMode: 'unit', read };
+    }
     const item = l.item_id ? (items.find((i) => i.id === l.item_id) ?? null) : null;
+    // The name is clear, the unit the quantity is in is not written: asked for, never guessed.
+    if (item && l.flags.includes('unit_unclear')) {
+      notes.push(`${item.name}: ${says}, the bill does not say which unit`);
+      const blank: BillCardDraft = {
+        item: null,
+        search: '',
+        unitLevel: 1,
+        qty: '',
+        price: '',
+        costMode: 'unit',
+        read,
+      };
+      return withItem(blank, item);
+    }
     const name = item?.name ?? l.proposed_item_name ?? l.source_text ?? `line ${l.line_no}`;
     const unitOk =
       item && (l.unit_level === 1 ? item.unit1 : l.unit_level === 2 ? item.unit2 : item.unit3);
@@ -88,13 +122,16 @@ export function aiDraftToPurchaseDraft(
       search: name,
       unitLevel: level,
       // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).
-      qty: known ? qtyText(received ?? l.qty) : '',
+      qty: known && !lost ? qtyText(received ?? l.qty) : '',
       price: known ? paiseText(l.unit_price_paise) : '',
       costMode: 'unit',
+      ...(known && lost ? paperFigures(read) : {}),
       ...(known && (retail || ws)
         ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }
         : {}),
       ...(proposed ? { proposed } : {}),
+      // Its unit is not known: the figures wait on the line for the unit, instead of hiding in the note.
+      ...(known ? {} : { read }),
     };
   });
   // The AI's choice, or a party added since with exactly the name on the bill. A near match is only offered.
@@ -117,6 +154,7 @@ export function aiDraftToPurchaseDraft(
     savedAt: now,
     supplier,
     ...(supplierText ? { supplierText } : {}),
+    ...(draft.printed_total_paise != null ? { printedTotalPaise: draft.printed_total_paise } : {}),
     billNo: draft.bill_no ?? '',
     businessDate: draft.bill_date ?? today,
     discount: '',

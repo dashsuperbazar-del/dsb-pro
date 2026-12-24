@@ -11,6 +11,7 @@ import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import { sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
+import type { BillRead } from './billRead';
 
 // Bill entry cards (old DSB "ITEM 1, ITEM 2 …" layout). Every item of the bill is an editable card; the
 // posted lines are derived from the cards with exactly the rules the old single "add line" form used
@@ -45,6 +46,8 @@ export type BillCardDraft = {
   /** A new item the AI read from the bill photo: its units, and the one the quantity and rate are in.
    * Nothing is saved until the owner says so; it is dropped once the card has an item. */
   proposed?: ProposedUnits;
+  /** 0105: a line whose name or unit could not be read: what the paper says, until it is answered. */
+  read?: BillRead;
 };
 export type ProposedUnits = {
   unit1: string;
@@ -120,7 +123,9 @@ export function isBlankCard(c: BillCardDraft): boolean {
     !c.qty.trim() &&
     !c.price.trim() &&
     !c.discount?.trim() &&
-    !c.gst?.trim()
+    !c.gst?.trim() &&
+    // A line that is on the paper is never an empty row: skipped as one, the bill would post without it.
+    !c.read
   );
 }
 
@@ -132,6 +137,45 @@ export function isUntouchedCard(c: BillCardDraft): boolean {
 /** Put an item (and unit) on a card. A different item or unit clears quantity and cost, because they were
  * entered for the old one ("2 x Rs 1800" per carton must never become 2 pieces at Rs 1800). */
 export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3 = 1): T {
+  return settleRead(putItem(c, item, unitLevel));
+}
+
+/** The figures of an unclear line still wait for the unit they are in ("20 of what?"). */
+export function asksUnit(c: BillCardDraft): boolean {
+  return !!c.read && !!c.item && !c.qty.trim() && !c.price.trim();
+}
+/** Puts the paper's quantity and rate on the line, in the unit the owner named. */
+export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
+  return c.read ? { ...c, unitLevel, ...paperFigures(c.read) } : c;
+}
+/** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. */
+export function paperFigures(
+  r: Pick<BillRead, 'qty' | 'price' | 'totalPaise'>,
+): Pick<BillCardDraft, 'qty' | 'price' | 'costMode' | 'unitHint' | 'suggested'> {
+  const byTotal = !r.qty && r.totalPaise !== null;
+  return {
+    qty: r.qty,
+    price: byTotal ? paiseToDecimal(r.totalPaise!) : r.price,
+    costMode: byTotal ? 'total' : 'unit',
+    unitHint: undefined,
+    suggested: undefined,
+  };
+}
+/** The unit chips: while the line still holds the paper's own figures, they follow the unit named; figures the
+ * owner typed were for the old unit and are cleared, as always. */
+export function pickUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
+  if (!c.item) return c;
+  const paper = c.read && paperFigures(c.read);
+  const untouched =
+    paper && c.qty === paper.qty && c.price === paper.price && c.costMode === paper.costMode;
+  return asksUnit(c) || untouched ? readInUnit(c, unitLevel) : withItem(c, c.item, unitLevel);
+}
+/** With one unit there is nothing to ask; with more, cartons must never be taken for pieces. */
+function settleRead<T extends BillCardDraft>(c: T): T {
+  return asksUnit(c) && unitChoices(c.item!).length === 1 ? readInUnit(c, 1) : c;
+}
+
+function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3): T {
   // Figures the AI read are in the new item's unit: an existing item keeps them only when its units are the
   // same, otherwise "2 bags at ₹480" could become 2 packets at ₹480.
   if (!c.item && c.proposed) {
@@ -187,7 +231,7 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
 export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepTyped: boolean): T {
   const p = c.proposed;
   const same = !!p && sameUnitName(item, p);
-  return {
+  return settleRead({
     ...c,
     item,
     search: item.name,
@@ -196,7 +240,7 @@ export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepT
     unitHint: undefined,
     sale: same ? c.sale : undefined,
     proposed: undefined,
-  };
+  });
 }
 
 /** The unit names an item can be bought in, base first (old DSB "PURCHASED IN" buttons). */
@@ -447,6 +491,7 @@ export function cardDrafts(cards: BillCard[]): BillCardDraft[] {
     ...(c.gst ? { gst: c.gst } : {}),
     ...(c.suggested ? { suggested: c.suggested } : {}),
     ...(c.proposed ? { proposed: c.proposed } : {}),
+    ...(c.read ? { read: c.read } : {}),
   }));
 }
 

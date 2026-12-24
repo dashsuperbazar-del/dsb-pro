@@ -9,11 +9,14 @@ import {
   type Party,
 } from '@dsb-pro/adapters';
 import {
+  asksUnit,
   emptyCard,
   evaluateCard,
   isBlankCard,
   isUntouchedCard,
   moreBadges,
+  pickUnit,
+  readInUnit,
   withCreatedItem,
   withItem,
   switchCostMode,
@@ -58,6 +61,7 @@ import { learnedPresets } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
+import { BillReadLine } from './BillReadLine';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
 
@@ -141,6 +145,10 @@ export function PurchaseBillCards(props: {
   /** The item's last line from the bill's supplier (only while its unit is unchanged): the unit is used
    * when the item is chosen, the rate is offered as one tap. */
   lastLine?: (item: Item) => UsualItem | undefined;
+  /** What this supplier usually sells: offered for a line whose name could not be read. */
+  usualRows?: readonly UsualItem[];
+  /** Where this bill's photos are kept on this device (to show the handwriting of such a line). */
+  photoScope?: string;
   /** Creates an item with the Add item adapter and refreshes the item list; absent = no "+ Create". */
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item & { mapped?: boolean }>;
   /** onCreateItem also works offline (saves the item on this device; it syncs before the bill). */
@@ -499,7 +507,8 @@ export function PurchaseBillCards(props: {
   // then the quantity is typed.
   function choose(key: string, item: Item) {
     patch(key, (c) => withItem(c, item, usualLevel(item)));
-    setFocusKey(`${key}|qty`);
+    // A line read from a photo brings its own figures: no keyboard over the unit chips or the next line.
+    if (!latest.current.cards.find((c) => c.key === key)?.read) setFocusKey(`${key}|qty`);
   }
   // Scan and voice results: fill the card they were started from while nothing is chosen or entered on it,
   // otherwise open a new card, so a result never overwrites an item already on the bill. Returns the
@@ -595,6 +604,7 @@ export function PurchaseBillCards(props: {
     then();
   };
 
+  const onBill = new Set(cards.flatMap((c) => (c.item ? [c.item.id] : [])));
   const canFold = cards.some((c) => !moreClosed.includes(c.key) && isFinished(c));
   return (
     <div class="bill-items" ref={host}>
@@ -620,17 +630,21 @@ export function PurchaseBillCards(props: {
         const item = card.item;
         const result = evaluateCard(card);
         const searching = card.search.trim() && !item;
+        // Its figures are shown with the paper's line until the item (and unit) is named: no empty boxes to fill.
+        const waits = !!card.read && !card.qty.trim() && !card.price.trim();
         const picker = searching ? boundedItemOptions(items, card.search, '', MATCH_LIMIT) : null;
         const typedTotal = card.costMode === 'total' && card.qty.trim() && card.price.trim();
         const priceLabel = card.costMode === 'total' ? 'total ₹' : 'rate ₹';
         const newForm = newForms[card.key];
         const similar = newForm && card.proposed && !item ? similarItems(items, newForm.name) : [];
         // The unit the quantity and rate are in, also before the new item is saved.
-        const figureUnit = item
-          ? unitName(item, card.unitLevel)
-          : card.proposed
-            ? unitNameAt(card.proposed, card.proposed.level)
-            : '';
+        const figureUnit = asksUnit(card)
+          ? ''
+          : item
+            ? unitName(item, card.unitLevel)
+            : card.proposed
+              ? unitNameAt(card.proposed, card.proposed.level)
+              : '';
         const likeRow = similar.length > 0 && newForm && (
           <div class="bill-card-like" role="group" aria-label={`Similar items for item ${n}`}>
             <small>Already in your list?</small>
@@ -676,7 +690,8 @@ export function PurchaseBillCards(props: {
           !!(card.discount?.trim() && Number(card.discount) !== 0);
         const conv = item ? conversionLines(item) : [];
         const hasMore = !!item || badges.length > 0;
-        const offer = item && !card.price.trim() ? lastRate(item, card.unitLevel) : null;
+        const offer =
+          item && !card.price.trim() && !asksUnit(card) ? lastRate(item, card.unitLevel) : null;
         const suggested =
           card.suggested && card.price === card.suggested.price && card.costMode === 'unit'
             ? card.suggested
@@ -798,13 +813,19 @@ export function PurchaseBillCards(props: {
                     );
                     return;
                   }
-                  const at = place(card.key, (c) => ({
-                    ...withItem(c, v.item, v.level ?? usualLevel(v.item)),
-                    ...(v.costMode ? { costMode: v.costMode } : {}),
-                    unitHint: undefined,
-                    qty: v.qty,
-                    price: v.price,
-                  }));
+                  const at = place(card.key, (c) => {
+                    const chosen = withItem(c, v.item, v.level ?? usualLevel(v.item));
+                    // Only the name was said for a line read from the photo: its own figures stay.
+                    if (c.read && !v.qty && !v.price)
+                      return v.level ? readInUnit(chosen, v.level) : chosen;
+                    return {
+                      ...chosen,
+                      ...(v.costMode ? { costMode: v.costMode } : {}),
+                      unitHint: undefined,
+                      qty: v.qty,
+                      price: v.price,
+                    };
+                  });
                   if (at === null) return;
                   props.onMessage(
                     `Heard “${text}”. Check item ${at}: ${v.item.name}, the unit, quantity and rate.`,
@@ -822,6 +843,24 @@ export function PurchaseBillCards(props: {
                 ×
               </button>
             </div>
+            {card.read && (
+              <BillReadLine
+                n={n}
+                card={card}
+                scope={props.photoScope ?? ''}
+                items={items}
+                usualRows={props.usualRows ?? []}
+                onBill={onBill}
+                disabled={disabled}
+                onPick={(m) =>
+                  // Picked by its last rate: the rate on the paper is that unit's rate too.
+                  patch(card.key, (c) => {
+                    const chosen = withItem(c, m.item, m.row?.unitLevel ?? 1);
+                    return m.row ? readInUnit(chosen, m.row.unitLevel) : chosen;
+                  })
+                }
+              />
+            )}
             {newForm && !item && (
               <p class="bill-card-pending-badge" data-testid="not-added-badge">
                 Not added yet — tap Save item
@@ -965,18 +1004,16 @@ export function PurchaseBillCards(props: {
                   <button
                     type="button"
                     key={u.level}
-                    aria-pressed={card.unitLevel === u.level}
+                    aria-pressed={card.unitLevel === u.level && !asksUnit(card)}
                     disabled={disabled}
-                    onClick={() =>
-                      patch(card.key, (c) => (c.item ? withItem(c, c.item, u.level) : c))
-                    }
+                    onClick={() => patch(card.key, (c) => pickUnit(c, u.level))}
                   >
                     {u.name}
                   </button>
                 ))}
               </div>
             )}
-            <div class="bill-row-figs">
+            <div class="bill-row-figs" hidden={waits}>
               <label>
                 <small>Qty{figureUnit ? ` · ${figureUnit}` : ''}</small>
                 <input
@@ -1045,7 +1082,7 @@ export function PurchaseBillCards(props: {
                 ) : null}
               </p>
             </div>
-            <div class="bill-row-tools">
+            <div class="bill-row-tools" hidden={waits}>
               <div class="bill-card-mode" role="group" aria-label={`Item ${n} cost entered as`}>
                 <button
                   type="button"
@@ -1145,7 +1182,7 @@ export function PurchaseBillCards(props: {
                 }
               />
             )}
-            <div class="bill-row-extra" hidden={!open} data-testid={`item-${n}-more`}>
+            <div class="bill-row-extra" hidden={!open || waits} data-testid={`item-${n}-more`}>
               {conv.length > 0 && (
                 <small class="bill-card-conv" data-testid={`item-${n}-conversion`}>
                   {conv.join(' · ')}

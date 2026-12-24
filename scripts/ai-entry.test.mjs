@@ -101,3 +101,17 @@ test('scans: list, save a page as a file, and say why one cannot be read', async
   assert.deepEqual(out, { saved: '/tmp/bill.webp', page: 2 });
   assert.deepEqual(saved, [['/tmp/bill.webp', 'photo']]);
 });
+
+test('draft: what a handwritten bill does not say is flagged, never a refusal', () => {
+  const send = (l) => buildRequest('draft', 'b.json', {}, () => JSON.stringify({ lines: [l] }));
+  const unclear = { flags: ['name_unclear'], source_text: 'TAARAA 20-00', qty: 20 };
+  const strip = { page: 1, top: 14.5, bottom: 19 };
+  assert.ok(send({ ...unclear, strip }));
+  assert.throws(() => send({ ...unclear, source_text: ' ' }), /source_text/);
+  assert.throws(() => send({ ...unclear, strip: { page: 1, top: 19, bottom: 14 } }), /strip/);
+  assert.throws(() => send({ ...unclear, strip: { top: 1, bottom: 2 } }), /strip/);
+  assert.ok(send({ proposed_item_name: 'Toy 20', flags: ['unit_unclear'], qty: 20 }));
+  assert.throws(() => send({ flags: ['unit_unclear'], qty: 20 }), /needed/);
+  assert.throws(() => send({ item_id: 'x', flags: ['qty_unclear'], qty: 1 }), /printed_line_total/);
+  assert.ok(send({ item_id: 'x', flags: ['qty_unclear'], qty: 1, printed_line_total_paise: 5 }));
+});

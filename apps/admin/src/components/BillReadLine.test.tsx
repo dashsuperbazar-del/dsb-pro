@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { render } from 'preact';
+import { useState } from 'preact/hooks';
+import { act } from 'preact/test-utils';
+import type { Item } from '@dsb-pro/adapters';
+import { billFromCards, emptyCard, type BillCard } from '../lib/billCards';
+import type { UsualItem } from '../lib/usualItems';
+
+vi.mock('@dsb-pro/adapters', () => ({ listItemPurchasePrices: vi.fn().mockResolvedValue([]) }));
+vi.mock('./CameraScanner', () => ({ CameraScanner: () => null }));
+const store = vi.hoisted(() => ({ readLocalDocument: vi.fn() }));
+vi.mock('../lib/billDocumentStore', () => store);
+const { PurchaseBillCards } = await import('./PurchaseBillCards');
+
+const piece = { id: 'p', name: 'Toy 20', unit1: 'Pcs' } as unknown as Item;
+const carton = {
+  id: 'c',
+  name: 'Toy 80',
+  unit1: 'Ctn',
+  unit2: 'Pcs',
+  conv1: 20,
+} as unknown as Item;
+const row = {
+  itemId: 'c',
+  name: 'Toy 80',
+  unitLevel: 2,
+  unitName: 'Pcs',
+  conv1: 20,
+  conv2: null,
+  unitPricePaise: 13800,
+  discountBp: 0,
+  gstBp: null,
+  lastDate: '2026-12-01',
+  bills: 2,
+} as UsualItem;
+const unclear = (o: Partial<NonNullable<BillCard['read']>> = {}): BillCard => ({
+  ...emptyCard(),
+  read: { text: 'TAAY 80-00', qty: '20', price: '140', totalPaise: 280000, ...o },
+});
+const host = document.createElement('div');
+let cards: BillCard[] = [];
+function Harness(props: { start: BillCard[]; rows?: UsualItem[] }) {
+  const [list, setList] = useState(props.start);
+  cards = list;
+  return (
+    <PurchaseBillCards
+      cards={list}
+      items={[piece, carton]}
+      onChange={setList}
+      shopId="shop"
+      parties={[]}
+      canSeePrices
+      onMessage={() => {}}
+      usualRows={props.rows}
+      photoScope="scope:"
+    />
+  );
+}
+const mount = (start: BillCard[], rows?: UsualItem[]) =>
+  act(async () => render(<Harness start={start} rows={rows} />, host));
+const button = (text: string) =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent!.trim().startsWith(text))!;
+const tap = (text: string) => act(async () => button(text).click());
+const type = (value: string) =>
+  act(async () => {
+    const el = host.querySelector<HTMLInputElement>('[aria-label="Item 1 name"]')!;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+beforeEach(() => {
+  document.body.append(host);
+  store.readLocalDocument.mockReset().mockResolvedValue(null);
+});
+afterEach(async () => {
+  await act(async () => render(null, host));
+  host.remove();
+});
+
+test('the paper’s words and figures are shown, and the line waits for an item', async () => {
+  await mount([unclear({ workedOut: true })]);
+  expect(host.textContent).toContain('20 × ₹140 = ₹2,800');
+  expect(host.textContent).toContain('“TAAY 80-00” · quantity worked out from the amount');
+  expect(host.textContent).toContain('Name not clear');
+  expect(billFromCards(cards).problems).toHaveLength(1);
+});
+
+test('an item with one unit: one tap completes the line', async () => {
+  await mount([unclear()]);
+  await type('Toy 2');
+  await tap('Toy 20');
+  expect(cards[0]).toMatchObject({ item: piece, qty: '20', price: '140' });
+  expect(host.textContent).not.toContain('Name not clear');
+});
+
+test('an item with more units: no unit looks chosen until one is tapped', async () => {
+  await mount([unclear()]);
+  await type('Toy 8');
+  await tap('Toy 80');
+  expect(host.textContent).toContain('20 of what?');
+  const units = [...host.querySelectorAll('.bill-card-units button')];
+  expect(units.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+  expect(billFromCards(cards).problems).toHaveLength(1);
+  await tap('Pcs');
+  expect(cards[0]).toMatchObject({ unitLevel: 2, qty: '20', price: '140' });
+  expect(host.textContent).not.toContain('of what?');
+});
+
+test('an item at nearly the same rate is offered, not chosen; its tap also settles the unit', async () => {
+  await mount([unclear()], [row]);
+  expect(cards[0]!.item).toBeNull();
+  await tap('Toy 80 last ₹138.00 / Pcs');
+  expect(cards[0]).toMatchObject({ item: carton, unitLevel: 2, qty: '20', price: '140' });
+});
+
+test('the handwriting comes from the photo on this phone; without it the line still works', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:strip');
+  URL.revokeObjectURL = vi.fn();
+  store.readLocalDocument.mockResolvedValueOnce(new Blob(['x'], { type: 'image/webp' }));
+  const strip = { page: 1, top: 10, bottom: 15, doc: 'd1' };
+  await mount([unclear({ strip })]);
+  await vi.waitFor(() => expect(host.querySelector('.bill-read-strip')).not.toBeNull());
+  expect(store.readLocalDocument).toHaveBeenCalledWith('scope:', 'd1');
+  await act(async () => render(null, host));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:strip');
+  store.readLocalDocument.mockClear();
+  await mount([unclear({ strip: { ...strip, doc: undefined } })]);
+  expect(store.readLocalDocument).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Name not clear');
+});

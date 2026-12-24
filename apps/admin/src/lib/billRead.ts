@@ -1,0 +1,85 @@
+import type { AiDraftLine, Item } from '@dsb-pro/adapters';
+import { sameUnitAsLast, type UsualItem } from './usualItems';
+
+/**
+ * 0105 (owner, 24 Dec): what the paper says on a line the reader could not settle. On a handwritten bill the figures
+ * check themselves; the name, or the unit the quantity is in, may not be readable. It stays on the card until the
+ * owner answers, is never posted, and never picks anything by itself.
+ */
+export type BillRead = {
+  /** The line as written, as well as it could be read. */
+  text: string;
+  qty: string;
+  /** Rupees per unit, as typed in the rate box. */
+  price: string;
+  totalPaise: number | null;
+  /** The quantity was worked out from amount ÷ rate, because it could not be read. */
+  workedOut?: boolean;
+  /** The reader's best guess: offered first, never chosen. */
+  guessId?: string;
+  /** Where the line is on the bill's photos, in % of the picture's height. `doc` is the photo kept on this device. */
+  strip?: { page: number; top: number; bottom: number; doc?: string };
+};
+
+export function readFromLine(l: AiDraftLine, qty: string, price: string): BillRead {
+  const guess = l.proposed_item?.guess_item_id;
+  const s = l.photo_strip;
+  return {
+    text: l.source_text?.trim() || l.proposed_item_name?.trim() || `line ${l.line_no}`,
+    qty,
+    price,
+    totalPaise: l.printed_line_total_paise ?? null,
+    ...(l.flags.includes('qty_from_amount') ? { workedOut: true } : {}),
+    ...(typeof guess === 'string' ? { guessId: guess } : {}),
+    ...(s ? { strip: { page: s.page, top: s.top, bottom: s.bottom } } : {}),
+  };
+}
+
+export function validRead(r: unknown): boolean {
+  const v = r as BillRead | undefined;
+  if (v === undefined) return true;
+  const s = v?.strip;
+  return (
+    !!v &&
+    [v.text, v.qty, v.price].every((x) => typeof x === 'string') &&
+    (v.totalPaise === null || Number.isSafeInteger(v.totalPaise)) &&
+    (s === undefined || (!!s && [s.page, s.top, s.bottom].every((x) => Number.isFinite(x))))
+  );
+}
+
+export type ReadMatch = { item: Item; row?: UsualItem };
+/**
+ * Items to offer for an unclear name: the reader's guess, then what this supplier sold before at nearly the same rate
+ * (the figures can be read, so the rate is the best clue). Nothing is chosen here.
+ */
+export function readMatches(
+  read: BillRead,
+  rows: readonly UsualItem[],
+  items: readonly Item[],
+  onBill: ReadonlySet<string>,
+): ReadMatch[] {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const out: ReadMatch[] = [];
+  const guess = read.guessId ? byId.get(read.guessId) : undefined;
+  if (guess) out.push({ item: guess });
+  const paise = Math.round(Number(read.price) * 100);
+  if (paise > 0) {
+    const near = rows
+      .map((row) => ({
+        row,
+        item: byId.get(row.itemId),
+        off: Math.abs(row.unitPricePaise - paise),
+      }))
+      .filter(
+        (m) =>
+          m.item &&
+          m.item.id !== guess?.id &&
+          !onBill.has(m.item.id) &&
+          m.off <= paise * 0.05 &&
+          sameUnitAsLast(m.item, m.row),
+      )
+      .sort((a, b) => a.off - b.off);
+    for (const m of near.slice(0, 4 - out.length)) out.push({ item: m.item!, row: m.row });
+  }
+  return out;
+}

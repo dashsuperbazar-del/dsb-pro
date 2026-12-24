@@ -123,3 +123,19 @@ and `unreadable` (the reason is shown in the app; the bill stays until a person 
 bill is refused, also after its picture is cleaned up (the hash stays); the photo of a voided bill is accepted. Limits: 6 pages a bill, 100 bills a day, 150 MB of draft photos in all; photos the device
 said it kept (`purchase_draft_photos_kept`) are dropped 7 days after posting (0103); a page that could not be attached stays and stops
 the posting until it is added by hand.
+
+## 12. Handwritten bills never stop on a name (owner, 24 Dec; MIG 0105)
+
+On a handwritten bill the figures check themselves (quantity × rate = amount, lines = total); names, units and often the supplier do
+not. So names are asked for, figures are not:
+
+- Scan screen: "Who is this bill from?" (chips, most used first, or a new name) and an optional box for the item names, typed or
+  spoken, top to bottom. Both may stay empty. A waiting or unreadable bill takes them later ("Add names" / "Answer, read again"),
+  which puts it back in the queue without a new photo.
+- `scans` returns `supplier_id`, `supplier`, `note`. The supplier the owner picked always wins over the one that was read.
+- Line flags: `name_unclear` (no item is ever stored; an `item_id` sent with it becomes `proposed_item.guess_item_id`), `unit_unclear`,
+  `qty_unclear`, `qty_from_amount`; `strip` {page, top, bottom} in % of the page's height.
+- New Bill shows such a line with its strip of the photo and its figures. The owner names the item (the reader's guess and this
+  supplier's items at nearly the same rate are offered, none is chosen) and the unit if there is more than one. Until then the line is
+  "not ready", so the bill cannot post without it. The total written on the bill is compared with the items.
+- Once posted, `learned` gives the same writing back for that supplier. A name nobody can read and nobody has said is asked for once.

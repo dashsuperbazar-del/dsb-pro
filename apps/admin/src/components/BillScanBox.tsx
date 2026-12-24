@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { listBillScans, removeBillScan, sendBillScan, type BillScan } from '@dsb-pro/adapters';
+import {
+  listBillScans,
+  removeBillScan,
+  sendBillScan,
+  setBillScanAbout,
+  type BillScan,
+  type Party,
+} from '@dsb-pro/adapters';
 import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { blobBase64 } from '../lib/aiDraftPhoto';
+import { BillAbout, NO_ABOUT, type About } from './BillAbout';
 
 type Page = { blob: Blob; url: string };
 const MAX_PAGES = 6;
@@ -13,17 +21,42 @@ const when = (iso: string) =>
     minute: '2-digit',
   });
 
+const toSend = (a: About) => ({
+  supplierId: a.supplierId,
+  supplierName: a.supplier,
+  note: a.note,
+});
+/** What was said about a waiting bill. A supplier missing from this list (deleted since) is asked for again. */
+function aboutOf(s: BillScan, suppliers: Party[]): About {
+  const p = s.scan_supplier_id ? suppliers.find((x) => x.id === s.scan_supplier_id) : undefined;
+  return {
+    supplier: p?.name ?? s.scan_supplier_name ?? '',
+    supplierId: p?.id ?? '',
+    note: s.scan_note ?? '',
+  };
+}
+
 /**
  * 0104 (owner, 22 Dec: "scan bill at ₹0"): photograph a bill and leave it to be read. The photo waits on the server until a
  * Claude session on the owner's own plan reads it; then it becomes an ordinary AI draft. Nothing here posts anything.
  */
-export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: () => void }) {
+export function BillScanBox(props: {
+  shopId: string;
+  disabled: boolean;
+  /** The most used first. */
+  suppliers: Party[];
+  onRead: () => void;
+}) {
   const [pages, setPages] = useState<Page[]>([]);
   const [waiting, setWaiting] = useState<BillScan[]>([]);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
+  const [listening, setListening] = useState(false);
+  const [about, setAbout] = useState<About>(NO_ABOUT);
+  // The waiting bill whose supplier and names are being filled in.
+  const [answering, setAnswering] = useState<{ id: string; about: About } | null>(null);
   // One id per set of pages: a retry after a lost answer is the same scan, a changed set is a new one.
   const clientId = useRef('');
   const camera = useRef<HTMLInputElement>(null);
@@ -68,6 +101,8 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
   function clear() {
     pages.forEach((p) => URL.revokeObjectURL(p.url));
     setPages([]);
+    setListening(false);
+    setAbout(NO_ABOUT);
     setError('');
     clientId.current = '';
   }
@@ -103,11 +138,12 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
     try {
       const body = [];
       for (const p of pages) body.push({ mime: p.blob.type, data: await blobBase64(p.blob) });
-      let sent = await sendBillScan(props.shopId, clientId.current, body);
+      const says = toSend(about);
+      let sent = await sendBillScan(props.shopId, clientId.current, body, says);
       // The first try had arrived after all, and was removed since: this is a new send.
       if (sent.match === 'send' && sent.status === 'rejected') {
         clientId.current = crypto.randomUUID();
-        sent = await sendBillScan(props.shopId, clientId.current, body);
+        sent = await sendBillScan(props.shopId, clientId.current, body, says);
       }
       if (sent.match === 'photo') {
         // Nothing was stored, so the photos stay here: one of them may exist nowhere else.
@@ -118,12 +154,31 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
         );
       } else {
         clear();
-        setMessage('Sent. Tell Claude “read bills”; the bill then appears below, ready to check.');
+        setMessage(
+          'Sent. It is read at the next check (every 4 hours), then appears below, ready to check. In a hurry: tell Claude “read bills”.',
+        );
       }
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Not sent: ${(e as Error).message}. Your photos are still here; try again.`);
     } finally {
+      setBusy('');
+    }
+  }
+
+  async function answer() {
+    if (!answering) return;
+    setBusy(answering.id);
+    setError('');
+    setMessage('');
+    try {
+      await setBillScanAbout(answering.id, toSend(answering.about));
+      setAnswering(null);
+      setMessage('Saved. The bill is read again at the next check, without a new photo.');
+    } catch (e) {
+      setError(`Not saved: ${(e as Error).message}`);
+    } finally {
+      setTick((t) => t + 1);
       setBusy('');
     }
   }
@@ -190,9 +245,23 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
         <button type="button" disabled={off || full} onClick={() => gallery.current?.click()}>
           Gallery
         </button>
-        {pages.length > 0 && (
-          <>
-            <button type="button" class="primary" disabled={off} onClick={() => void send()}>
+      </div>
+      {pages.length > 0 && (
+        <>
+          <BillAbout
+            suppliers={props.suppliers}
+            value={about}
+            onChange={setAbout}
+            onListening={setListening}
+            disabled={off}
+          />
+          <div class="context-actions">
+            <button
+              type="button"
+              class="primary"
+              disabled={off || listening}
+              onClick={() => void send()}
+            >
               {busy === 'send'
                 ? 'Sending…'
                 : `Send this bill (${pages.length} page${pages.length === 1 ? '' : 's'})`}
@@ -200,9 +269,9 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
             <button type="button" disabled={off} onClick={clear}>
               Cancel
             </button>
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
       {!pages.length && (
         <p class="hint">
           One bill at a time, all its pages together. Claude reads it on your own plan, no extra
@@ -211,17 +280,66 @@ export function BillScanBox(props: { shopId: string; disabled: boolean; onRead: 
       )}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
-      {waiting.map((s) => (
-        <div class="context-actions" key={s.id}>
-          <span>
-            {s.scan_problem ? `Could not be read: ${s.scan_problem}` : 'Waiting to be read'} · sent{' '}
-            {when(s.created_at)}
-          </span>
-          <button type="button" disabled={off} onClick={() => void remove(s)}>
-            Remove
-          </button>
-        </div>
-      ))}
+      {waiting.map((s) => {
+        const said = aboutOf(s, props.suppliers);
+        const open = answering?.id === s.id;
+        return (
+          <div class="bill-scan-waiting" key={s.id}>
+            <div class="context-actions">
+              <span>
+                {said.supplier && <strong>{said.supplier} · </strong>}
+                {s.scan_problem ? `Could not be read: ${s.scan_problem}` : 'Waiting to be read'} ·
+                sent {when(s.created_at)}
+                {said.note && <small class="muted"> · Names: {said.note}</small>}
+              </span>
+              {!open && (
+                <button
+                  type="button"
+                  class={s.scan_problem ? 'primary' : ''}
+                  disabled={off}
+                  onClick={() => setAnswering({ id: s.id, about: said })}
+                >
+                  {s.scan_problem ? 'Answer, read again' : 'Add names'}
+                </button>
+              )}
+              <button type="button" disabled={off} onClick={() => void remove(s)}>
+                Remove
+              </button>
+            </div>
+            {open && (
+              <>
+                <BillAbout
+                  suppliers={props.suppliers}
+                  value={answering.about}
+                  onChange={(next) => setAnswering({ id: s.id, about: next })}
+                  onListening={setListening}
+                  disabled={off}
+                />
+                <div class="context-actions">
+                  <button
+                    type="button"
+                    class="primary"
+                    disabled={off || listening}
+                    onClick={() => void answer()}
+                  >
+                    {busy === s.id ? 'Saving…' : s.scan_problem ? 'Save, read again' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={off}
+                    onClick={() => {
+                      setListening(false);
+                      setAnswering(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

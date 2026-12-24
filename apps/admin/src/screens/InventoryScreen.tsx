@@ -515,6 +515,10 @@ export function InventoryScreen({
   const supplierOnBill = savedDrafts.find(
     (d) => d.draft.clientId === purchaseClientId && d.draft.supplierText,
   )?.draft.supplierText;
+  // The total written on that bill, compared with the items: a misread line shows up here, not in the ledger.
+  const printedTotal = savedDrafts.find(
+    (d) => d.draft.clientId === purchaseClientId && d.draft.printedTotalPaise !== undefined,
+  )?.draft.printedTotalPaise;
   const [addingSupplier, setAddingSupplier] = useState(false);
   const addingSupplierRef = useRef(false);
   const purchaseClientRef = useRef(purchaseClientId);
@@ -1492,6 +1496,7 @@ export function InventoryScreen({
     // The editor's own snapshot keeps the AI note too, so it outlives the AI's first copy.
     ...(aiNoteForBill ? { aiNote: aiNoteForBill } : {}),
     ...(supplierOnBill ? { supplierText: supplierOnBill } : {}),
+    ...(printedTotal !== undefined ? { printedTotalPaise: printedTotal } : {}),
     savedAt: Date.now(),
     supplier: purchaseSupplier,
     billNo: purchaseBillNo,
@@ -1746,6 +1751,7 @@ export function InventoryScreen({
   const sentLines = totals.ok ? totals.lines : purchaseBill.lines;
   const payablePaise = totals.ok ? totals.totalPaise : null;
   const paperCheck = paperTotalCheck(purchaseExpectedTotal, payablePaise);
+  const printedCheck = paperTotalCheck(printedTotal?.toString(), payablePaise);
   const payablePreview = totals.ok ? rupees(totals.totalPaise) : 'Check amounts';
   const lockedV2 =
     purchaseLocked && lockedPurchase.current && isV2Pending(lockedPurchase.current)
@@ -3538,6 +3544,7 @@ export function InventoryScreen({
         {purchaseDraftsView === 'ai' && shopId && shopToday && canSetSalePrices && (
           <AiDraftsPanel
             shopId={shopId}
+            suppliers={rankedPurchaseParties(parties, recentBills, shopToday)}
             items={items}
             parties={parties}
             today={shopToday}
@@ -3911,6 +3918,8 @@ export function InventoryScreen({
               showAdd={false}
               focusCard={focusCard}
               lastLine={lastLine}
+              usualRows={usualRows ?? undefined}
+              photoScope={draftPrefix}
             />
             {/* U3 (owner, 5 Dec): a second add button under the last item, so long bills need no scroll up. */}
             {!purchaseLocked && purchaseCards.length > 0 && (
@@ -3992,6 +4001,24 @@ export function InventoryScreen({
                 <span>{billSummary.notReady ? 'Total so far' : 'Bill total'}</span>
                 <strong>{payablePreview}</strong>
               </p>
+              {printedTotal !== undefined && printedCheck && !purchaseExpectedTotal && (
+                <p
+                  class={
+                    billSummary.notReady || Math.abs(printedCheck.diffPaise ?? 0) <= 100
+                      ? 'muted'
+                      : 'alert'
+                  }
+                  data-testid="printed-total"
+                >
+                  <span>Written on the bill</span>
+                  <span>
+                    {rupees(printedTotal)}
+                    {billSummary.notReady || !printedCheck.diffPaise
+                      ? ''
+                      : ` · ${rupees(Math.abs(printedCheck.diffPaise))} ${printedCheck.diffPaise < 0 ? 'missing here' : 'too much here'}`}
+                  </span>
+                </p>
+              )}
             </div>
           </fieldset>
           <div class="bill-details">

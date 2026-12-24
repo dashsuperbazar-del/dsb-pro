@@ -2,11 +2,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
+import type { Party } from '@dsb-pro/adapters';
 
 const api = vi.hoisted(() => ({
   listBillScans: vi.fn(),
   removeBillScan: vi.fn(),
   sendBillScan: vi.fn(),
+  setBillScanAbout: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
 vi.mock('../lib/prepareBillDocument', () => ({
@@ -17,6 +19,18 @@ const { BillScanBox } = await import('./BillScanBox');
 
 const host = document.createElement('div');
 const onRead = vi.fn();
+const suppliers = ['Ajay', 'Banti', 'Suresh Jain'].map((name, i) => ({
+  id: `p${i}`,
+  name,
+})) as unknown as Party[];
+const field = (name: string) =>
+  host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)!;
+const type = async (name: string, value: string) =>
+  act(async () => {
+    field(name).value = value;
+    field(name).dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const said = () => api.sendBillScan.mock.calls.at(-1)![3];
 const photo = (name: string) => new File([name], name, { type: 'image/jpeg' });
 const button = (start: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent!.trim().startsWith(start));
@@ -34,7 +48,10 @@ async function pick(...files: File[]) {
 }
 async function mount() {
   await act(async () => {
-    render(<BillScanBox shopId="shop" disabled={false} onRead={onRead} />, host);
+    render(
+      <BillScanBox shopId="shop" disabled={false} suppliers={suppliers} onRead={onRead} />,
+      host,
+    );
   });
 }
 beforeEach(() => {
@@ -138,4 +155,107 @@ test('more than six photos, or a file that is not a photo, is refused before any
   await pick(new File(['x'], 'bill.pdf', { type: 'application/pdf' }));
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('Choose photos');
   expect(button('Send this bill')).toBeUndefined();
+});
+
+test('who the bill is from and the names go along; leaving both empty never holds a bill back', async () => {
+  await mount();
+  expect(field('scanSupplier')).toBeNull();
+  await pick(photo('one'));
+  await press('Send this bill');
+  expect(said()).toEqual({ supplierId: '', supplierName: '', note: '' });
+  await pick(photo('two'));
+  await act(async () => button('Banti')!.click());
+  await type('scanNote', 'toy 20, teddy 80');
+  await press('Send this bill');
+  expect(said()).toEqual({ supplierId: 'p1', supplierName: 'Banti', note: 'toy 20, teddy 80' });
+  // The next bill starts empty: it is somebody else's.
+  await pick(photo('three'));
+  expect(field('scanSupplier').value + field('scanNote').value).toBe('');
+});
+
+test('typing narrows the suppliers; a full name is that supplier, any other a new name', async () => {
+  await mount();
+  await pick(photo('one'));
+  await type('scanSupplier', 'sur');
+  expect(button('Ajay')).toBeUndefined();
+  expect(button('Suresh Jain')).toBeDefined();
+  expect(host.textContent).toContain('goes along as a new name');
+  await type('scanSupplier', 'suresh jain');
+  expect(button('Suresh Jain')!.getAttribute('aria-pressed')).toBe('true');
+  await type('scanSupplier', 'Titly');
+  await press('Send this bill');
+  expect(said()).toMatchObject({ supplierId: '', supplierName: 'Titly' });
+});
+
+test('a failed send keeps the supplier and the names', async () => {
+  await mount();
+  await pick(photo('one'));
+  await act(async () => button('Ajay')!.click());
+  api.sendBillScan.mockRejectedValueOnce(new Error('offline'));
+  await press('Send this bill');
+  await press('Send this bill');
+  expect(said()).toMatchObject({ supplierId: 'p0' });
+});
+
+test('spoken names join what was typed meanwhile, and nothing is sent while listening', async () => {
+  type Fake = { onresult?: (e: unknown) => void; onend?: () => void };
+  const made: Fake[] = [];
+  vi.stubGlobal(
+    'webkitSpeechRecognition',
+    class {
+      constructor() {
+        made.push(this as Fake);
+      }
+      start() {}
+      stop() {}
+    },
+  );
+  await mount();
+  await pick(photo('one'));
+  await type('scanNote', 'toy 20');
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Say the item names"]')!.click(),
+  );
+  await act(async () => button('Banti')!.click());
+  expect(button('Send this bill')!.disabled).toBe(true);
+  await act(async () => {
+    made[0]!.onresult!({
+      results: [Object.assign([{ transcript: 'teddy 80' }], { isFinal: true })],
+    });
+    made[0]!.onend!();
+  });
+  expect(field('scanNote').value).toBe('toy 20, teddy 80');
+  expect(field('scanSupplier').value).toBe('Banti');
+  expect(button('Send this bill')!.disabled).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+test('a bill that could not be read is answered without a new photo, and keeps what was said', async () => {
+  const s = {
+    id: 's2',
+    created_at: '2026-12-22T04:00:00Z',
+    scan_problem: 'Names not clear',
+    scan_supplier_id: 'p2',
+    scan_supplier_name: null,
+    scan_note: 'toy',
+  };
+  api.listBillScans.mockResolvedValue([s]);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('Could not be read: Names not clear'));
+  expect(host.textContent).toContain('Suresh Jain');
+  await act(async () => button('Answer, read again')!.click());
+  expect(field('scanSupplier').value).toBe('Suresh Jain');
+  await type('scanNote', 'toy 20, teddy 80');
+  api.setBillScanAbout.mockRejectedValueOnce(new Error('this bill has just been read'));
+  await press('Save, read again');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('has just been read');
+  expect(field('scanNote').value).toBe('toy 20, teddy 80');
+  await press('Save, read again');
+  expect(api.setBillScanAbout).toHaveBeenLastCalledWith('s2', {
+    supplierId: 'p2',
+    supplierName: 'Suresh Jain',
+    note: 'toy 20, teddy 80',
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain('read again at the next check'));
+  expect(field('scanNote')).toBeNull();
 });
