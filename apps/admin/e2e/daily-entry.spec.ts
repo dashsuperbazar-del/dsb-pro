@@ -45,7 +45,7 @@ test('expenses, stock adjust and the day book tile work as daily-entry screens',
   await page.goto('/stock-adjust');
   await page.getByLabel('Item').selectOption({ label: 'Count Item' });
   await expect(page.getByLabel('expected stock')).toContainText('Expected 0');
-  await page.getByLabel('Counted quantity (smallest unit)').fill('7');
+  await page.getByLabel('Counted (smallest unit)').fill('7');
   await page.getByLabel('Reason').selectOption('found extra');
   await page.getByRole('button', { name: 'Post stock count' }).click();
   await expect(

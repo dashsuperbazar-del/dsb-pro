@@ -1,3 +1,4 @@
+import { dayText } from '../src/lib/dayText';
 import { test, expect, type Page } from '@playwright/test';
 import { swReady } from './sw-ready';
 import { setupPosShop, addToCart, toPayment } from './pos-shop-setup';
@@ -152,7 +153,7 @@ test('Expenses and New Bill left open overnight move to the new day; typed, unco
   await wake();
   await expect(date).not.toHaveValue(OLD);
   await expect(date).toHaveValue(today);
-  await expect(page.getByLabel('Spent today')).toContainText(today);
+  await expect(page.getByLabel('Spent today')).toContainText(dayText(today));
 
   // The answer is lost in the evening: the retry next morning shows and sends the first date.
   await openOvernight('/expenses');
@@ -168,7 +169,7 @@ test('Expenses and New Bill left open overnight move to the new day; typed, unco
   const retry = page.getByRole('button', { name: 'Retry same expense' });
   await expect(retry).toBeEnabled();
   await wake();
-  await expect(page.getByLabel('Spent today')).toContainText(today);
+  await expect(page.getByLabel('Spent today')).toContainText(dayText(today));
   await expect(date).toHaveValue(OLD);
   await retry.click();
   await expect(page.getByText('Expense posted.')).toBeVisible();

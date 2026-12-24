@@ -5,7 +5,6 @@ import { friendlySaleName, saleStateLabel } from '../lib/saleDone';
 import { useUserId } from '../lib/useUserId';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SyncedItem } from '@dsb-pro/sync';
-import { appRoute } from '../lib/paths';
 import { ReviewCardView } from '../components/ReviewCardView';
 import { BulkReviewDialog } from '../components/BulkReviewDialog';
 import {
@@ -27,6 +26,7 @@ import {
   updateCashierOfflinePolicy,
   waitForOfflineRuntime,
 } from '../lib/offlineSync';
+import { PageHead } from '../components/Kit';
 
 type Dashboard = Awaited<ReturnType<typeof getSyncDashboard>>;
 const when = (value: number | null) => (value ? new Date(value).toLocaleString() : 'Never');
@@ -233,12 +233,7 @@ export function SyncScreen() {
             : 'All saved. Nothing waiting.';
   return (
     <main class="page wide">
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Sync & offline</h1>
+      <PageHead title="Sync & offline" />
       {error && (
         <p role="alert" class="alert">
           {error}

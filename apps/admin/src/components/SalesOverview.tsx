@@ -37,7 +37,7 @@ export function SalesOverview({ shopId }: { shopId: string }) {
   return (
     <section class="sales-overview no-print" aria-label="Sales overview">
       <div class="sales-actions">
-        <a class="kit-btn" href={appRoute.customers}>
+        <a class="kit-btn" href={`${appRoute.customers}?add=1`}>
           + Customer
         </a>
         <a class="kit-btn" href={appRoute.pos}>

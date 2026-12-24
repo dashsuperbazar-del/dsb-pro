@@ -16,6 +16,7 @@ import { appRoute } from '../lib/paths';
 import { useDirtyGuard } from '../lib/dirtyGuard';
 import { rememberShopSettings } from '../lib/shopProfile';
 import { errorText } from '../lib/friendlyError';
+import { PageHead } from '../components/Kit';
 
 const MONTHS = [
   'January',
@@ -173,24 +174,14 @@ export function SettingsScreen() {
   if (!loaded)
     return (
       <main>
-        <p>
-          <a class="back-home" href={appRoute.home}>
-            ← Home
-          </a>
-        </p>
-        <h1>Settings</h1>
+        <PageHead title="Settings" />
         {lost ? <p role="alert">{lost}</p> : <p>Loading…</p>}
         <BuildVersion />
       </main>
     );
   return (
     <main>
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Settings</h1>
+      <PageHead title="Settings" />
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <section>
@@ -313,7 +304,7 @@ export function SettingsScreen() {
           </p>
         </form>
         <form onSubmit={saveContact} class="settings-form" data-testid="shop-contact-form">
-          <fieldset>
+          <fieldset class="stack">
             <legend>Receipt contact</legend>
             <label>
               Shop phone{' '}
@@ -342,8 +333,7 @@ export function SettingsScreen() {
         </form>
       </section>
       <p class="muted">
-        Cashier offline-finalization policy moved to <a href={appRoute.sync}>Sync & offline</a>,
-        where it already lived.
+        Cashiers billing offline: set it in <a href={appRoute.sync}>Sync & offline</a>.
       </p>
       {isOwner && shopId && <AiKeyPanel shopId={shopId} />}
       {isOwner && <ShopResetPanel />}

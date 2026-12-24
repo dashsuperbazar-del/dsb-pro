@@ -728,7 +728,11 @@ test('bill bytes and complete draft are durable before upload; reload resumes th
   await act(async () => {
     [...host.querySelectorAll('button')].find((b) => b.textContent === 'Resume draft')!.click();
   });
-  await vi.waitFor(() => expect(host.textContent).toContain('Upload confirmed'));
+  // Confirmed, and the page no longer says it is busy: until then Post is refused.
+  await vi.waitFor(() => {
+    expect(host.textContent).toContain('Upload confirmed');
+    expect(host.textContent).not.toContain('Saving or checking document');
+  });
   expect(api.uploadBillDocument.mock.calls[1][0].path).toBe(original.path);
   expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('PHOTO-DRAFT');
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();

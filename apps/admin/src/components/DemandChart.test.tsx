@@ -38,7 +38,7 @@ test('shows weekly net units with bars, an aria summary and a text fallback', as
   expect(svg.getAttribute('aria-label')).toContain('6 <b>pcs over 8 weeks');
   expect(host.querySelectorAll('svg rect').length).toBe(8);
   expect(host.querySelector('b')).toBeNull();
-  expect(host.textContent).toContain('2026-10-12 to 2026-10-18: 2');
+  expect(host.textContent).toContain('12 Oct 2026 to 18 Oct 2026: 2');
 });
 
 test('loading, error and empty states', async () => {

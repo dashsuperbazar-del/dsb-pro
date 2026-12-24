@@ -1,6 +1,7 @@
 // Shared touch chart (owner decision 4 Dec 2026): tap/drag shows date + value, scrolls sideways when long, and the
 // same numbers are always listed in a table under it. Drawn only with 3 or more points (fewer = table only).
 import { useState } from 'preact/hooks';
+import { dayText } from '../lib/dayText';
 
 export type ChartSeries = {
   name: string;
@@ -74,7 +75,7 @@ export function TouchChart(props: {
                 key={s.name}
                 d={path(s)}
                 fill="none"
-                stroke={i === 0 ? 'var(--accent, #2563eb)' : 'var(--muted, #888)'}
+                stroke={i === 0 ? 'var(--brand)' : 'var(--text-muted)'}
                 stroke-width="2"
                 stroke-dasharray={s.dashed ? '4 3' : undefined}
               />
@@ -94,7 +95,7 @@ export function TouchChart(props: {
       )}
       {enough && at != null && (
         <p role="status" class="touch-chart-tip">
-          {dates[at]}:{' '}
+          {dayText(dates[at]!)}:{' '}
           {props.series
             .map((s) => {
               const v = valueAt(s, at);
@@ -115,7 +116,7 @@ export function TouchChart(props: {
         <tbody>
           {dates.map((d) => (
             <tr key={d}>
-              <td>{d}</td>
+              <td>{dayText(d)}</td>
               {props.series.map((s) => {
                 const p = s.points.find((q) => q.date === d);
                 return <td key={s.name}>{p ? props.format(p.value) : ''}</td>;

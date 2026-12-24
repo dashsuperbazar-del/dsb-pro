@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { listItemSaleMovements, type ItemSaleMovements } from '@dsb-pro/adapters';
 import { formatQty, sinceDate, weeklyDemand } from '../lib/demand';
+import { dayText } from '../lib/dayText';
 
 const WEEKS = 8;
 const W = 320;
@@ -67,7 +68,7 @@ export function DemandChart(props: {
               fill="currentColor"
             >
               <title>
-                {w.start} to {w.end}: {formatQty(w.netMicro)} {props.baseUnit}
+                {dayText(w.start)} to {dayText(w.end)}: {formatQty(w.netMicro)} {props.baseUnit}
               </title>
             </rect>
           );
@@ -78,7 +79,7 @@ export function DemandChart(props: {
         <ul>
           {[...weeks].reverse().map((w) => (
             <li key={w.start}>
-              {w.start} to {w.end}: {formatQty(w.netMicro)} {props.baseUnit}
+              {dayText(w.start)} to {dayText(w.end)}: {formatQty(w.netMicro)} {props.baseUnit}
             </li>
           ))}
         </ul>

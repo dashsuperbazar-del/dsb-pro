@@ -220,7 +220,7 @@ test('a credit sale over the customer limit warns, is blocked, and posts with th
     .locator('form')
     .filter({ has: page.getByRole('button', { name: 'Create customer' }) });
   await form.getByLabel('Name').fill(customer);
-  await form.getByLabel('Credit limit ₹ (blank = no limit)').fill('100');
+  await form.getByLabel(/^Credit limit ₹/).fill('100');
   await form.getByRole('button', { name: 'Create customer' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: `Customer ${customer} created` }),

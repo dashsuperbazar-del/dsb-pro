@@ -391,8 +391,7 @@ export function PaySupplierPanel({
   const owedLeft = supplier ? BigInt(supplier.owedPaise) - pendingForSupplier : 0n;
 
   return (
-    <section class="pay-supplier" aria-label="Pay supplier" data-testid="pay-supplier">
-      {!fixedPartyId && <h2>Record payment</h2>}
+    <div class="pay-supplier" role="region" aria-label="Pay supplier" data-testid="pay-supplier">
       <p class="hint">
         Works without a connection. The payment is saved on this device first and sent to the server
         when you are online. It is not in the supplier’s balance until the server confirms it, and
@@ -428,6 +427,7 @@ export function PaySupplierPanel({
       {copy && (
         <form
           key={formKey}
+          class="form2"
           hidden={review !== null}
           onSubmit={onReview}
           noValidate
@@ -537,8 +537,8 @@ export function PaySupplierPanel({
               )}
             </fieldset>
           )}
-          <label>
-            Amount paid (₹){' '}
+          <label class="half">
+            Amount paid (₹)
             <input
               name="payAmount"
               inputMode="decimal"
@@ -549,23 +549,23 @@ export function PaySupplierPanel({
               aria-describedby={err.amount ? 'pay-amount-error' : undefined}
             />
           </label>
+          <label class="half">
+            Paid by
+            <select ref={modeRef} name="payMode">
+              {PAY_MODES.map((m) => (
+                <option key={m} value={m} selected={m === (initial?.mode ?? 'cash')}>
+                  {m === 'upi' ? 'UPI' : m[0]!.toUpperCase() + m.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
           {err.amount && (
             <p class="alert" role="alert" id="pay-amount-error">
               {err.amount}
             </p>
-          )}{' '}
-          <label>
-            Paid by{' '}
-            <select ref={modeRef} name="payMode">
-              {PAY_MODES.map((m) => (
-                <option key={m} value={m} selected={m === (initial?.mode ?? 'cash')}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </label>{' '}
-          <label>
-            Date paid{' '}
+          )}
+          <label class="half">
+            Date paid
             <input
               ref={dateRef}
               name="payDate"
@@ -575,31 +575,30 @@ export function PaySupplierPanel({
               aria-invalid={err.date ? 'true' : undefined}
             />
           </label>
-          {err.date && (
-            <p class="alert" role="alert">
-              {err.date}
-            </p>
-          )}{' '}
-          <label>
-            Notes{' '}
+          <label class="half">
+            Notes
             <input
               ref={referenceRef}
               name="payReference"
               autocomplete="off"
               defaultValue={initial?.reference ?? ''}
               aria-invalid={err.reference ? 'true' : undefined}
+              placeholder="Optional"
             />
           </label>
+          {err.date && (
+            <p class="alert" role="alert">
+              {err.date}
+            </p>
+          )}
           {err.reference && (
             <p class="alert" role="alert">
               {err.reference}
             </p>
           )}
-          <p>
-            <button type="submit" disabled={busy || !partyId}>
-              Save payment
-            </button>
-          </p>
+          <button type="submit" class="primary" disabled={busy || !partyId}>
+            Save payment
+          </button>
         </form>
       )}
       {review && (
@@ -689,6 +688,6 @@ export function PaySupplierPanel({
           </ul>
         </HomeRow>
       )}
-    </section>
+    </div>
   );
 }

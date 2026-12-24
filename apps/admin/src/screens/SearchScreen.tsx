@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SearchResults } from '../components/SearchResults';
-import { appRoute } from '../lib/paths';
 import { shopContext } from '../lib/shopContext';
+import { PageHead } from '../components/Kit';
 
 // The Search page: the box, recent searches, and the shared results (components/SearchResults).
 const RECENT_MAX = 5;
@@ -56,12 +56,7 @@ export function SearchScreen() {
   }
   return (
     <main class="page wide search-page">
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Search</h1>
+      <PageHead title="Search" />
       <form
         class="search-box"
         role="search"

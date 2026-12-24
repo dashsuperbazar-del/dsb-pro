@@ -61,11 +61,8 @@ export function whatsappLink(phone: string | null, text: string): string {
   return `https://wa.me/${phone ?? ''}?text=${encodeURIComponent(text)}`;
 }
 
-export function saleInvoiceDoc(
-  receipt: SaleReceipt,
-  shop: ShopLine,
-  customer: PartyRef,
-): ReceiptDoc {
+/** Subtotal down to the total, then the money taken with the invoice itself (not payments recorded later). */
+export function saleTotals(receipt: SaleReceipt): ReceiptRow[] {
   const inv = receipt.invoice;
   const extra = inv.invoice_type === 'gst_extra';
   const tax = inv.tax_paise ?? 0;
@@ -95,8 +92,36 @@ export function saleInvoiceDoc(
         left: `${p.direction === 'out' ? 'Refund' : 'Received'} (${p.mode.toUpperCase()})`,
         right: rupees(p.amount_paise),
       });
-  if (inv.status !== 'VOID' && !receipt.payments.some((p) => p.status === 'POSTED'))
-    totals.push({ left: 'Credit / unpaid', right: rupees(inv.total_paise) });
+  return totals;
+}
+
+/** Whether the money taken on the invoice covers it. Settled by a return or a later payment: only "Nothing due" is sure. */
+export const paidInFull = (receipt: SaleReceipt) =>
+  receipt.payments
+    .filter((p) => p.status === 'POSTED')
+    .reduce((n, p) => n + (p.direction === 'out' ? -p.amount_paise : p.amount_paise), 0) >=
+  receipt.invoice.total_paise;
+
+/** `duePaise`: what the customer still owes on it now; without it, an invoice with no money taken counts as unpaid. */
+export function saleInvoiceDoc(
+  receipt: SaleReceipt,
+  shop: ShopLine,
+  customer: PartyRef,
+  duePaise?: string,
+): ReceiptDoc {
+  const inv = receipt.invoice;
+  const extra = inv.invoice_type === 'gst_extra';
+  const totals = saleTotals(receipt);
+  if (inv.status !== 'VOID') {
+    if (duePaise !== undefined)
+      totals.push(
+        BigInt(duePaise) > 0n
+          ? { left: 'Balance due', right: rupees(duePaise), strong: true }
+          : { left: paidInFull(receipt) ? 'Paid in full' : 'Nothing due', right: '' },
+      );
+    else if (!receipt.payments.some((p) => p.status === 'POSTED'))
+      totals.push({ left: 'Credit / unpaid', right: rupees(inv.total_paise) });
+  }
   const shopName = shop?.name ?? 'Shop';
   return {
     header: header(shop),

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { errorText } from '../lib/friendlyError';
+import { Sheet } from './Kit';
 
 // Suppliers with nothing yet: say so, and offer the one thing to do. The form creates the supplier through
 // the same createParty path as "Add a supplier" in purchase entry; it records no money.
@@ -52,7 +53,7 @@ export function SupplierEmptyState(props: {
         </>
       )}
       {props.canAdd ? (
-        !open ? (
+        <>
           <button
             type="button"
             class={props.title ? 'primary' : 'kit-btn wide'}
@@ -60,35 +61,37 @@ export function SupplierEmptyState(props: {
           >
             Add a supplier
           </button>
-        ) : (
-          <form onSubmit={submit} aria-label="Add a supplier">
-            <label>
-              Supplier name
-              <input name="name" autoComplete="off" required />
-            </label>
-            <label>
-              Phone (optional)
-              <input name="phone" type="tel" />
-            </label>
-            <label>
-              GSTIN (optional)
-              <input name="gstin" />
-            </label>
-            {error && (
-              <p role="alert" class="alert">
-                {error}
-              </p>
-            )}
-            <div class="row">
+          {/* Closed while it was being saved, and then refused. */}
+          {error && !open && (
+            <p role="alert" class="alert">
+              {error}
+            </p>
+          )}
+          <Sheet open={open} title="Add a supplier" onClose={() => setOpen(false)}>
+            <form class="form2" onSubmit={submit} aria-label="Add a supplier">
+              <label>
+                Supplier name
+                <input name="name" autoComplete="off" required />
+              </label>
+              <label class="half">
+                Phone
+                <input name="phone" type="tel" placeholder="Optional" />
+              </label>
+              <label class="half">
+                GSTIN
+                <input name="gstin" placeholder="Optional" />
+              </label>
+              {error && (
+                <p role="alert" class="alert">
+                  {error}
+                </p>
+              )}
               <button class="primary" disabled={busy}>
                 {busy ? 'Saving…' : 'Save supplier'}
               </button>
-              <button type="button" disabled={busy} onClick={() => setOpen(false)}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        )
+            </form>
+          </Sheet>
+        </>
       ) : (
         <p class="muted">Ask the owner or a manager to add a supplier.</p>
       )}

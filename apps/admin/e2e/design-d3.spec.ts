@@ -75,10 +75,7 @@ test('design screenshots: D3 screens, phone + desktop, light + dark', async ({ p
     page.getByRole('status').filter({ hasText: 'Purchase posted' }).first(),
   ).toBeVisible();
   await page.goto('/customers');
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Basmati Stores');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer owes/)).toBeVisible();

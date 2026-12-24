@@ -7,7 +7,15 @@ import { useEffect } from 'preact/hooks';
  */
 const HEADING = 'h1,h2,h3,summary,legend';
 
+// A folding row's title opens the row: a note shown by that tap would cover what the row was opened for.
+const ROW = '.home-row > h2';
+
 function headingFor(hint: Element): HTMLElement | null {
+  const head = headingAbove(hint);
+  return head?.matches(ROW) ? null : head;
+}
+
+function headingAbove(hint: Element): HTMLElement | null {
   for (let el = hint.previousElementSibling; el; el = el.previousElementSibling) {
     if (el.matches(HEADING)) return el as HTMLElement;
     const inner = el.matches('.row,header') ? el.querySelector(HEADING) : null;

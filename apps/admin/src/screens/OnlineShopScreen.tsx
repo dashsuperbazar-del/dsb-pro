@@ -15,9 +15,9 @@ import {
   type Item,
   type StorefrontSettings,
 } from '@dsb-pro/adapters';
-import { appRoute } from '../lib/paths';
 import { errorText } from '../lib/friendlyError';
 import { paiseToRupeesText, rupeesTextToPaise } from '../lib/supplierPayForm';
+import { PageHead } from '../components/Kit';
 
 // SF0: online shop settings and which items are sold online (old DSB storefront admin, G03/G09).
 // Nothing is public until "Shop is open online" is on AND the public shop (later packet) is live.
@@ -235,12 +235,7 @@ export function OnlineShopScreen() {
   const ro = !canEdit || busy || !loaded;
   return (
     <main class="page wide" data-testid="online-shop">
-      <p>
-        <a class="back-home" href={appRoute.more}>
-          ← Shop tools
-        </a>
-      </p>
-      <h1>Online shop</h1>
+      <PageHead title="Online shop" back="more" />
       {!canEdit && <p class="muted">Only the owner or a manager can change these settings.</p>}
       {(error || lost) && (
         <p role="alert" class="alert">
@@ -249,7 +244,7 @@ export function OnlineShopScreen() {
       )}
       {msg && <p role="status">{msg}</p>}
       <form onSubmit={saveSettings} class="settings-form">
-        <fieldset disabled={ro}>
+        <fieldset class="stack" disabled={ro}>
           <legend>Shop</legend>
           <label>
             <input
@@ -311,7 +306,7 @@ export function OnlineShopScreen() {
             />
           </label>
         </fieldset>
-        <fieldset disabled={ro}>
+        <fieldset class="stack" disabled={ro}>
           <legend>Pickup</legend>
           <label>
             <input
@@ -332,7 +327,7 @@ export function OnlineShopScreen() {
             />
           </label>
         </fieldset>
-        <fieldset disabled={ro}>
+        <fieldset class="stack" disabled={ro}>
           <legend>Delivery</legend>
           <label>
             <input
@@ -394,7 +389,7 @@ export function OnlineShopScreen() {
       </form>
 
       <form onSubmit={saveExtras} class="settings-form" data-testid="online-extras">
-        <fieldset disabled={ro}>
+        <fieldset class="stack" disabled={ro}>
           <legend>Shop page</legend>
           <label>
             <input
@@ -468,7 +463,7 @@ export function OnlineShopScreen() {
       </form>
 
       <form onSubmit={saveUpi} class="settings-form" data-testid="online-upi">
-        <fieldset disabled={ro}>
+        <fieldset class="stack" disabled={ro}>
           <legend>Pay by UPI</legend>
           <p class="hint">
             Customers get a "Pay by UPI" button with the exact amount. The money comes straight to

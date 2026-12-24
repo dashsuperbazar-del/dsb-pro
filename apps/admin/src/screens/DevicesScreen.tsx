@@ -10,6 +10,8 @@ import {
   type Device,
 } from '@dsb-pro/adapters';
 import { useSession } from '../lib/useSession';
+import { PageHead } from '../components/Kit';
+import { whenText } from '../lib/dayText';
 
 export function DevicesScreen() {
   const session = useSession({ requireVerified: true });
@@ -25,7 +27,7 @@ export function DevicesScreen() {
 
   return (
     <main>
-      <h1>Devices</h1>
+      <PageHead title="Devices" back="more" />
       <MyDevices userId={session.session.user.id} />
       {isOwner && <AllDevices selfUserId={session.session.user.id} />}
     </main>
@@ -70,9 +72,13 @@ function DeviceRow({
 
   return (
     <li>
-      {device.label ?? 'Unlabeled device'}
-      {isCurrentBrowser && ' (this device)'} — last seen{' '}
-      {new Date(device.lastSeen).toLocaleString()}
+      <span>
+        <strong>
+          {device.label ?? 'Unlabeled device'}
+          {isCurrentBrowser && ' (this device)'}
+        </strong>
+        <small class="muted">Last seen {whenText(device.lastSeen)}</small>
+      </span>
       {renaming ? (
         <>
           <label>
@@ -118,7 +124,7 @@ function MyDevices({ userId }: { userId: string }) {
       {devices === null ? (
         <p>Loading…</p>
       ) : (
-        <ul>
+        <ul class="plain-rows">
           {devices.length === 0 && <li>No devices yet.</li>}
           {devices.map((d) => (
             <DeviceRow
@@ -159,14 +165,14 @@ function AllDevices({ selfUserId }: { selfUserId: string }) {
     <section aria-label="All devices">
       <h2>All devices</h2>
       <p>
-        Revoking someone else's device blocks that browser from pulling or pushing queued Phase 5
-        sync work on its next sync request.
+        Revoke stops that phone from sending and receiving at its next sync. If a phone is lost,
+        also remove that person in Team.
       </p>
       {lost && <p role="alert">{lost}</p>}
       {devices === null ? (
         <p>Loading…</p>
       ) : (
-        <ul>
+        <ul class="plain-rows">
           {devices.length === 0 && <li>No devices yet.</li>}
           {devices.map((d) => (
             <DeviceRow

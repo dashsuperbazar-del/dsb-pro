@@ -31,10 +31,7 @@ test('statement "Share as image" falls back to a PNG download and a WhatsApp lin
   await expect(page.getByText(/Overview/)).toBeVisible();
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Image Customer');
   await page.getByLabel('Phone').first().fill('98765 43210');
   await page.getByRole('button', { name: 'Create customer' }).click();

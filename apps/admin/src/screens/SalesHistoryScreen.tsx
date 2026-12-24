@@ -12,18 +12,23 @@ import {
   listCustomers,
   listRecentSales,
   listOpenRemarks,
+  listSaleDues,
   voidSale,
   type Customer,
   type SaleInvoice,
   type SaleReceipt,
   type ShopDayReconciliation,
 } from '@dsb-pro/adapters';
-import { LanguageToggle } from '../components/LanguageToggle';
 import { getLocale, t } from '../lib/i18n';
 import { SaleReceiptPrint } from '../components/SaleReceiptPrint';
 import { loadShopProfile, type ProfileLoad } from '../lib/shopProfile';
 import { ShareImageButton } from '../components/ShareImageButton';
-import { saleInvoiceDoc } from '../lib/shareImage';
+import { paidInFull, saleInvoiceDoc, saleTotals } from '../lib/shareImage';
+import { BackClose, takeParam } from '../lib/backClose';
+import { dayText } from '../lib/dayText';
+import { saleMark } from '../lib/docStatus';
+import { appRoute } from '../lib/paths';
+import { DocCard, STATUS_TEXT } from '../components/Kit';
 import { RemarkBox } from '../components/RemarkBox';
 import { BillCodeChip } from '../components/BillCodeChip';
 import { billCodeMatch } from '../lib/billCode';
@@ -31,7 +36,6 @@ import { pendingDocIds } from '../lib/remarkQueue';
 import { shopContext } from '../lib/shopContext';
 import { rupees } from '../lib/money';
 import { HomeRow } from '../components/HomeRow';
-import { MoreMenu } from '../components/MoreMenu';
 import { ScrollTable } from '../components/ScrollTable';
 import { SnapshotNote } from '../components/SnapshotNote';
 import {
@@ -78,7 +82,34 @@ export function SalesHistoryScreen() {
   const [busy, setBusy] = useState(false);
   const [, forceLocale] = useState(0);
   const [viewing, setViewing] = useState<SaleReceipt | null>(null);
+  // The last invoice tapped is the one that opens, whichever answer comes first.
+  const asked = useRef('');
   const [customers, setCustomers] = useState<Customer[]>([]);
+  // What is still due on each invoice; one that is missing is not known, and its card then says no word at all.
+  const [dues, setDues] = useState<Map<string, string>>(new Map());
+  // An older question answered late never replaces a newer answer.
+  const dueAsked = useRef({ last: 0, of: new Map<string, number>() });
+  const [dueLost, setDueLost] = useState('');
+  function readDues(ids: string[]) {
+    const n = ++dueAsked.current.last;
+    for (const id of ids) dueAsked.current.of.set(id, n);
+    const mine = () => ids.filter((id) => dueAsked.current.of.get(id) === n);
+    return listSaleDues(ids).then(
+      (m) => {
+        const now = mine();
+        setDues((old) => new Map([...old, ...now.map((id) => [id, m.get(id) ?? '0'] as const)]));
+        return m;
+      },
+      (e: unknown) => {
+        // Not known now: an earlier figure would pass for today's.
+        const now = mine();
+        setDues((old) => new Map([...old].filter(([id]) => !now.includes(id))));
+        if (now.includes(asked.current)) setDueLost(asked.current);
+        throw e;
+      },
+    );
+  }
+  const loadDues = (ids: string[]) => readDues(ids).catch(() => undefined);
   // 0067: invoices with an open remark ("Pending" badge and filter); null = not known.
   const [pending, setPending] = useState<Set<string> | null>(null);
   const [onlyPending, setOnlyPending] = useState(false);
@@ -139,6 +170,7 @@ export function SalesHistoryScreen() {
     setSnapshotFailed(false);
     if (userId && !known)
       putSnapshot<SalesSnap>('sales-history', userId, shop, { sales: recent, report: day, date });
+    void loadDues(recent.map((s) => s.id));
     const token = ++pendingGen.current;
     void listOpenRemarks(shop).then(
       (r) => token === pendingGen.current && setPending(pendingDocIds(r, 'sale')),
@@ -149,8 +181,9 @@ export function SalesHistoryScreen() {
     async (live) => {
       await refresh(snapshotAt === null);
       // Global search opens an invoice directly: /sales-history?sale=<id>.
-      const saleParam = new URLSearchParams(window.location.search).get('sale');
-      if (saleParam && live()) void viewSale(saleParam);
+      if (!live()) return;
+      const saleParam = takeParam('sale');
+      if (saleParam) void viewSale(saleParam);
     },
     [],
     (e) => {
@@ -179,14 +212,19 @@ export function SalesHistoryScreen() {
   }, []);
 
   async function viewSale(id: string) {
+    asked.current = id;
     setBusy(true);
     setError('');
+    setDueLost('');
+    // Read again each time: a payment may have been taken on another phone since the list was read.
+    void loadDues([id]);
     try {
-      setViewing(await getSaleReceipt(id));
+      const receipt = await getSaleReceipt(id);
+      if (asked.current === id) setViewing(receipt);
     } catch (e) {
-      setError(String(e));
+      if (asked.current === id) setError(String(e));
     } finally {
-      setBusy(false);
+      if (asked.current === id) setBusy(false);
     }
   }
   const customerOf = (id: string | null) => (id ? customers.find((c) => c.id === id) : undefined);
@@ -219,8 +257,9 @@ export function SalesHistoryScreen() {
     try {
       await voidSale(sale.id, crypto.randomUUID());
       setMessage(`Invoice ${sale.doc_no} voided.`);
-      await refresh();
+      setViewing(null);
       if (receipt?.invoice.id === sale.id) setReceipt(null);
+      await refresh();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -270,32 +309,257 @@ export function SalesHistoryScreen() {
         (s) =>
           !findText.trim() ||
           s.doc_no.toLowerCase().includes(findText.trim().toLowerCase()) ||
+          customerOf(s.customer_id)?.name.toLowerCase().includes(findText.trim().toLowerCase()) ||
           billCodeMatch(s.bill_code, findText) !== null,
       ),
     (s) => s.status === 'VOID',
     showVoided,
   );
+  const partyOf = (s: SaleInvoice) =>
+    isStockClose(s.doc_no)
+      ? 'Stock close'
+      : (customerOf(s.customer_id)?.name ?? (s.customer_id ? 'Customer' : 'Walk-in customer'));
+  // A walk-in pays in full; a stock-close summary is not a sale to anyone, so it is neither paid nor owed.
+  const dueOf = (s: SaleInvoice) => (isStockClose(s.doc_no) ? undefined : dues.get(s.id));
+  const markOf = (s: SaleInvoice) => saleMark(s.status, s.total_paise, dueOf(s));
+  const viewDue = viewing ? dueOf(viewing.invoice) : undefined;
+  const viewMark = viewing ? markOf(viewing.invoice) : {};
+  // Where the owner is looking: on the opened invoice (it covers the page), or above the list.
+  const problems = [error, lost].map(
+    (m) =>
+      m && (
+        <p role="alert" class="alert no-print">
+          {m}
+        </p>
+      ),
+  );
   return (
-    <main class="page wide">
-      <div class="row no-print">
-        <LanguageToggle />
-      </div>
+    <main class="page wide sales-page">
       <h1 class="no-print">{t('salesHistory', locale)}</h1>
       <SalesOverview shopId={shopId} />
       <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
-      {[error, lost].map(
-        (m) =>
-          m && (
-            <p role="alert" class="alert no-print">
-              {m}
-            </p>
-          ),
-      )}
+      {!viewing && problems}
       {message && (
         <p role="status" class="success no-print">
           {message}
         </p>
       )}
+      {viewing && (
+        <section class="card no-print doc-sheet sale-sheet" aria-label="Invoice detail">
+          <BackClose onClose={() => setViewing(null)} />
+          <header class="bd-head">
+            <div class="row">
+              <h2>Invoice {viewing.invoice.doc_no}</h2>
+              <button type="button" onClick={() => setViewing(null)}>
+                Close detail
+              </button>
+            </div>
+            <p>{partyOf(viewing.invoice)}</p>
+            <p>{dayText(viewing.invoice.business_date)}</p>
+            <BillCodeChip code={viewing.invoice.bill_code} />
+            <p>
+              <strong>{money(viewing.invoice.total_paise)}</strong>
+              {viewMark.status && (
+                <span class={`kit-badge ${viewMark.status}`} data-testid="sale-status">
+                  {STATUS_TEXT[viewMark.status]}
+                </span>
+              )}
+            </p>
+          </header>
+          {problems}
+          <h3 class="kit-section bd-items-title">Items</h3>
+          <div class="record-list bd-items">
+            {viewing.lines.map((l, i) => (
+              <div class="purchase-line" key={i}>
+                <span>
+                  <strong>{l.item_name_snapshot}</strong>
+                  <small>
+                    {formatQuantity(l.qty)} {l.unit_name_snapshot} × {money(l.unit_price_paise)}
+                  </small>
+                </span>
+                <strong>{money(l.line_total_paise - (l.tax_paise ?? 0))}</strong>
+              </div>
+            ))}
+          </div>
+          <dl class="bd-totals sale-totals">
+            {saleTotals(viewing).map((row, i) => (
+              <div key={i} class={row.strong ? 'strong' : undefined}>
+                <dt>{row.left}</dt>
+                <dd class="num">{row.right}</dd>
+              </div>
+            ))}
+          </dl>
+          {viewing.invoice.status === 'FINALIZED' && !isStockClose(viewing.invoice.doc_no) && (
+            <>
+              {viewDue === undefined && dueLost === viewing.invoice.id && (
+                <p class="alert">What is due could not be read. Open the invoice again.</p>
+              )}
+              {viewDue !== undefined && (
+                <div
+                  class={`bd-due${BigInt(viewDue) > 0n ? '' : ' paid'}`}
+                  data-testid="sale-receivable"
+                >
+                  <span>
+                    {BigInt(viewDue) > 0n
+                      ? 'Receivable'
+                      : paidInFull(viewing)
+                        ? 'Fully paid'
+                        : 'Nothing due'}
+                  </span>
+                  <strong class="num">{rupees(viewDue)}</strong>
+                </div>
+              )}
+            </>
+          )}
+          <div class="bill-actions" role="group" aria-label="Invoice actions">
+            {viewDue !== undefined && BigInt(viewDue) > 0n && viewing.invoice.customer_id && (
+              <a
+                class="button-link primary"
+                href={`${appRoute.customers}?customer=${viewing.invoice.customer_id}`}
+              >
+                Record Payment
+              </a>
+            )}
+            <ShareImageButton
+              label="📤 WhatsApp"
+              build={async () => {
+                const c = customerOf(viewing.invoice.customer_id);
+                // The customer reads this: the invoice (it may be voided by now) and what is due are asked for now,
+                // and the page then shows the same.
+                const [prof, sale, now] = await Promise.all([
+                  loadShopProfile(shopId),
+                  getSaleReceipt(viewing.invoice.id),
+                  isStockClose(viewing.invoice.doc_no) ? null : readDues([viewing.invoice.id]),
+                ]);
+                setViewing((v) => (v?.invoice.id === sale.invoice.id ? sale : v));
+                return saleInvoiceDoc(
+                  sale,
+                  prof.profile,
+                  c ? { name: c.name, phone: c.phone } : null,
+                  now?.get(viewing.invoice.id),
+                );
+              }}
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void openReceipt(viewing.invoice, 'a4')}
+            >
+              🖨 {t('printA4', locale)}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void openReceipt(viewing.invoice, 'thermal')}
+            >
+              🧾 {t('printThermal', locale)}
+            </button>
+            {viewing.invoice.status === 'FINALIZED' && !isStockClose(viewing.invoice.doc_no) && (
+              <>
+                <a class="button-link" href={appRoute.returns}>
+                  ↩ Return
+                </a>
+                <button
+                  type="button"
+                  class="bd-delete"
+                  disabled={busy}
+                  onClick={() => void doVoid(viewing.invoice)}
+                >
+                  {t('voidSale', locale)}
+                </button>
+              </>
+            )}
+          </div>
+          {me && shopId && (
+            <RemarkBox
+              shopId={shopId}
+              docKind="sale"
+              docId={viewing.invoice.id}
+              userId={me.userId}
+              role={me.role}
+              onLoaded={(list) => {
+                const id = viewing.invoice.id;
+                const has = list.some((r) => r.status === 'OPEN');
+                setPending((old) => {
+                  if (!old || old.has(id) === has) return old;
+                  const next = new Set(old);
+                  if (has) next.add(id);
+                  else next.delete(id);
+                  return next;
+                });
+              }}
+            />
+          )}
+        </section>
+      )}
+
+      <section class="flat no-print">
+        <label class="search-field">
+          Find an invoice
+          <input
+            value={findText}
+            placeholder="Customer, invoice no. or bill code"
+            onInput={(e) => setFindText(e.currentTarget.value)}
+          />
+        </label>
+        <div class="list-checks">
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              checked={onlyPending}
+              onChange={(e) => setOnlyPending(e.currentTarget.checked)}
+            />{' '}
+            Pending items only
+          </label>
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              checked={showVoided}
+              onChange={(e) => {
+                voidedTouched.current = true;
+                setShowVoided(e.currentTarget.checked);
+                saveShowVoided('sales', me?.userId ?? '', e.currentTarget.checked);
+              }}
+            />{' '}
+            Show voided
+          </label>
+        </div>
+        <p class="muted" data-testid="sales-list-count">
+          Showing {listed.length} of {sales.length} loaded items.{hiddenNote(hiddenVoided)}
+        </p>
+        <div class="sale-list" data-testid="sales-list">
+          {listed.map((s) => {
+            const mark = markOf(s);
+            return (
+              <DocCard
+                key={s.id}
+                party={partyOf(s)}
+                docNo={s.doc_no || s.bill_code || ''}
+                date={dayText(s.business_date)}
+                amount={money(s.total_paise)}
+                status={mark.status}
+                paid={mark.paid}
+                extra={
+                  isStockClose(s.doc_no)
+                    ? 'Stock close (not cash, not GST)'
+                    : (mark.duePaise || pending?.has(s.id)) && (
+                        <>
+                          {mark.duePaise && `${rupees(mark.duePaise)} due `}
+                          {pending?.has(s.id) && (
+                            <span class="kit-badge pending" data-testid="sale-pending">
+                              Items pending
+                            </span>
+                          )}
+                        </>
+                      )
+                }
+                onOpen={() => void viewSale(s.id)}
+              />
+            );
+          })}
+        </div>
+      </section>
+
       <HomeRow
         name="sales-day-reconciliation"
         title="Day reconciliation"
@@ -538,185 +802,6 @@ export function SalesHistoryScreen() {
           </div>
         )}
       </HomeRow>
-
-      {viewing && (
-        <section class="card no-print doc-sheet" aria-label="Invoice detail">
-          <header class="bd-head">
-            <div class="row">
-              <h2>Invoice {viewing.invoice.doc_no}</h2>
-              <ShareImageButton
-                build={async () => {
-                  const c = customerOf(viewing.invoice.customer_id);
-                  const prof = await loadShopProfile(shopId);
-                  return saleInvoiceDoc(
-                    viewing,
-                    prof.profile,
-                    c ? { name: c.name, phone: c.phone } : null,
-                  );
-                }}
-              />
-              <button type="button" onClick={() => setViewing(null)}>
-                Close detail
-              </button>
-            </div>
-            <p>
-              {viewing.invoice.business_date} · {viewing.invoice.status} ·{' '}
-              {customerOf(viewing.invoice.customer_id)?.name ?? 'Walk-in customer'}
-            </p>
-            <BillCodeChip code={viewing.invoice.bill_code} />
-            <p>
-              <strong>{money(viewing.invoice.total_paise)}</strong>
-            </p>
-          </header>
-          <h3 class="kit-section bd-items-title">Items</h3>
-          <div class="record-list bd-items">
-            {viewing.lines.map((l, i) => (
-              <div class="purchase-line" key={i}>
-                <span>
-                  <strong>{l.item_name_snapshot}</strong>
-                  <small>
-                    {formatQuantity(l.qty)} {l.unit_name_snapshot} × {money(l.unit_price_paise)}
-                  </small>
-                </span>
-                <strong>{money(l.line_total_paise - (l.tax_paise ?? 0))}</strong>
-              </div>
-            ))}
-          </div>
-          <p class="bd-totals">
-            <strong>Total {money(viewing.invoice.total_paise)}</strong>
-          </p>
-          {me && shopId && (
-            <RemarkBox
-              shopId={shopId}
-              docKind="sale"
-              docId={viewing.invoice.id}
-              userId={me.userId}
-              role={me.role}
-              onLoaded={(list) => {
-                const id = viewing.invoice.id;
-                const has = list.some((r) => r.status === 'OPEN');
-                setPending((old) => {
-                  if (!old || old.has(id) === has) return old;
-                  const next = new Set(old);
-                  if (has) next.add(id);
-                  else next.delete(id);
-                  return next;
-                });
-              }}
-            />
-          )}
-        </section>
-      )}
-
-      <section class="card no-print">
-        <label class="inline-check">
-          <input
-            type="checkbox"
-            checked={onlyPending}
-            onChange={(e) => setOnlyPending(e.currentTarget.checked)}
-          />{' '}
-          Only invoices with pending items
-        </label>{' '}
-        <label class="inline-check">
-          <input
-            type="checkbox"
-            checked={showVoided}
-            onChange={(e) => {
-              voidedTouched.current = true;
-              setShowVoided(e.currentTarget.checked);
-              saveShowVoided('sales', me?.userId ?? '', e.currentTarget.checked);
-            }}
-          />{' '}
-          Show voided
-        </label>
-        <label class="search-field">
-          Find an invoice
-          <input
-            value={findText}
-            placeholder="Invoice no. or bill code"
-            onInput={(e) => setFindText(e.currentTarget.value)}
-          />
-        </label>
-        <p class="muted" data-testid="sales-list-count">
-          Showing {listed.length} of {sales.length} loaded items.{hiddenNote(hiddenVoided)}
-        </p>
-        <ScrollTable class="sales-cards">
-          <table>
-            <thead>
-              <tr>
-                <th>Invoice</th>
-                <th>Date</th>
-                <th>Status</th>
-                <th class="num">Total</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listed.map((s) => (
-                <tr key={s.id}>
-                  <td class="sale-inv">
-                    {s.doc_no}
-                    {s.bill_code && <small class="muted sale-code">{s.bill_code}</small>}
-                  </td>
-                  <td class="sale-date">
-                    {s.business_date}
-                    {customerOf(s.customer_id) && ` · ${customerOf(s.customer_id)?.name}`}
-                    {isStockClose(s.doc_no) && ' · Stock close (not cash, not GST)'}
-                  </td>
-                  <td class="sale-status">
-                    <span
-                      class={`badge ${s.status === 'FINALIZED' ? 'success' : s.status === 'VOID' ? 'danger' : 'warning'}`}
-                    >
-                      {s.status}
-                    </span>
-                    {pending?.has(s.id) && (
-                      <>
-                        {' '}
-                        <span class="badge remark-open" data-testid="sale-pending">
-                          Pending
-                        </span>
-                      </>
-                    )}
-                  </td>
-                  <td class="num sale-total">{money(s.total_paise)}</td>
-                  <td class="sale-actions">
-                    <div>
-                      <button class="primary" disabled={busy} onClick={() => void viewSale(s.id)}>
-                        View
-                      </button>
-                      <MoreMenu
-                        label={`More actions for ${s.doc_no}`}
-                        items={[
-                          {
-                            label: t('printThermal', locale),
-                            disabled: busy,
-                            onSelect: () => void openReceipt(s, 'thermal'),
-                          },
-                          {
-                            label: t('printA4', locale),
-                            disabled: busy,
-                            onSelect: () => void openReceipt(s, 'a4'),
-                          },
-                          ...(s.status === 'FINALIZED' && !isStockClose(s.doc_no)
-                            ? [
-                                {
-                                  label: t('voidSale', locale),
-                                  danger: true,
-                                  disabled: busy,
-                                  onSelect: () => void doVoid(s),
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollTable>
-      </section>
 
       {receipt && <SaleReceiptPrint receipt={receipt} profile={profile} printMode={printMode} />}
     </main>

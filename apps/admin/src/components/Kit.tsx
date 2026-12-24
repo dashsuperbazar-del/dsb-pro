@@ -1,5 +1,33 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
+import { appRoute } from '../lib/paths';
+
+const BACK_TO = { home: 'Home', more: 'Shop tools', inventory: 'Items' };
+/** The top of every page that is not a tab: back arrow, title and the page's own control in one row (old DSB). */
+export function PageHead({
+  title,
+  sub,
+  back = 'home',
+  children,
+}: {
+  title: string;
+  sub?: string;
+  back?: keyof typeof BACK_TO;
+  children?: ComponentChildren;
+}) {
+  return (
+    <header class="db-head">
+      <a href={appRoute[back]} class="back-home" aria-label={`Back to ${BACK_TO[back]}`}>
+        ←
+      </a>
+      <div class="db-title">
+        <h1>{title}</h1>
+        {sub && <small class="muted">{sub}</small>}
+      </div>
+      {children}
+    </header>
+  );
+}
 
 /** Old-DSB layout kit (L1): slide-up sheet, stat tiles, document cards, underline tabs, section titles. */
 
@@ -78,7 +106,7 @@ export function StatTile({
 }
 
 export type DocStatus = 'credit' | 'partial' | 'paid' | 'cash' | 'pending' | 'void';
-const STATUS_TEXT: Record<DocStatus, string> = {
+export const STATUS_TEXT: Record<DocStatus, string> = {
   credit: 'Credit',
   partial: 'Partial',
   paid: 'Paid',
@@ -87,6 +115,14 @@ const STATUS_TEXT: Record<DocStatus, string> = {
   void: 'Void',
 };
 
+export function PaidBar({ paid }: { paid: number }) {
+  return (
+    <span class="kit-doc-bar" aria-hidden="true">
+      <span style={{ width: `${paid}%` }} />
+    </span>
+  );
+}
+
 export function DocCard({
   party,
   docNo,
@@ -94,18 +130,33 @@ export function DocCard({
   amount,
   status,
   extra,
+  paid,
   onOpen,
-}: {
+  statusId,
+  word,
+  ...button
+}: Omit<JSX.IntrinsicElements['button'], 'extra' | 'paid' | 'status'> & {
   party: string;
   docNo: string;
   date: string;
   amount: string;
   status?: DocStatus;
   extra?: ComponentChildren;
+  /** Part-paid only: how much is paid, 0-100. The words beside it say the amount. */
+  paid?: number;
   onOpen?: () => void;
+  /** Said instead of the status's usual word, in its colour (an order's own steps). */
+  word?: string;
+  /** Test id of the status word. */
+  statusId?: string;
 }) {
   return (
-    <button type="button" class={`kit-doc${status ? ` is-${status}` : ''}`} onClick={onOpen}>
+    <button
+      {...button}
+      type="button"
+      class={`kit-doc${status ? ` is-${status}` : ''}`}
+      onClick={onOpen}
+    >
       <span class="kit-doc-main">
         <span class="kit-doc-party">{party}</span>
         <span class="kit-doc-meta">
@@ -115,8 +166,13 @@ export function DocCard({
       </span>
       <span class="kit-doc-side">
         <span class="kit-doc-amount num">{amount}</span>
-        {status && <span class={`kit-badge ${status}`}>{STATUS_TEXT[status]}</span>}
+        {status && (
+          <span class={`kit-badge ${status}`} data-testid={statusId}>
+            {word ?? STATUS_TEXT[status]}
+          </span>
+        )}
       </span>
+      {paid !== undefined && <PaidBar paid={paid} />}
     </button>
   );
 }

@@ -83,10 +83,9 @@ export async function customerTask(page: Page, name: 'Receive payment' | 'Ledger
 export async function addCustomerForm(page: Page) {
   const popup = page.getByRole('button', { name: 'Close customer' });
   if (await popup.count()) await popup.click();
-  const details = page
-    .locator('details')
-    .filter({ has: page.locator('summary').filter({ hasText: /^Add customer$/ }) });
-  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+  const add = page.getByRole('dialog', { name: 'Add customer' });
+  if (!(await add.count()))
+    await page.getByRole('button', { name: 'Add customer', exact: true }).click();
 }
 // Purchase bill entry cards: fills card n (adding it with "+ Add item" when it is not there yet).
 export async function fillBillItem(

@@ -40,6 +40,7 @@ import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { exportOfflineBillingSnapshot } from '../lib/offlineSync';
 import { buildBusinessExportArchive } from '@dsb-pro/core';
+import { PageHead } from '../components/Kit';
 
 const rupee = (p: number) => rupees(p);
 const tone = (p: number) => (p < 0 ? 'money-negative' : '');
@@ -178,12 +179,7 @@ export function ReportsScreen() {
 
   return (
     <main class="wide">
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Reports & recovery</h1>
+      <PageHead title="Reports & recovery" />
       <p class="muted">Choose a category and date range, then Refresh to load server figures.</p>
       <TaskTabs
         label="Report categories"

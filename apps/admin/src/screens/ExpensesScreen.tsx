@@ -11,11 +11,12 @@ import {
 } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
 import { useAsk, useNewDay } from '../lib/businessDay';
-import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { HomeRow } from '../components/HomeRow';
 import { useUserId } from '../lib/useUserId';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
+import { PageHead } from '../components/Kit';
+import { dayText } from '../lib/dayText';
 
 const rupee = (p: number) => rupees(p);
 const CATEGORIES = [
@@ -211,24 +212,19 @@ export function ExpensesScreen() {
 
   return (
     <main class="page wide">
-      <div class="page-head">
-        <h1>Expenses</h1>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </div>
+      <PageHead title="Expenses" />
       {msg && <p role="status">{msg}</p>}
       <div class="money-first" aria-label="Spent today">
-        <span class="money-first-label">Spent today{date ? ` (${date})` : ''}</span>
+        <span class="money-first-label">Spent today{date ? ` · ${dayText(date)}` : ''}</span>
         <span class="money-first-value" data-testid="expenses-today-total">
           {today ? rupee(today.expenses_paise) : rupee(0)}
         </span>
       </div>
       <section class="card">
         <h2>Post expense</h2>
-        <form class="wide-form" onSubmit={(e) => void submit(e)}>
-          <fieldset disabled={Boolean(pending)}>
-            <label>
+        <form class="form2" onSubmit={(e) => void submit(e)}>
+          <fieldset class="form2" disabled={Boolean(pending)}>
+            <label class="half">
               Date
               <input
                 name="date"
@@ -238,7 +234,7 @@ export function ExpensesScreen() {
                 onInput={(e) => setDate((e.currentTarget as HTMLInputElement).value)}
               />
             </label>
-            <label>
+            <label class="half">
               Category
               <input name="category" list="expense-categories" required />
               <datalist id="expense-categories">
@@ -249,13 +245,13 @@ export function ExpensesScreen() {
             </label>
             <label>
               Description
-              <input name="description" />
+              <input name="description" placeholder="Optional" />
             </label>
-            <label>
+            <label class="half">
               Amount ₹
               <input name="amount" inputMode="decimal" pattern="[0-9]*[.]?[0-9]{0,2}" required />
             </label>
-            <label>
+            <label class="half">
               Mode
               <select name="mode">
                 <option value="cash">Cash</option>
@@ -284,9 +280,9 @@ export function ExpensesScreen() {
           userId={userId}
           count={null}
           tone="neutral"
-          summary={`${rupee(today.expenses_paise)} on ${date}`}
+          summary={`${rupee(today.expenses_paise)} on ${dayText(date)}`}
         >
-          <h3>{date}</h3>
+          <h3>{dayText(date)}</h3>
           <p>
             Expenses {rupee(today.expenses_paise)} · Net cash flow{' '}
             <span class={today.net_cashflow_paise < 0 ? 'money-negative' : ''}>
@@ -297,7 +293,7 @@ export function ExpensesScreen() {
             <ul class="plain-list" aria-label="Latest expenses">
               {recent.map((e) => (
                 <li key={e.id}>
-                  {e.business_date} · {e.category}
+                  {dayText(e.business_date)} · {e.category}
                   {e.description && e.description !== e.category
                     ? ` — ${e.description}`
                     : ''} · <strong>{rupee(e.amount_paise)}</strong>

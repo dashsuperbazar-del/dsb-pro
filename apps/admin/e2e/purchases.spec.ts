@@ -338,7 +338,7 @@ test('an item cost can be entered as its total, also one that does not divide ev
   await page.goto('/purchases');
   await page.getByRole('button', { name: /₹1,454\.00/ }).click();
   const detail = page.getByLabel('Purchase detail');
-  await expect(detail).toContainText('₹1,454.00 · Credit bill');
+  await expect(detail).toContainText('₹1,454.00 Credit bill');
   await expect(detail).toContainText('Total Cost Item C');
   await page.screenshot({ path: test.info().outputPath('typed-total.png'), fullPage: true });
 });
@@ -488,7 +488,7 @@ test('a cash bill with item discount/GST and a named charge posts with its round
   await page.getByRole('button', { name: /Counter Supplier.*CASH-1/ }).click();
   const detail = page.getByLabel('Purchase detail');
   await expect(detail.getByTestId('settlement-badge')).toHaveText('Paid');
-  await expect(detail).toContainText('₹114.00 · Cash bill');
+  await expect(detail).toContainText('₹114.00 Cash bill');
   await expect(detail).toContainText('Round off +₹0.49');
   await expect(detail).toContainText('Notes: Paid at the counter');
   await expect(detail).toContainText('Extra charges: Transport ₹10.00');
@@ -681,7 +681,7 @@ test('fast bill: the supplier is remembered, its usual items are added in one go
   await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue('');
 });
 
-test('voiding a credit bill needs a reason, reverses its stock and supplier balance, and the list shows Owed/Void', async ({
+test('voiding a credit bill needs a reason, reverses its stock and supplier balance, and the list shows Credit/Void', async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -732,7 +732,7 @@ test('voiding a credit bill needs a reason, reverses its stock and supplier bala
   await expect(detail).toContainText('Bill voided. Stock and supplier balance reversed.');
   await expect(detail.getByTestId('void-reason')).toHaveText('Void reason: entered twice');
   // Voided bills are hidden by default (never deleted) and say how many are hidden.
-  await expect(page.getByTestId('list-settlement')).toHaveText(['Owed']);
+  await expect(page.getByTestId('list-settlement')).toHaveText(['Credit']);
   await expect(
     page.getByText(/Showing 1 of 2 loaded bills\. 1 voided item hidden\./),
   ).toBeVisible();
@@ -740,7 +740,7 @@ test('voiding a credit bill needs a reason, reverses its stock and supplier bala
   await openPurchaseFilter(page);
   const showVoided = page.getByLabel('Show voided');
   await showVoided.check();
-  await expect(page.getByTestId('list-settlement')).toHaveText(['Owed', 'Void']);
+  await expect(page.getByTestId('list-settlement')).toHaveText(['Credit', 'Void']);
   await expect(page.getByText(/Showing 2 of 2 loaded bills\./)).toBeVisible();
   // The choice is remembered per user; the Voided status filter shows them even when unticked.
   await page.reload();

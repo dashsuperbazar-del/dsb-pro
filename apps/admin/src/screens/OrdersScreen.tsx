@@ -1,5 +1,6 @@
-import { Tabs } from '../components/Kit';
-import { useEffect, useState } from 'preact/hooks';
+import { DocCard, Tabs, type DocStatus } from '../components/Kit';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { BackClose } from '../lib/backClose';
 import { useLoad } from '../lib/useLoad';
 import {
   expireDueOnlineOrders,
@@ -35,6 +36,16 @@ const LABEL: Record<OrderStatus, string> = {
   DELIVERED: 'Handed over',
   CANCELLED: 'Cancelled',
 };
+const COLOUR: Record<OrderStatus, DocStatus> = {
+  NEW: 'credit',
+  CONFIRMED: 'partial',
+  PREPARING: 'partial',
+  READY: 'partial',
+  OUT_FOR_DELIVERY: 'partial',
+  DELIVERED: 'paid',
+  CANCELLED: 'void',
+};
+const HELD: OrderStatus[] = ['NEW', 'CONFIRMED', 'PREPARING', 'READY'];
 const minutesLeft = (iso: string) => Math.round((new Date(iso).getTime() - Date.now()) / 60000);
 export function OrdersScreen() {
   const [shopId, setShopId] = useState('');
@@ -44,6 +55,7 @@ export function OrdersScreen() {
   const [tab, setTab] = useState<'new' | 'active' | 'done' | 'all'>('new');
   const [lines, setLines] = useState<Record<string, OnlineOrderLine[]>>({});
   const [busy, setBusy] = useState('');
+  const [viewId, setViewId] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [payMode, setPayMode] = useState<Record<string, string>>({});
@@ -53,9 +65,14 @@ export function OrdersScreen() {
   // After a step: the ready-to-send WhatsApp update for that customer (one tap sends it from this phone).
   const [notify, setNotify] = useState<{ order: OnlineOrder; text: string } | null>(null);
 
+  // Lists asked for, and the newest one shown: an older answer that comes late is dropped.
+  const reads = useRef({ asked: 0, shown: 0 });
   async function read(shop: string) {
     await expireDueOnlineOrders(shop).catch(() => 0);
+    const n = ++reads.current.asked;
     const [o, d] = await Promise.all([listOnlineOrders(shop, true), listOnlineOrders(shop, false)]);
+    if (n < reads.current.shown) return;
+    reads.current.shown = n;
     setOpen(o);
     setDone(d);
   }
@@ -84,20 +101,26 @@ export function OrdersScreen() {
     return () => clearInterval(t);
   }, [shopId]);
 
+  const viewed = [...open, ...done].find((o) => o.id === viewId);
+  // The items of the opened order, and again after its quantities were changed.
+  const missing = viewed && !lines[viewed.id] ? viewed.id : '';
+  useEffect(() => {
+    if (viewed && missing) void showLines(viewed);
+  }, [missing]);
   async function showLines(o: OnlineOrder) {
-    if (lines[o.id]) return;
     try {
       const l = await listOnlineOrderLines(o.id);
       setLines((m) => ({ ...m, [o.id]: l }));
     } catch (e) {
-      setError(errorText(e));
+      setError(`Order ${o.publicRef}: ${errorText(e)}`);
     }
   }
   async function act(
     o: OnlineOrder,
     run: () => Promise<{ expired?: boolean; status?: OrderStatus }>,
     ok: string,
-    reason?: string,
+    /** What the customer is told; `o` is the order as it was before this step. */
+    tell = (to: OrderStatus) => orderMessage(o, to, shopInfo),
   ) {
     setBusy(o.id);
     setError('');
@@ -109,9 +132,10 @@ export function OrdersScreen() {
         r.expired ? `Order ${o.publicRef} had expired and was cancelled; its stock is free.` : ok,
       );
       const to = r.status ?? (r.expired ? 'CANCELLED' : undefined);
-      if (to) setNotify({ order: o, text: orderMessage(o, to, shopInfo, reason) });
+      if (to) setNotify({ order: o, text: tell(to) });
     } catch (e) {
-      setError(errorText(e));
+      // Named: by now another order may be open.
+      setError(`Order ${o.publicRef}: ${errorText(e)}`);
     } finally {
       setBusy('');
       await load();
@@ -127,20 +151,38 @@ export function OrdersScreen() {
       `Why is order ${o.publicRef} changing? (e.g. customer agreed on phone)`,
     )?.trim();
     if (!reason) return;
-    setLines((m) => {
-      const n = { ...m };
-      delete n[o.id];
-      return n;
-    });
     void act(
       o,
       async () => {
         const r = await adjustOnlineOrder(o.id, o.revision, changes, reason);
+        // The new total at once: until the list is read again, every message and button here would carry the old one.
+        const totalPaise = Number(r.totalPaise);
+        // Lists asked for before this change are out of date.
+        reads.current.shown = ++reads.current.asked;
+        setOpen((list) =>
+          list.map((x) =>
+            x.id === o.id
+              ? {
+                  ...x,
+                  totalPaise,
+                  subtotalPaise: totalPaise - x.deliveryFeePaise,
+                  revision: r.revision,
+                }
+              : x,
+          ),
+        );
         setEditing(null);
+        setLines((m) => {
+          const n = { ...m };
+          delete n[o.id];
+          return n;
+        });
         return r;
       },
-      `Order ${o.publicRef} changed. New total will show after refresh.`,
-    ).then(() => setNotify({ order: o, text: changedMessage(o) }));
+      `Order ${o.publicRef} changed.`,
+      // Never the usual words for its status: they carry the total from before the change.
+      () => changedMessage(o),
+    );
   }
   const changedMessage = (o: OnlineOrder) =>
     `Hello ${o.contactName}, ${shopInfo.name}: we changed your order ${o.publicRef} as discussed. Please check the updated list and total on your order page.`;
@@ -152,7 +194,7 @@ export function OrdersScreen() {
       o,
       () => setOnlineOrderStatus(o.id, 'CANCELLED', o.revision, reason),
       `Order ${o.publicRef} cancelled.`,
-      reason,
+      (to) => orderMessage(o, to, shopInfo, reason),
     );
   }
   function handOver(o: OnlineOrder) {
@@ -170,72 +212,159 @@ export function OrdersScreen() {
     );
   }
 
+  const how = (o: OnlineOrder) =>
+    o.fulfilment === 'delivery'
+      ? `Delivery${o.deliverySlot ? ` ${o.deliverySlot}` : ''}`
+      : 'Pickup';
   const card = (o: OnlineOrder) => (
-    <details class="card" key={o.id} data-testid="online-order" onToggle={() => void showLines(o)}>
-      <summary>
-        <strong>{o.publicRef}</strong> · {LABEL[o.status]} · {o.contactName} ·{' '}
-        {rupees(o.totalPaise)} ·{' '}
-        {o.fulfilment === 'delivery'
-          ? `Delivery${o.deliverySlot ? ` ${o.deliverySlot}` : ''}`
-          : 'Pickup'}
-        {['NEW', 'CONFIRMED', 'PREPARING', 'READY'].includes(o.status) && (
-          <small class="muted"> · {Math.max(0, minutesLeft(o.expiresAt))} min left</small>
-        )}
-      </summary>
-      <p>
-        <a href={`tel:${o.contactPhone}`}>{o.contactPhone}</a> ·{' '}
-        <a
-          href={whatsAppLink(o.contactPhone, orderMessage(o, o.status, shopInfo))}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          WhatsApp status
-        </a>
-      </p>
-      {o.contactAddress && <p>Address: {o.contactAddress}</p>}
-      {o.customerNote && <p>Note: {o.customerNote}</p>}
-      {o.cancelReason && <p class="muted">Cancelled: {o.cancelReason}</p>}
-      <ul class="record-list">
-        {(lines[o.id] ?? [])
-          .filter((l) => Number(l.qty) > 0)
-          .map((l) => (
-            <li key={l.lineNo}>
-              {editing?.id === o.id ? (
-                <input
-                  class="qty-edit"
-                  inputMode="decimal"
-                  aria-label={`New quantity for ${l.itemName}`}
-                  value={editing.qty[l.lineNo] ?? String(Number(l.qty))}
-                  onInput={(e) => {
-                    const v = (e.currentTarget as HTMLInputElement).value;
-                    setEditing((x) => x && { ...x, qty: { ...x.qty, [l.lineNo]: v } });
-                  }}
-                />
-              ) : (
-                String(Number(l.qty))
-              )}{' '}
-              {l.unitName} {l.itemName} × {rupees(l.unitPricePaise)} = {rupees(l.lineTotalPaise)}
-            </li>
-          ))}
-      </ul>
-      {o.deliveryFeePaise > 0 && <p>Delivery fee {rupees(o.deliveryFeePaise)}</p>}
-      {editing?.id === o.id && (
-        <p class="hint">
-          Lower a quantity or set 0 to remove the line. Prices stay as ordered; the held stock is
-          released.
+    <DocCard
+      key={o.id}
+      data-testid="online-order"
+      party={o.contactName}
+      docNo={o.publicRef}
+      date={how(o)}
+      amount={rupees(o.totalPaise)}
+      status={COLOUR[o.status]}
+      word={LABEL[o.status]}
+      extra={
+        HELD.includes(o.status) && `${Math.max(0, minutesLeft(o.expiresAt))} min left to hand over`
+      }
+      onOpen={() => {
+        setEditing(null);
+        // What was said about another order does not belong on this one.
+        setError('');
+        setMsg('');
+        setNotify(null);
+        setViewId(o.id);
+      }}
+    />
+  );
+  // Shown where the owner is looking: in the opened order, or above the list.
+  const news = (
+    <>
+      {[error, lost || stale].map(
+        (m) =>
+          m && (
+            <p role="alert" class="alert">
+              {m}
+            </p>
+          ),
+      )}
+      {msg && <p role="status">{msg}</p>}
+      {notify && (
+        <p class="card wa-notify" data-testid="wa-notify">
+          <a
+            class="button primary"
+            href={whatsAppLink(notify.order.contactPhone, notify.text)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setNotify(null)}
+          >
+            Send WhatsApp update to {notify.order.contactName}
+          </a>{' '}
+          <button type="button" onClick={() => setNotify(null)}>
+            Skip
+          </button>
+          <br />
+          <small class="muted">{notify.text}</small>
         </p>
       )}
-      <div class="context-actions">
-        {['NEW', 'CONFIRMED', 'PREPARING', 'READY'].includes(o.status) &&
-          lines[o.id] &&
-          (editing?.id === o.id ? (
+    </>
+  );
+  const sheet = (o: OnlineOrder) => {
+    const changing = editing?.id === o.id;
+    const off = busy === o.id;
+    return (
+      <section class="card doc-sheet sale-sheet" aria-label="Order detail">
+        <BackClose onClose={() => setViewId('')} />
+        <header class="bd-head">
+          <div class="row">
+            <h2>Order {o.publicRef}</h2>
+            <button type="button" onClick={() => setViewId('')}>
+              Close detail
+            </button>
+          </div>
+          <p>{o.contactName}</p>
+          <p>
+            {how(o)}
+            {HELD.includes(o.status) && ` · ${Math.max(0, minutesLeft(o.expiresAt))} min left`}
+          </p>
+          <p>
+            <strong>{rupees(o.totalPaise)}</strong>
+            <span class={`kit-badge ${COLOUR[o.status]}`} data-testid="order-status">
+              {LABEL[o.status]}
+            </span>
+          </p>
+        </header>
+        {news}
+        <div class="order-contact">
+          <p>
+            <a href={`tel:${o.contactPhone}`}>📞 {o.contactPhone}</a> ·{' '}
+            <a
+              href={whatsAppLink(o.contactPhone, orderMessage(o, o.status, shopInfo))}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              WhatsApp status
+            </a>
+          </p>
+          {o.contactAddress && <p>Address: {o.contactAddress}</p>}
+          {o.customerNote && <p>Note: {o.customerNote}</p>}
+          {o.cancelReason && <p class="muted">Cancelled: {o.cancelReason}</p>}
+        </div>
+        <h3 class="kit-section bd-items-title">Items</h3>
+        <div class="record-list bd-items">
+          {!lines[o.id] && !error && <p class="muted">Loading the items…</p>}
+          {(lines[o.id] ?? [])
+            .filter((l) => Number(l.qty) > 0)
+            .map((l) => (
+              <div class="purchase-line" key={l.lineNo}>
+                <span>
+                  <strong>{l.itemName}</strong>
+                  <small>
+                    {changing ? (
+                      <input
+                        class="qty-edit"
+                        inputMode="decimal"
+                        aria-label={`New quantity for ${l.itemName}`}
+                        value={editing.qty[l.lineNo] ?? String(Number(l.qty))}
+                        onInput={(e) => {
+                          const v = (e.currentTarget as HTMLInputElement).value;
+                          setEditing((x) => x && { ...x, qty: { ...x.qty, [l.lineNo]: v } });
+                        }}
+                      />
+                    ) : (
+                      String(Number(l.qty))
+                    )}{' '}
+                    {l.unitName} × {rupees(l.unitPricePaise)}
+                  </small>
+                </span>
+                <strong>{rupees(l.lineTotalPaise)}</strong>
+              </div>
+            ))}
+          {changing && (
+            <p class="hint">
+              Lower a quantity or set 0 to remove the line. Prices stay as ordered; the held stock
+              is released.
+            </p>
+          )}
+        </div>
+        <dl class="bd-totals sale-totals">
+          {o.deliveryFeePaise > 0 && (
+            <div>
+              <dt>Delivery fee</dt>
+              <dd class="num">{rupees(o.deliveryFeePaise)}</dd>
+            </div>
+          )}
+          <div class="strong">
+            <dt>Total</dt>
+            <dd class="num">{rupees(o.totalPaise)}</dd>
+          </div>
+        </dl>
+        <div class="bill-actions" role="group" aria-label="Order actions">
+          {changing ? (
             <>
-              <button
-                type="button"
-                class="primary"
-                disabled={busy === o.id}
-                onClick={() => saveChange(o)}
-              >
+              <button type="button" class="primary" disabled={off} onClick={() => saveChange(o)}>
                 Save changes
               </button>
               <button type="button" onClick={() => setEditing(null)}>
@@ -243,76 +372,79 @@ export function OrdersScreen() {
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              disabled={busy === o.id}
-              onClick={() => setEditing({ id: o.id, qty: {} })}
-            >
-              Change quantities
-            </button>
-          ))}
-        {NEXT[o.status] && (
-          <button
-            type="button"
-            class="primary"
-            disabled={busy === o.id}
-            onClick={() =>
-              void act(
-                o,
-                () => setOnlineOrderStatus(o.id, NEXT[o.status]!.to, o.revision),
-                `Order ${o.publicRef}: ${LABEL[NEXT[o.status]!.to]}.`,
-              )
-            }
-          >
-            {NEXT[o.status]!.label}
-          </button>
-        )}
-        {o.status === 'READY' && o.fulfilment === 'delivery' && (
-          <button
-            type="button"
-            disabled={busy === o.id}
-            onClick={() =>
-              void act(
-                o,
-                () => setOnlineOrderStatus(o.id, 'OUT_FOR_DELIVERY', o.revision),
-                `Order ${o.publicRef}: out for delivery.`,
-              )
-            }
-          >
-            Out for delivery
-          </button>
-        )}
-        {(o.status === 'READY' || o.status === 'OUT_FOR_DELIVERY') && (
-          <>
-            <select
-              aria-label={`Payment for ${o.publicRef}`}
-              value={payMode[o.id] ?? 'cash'}
-              onChange={(e) =>
-                setPayMode((m) => ({ ...m, [o.id]: (e.currentTarget as HTMLSelectElement).value }))
-              }
-            >
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-            </select>
-            <button
-              type="button"
-              class="primary"
-              disabled={busy === o.id}
-              onClick={() => handOver(o)}
-            >
-              Hand over and record sale
-            </button>
-          </>
-        )}
-        {['NEW', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'].includes(o.status) && (
-          <button type="button" disabled={busy === o.id} onClick={() => cancel(o)}>
-            Cancel order
-          </button>
-        )}
-      </div>
-    </details>
-  );
+            <>
+              {(o.status === 'READY' || o.status === 'OUT_FOR_DELIVERY') && (
+                <>
+                  <select
+                    aria-label={`Payment for ${o.publicRef}`}
+                    value={payMode[o.id] ?? 'cash'}
+                    onChange={(e) =>
+                      setPayMode((m) => ({
+                        ...m,
+                        [o.id]: (e.currentTarget as HTMLSelectElement).value,
+                      }))
+                    }
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI</option>
+                    <option value="card">Card</option>
+                  </select>
+                  <button type="button" class="primary" disabled={off} onClick={() => handOver(o)}>
+                    Hand over and record sale
+                  </button>
+                </>
+              )}
+              {NEXT[o.status] && (
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={off}
+                  onClick={() =>
+                    void act(
+                      o,
+                      () => setOnlineOrderStatus(o.id, NEXT[o.status]!.to, o.revision),
+                      `Order ${o.publicRef}: ${LABEL[NEXT[o.status]!.to]}.`,
+                    )
+                  }
+                >
+                  {NEXT[o.status]!.label}
+                </button>
+              )}
+              {o.status === 'READY' && o.fulfilment === 'delivery' && (
+                <button
+                  type="button"
+                  disabled={off}
+                  onClick={() =>
+                    void act(
+                      o,
+                      () => setOnlineOrderStatus(o.id, 'OUT_FOR_DELIVERY', o.revision),
+                      `Order ${o.publicRef}: out for delivery.`,
+                    )
+                  }
+                >
+                  Out for delivery
+                </button>
+              )}
+              {HELD.includes(o.status) && lines[o.id] && (
+                <button
+                  type="button"
+                  disabled={off}
+                  onClick={() => setEditing({ id: o.id, qty: {} })}
+                >
+                  Change quantities
+                </button>
+              )}
+              {(HELD.includes(o.status) || o.status === 'OUT_FOR_DELIVERY') && (
+                <button type="button" class="bd-delete" disabled={off} onClick={() => cancel(o)}>
+                  Cancel order
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    );
+  };
 
   return (
     <main class="page wide" data-testid="orders-screen">
@@ -341,33 +473,7 @@ export function OrdersScreen() {
         ]}
         onChange={setTab}
       />
-      {[error, lost || stale].map(
-        (m) =>
-          m && (
-            <p role="alert" class="alert">
-              {m}
-            </p>
-          ),
-      )}
-      {msg && <p role="status">{msg}</p>}
-      {notify && (
-        <p class="card" data-testid="wa-notify">
-          <a
-            class="button primary"
-            href={whatsAppLink(notify.order.contactPhone, notify.text)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => setNotify(null)}
-          >
-            Send WhatsApp update to {notify.order.contactName}
-          </a>{' '}
-          <button type="button" onClick={() => setNotify(null)}>
-            Skip
-          </button>
-          <br />
-          <small class="muted">{notify.text}</small>
-        </p>
-      )}
+      {viewed ? sheet(viewed) : news}
       {(() => {
         const shown =
           tab === 'new'

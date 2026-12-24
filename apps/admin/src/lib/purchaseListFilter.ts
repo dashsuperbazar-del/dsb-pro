@@ -29,28 +29,12 @@ export function filterBills(
   });
 }
 
-/** List badge: Paid / Part paid / Owed / Void; null when the settlement is not known. */
-export function listBadge(s: PurchaseSettlement | undefined): string | null {
-  switch (s?.status) {
-    case 'settled':
-      return 'Paid';
-    case 'partial':
-      return 'Part paid';
-    case 'unpaid':
-      return 'Owed';
-    case 'void':
-      return 'Void';
-    default:
-      return null;
-  }
-}
-
 const STATUS_WORDS: Record<string, string> = {
   posted: 'Posted',
   void: 'Void',
   paid: 'Paid',
-  partial: 'Part paid',
-  unpaid: 'Owed',
+  partial: 'Partial',
+  unpaid: 'Credit',
   pending: 'Pending items',
 };
 

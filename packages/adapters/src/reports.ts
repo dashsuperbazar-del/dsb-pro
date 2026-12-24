@@ -27,14 +27,24 @@ export type GstRow = {
   taxable_purchases_paise: number;
   gross_purchases_paise: number;
 };
+const plusDays = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+/** One row a day. An answer stops at 1,000 rows without saying so, so a longer period is asked for in parts. */
 export async function getDayBook(shopId: string, from: string, to: string) {
-  const { data, error } = await getSupabaseClient().rpc('get_day_book', {
-    p_shop_id: shopId,
-    p_from: from,
-    p_to: to,
-  });
-  if (error) fail(error);
-  return (data ?? []) as DayBookRow[];
+  const rows: DayBookRow[] = [];
+  let start = from;
+  do {
+    const end = plusDays(start, 899) < to ? plusDays(start, 899) : to;
+    const { data, error } = await getSupabaseClient().rpc('get_day_book', {
+      p_shop_id: shopId,
+      p_from: start,
+      p_to: end,
+    });
+    if (error) fail(error);
+    rows.push(...((data ?? []) as DayBookRow[]));
+    start = plusDays(end, 1);
+  } while (start <= to);
+  return rows;
 }
 export async function getStockValuation(shopId: string) {
   const { data, error } = await getSupabaseClient().rpc('get_stock_valuation', {

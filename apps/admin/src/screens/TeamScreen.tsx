@@ -18,6 +18,8 @@ import {
 import { type Role } from '@dsb-pro/core';
 import { useSession } from '../lib/useSession';
 import { appPath } from '../lib/paths';
+import { PageHead } from '../components/Kit';
+import { dayOf } from '../lib/dayText';
 
 const ROLES: Role[] = ['manager', 'cashier', 'accountant'];
 
@@ -32,7 +34,7 @@ export function TeamScreen() {
 
   return (
     <main>
-      <h1>Team</h1>
+      <PageHead title="Team" back="more" />
       <InviteForm
         session={session.session}
         onInviteCreated={() => setRefreshInvites((n) => n + 1)}
@@ -83,7 +85,7 @@ function InviteForm({
   return (
     <section aria-label="Invite a team member">
       <h2>Invite</h2>
-      <form onSubmit={onSubmit}>
+      <form class="form2" onSubmit={onSubmit}>
         <label>
           Role
           <select
@@ -97,7 +99,7 @@ function InviteForm({
             ))}
           </select>
         </label>
-        <button type="submit" disabled={!verified}>
+        <button type="submit" class="primary" disabled={!verified}>
           Create invite
         </button>
       </form>
@@ -145,14 +147,12 @@ function PendingInvites() {
     <section aria-label="Pending invites">
       <h2>Pending invites</h2>
       {(error || lost) && <p role="alert">{error || lost}</p>}
-      <ul data-testid="pending-invites">
+      <ul class="plain-rows" data-testid="pending-invites">
         {pending.length === 0 && <li>No pending invites.</li>}
         {pending.map((invite) => (
           <li key={invite.id}>
-            Code {invite.token} — {invite.role} — created{' '}
-            {new Date(invite.createdAt).toLocaleDateString()} — expires{' '}
-            {new Date(invite.expiresAt).toLocaleDateString()}{' '}
-            <button onClick={() => onRevoke(invite.id)}>Revoke</button>
+            Code {invite.token} — {invite.role} — created {dayOf(invite.createdAt)} — expires{' '}
+            {dayOf(invite.expiresAt)} <button onClick={() => onRevoke(invite.id)}>Revoke</button>
           </li>
         ))}
       </ul>
@@ -208,7 +208,7 @@ function MembersList() {
       {members === null ? (
         <p>Loading…</p>
       ) : (
-        <ul>
+        <ul class="plain-rows">
           {members.length === 0 && <li>No members yet.</li>}
           {members.map((member) => (
             <li key={member.userId}>

@@ -59,3 +59,28 @@ test('a field hint gets its own ⓘ beside the field and leaves the heading alon
   document.body.click();
   render(null, host);
 });
+
+function Folding() {
+  useInfoNotes();
+  return (
+    <section class="home-row">
+      <h2>
+        <button type="button">Filter</button>
+      </h2>
+      <div class="home-row-body">
+        <p class="hint">Filters apply to loaded bills.</p>
+      </div>
+    </section>
+  );
+}
+test('opening a folding row shows no note over it: the note has its own ⓘ inside', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  await act(async () => render(<Folding />, host));
+  host.querySelector('button')!.click();
+  expect(document.querySelector('.info-float')).toBeNull();
+  host.querySelector<HTMLElement>('.home-row-body .info-dot')!.click();
+  expect(document.querySelector('.info-float')!.textContent).toBe('Filters apply to loaded bills.');
+  document.body.click();
+  render(null, host);
+});

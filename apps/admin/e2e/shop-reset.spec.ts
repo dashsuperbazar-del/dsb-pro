@@ -9,10 +9,7 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   test.setTimeout(180000);
   await createOwnerShop(page);
   await page.goto('/customers');
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Reset Test Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByRole('dialog', { name: 'Customer detail' })).toBeVisible();

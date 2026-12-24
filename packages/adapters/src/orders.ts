@@ -150,7 +150,7 @@ export async function adjustOnlineOrder(
   revision: number,
   changes: { lineNo: number; qty: string }[],
   reason: string,
-): Promise<{ status: OrderStatus; totalPaise: string }> {
+): Promise<{ status: OrderStatus; revision: number; totalPaise: string }> {
   const { data, error } = await getSupabaseClient().rpc('adjust_order', {
     p_order_id: orderId,
     p_revision: revision,
@@ -158,5 +158,5 @@ export async function adjustOnlineOrder(
     p_reason: reason,
   });
   if (error) throw fail(error);
-  return data as unknown as { status: OrderStatus; totalPaise: string };
+  return data as unknown as { status: OrderStatus; revision: number; totalPaise: string };
 }

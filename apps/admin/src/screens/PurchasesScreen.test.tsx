@@ -90,8 +90,12 @@ test('a supplier created during purchase entry is refreshed with posted history,
     host.querySelector('button')!.click();
   });
   await vi.waitFor(() => expect(host.textContent).toContain('New supplier'));
-  expect(host.querySelector('.record-list')?.textContent).toContain('New supplier');
-  expect(host.querySelector('.record-list')?.textContent).not.toContain('No supplier');
+  expect(host.querySelector('[data-testid="purchase-list"]')?.textContent).toContain(
+    'New supplier',
+  );
+  expect(host.querySelector('[data-testid="purchase-list"]')?.textContent).not.toContain(
+    'No supplier',
+  );
 });
 
 const bill = (id: string, no: string) => ({
@@ -283,10 +287,10 @@ async function openCash(role: string, x: unknown, d: unknown = cashDetail) {
     expect(host.querySelector('[aria-label="Purchase detail"]')).not.toBeNull(),
   );
 }
-test('paid badge comes from the settlement: a cash bill whose payment was voided reads Owed', async () => {
+test('paid badge comes from the settlement: a cash bill whose payment was voided reads Credit', async () => {
   await openCash('owner', extras('unpaid'));
   await vi.waitFor(() =>
-    expect(host.querySelector('[data-testid="settlement-badge"]')?.textContent).toBe('Owed'),
+    expect(host.querySelector('[data-testid="settlement-badge"]')?.textContent).toBe('Credit'),
   );
   const detail = host.querySelector('[aria-label="Purchase detail"]')!.textContent!;
   expect(detail).toContain('Cash bill');
@@ -361,6 +365,8 @@ async function typeReason(text: string) {
     reason.value = text;
     reason.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  // On a busy machine the bill can still be loading: a tap on the disabled button would do nothing.
+  await vi.waitFor(() => expect(voidBtn().disabled).toBe(false));
 }
 const creditDetail = (allocated = '0', returned = '0') => ({
   ...cashDetail,
@@ -433,7 +439,7 @@ test('role gating: an accountant cannot void a credit bill; a manager can', asyn
   await vi.waitFor(() => expect(host.textContent).toContain('Edit Bill'));
 });
 
-test('list shows Paid/Part paid/Owed/Void from the ledger and filters by it', async () => {
+test('list shows Paid/Partial/Credit/Void from the ledger and filters by it', async () => {
   const { clearSnapshots } = await import('../lib/routeSnapshot');
   clearSnapshots();
   shopContext.invalidate();
@@ -452,7 +458,7 @@ test('list shows Paid/Part paid/Owed/Void from the ledger and filters by it', as
   await vi.waitFor(() =>
     expect(
       [...host.querySelectorAll('[data-testid="list-settlement"]')].map((e) => e.textContent),
-    ).toEqual(['Paid', 'Owed']),
+    ).toEqual(['Paid', 'Credit']),
   );
   const select = [...host.querySelectorAll('select')].find((s) =>
     [...s.options].some((o) => o.value === 'unpaid'),
@@ -461,9 +467,9 @@ test('list shows Paid/Part paid/Owed/Void from the ledger and filters by it', as
     select.value = 'unpaid';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  expect(host.querySelector('.record-list')!.textContent).toContain('UNPAID-1');
-  expect(host.querySelector('.record-list')!.textContent).not.toMatch(/\bPAID-1/);
-  expect(host.querySelectorAll('.record-list > button').length).toBe(1);
+  expect(host.querySelector('[data-testid="purchase-list"]')!.textContent).toContain('UNPAID-1');
+  expect(host.querySelector('[data-testid="purchase-list"]')!.textContent).not.toMatch(/\bPAID-1/);
+  expect(host.querySelectorAll('[data-testid="purchase-list"] > button').length).toBe(1);
 });
 
 test('a reopened cached bill is marked refreshing, and a failed refresh flags it out of date with Retry', async () => {
@@ -524,9 +530,14 @@ test('"Edit bill" (0066): offered to owner/manager on a posted bill only when th
   expect(editLink()!.getAttribute('href')).toContain('?new=1&edit=cash1');
   // A database without 0066 (links unreadable): no edit is offered.
   await act(async () => render(null, host));
+  const before = api.getPurchaseEditLinks.mock.calls.length;
   api.getPurchaseEditLinks.mockResolvedValueOnce(null);
   await openCash('manager', extras('unpaid', 'credit'), creditDetail());
   await vi.waitFor(() => expect(host.textContent).toContain('Void bill'));
+  // Asked and answered: otherwise the next bill would get this answer.
+  await vi.waitFor(() =>
+    expect(api.getPurchaseEditLinks.mock.calls.length).toBeGreaterThan(before),
+  );
   expect(editLink()).toBeNull();
   // A corrected bill names its original.
   await act(async () => render(null, host));
@@ -618,7 +629,7 @@ test('bill codes: the list shows them, search finds a bill by its code (case, da
   });
   await vi.waitFor(() => expect(host.textContent).toContain('OLD-3'));
   // A bill with no supplier bill no. is named by its code, never by a raw id; with a bill no. the code stays in the detail (still searchable).
-  expect(host.textContent).toContain('SUP-1 · 2026');
+  expect(host.textContent).toMatch(/SUP-1 · \d\d \w+ 2026/);
   expect(host.textContent).toContain('ZZ4W-HH8N');
   const search = host.querySelector<HTMLInputElement>('.search-field input')!;
   const type = async (value: string) => {
