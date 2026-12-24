@@ -420,9 +420,13 @@ describe('a line said aloud', () => {
       withItem(waiting({ text, qty, otherUnit: true }), item).qty;
     for (const t of ['10 box PEN 10 pcs 50 500', 'PEN 10 pcs 10 box', '10-box PEN 10 pcs'])
       expect([t, on(t, '10')]).toEqual([t, '']);
+    for (const t of ['PEN 10 pcs box 10 50 500', 'PEN 10 pcs pkt 10'])
+      expect([t, on(t, '10')]).toEqual([t, '']);
+    expect(on('2 bag TAADY 2 x 480', '2', { ...doll, unit1: 'Bag' })).toBe('2');
     expect(on('2 dz TAADY 2 pcs set', '2')).toBe('');
+    expect(on('2pcs TAADY 12 dz', '2')).toBe('');
     expect(on('2 पेटी TAADY 2 pcs', '2')).toBe('');
-    for (const t of ['2 pcs TAADY 140', 'TAADY 2 pc 2 x 140', '2pcs TAADY 12 dz', 'TAADY 2-piece'])
+    for (const t of ['2 pcs TAADY 140', 'TAADY 2 pc 2 x 140', '2pcs TAADY 12 280', 'TAADY 2-piece'])
       expect([t, on(t, '2')]).toEqual([t, '2']);
     expect(on('12 pcs TAADY', '2')).toBe('');
   });

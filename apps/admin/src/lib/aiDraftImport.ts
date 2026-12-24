@@ -10,7 +10,7 @@ import {
 } from './billCards';
 import { newItemProblem } from './newItem';
 import { partyNamed } from './partyNames';
-import { readFromLine } from './billRead';
+import { packWords, readFromLine } from './billRead';
 
 /** Paise → rupees as the New Bill form types them ("125", "12.5"); null/blank stays blank. */
 export function paiseText(p: number | null | undefined): string {
@@ -38,9 +38,6 @@ function proposedUnits(l: AiDraftLine, name: string): ProposedUnits | null {
   return units;
 }
 const text = (v: unknown) => (typeof v === 'number' ? paiseText(v) : '');
-/** A unit of many pieces is written on the line, whether or not the reader flagged it. */
-const PACK_WORD =
-  /(^|[^a-z])(dzn?|doz|dozens?|darjan|ctns?|cartons?|box(es)?|bx|bags?|bori|cases?|peti|bundles?|bdl|gross|pkts?|packets?|packs?|sets?|jars?)\b|पेटी|दर्जन|बोरी|डिब्ब|कार्टन|पैकेट/i;
 const FLAG_WORDS: Record<string, string> = {
   unit_unclear: 'the bill does not say which unit',
   qty_unclear: 'quantity not clear',
@@ -97,7 +94,7 @@ export function aiDraftToPurchaseDraft(
     // A name nobody could read: the figures are kept beside the paper's own line; nothing is picked.
     if (l.flags.includes('name_unclear')) {
       // "2 dz" on an item sold by the piece must never become 2 pieces at the dozen's rate.
-      const pack = l.flags.includes('unit_unclear') || PACK_WORD.test(l.source_text ?? '');
+      const pack = l.flags.includes('unit_unclear') || packWords(l.source_text ?? '').length > 0;
       const read = paper(pack ? { otherUnit: true } : other);
       short(`Line ${l.line_no}`);
       notes.push(

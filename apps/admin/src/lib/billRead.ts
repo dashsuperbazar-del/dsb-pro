@@ -31,6 +31,12 @@ export type BillRead = {
   strip?: { page: number; top: number; bottom: number; doc?: string };
 };
 
+/** The units of many pieces written on a line, whether or not the reader flagged them. */
+const PACK =
+  /(?:^|[^a-z])(dzn?|doz|dozens?|darjan|ctns?|cartons?|box(?:es)?|bx|bags?|bori|cases?|peti|bundles?|bdl|gross|pkts?|packets?|packs?|sets?|jars?)(?![a-z])|(पेटी|दर्जन|बोरी|डिब्ब|कार्टन|पैकेट)/gi;
+export const packWords = (text: string): string[] =>
+  [...text.matchAll(PACK)].map((m) => (m[1] ?? m[2])!);
+
 export function readFromLine(
   l: AiDraftLine,
   qty: string,

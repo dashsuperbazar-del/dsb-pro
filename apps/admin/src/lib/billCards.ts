@@ -12,7 +12,7 @@ import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import { sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
-import type { BillRead } from './billRead';
+import { packWords, type BillRead } from './billRead';
 
 // Bill entry cards (old DSB "ITEM 1, ITEM 2 …" layout). Every item of the bill is an editable card; the
 // posted lines are derived from the cards with exactly the rules the old single "add line" form used
@@ -174,15 +174,18 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
 }
 const sameNumber = (a: string, b: string) =>
   a.trim() === b.trim() || (!!a.trim() && !!b.trim() && Number(a) === Number(b));
-/** "2 bag" is on the paper, and Bag is this item's only unit: the figures are in it after all. The same number before
- * another word too ("10 box … 10 pcs") may be a pack's size, so nothing is taken from it. */
+/** "2 bag" is on the paper, and Bag is this item's only unit: the figures are in it after all. With the same number
+ * before another word too, or another pack on the line ("10 box … 10 pcs"), it may be a pack's size. */
 function writtenInItsUnit(r: BillRead, item: Item): boolean {
   const unit = (w: string) => normalizeUnitWord(w) ?? w.trim().toLowerCase().replace(/s$/, '');
   const qty = r.billed ?? r.qty;
   const after = [...r.text.matchAll(/(\d+(?:\.\d+)?)[\s-]*(\p{L}+)/gu)]
     .filter((m) => !!qty.trim() && Number(m[1]) === Number(qty) && !/^(x|rs)$/i.test(m[2]!))
     .map((m) => unit(m[2]!));
-  return after.length > 0 && after.every((w) => w === unit(item.unit1));
+  return (
+    after.length > 0 &&
+    [...after, ...packWords(r.text).map(unit)].every((w) => w === unit(item.unit1))
+  );
 }
 /** The item has one unit, and the paper may count in another one. */
 const notInItsUnit = (r: BillRead, item: Item) =>
