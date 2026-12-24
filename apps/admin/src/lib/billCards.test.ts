@@ -404,4 +404,14 @@ test('a saved line whose item is gone asks for the item and keeps its figures be
   const waited = askItemAgain({ ...emptyCard(), item: pack, read: { ...read, strip } });
   expect(waited.read).toMatchObject({ ...read, strip, changed: true, otherUnit: true });
   expect(asksUnit(withItem(waited, plainItem({ unit2: 'pcs', conv1: 144 })))).toBe(true);
+  // "288, ₹5" said aloud without a unit, beside "2 ctn" on the paper: never 288 ctn on the corrected item.
+  const said = { qty: '288', price: '5', costMode: 'unit' as const };
+  const spoken = askItemAgain({
+    ...emptyCard(),
+    item: pack,
+    read: { ...read, text: 'Vim 2 ctn', qty: '2', said },
+  });
+  const ctn = withItem(spoken, plainItem({ unit1: 'ctn' }));
+  expect([ctn.qty, ctn.price]).toEqual(['', '']);
+  expect(ctn.read).toMatchObject({ state: 'own' });
 });

@@ -51,8 +51,8 @@ begin
         or (p_changes ? 'unit1' and v_new.unit1 is distinct from btrim(coalesce(p_changes->>'unit1','')))
         or (p_changes ? 'unit2' and v_new.unit2 is distinct from nullif(btrim(coalesce(p_changes->>'unit2','')),''))
         or (p_changes ? 'unit3' and v_new.unit3 is distinct from nullif(btrim(coalesce(p_changes->>'unit3','')),''))
-        or (p_changes ? 'conv1' and v_new.conv1 is distinct from nullif(p_changes->>'conv1','')::numeric)
-        or (p_changes ? 'conv2' and v_new.conv2 is distinct from nullif(p_changes->>'conv2','')::numeric) then
+        or (p_changes ? 'conv1' and v_new.conv1 is distinct from nullif(p_changes->>'conv1','')::numeric(18,6))
+        or (p_changes ? 'conv2' and v_new.conv2 is distinct from nullif(p_changes->>'conv2','')::numeric(18,6)) then
        raise exception 'DSB_PAYLOAD_MISMATCH: this correction was already saved with other figures; close it and open the item again';
      end if;
      select count(*) into v_prices from item_prices where tenant_id=v_tenant and item_id=p_item_id and deleted_at is null

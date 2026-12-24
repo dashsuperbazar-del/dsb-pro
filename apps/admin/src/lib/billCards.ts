@@ -408,7 +408,9 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
       : // Not answered yet, or left for the owner to type: what the paper says stays.
         c.read && {
           ...c.read,
-          state: c.read.state === 'own' ? 'own' : undefined,
+          // Figures said aloud were for the old item: the owner types them, as after a wrong pick.
+          state: c.read.said || c.read.state === 'own' ? 'own' : undefined,
+          said: undefined,
           otherUnit: true,
           changed: true,
         },
