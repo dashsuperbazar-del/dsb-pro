@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Item } from '@dsb-pro/adapters';
 import { readLocalDocument } from '../lib/billDocumentStore';
-import { asksUnit, unitName, waitsForAnswer, type BillCard } from '../lib/billCards';
+import { asksUnit, unitChoices, unitName, waitsForAnswer, type BillCard } from '../lib/billCards';
 import { readMatches, type BillRead, type ReadMatch } from '../lib/billRead';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -114,7 +114,7 @@ export function BillReadLine(props: {
         <p class="bill-read-ask">
           {!read.qty
             ? 'Quantity not clear: enter it below.'
-            : read.otherUnit
+            : read.otherUnit && unitChoices(card.item).length === 1
               ? 'The bill counts in a unit this item does not have: enter the quantity and rate below.'
               : 'Enter the quantity below.'}
         </p>

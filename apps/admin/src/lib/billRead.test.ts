@@ -203,6 +203,11 @@ describe('what the review of 24 Dec found', () => {
     ]) {
       const c = withItem(open([line(o)]).cards[0]!, piece);
       expect(c).toMatchObject({ item: piece, qty: '', price: '' });
+      // The wrong item was tapped: the right one has more units, so the figures wait for its unit again.
+      expect(asksUnit(withItem(c, carton))).toBe(true);
+      expect(asksUnit(withItem(dropItem(c, 'x'), carton))).toBe(true);
+      expect(withItem({ ...c, qty: '3' }, carton)).toMatchObject({ qty: '', price: '' });
+      expect(asksUnit(withItem({ ...c, qty: '3' }, carton))).toBe(false);
       // The boxes are there to fill, and the paper stays beside them.
       expect(waitsForAnswer(c)).toBe(false);
       expect(c.read).toMatchObject({ qty: '2', price: '1400' });

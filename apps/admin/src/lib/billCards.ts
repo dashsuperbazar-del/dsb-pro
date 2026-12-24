@@ -181,7 +181,8 @@ function holdsPaper(c: BillCardDraft): boolean {
 }
 /** The wrong item was tapped: its figures wait for the right one. Once the owner typed any, they never come back. */
 function readAgain(c: BillCardDraft): BillRead | undefined {
-  return holdsPaper(c) ? { ...c.read!, state: undefined } : c.read;
+  const refused = c.read?.state === 'shown' && c.read.otherUnit && !c.qty.trim() && !c.price.trim();
+  return refused || holdsPaper(c) ? { ...c.read!, state: undefined } : c.read;
 }
 /** A quantity nobody could read stays empty beside the line's amount: typed once, it gives the rate. */
 export function paperFigures(

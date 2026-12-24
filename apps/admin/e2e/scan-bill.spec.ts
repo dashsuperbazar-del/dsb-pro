@@ -99,13 +99,14 @@ test('a bill scanned in the app is read and posted once, with both pages', async
   await box.getByRole('button', { name: 'Cancel' }).click();
   await expect(box.getByRole('img')).toHaveCount(0);
 
-  const scans = ai('scans') as { id: string; pages: string[] }[];
+  const scans = ai('scans') as { id: string; note: string | null; pages: string[] }[];
   expect(scans).toHaveLength(1);
   expect(scans[0]!.pages).toHaveLength(2);
   const saved = ai('scan-photo', scans[0]!.pages[0]!, join(dir, 'p1')) as { saved: string };
   expect(readFileSync(saved.saved).subarray(8, 12).toString()).toBe('WEBP');
   const draft = {
     id: scans[0]!.id,
+    scan_note: scans[0]!.note,
     proposed_supplier_name: 'Scan Traders',
     bill_no: 'SC-1',
     printed_total_paise: 50000,
@@ -192,15 +193,21 @@ test('a handwritten bill with unclear names never stops', async ({ page }) => {
     printed_line_total_paise: 280000,
     strip: { page: 1, top, bottom: top + 5 },
   });
-  writeFileSync(
-    join(dir, 'hand.json'),
-    JSON.stringify({
-      id: scan!.id,
-      printed_total_paise: 560000,
-      lines: [line('taaraa', 7), line('taay', 13)],
-    }),
-  );
-  ai('draft', join(dir, 'hand.json'));
+  const read = (scan_note: string | null) => {
+    writeFileSync(
+      join(dir, 'hand.json'),
+      JSON.stringify({
+        id: scan!.id,
+        scan_note,
+        printed_total_paise: 560000,
+        lines: [line('taaraa', 7), line('taay', 13)],
+      }),
+    );
+    return ai('draft', join(dir, 'hand.json'));
+  };
+  // Read before the names were given: refused, with the new names, instead of losing them.
+  expect(() => read(null)).toThrow(/now: car, teddy/);
+  read('car, teddy');
   await page.reload();
   await page.getByRole('button', { name: 'Open in New Bill' }).click();
   const first = page.getByRole('region', { name: 'Item 1', exact: true });

@@ -138,4 +138,10 @@ not. So names are asked for, figures are not:
 - New Bill shows such a line with its strip of the photo and its figures. The owner names the item (the reader's guess and this
   supplier's items at nearly the same rate are offered, none is chosen) and the unit if there is more than one. Until then the line is
   "not ready", so the bill cannot post without it. The total written on the bill is compared with the items.
-- Once posted, `learned` gives the same writing back for that supplier. A name nobody can read and nobody has said is asked for once.
+- A line has one state (`BillRead.state`): waiting (no quantity boxes, one question), `placed` (the paper's figures are on it; the wrong
+  item or unit can be tapped again and they follow) or `shown` (an ordinary line, the paper only beside it). A figure the owner typed
+  never goes back to the one that was read. Figures in a unit the item does not have are never put on it.
+- The owner can give names while a bill is being read: the draft carries `scan_note` as it was read, and the server refuses it with
+  the newer names instead of losing them.
+- Once posted, `learned` gives the same writing back for that supplier. A name nobody can read and nobody has said is asked for: one tap
+  on the item, one on the unit if it has more than one, and the quantity if that could not be read either.
