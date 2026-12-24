@@ -1782,6 +1782,7 @@ body {
 .bill-card-new-name,
 .bill-card-new-error,
 .bill-card-new-actions,
+.bill-card-new > .unit-fields,
 .bill-card-like {
   grid-column: 1 / -1;
 }

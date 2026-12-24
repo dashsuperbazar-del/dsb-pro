@@ -350,6 +350,7 @@ test('an item added wrongly is corrected from the bill line; once it has stock, 
   await createOwnerShop(page);
   await page.goto('/inventory');
   await createItem(page, 'Vim Bar');
+  await page.setViewportSize({ width: 390, height: 844 }); // the owner's phone
   await stockTask(page, 'Purchases');
   const purchase = page
     .locator('section')
@@ -364,8 +365,6 @@ test('an item added wrongly is corrected from the bill line; once it has stock, 
   await field(1, 'big unit').fill('ctn');
   await field(1, 'small unit').fill('piece');
   await field(1, 'small units per big').fill('144');
-  await row(1).scrollIntoViewIfNeeded();
-  await row(1).screenshot({ path: test.info().outputPath('edit-item.png') });
   await purchase.getByRole('button', { name: 'Save changes' }).click();
   const units = purchase.getByRole('group', { name: 'Item 1 purchased in', exact: true });
   await expect(units.getByRole('button', { name: 'piece' })).toHaveAttribute(
@@ -375,12 +374,13 @@ test('an item added wrongly is corrected from the bill line; once it has stock, 
   await expect(purchase.getByLabel('Item 1 quantity', { exact: true })).toHaveValue('288');
   await units.getByRole('button', { name: 'ctn' }).click();
   await purchase.getByLabel('Item 1 quantity', { exact: true }).fill('2');
-  await purchase.getByLabel(/^Item 1 cost/).fill('720');
+  await purchase.getByLabel('Item 1 rate ₹', { exact: true }).fill('720');
   acceptNoSupplier(page);
   await purchase.getByRole('button', { name: 'Post purchase' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Purchase posted (1 item)' }).first(),
   ).toBeVisible();
+  await stockTask(page, 'Items');
   await openItem(page, 'Vim Bar');
   await expect(page.getByLabel('item peek')).toContainText('2 ctn');
 
@@ -392,11 +392,11 @@ test('an item added wrongly is corrected from the bill line; once it has stock, 
   await purchase.getByRole('button', { name: 'Save changes' }).click();
   await expect(row(1).getByRole('alert')).toContainText('already has stock or bills');
   await expect(field(1, 'name')).toHaveValue('Vim Bar · ctn 100');
-  await row(1).screenshot({ path: test.info().outputPath('new-item.png') });
   await purchase.getByRole('button', { name: 'Save as a new item' }).click();
   await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue(
     'Vim Bar · ctn 100',
   );
+  await stockTask(page, 'Items');
   await openItem(page, 'Vim Bar');
   await expect(page.getByLabel('item peek')).toContainText('2 ctn');
 });

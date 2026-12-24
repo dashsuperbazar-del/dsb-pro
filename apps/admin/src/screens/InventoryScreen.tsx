@@ -3316,23 +3316,26 @@ export function InventoryScreen({
           notices={notices}
           edit={
             <div id="stock-item-details">
-              <ItemFixForm
-                key={`fix:${selectedItem.id}:${describeItemUnits(selectedItem)}:${selectedItem.name}`}
-                item={selectedItem}
-                items={items}
-                aria=""
-                id="sheet"
-                learned={learnedUnitPresets}
-                disabled={!tenantId}
-                onSave={editItem}
-                onCreate={createItemFromCard}
-                onDone={(saved, how) => {
-                  setMessage(
-                    how === 'new' ? `Saved ${saved.name} as a new item.` : `Saved ${saved.name}.`,
-                  );
-                  if (how === 'new') setSelected(saved.id);
-                }}
-              />
+              <details key={`fix-box:${selectedItem.id}`} class="item-fix-box">
+                <summary>Name, units and pack size</summary>
+                <ItemFixForm
+                  key={`fix:${selectedItem.id}:${describeItemUnits(selectedItem)}:${selectedItem.name}`}
+                  item={selectedItem}
+                  items={items}
+                  aria=""
+                  id="sheet"
+                  learned={learnedUnitPresets}
+                  disabled={!tenantId}
+                  onSave={editItem}
+                  onCreate={createItemFromCard}
+                  onDone={(saved, how) => {
+                    setMessage(
+                      how === 'new' ? `Saved ${saved.name} as a new item.` : `Saved ${saved.name}.`,
+                    );
+                    if (how === 'new') setSelected(saved.id);
+                  }}
+                />
+              </details>
               <label>
                 Photo <input type="file" accept="image/*" onChange={changeImage} />
               </label>
