@@ -98,6 +98,7 @@ const GROUP_ORDER = [
   'billscan',
   'billnames',
   'itemedit',
+  'stockvalue',
 ];
 
 /**
