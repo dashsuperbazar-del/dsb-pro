@@ -124,7 +124,7 @@ test('design screenshots: D3 screens, phone + desktop, light + dark', async ({ p
       await expect(page.getByText('D3-BILL').first()).toBeVisible();
       await shot(`07-purchases-${tag}`);
       await page.goto('/customers');
-      await expect(page.getByRole('heading', { name: 'Customers & ledger' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
       await shot(`08-customers-${tag}`);
       await page.goto('/reports');
       await expect(page.getByRole('heading', { name: 'Reports & recovery' })).toBeVisible();

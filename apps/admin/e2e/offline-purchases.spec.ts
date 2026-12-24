@@ -1,7 +1,14 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { swReady } from './sw-ready';
 import { setLastSyncDate } from './last-sync-date';
-import { addItemForm, fillBillItem, stockTask, openAllScreens, openItem } from './design-helpers';
+import {
+  addItemForm,
+  fillBillItem,
+  stockTask,
+  openAllScreens,
+  openItem,
+  openParty,
+} from './design-helpers';
 
 // Offline purchases (docs/OFFLINE_PURCHASES_PLAN.md): bills saved without a connection survive a restart,
 // post exactly once when the connection returns (credit and cash), upload their photo once, and a bill the
@@ -253,19 +260,16 @@ test('offline purchases: saved without a connection, kept over a restart, posted
   await page.goto('/');
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Suppliers & payments' }).click();
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Offline Supplier' });
-  const openBills = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Open bills', includeHidden: true }) });
-  const credit = openBills.locator('tbody tr').filter({ hasText: 'OFF-C1' });
-  const cash = openBills.locator('tbody tr').filter({ hasText: 'OFF-K1' });
+  await openParty(page, 'Offline Supplier');
+  const credit = page.getByTestId('supplier-bill').filter({ hasText: 'OFF-C1' });
+  const cash = page.getByTestId('supplier-bill').filter({ hasText: 'OFF-K1' });
   await expect(credit).toHaveCount(1);
   await expect(cash).toHaveCount(1);
   // Credit: nothing paid, ₹15 outstanding. Cash: ₹20 paid with the bill (one payment), nothing outstanding.
-  await expect(credit.locator('td').nth(4)).toHaveText('₹0.00');
-  await expect(credit.locator('td').nth(5)).toHaveText('₹15.00');
-  await expect(cash.locator('td').nth(4)).toHaveText('₹20.00');
-  await expect(cash.locator('td').nth(5)).toHaveText('₹0.00');
+  await expect(credit.getByTestId('bill-balance')).toHaveText('Bal: ₹15.00');
+  await expect(credit.getByRole('heading', { name: 'Payments' })).toHaveCount(0);
+  await expect(cash.getByTestId('bill-balance')).toHaveText('Bal: ₹0.00');
+  await expect(cash).toContainText('₹20.00 CASH');
 });
 
 test('offline purchases: a connection lost while Purchases is loading falls back to the saved supplier list', async ({

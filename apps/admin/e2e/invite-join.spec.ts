@@ -55,7 +55,7 @@ test('owner creates a real invite and a new user accepts it through the deep lin
   const nav = invitePage.getByRole('navigation', { name: 'Quick navigation' });
   await expect(nav.getByRole('link', { name: 'Stock', exact: true })).toHaveCount(0);
   await nav.getByRole('link', { name: 'Ledger', exact: true }).click();
-  await expect(invitePage.getByRole('heading', { name: 'Customers & ledger' })).toBeVisible();
+  await expect(invitePage.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
   await expect(
     invitePage
       .getByRole('navigation', { name: 'Party type' })

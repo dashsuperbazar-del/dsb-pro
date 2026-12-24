@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openAllScreens } from './design-helpers';
+import { openAllScreens, openParty } from './design-helpers';
 
 const PASSWORD = 'TestOnly-2026!pw';
 function uniqueEmail() {
@@ -22,15 +22,15 @@ test('owner can open customer ledger and allocation workflow', async ({ page }) 
   await createOwnerShop(page);
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
-  await expect(page.getByRole('heading', { name: 'Customers & ledger' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Customer master' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
+  await expect(page.getByText('No customers yet.')).toBeVisible();
   await page
     .locator('summary')
     .filter({ hasText: /^Add customer$/ })
     .click();
   await page.getByLabel('Name').fill('Ledger Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Receive payment / allocate invoices' }),
   ).toBeVisible();
@@ -43,6 +43,12 @@ test('owner can open customer ledger and allocation workflow', async ({ page }) 
   const empty = page.getByLabel('Prepared customer statement');
   await expect(empty).toContainText('Closing ₹0.00');
   await expect(empty).toContainText('No posted entries in this period.');
+  // On paper: the statement alone. (It used to print blank: a rule for the supplier popup hid it.)
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.customer-statement-print')).toBeVisible();
+  await expect(page.locator('.customer-statement-print')).toContainText('Ledger Customer');
+  await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Close customer' })).toBeHidden();
 });
 
 test("owner can correct a customer's phone and credit limit and the change survives a reload", async ({
@@ -57,10 +63,10 @@ test("owner can correct a customer's phone and credit limit and the change survi
     .click();
   await page.getByLabel('Name').fill('Edit Me Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await page
     .locator('summary')
-    .filter({ hasText: /^Edit details$/ })
+    .filter({ hasText: /^Edit$/ })
     .click();
   const editor = page.locator('form.party-editor');
   await editor.getByLabel('Phone').fill('98765 43210');
@@ -68,12 +74,10 @@ test("owner can correct a customer's phone and credit limit and the change survi
   await editor.getByRole('button', { name: 'Save details' }).click();
   await expect(page.getByText('Details of Edit Me Customer saved.').first()).toBeVisible();
   await page.reload();
-  await page
-    .getByRole('combobox', { name: /^Customer\b/ })
-    .selectOption({ label: 'Edit Me Customer' });
+  await openParty(page, 'Edit Me Customer');
   await page
     .locator('summary')
-    .filter({ hasText: /^Edit details$/ })
+    .filter({ hasText: /^Edit$/ })
     .click();
   await expect(page.locator('form.party-editor').getByLabel('Phone')).toHaveValue('98765 43210');
   await expect(page.locator('form.party-editor').getByLabel('Credit limit')).toHaveValue('1500.00');
@@ -91,7 +95,7 @@ test('a receipt whose answer is lost after commit is reconciled, never recorded 
     .click();
   await page.getByLabel('Name').fill('Receipt Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   let calls = 0;
   await page.route('**/rpc/record_customer_payment_v2', async (route) => {
     if (calls++ === 0) {
@@ -110,7 +114,7 @@ test('a receipt whose answer is lost after commit is reconciled, never recorded 
   await tasks.getByRole('button', { name: 'Receive payment', exact: true }).click();
   await page.getByRole('button', { name: 'Check status' }).click();
   await expect(page.getByText('Receipt confirmed by the server.')).toBeVisible();
-  await expect(page.getByText(/Advance available ₹25.00/)).toBeVisible();
+  await expect(page.getByText(/Advance available\s*₹25\.00/)).toBeVisible();
   expect(calls).toBe(1);
   // The confirmed receipt appears once in the verified statement (paged read + stored-balance check).
   await tasks.getByRole('button', { name: 'Ledger', exact: true }).click();
@@ -131,7 +135,7 @@ test('global search finds a customer by name and says plainly when nothing match
     .click();
   await page.getByLabel('Name').fill('Searchable Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await page.goto('/');
   await page.getByRole('link', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();

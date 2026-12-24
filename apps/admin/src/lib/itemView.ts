@@ -1,3 +1,4 @@
+export { dayText } from './dayText';
 import { itemMatcher } from '@dsb-pro/core';
 import type { Item, ItemPurchasePrice, LastPurchase } from '@dsb-pro/adapters';
 import { costAt, levelsOf, type DeskItem, type Level } from './priceDesk';
@@ -60,15 +61,6 @@ export function newestPurchase(rows: readonly ItemPurchasePrice[]): ItemPurchase
           b.lineNo - a.lineNo,
       )[0] ?? null
   );
-}
-export function dayText(d: string): string {
-  const [y, m, day] = d.split('-').map(Number);
-  if (!y || !m || !day) return d;
-  return new Date(y, m - 1, day).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
 }
 /** Every typed word must be in the name or SKU, in any order; names that start with the text come first. */
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });

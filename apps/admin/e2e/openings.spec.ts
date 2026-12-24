@@ -1,4 +1,4 @@
-import { stockTask, openAllScreens } from './design-helpers';
+import { stockTask, openAllScreens, openParty } from './design-helpers';
 // O1: opening balances at cutover feed the account balances; a wrong one is voided and re-entered.
 import { test, expect, type Page } from '@playwright/test';
 import { recordSupplierPayment } from './record-payment';
@@ -97,7 +97,7 @@ test('owner records a supplier opening, sees it in balances, voids it and re-ent
   await page.goto('/');
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Suppliers & payments' }).click();
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Opening Traders' });
+  await openParty(page, 'Opening Traders');
   await page
     .getByRole('navigation', { name: 'Supplier tasks' })
     .getByRole('button', { name: 'Record payment', exact: true })
@@ -128,14 +128,13 @@ test('owner records a supplier opening, sees it in balances, voids it and re-ent
   await page.goto('/');
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Suppliers & payments' }).click();
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Opening Traders' });
+  await openParty(page, 'Opening Traders');
   await page
     .getByRole('navigation', { name: 'Supplier tasks' })
     .getByRole('button', { name: 'Payments', exact: true })
     .click();
-  const hist = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Payment history' }) });
-  await expect(hist.locator('tbody tr').first()).toContainText('₹300.00');
-  await expect(hist.locator('tbody tr').first().locator('td').nth(3)).toHaveText('₹0.00');
+  const paid = page.getByTestId('supplier-payment').first();
+  await expect(paid).toContainText('₹300.00');
+  await expect(paid).not.toContainText('Advance left');
+  await expect(paid.getByRole('button', { name: 'Allocate advance' })).toHaveCount(0);
 });

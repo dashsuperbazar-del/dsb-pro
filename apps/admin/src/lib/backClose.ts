@@ -45,6 +45,12 @@ export function useBackClose(onClose: () => void): void {
   }, []);
 }
 
+/** The same, for a popup that is part of a bigger page: put it inside the popup. */
+export function BackClose({ onClose }: { onClose: () => void }) {
+  useBackClose(onClose);
+  return null;
+}
+
 /** Reads `name` from the address once and takes it out, so Back or a reload never applies it a second time. */
 export function takeParam(name: string): string {
   if (typeof window === 'undefined') return '';

@@ -18,13 +18,13 @@ import {
   fifoPlan,
   paiseToRupeesText,
   rupeesTextToPaise,
-  billLabel,
   unreflectedPayments,
   type ParsedPayment,
   type PayFormErrors,
 } from '../lib/supplierPayForm';
 import { snapshotAge } from '../lib/routeSnapshot';
 import { rupees } from '../lib/money';
+import { dayText } from '../lib/dayText';
 import { localToday } from '../lib/businessDay';
 import { HomeRow } from './HomeRow';
 import { useUserId } from '../lib/useUserId';
@@ -512,7 +512,7 @@ export function PaySupplierPanel({
                           disabled={busy || left <= 0n}
                           onChange={() => toggleBill(b.billId)}
                         />{' '}
-                        Bill {billLabel(b)} · {b.businessDate} · due{' '}
+                        Bill {b.billNo ?? '(no number)'} · {dayText(b.businessDate)} · due{' '}
                         <strong>{rupees(left.toString())}</strong>
                         {got > 0n && (
                           <span class="muted" data-testid="pay-bill-assigned">

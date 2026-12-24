@@ -21,6 +21,11 @@ const api = vi.hoisted(() => ({
   listOpenRemarks: vi.fn(async () => []),
   listCustomers: vi.fn(),
   listCustomerBalances: vi.fn(async () => []),
+  getDayBookText: vi.fn(async (_shop: string, day: string) => [
+    { business_date: day, receipts_paise: '0', payments_paise: '0' },
+  ]),
+  listLedgerPayments: vi.fn(async () => ({ rows: [], more: false })),
+  listLastSupplierPayments: vi.fn(async () => ({ last: new Map(), since: null })),
   listCustomerLedger: vi.fn(async () => []),
   listCustomerOutstandingInvoices: vi.fn(),
   getSupplierOutstanding: vi.fn(),
@@ -154,6 +159,13 @@ const choose = (select: HTMLSelectElement, value: string) =>
     for (const kind of ['input', 'change'])
       select.dispatchEvent(new Event(kind, { bubbles: true }));
   });
+/** Taps a supplier or customer in the outstanding list of the ledger page. */
+const openParty = (name: string) =>
+  act(async () =>
+    [...host.querySelectorAll<HTMLElement>('.owed-main')]
+      .find((b) => b.querySelector('strong')!.textContent === name)!
+      .click(),
+  );
 /** The next answer of `f` waits for the returned function. */
 function held(f: { mockImplementationOnce: (g: () => Promise<unknown>) => unknown }) {
   let answer!: (v: unknown) => void;
@@ -306,14 +318,7 @@ test('Customers: the chosen customer’s bills are asked again, and ticks made s
   api.listCustomerOutstandingInvoices.mockImplementationOnce(lost);
   await mount(<CustomersScreen />);
   await wait(10);
-  const choose = [...host.querySelectorAll('select')].find((s) =>
-    s.textContent!.includes('Ramesh'),
-  )!;
-  await act(async () => {
-    choose.value = 'c1';
-    choose.dispatchEvent(new Event('change', { bubbles: true }));
-    choose.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await openParty('Ramesh');
   await wait(10);
   expect(host.textContent).toContain('Could not load this customer yet');
   await wait(5000);
@@ -691,12 +696,11 @@ test('Suppliers: a read from before a supplier switch never puts an older draft 
   api.listSupplierBills.mockReset().mockResolvedValue([]);
   await mount(<SuppliersScreen url="/suppliers" />);
   await wait(10);
-  const supplier = () => host.querySelector<HTMLSelectElement>('[aria-label="Supplier"]')!;
   const amount = () =>
     [...host.querySelectorAll<HTMLInputElement>('.party-sheet input')].find((i) =>
       ['300', '500'].includes(i.value),
     );
-  await choose(supplier(), 'p1');
+  await openParty('Acme Traders');
   await wait(10);
   await act(async () => button(/^Record payment$/).click());
   await wait(10);
@@ -708,10 +712,10 @@ test('Suppliers: a read from before a supplier switch never puts an older draft 
   await wait(10);
   await type(amount()!, '500');
   held(api.listSupplierBills); // Beta never answers
-  await choose(supplier(), 'p2');
+  await openParty('Beta');
   await wait(10);
   const newest = held(api.listSupplierBills);
-  await choose(supplier(), 'p1');
+  await openParty('Acme Traders');
   await wait(10);
   expect(saved.draft.payload.amountPaise).toBe('50000');
   await older([]);

@@ -3,7 +3,10 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { useLoad } from '../lib/useLoad';
 import { withAccountLock } from '../lib/accountLock';
 import { useNewDay } from '../lib/businessDay';
-import { takeParam } from '../lib/backClose';
+import { BackClose, takeParam } from '../lib/backClose';
+import { dayText } from '../lib/dayText';
+import { LedgerOverview, owedTotal } from '../components/LedgerOverview';
+import { OwedList } from '../components/OwedList';
 import {
   createCustomer,
   updateCustomer,
@@ -79,6 +82,15 @@ function newCustomerLimit(value: FormDataEntryValue | null): number | null {
   return parseRupeesToPaise(typed);
 }
 
+// What each kind of entry is called; anything new shows under its own name.
+const ENTRY: Record<string, string> = {
+  SALE: 'Sale',
+  PAYMENT: 'Payment received',
+  REFUND: 'Refund paid',
+  SALE_RETURN: 'Return',
+  OPENING: 'Opening balance',
+};
+
 type AllocationDraft = { saleId: string; docNo: string; checked: boolean; amount: string };
 
 type CustomerBaseSnapshot = {
@@ -91,7 +103,8 @@ export function CustomersScreen() {
   const [canViewSuppliers, setCanViewSuppliers] = useState(false);
   const [canEditMaster, setCanEditMaster] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
-  const [search, setSearch] = useState('');
+  // Goes up each time the balances were read, so the payments above them are read again too.
+  const [rev, setRev] = useState(0);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
   // ?customer=<id> (from search) opens that customer.
@@ -100,7 +113,21 @@ export function CustomersScreen() {
   // must never repaint or act on the old customer (V003 VF-007): every refresh and ledger action is
   // checked against this, not against the `selected` captured when the action started.
   const selectedRef = useRef(selected);
+  const paidBy = useRef(selected); // the last customer opened: closing and reopening them keeps a typed amount
   const selectCustomer = (id: string) => {
+    if (id && id !== paidBy.current) {
+      // An amount typed for one customer never waits in another's form.
+      if (paidBy.current) {
+        setAmount('');
+        setReference('');
+      }
+      paidBy.current = id;
+    }
+    // What was said about one customer is never read under another's name.
+    if (id !== selectedRef.current) {
+      setMessage('');
+      setError('');
+    }
     selectedRef.current = id;
     setSelected(id);
   };
@@ -174,6 +201,7 @@ export function CustomersScreen() {
     setBalances(balanceMap);
     setBusinessDate(d);
     setToday(d);
+    setRev((n) => n + 1);
     setSnapshotAt(null);
     putSnapshot<CustomerBaseSnapshot>('customers', userId, shop, {
       customers: c,
@@ -236,6 +264,7 @@ export function CustomersScreen() {
     }
     const form = ev.currentTarget as HTMLFormElement;
     const f = new FormData(form);
+    const before = selectedRef.current;
     try {
       const c = await createCustomer({
         tenantId,
@@ -246,13 +275,20 @@ export function CustomersScreen() {
         clientId: crypto.randomUUID(),
       });
       await refreshBase();
-      selectCustomer(c.id);
+      // Another customer opened while this one was being saved stays open: a payment typed there is theirs.
+      if (selectedRef.current === before) selectCustomer(c.id);
       form.reset();
       setMessage(`Customer ${c.name} created.`);
     } catch (e) {
       setError(String(e));
     }
   }
+
+  /** The result of an action that ends after another customer was opened says whose it is. */
+  const about = (id: string, text: string) =>
+    id === selectedRef.current
+      ? text
+      : `${customers.find((c) => c.id === id)?.name ?? 'Another customer'}: ${text}`;
 
   async function receive(ev: Event) {
     ev.preventDefault();
@@ -314,20 +350,30 @@ export function CustomersScreen() {
       });
       if (result.state === 'UNKNOWN') {
         setError(
-          'The server answer was lost. Do NOT record this payment again — use “Check status”.',
+          about(
+            selected,
+            'The server answer was lost. Do NOT record this payment again — use “Check status”.',
+          ),
         );
         await refreshCustomer();
         return;
       }
       if (result.state === 'REJECTED')
         throw new Error(`Not recorded: ${result.errorMessage ?? result.errorCode}`);
-      setAmount('');
-      setReference('');
-      setMessage('Payment recorded. Any unallocated remainder is retained as customer advance.');
+      if (paidBy.current === selected) {
+        setAmount('');
+        setReference('');
+      }
+      setMessage(
+        about(
+          selected,
+          'Payment recorded. Any unallocated remainder is retained as customer advance.',
+        ),
+      );
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(String(e));
+      setError(about(selected, String(e)));
     } finally {
       setBusy(false);
     }
@@ -340,13 +386,20 @@ export function CustomersScreen() {
       let r = await reconcileFinancialAttempt(a.id, lookupReceipt);
       // Not found on the server: the same request id and payload may be sent again.
       if (r.state === 'READY') r = await sendFinancialAttempt(r.id, sendReceipt);
-      if (r.state === 'COMMITTED') setMessage('Receipt confirmed by the server.');
-      else if (r.state === 'REJECTED') setError(`Not recorded: ${r.errorMessage ?? r.errorCode}`);
-      else setError(`Still unknown: ${r.errorMessage ?? 'no answer'}. Try again when online.`);
+      if (r.state === 'COMMITTED') setMessage(about(selected, 'Receipt confirmed by the server.'));
+      else if (r.state === 'REJECTED')
+        setError(about(selected, `Not recorded: ${r.errorMessage ?? r.errorCode}`));
+      else
+        setError(
+          about(
+            selected,
+            `Still unknown: ${r.errorMessage ?? 'no answer'}. Try again when online.`,
+          ),
+        );
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(String(e));
+      setError(about(selected, String(e)));
     } finally {
       setBusy(false);
     }
@@ -372,32 +425,31 @@ export function CustomersScreen() {
     setError('');
     try {
       await voidPayment(row.ref_id);
-      setMessage('Payment voided.');
+      setMessage(about(row.customer_id, 'Payment voided.'));
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(String(e));
+      setError(about(row.customer_id, String(e)));
     } finally {
       setBusy(false);
     }
   }
 
   const customer = customers.find((c) => c.id === selected);
-  return (
-    <main class="page wide customer-screen">
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Customers & ledger</h1>
-      <nav class="party-tabs" aria-label="Party type">
-        {canViewSuppliers && <a href={appRoute.suppliers}>Suppliers</a>}
-        <a href={appRoute.customers} aria-current="page">
-          Customers
-        </a>
-      </nav>
-      <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
+  const balance = balances[selected] ?? 0;
+  const balancesRead = !!shopId || snapshotAt !== null; // before that a missing balance is unknown, not zero
+  // The ledger is read newest first up to the server's row cap: past it a sum of it would be short.
+  const sold =
+    readyFor === `${shopId}:${selected}` && ledger.length < 1000
+      ? ledger.reduce((sum, r) => sum + (r.entry_type === 'SALE' ? r.debit_paise : 0), 0)
+      : null;
+  const openCustomer = (id: string, next: typeof view) => {
+    selectCustomer(id);
+    setView(next);
+  };
+  // Said on top of what the user is looking at: behind an open popup nobody would read it.
+  const notices = (
+    <>
       {[error, noList || noCustomer].map(
         (m) =>
           m && (
@@ -411,82 +463,82 @@ export function CustomersScreen() {
           {message}
         </p>
       )}
-      <section class="card">
-        <h2>Customer master</h2>
-        <details>
-          <summary>Add customer</summary>
-          <form onSubmit={addCustomer} class="grid-form">
+    </>
+  );
+  return (
+    <main class="page wide customer-screen">
+      <div class="ledger-head">
+        <h1>Daily Ledger</h1>
+      </div>
+      <nav class="party-tabs" aria-label="Party type">
+        {canViewSuppliers && <a href={appRoute.suppliers}>Suppliers</a>}
+        <a href={appRoute.customers} aria-current="page">
+          Customers
+        </a>
+      </nav>
+      <SnapshotNote at={snapshotAt} failed={snapshotFailed} />
+      {!selected && notices}
+      {shopId && today && (
+        <LedgerOverview
+          shopId={shopId}
+          today={today}
+          rev={rev}
+          side="in"
+          full={canViewSuppliers}
+          owed={owedTotal(Object.values(balances))}
+          balances={new Map(customers.map((c) => [c.id, String(balances[c.id] ?? 0)]))}
+          onOpen={(id) => openCustomer(id, 'ledger')}
+        />
+      )}
+      {shopId && snapshotAt === null && !customers.length && (
+        <p class="muted ledger-empty">No customers yet.</p>
+      )}
+      {customers.length > 0 && (
+        <OwedList
+          title="Outstanding summary"
+          label="Search customer"
+          rows={customers.map((c) => ({
+            id: c.id,
+            name: c.name,
+            balance: String(balances[c.id] ?? 0),
+            meta: c.phone || 'No phone',
+            phone: c.phone,
+          }))}
+          owing="No customer owes anything."
+          credit="advance"
+          action="Receive"
+          onAction={(id) => openCustomer(id, 'receipt')}
+          onOpen={(id) => openCustomer(id, 'ledger')}
+          currentId={selected}
+        />
+      )}
+      <details class="ledger-add">
+        <summary>Add customer</summary>
+        <form onSubmit={addCustomer} class="grid-form">
+          <label>
+            Name
+            <input name="name" required />
+          </label>
+          <label>
+            Phone
+            <input name="phone" />
+          </label>
+          <label>
+            Address
+            <input name="address" />
+          </label>
+          {canEditMaster && (
             <label>
-              Name
-              <input name="name" required />
+              Credit limit ₹ (blank = no limit) <input name="creditLimit" inputMode="decimal" />
             </label>
-            <label>
-              Phone
-              <input name="phone" />
-            </label>
-            <label>
-              Address
-              <input name="address" />
-            </label>
-            {canEditMaster && (
-              <label>
-                Credit limit ₹ (blank = no limit) <input name="creditLimit" inputMode="decimal" />
-              </label>
-            )}
-            <button disabled={!tenantId}>Create customer</button>
-          </form>
-        </details>
-        <label>
-          Find customer
-          <input
-            type="search"
-            value={search}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-            placeholder="Name or phone"
-          />
-        </label>
-        <div class="record-list">
-          {customers
-            .filter((c) =>
-              (c.name + ' ' + (c.phone ?? '')).toLowerCase().includes(search.toLowerCase()),
-            )
-            .map((c) => (
-              <button
-                class="record-row"
-                type="button"
-                onClick={() => selectCustomer(c.id)}
-                aria-pressed={selected === c.id}
-              >
-                <span class="record-title">{c.name}</span>
-                <span>
-                  {c.phone || 'No phone'} ·{' '}
-                  {balances[c.id] === undefined
-                    ? 'Owes ' + money(0)
-                    : balances[c.id] < 0
-                      ? 'Advance ' + money(-balances[c.id])
-                      : 'Owes ' + money(balances[c.id])}
-                </span>
-              </button>
-            ))}
-        </div>
-        <label>
-          Customer
-          <select
-            value={selected}
-            onChange={(e) => selectCustomer((e.currentTarget as HTMLSelectElement).value)}
-          >
-            <option value="">Choose…</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
+          )}
+          <button disabled={!tenantId}>Create customer</button>
+        </form>
+      </details>
 
       {selected && (
         <div class="party-sheet" role="dialog" aria-label="Customer detail">
+          <BackClose onClose={() => selectCustomer('')} />
           <header class="ps-head">
             <h2>{customer?.name ?? 'Customer'}</h2>
             <button
@@ -498,25 +550,31 @@ export function CustomersScreen() {
               ×
             </button>
           </header>
+          {notices}
           <StatGrid>
             <StatTile
-              label={(balances[selected] ?? 0) < 0 ? 'Advance' : 'Receivable'}
-              value={money(Math.abs(balances[selected] ?? 0))}
-              tone={(balances[selected] ?? 0) > 0 ? 'danger' : 'success'}
+              label={balance < 0 ? 'Advance available' : 'Customer owes'}
+              value={balancesRead ? money(Math.abs(balance)) : '…'}
+              tone={balancesRead ? (balance > 0 ? 'danger' : 'success') : undefined}
             />
-            <StatTile label="Phone" value={customer?.phone || '—'} />
+            <StatTile label="Total sales" value={sold === null ? '…' : money(sold)} />
           </StatGrid>
+          <p class="ps-meta">
+            {[
+              customer?.phone ? `📞 ${customer.phone}` : '',
+              customer?.sale_credit_limit_paise != null
+                ? `Credit limit ${money(customer.sale_credit_limit_paise)}`
+                : '',
+              customer?.gstin ? `GSTIN ${customer.gstin}` : '',
+              customer?.address ?? '',
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'No extra info'}
+          </p>
           <div class="ps-tools">
-            {customer && (
-              <p>
-                <strong>{customer.name}</strong> ·{' '}
-                {(balances[customer.id] ?? 0) < 0 ? 'Advance available' : 'Customer owes'}{' '}
-                {money(Math.abs(balances[customer.id] ?? 0))}
-              </p>
-            )}
             {customer && customer.phone && (balances[customer.id] ?? 0) > 0 && (
               <a
-                class="button"
+                class="kit-btn small primary"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="khata-reminder"
@@ -527,27 +585,6 @@ export function CustomersScreen() {
               >
                 Send reminder on WhatsApp
               </a>
-            )}
-            {customer && isOwner && !customer.erased_at && (
-              <button
-                type="button"
-                class="danger"
-                onClick={() => {
-                  const reason = window.prompt(
-                    `Erase ${customer.name}'s personal data (name, phone, address, GSTIN, notes)? Bills, payments and khata stay. This cannot be undone. Reason:`,
-                  );
-                  if (!reason || reason.trim().length < 3) return;
-                  setError('');
-                  void eraseCustomerPersonalData(customer.id, reason)
-                    .then(() => {
-                      setMessage('Personal data erased. Bills and khata are kept.');
-                      return refreshBase();
-                    })
-                    .catch((e: unknown) => setError(String(e instanceof Error ? e.message : e)));
-                }}
-              >
-                Erase personal data (DPDP)
-              </button>
             )}
             {customer && canEditMaster && (
               <PartyEditor
@@ -582,6 +619,27 @@ export function CustomersScreen() {
                 }}
               />
             )}
+            {customer && isOwner && !customer.erased_at && (
+              <button
+                type="button"
+                class="kit-btn small"
+                onClick={() => {
+                  const reason = window.prompt(
+                    `Erase ${customer.name}'s personal data (name, phone, address, GSTIN, notes)? Bills, payments and khata stay. This cannot be undone. Reason:`,
+                  );
+                  if (!reason || reason.trim().length < 3) return;
+                  setError('');
+                  void eraseCustomerPersonalData(customer.id, reason)
+                    .then(() => {
+                      setMessage('Personal data erased. Bills and khata are kept.');
+                      return refreshBase();
+                    })
+                    .catch((e: unknown) => setError(String(e instanceof Error ? e.message : e)));
+                }}
+              >
+                Erase personal data (DPDP)
+              </button>
+            )}
           </div>
           {selected && (
             <TaskTabs
@@ -595,7 +653,7 @@ export function CustomersScreen() {
             />
           )}
           {selected && (
-            <section class="card">
+            <section>
               <h2 hidden={view !== 'receipt'}>Receive payment / allocate invoices</h2>
               {openAttempts.length > 0 && (
                 <div class="alert" role="alert" aria-label="Unresolved receipts">
@@ -699,7 +757,7 @@ export function CustomersScreen() {
                                 />
                               </td>
                               <td>{s.doc_no}</td>
-                              <td>{s.business_date}</td>
+                              <td>{dayText(s.business_date)}</td>
                               <td>{money(s.total_paise)}</td>
                               <td>{money(s.outstanding_paise)}</td>
                               <td>
@@ -757,51 +815,48 @@ export function CustomersScreen() {
           )}
 
           {selected && (
-            <section class="card" hidden={view !== 'ledger'}>
+            <section hidden={view !== 'ledger'}>
               <h2>Customer ledger</h2>
-              {!ledger.length ? (
+              {readyFor !== `${shopId}:${selected}` ? (
+                <p class="muted">Loading…</p>
+              ) : !ledger.length ? (
                 <p class="muted">No ledger entries.</p>
               ) : (
-                <ScrollTable>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Type</th>
-                        <th>Reference</th>
-                        <th>Debit</th>
-                        <th>Credit</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ledger.map((r) => (
-                        <tr>
-                          <td>{r.business_date}</td>
-                          <td>{r.entry_type}</td>
-                          <td>{r.reference}</td>
-                          <td>{r.debit_paise ? money(r.debit_paise) : '—'}</td>
-                          <td>{r.credit_paise ? money(r.credit_paise) : '—'}</td>
-                          <td>
-                            {r.entry_type === 'PAYMENT' && (
-                              <button
-                                type="button"
-                                disabled={
-                                  busy ||
-                                  readyFor !== `${shopId}:${selected}` ||
-                                  r.customer_id !== selected
-                                }
-                                onClick={() => void voidLedgerPayment(r)}
-                              >
-                                Void payment
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </ScrollTable>
+                <ul class="pay-cards">
+                  {ledger.map((r) => (
+                    <li key={`${r.entry_type}:${r.ref_id}`} data-testid="customer-entry">
+                      <div class="pay-card-head">
+                        <span>
+                          <strong>{ENTRY[r.entry_type] ?? r.entry_type}</strong>
+                          {r.entry_type !== 'OPENING' && <small>{r.reference}</small>}
+                        </span>
+                        <span class="ledger-side">
+                          <strong class={`num ${r.debit_paise ? 'money-negative' : 'ledger-in'}`}>
+                            {r.debit_paise ? '+' : '−'}
+                            {money(r.debit_paise || r.credit_paise)}
+                          </strong>
+                          <small>{dayText(r.business_date)}</small>
+                        </span>
+                      </div>
+                      {r.entry_type === 'PAYMENT' && (
+                        <div class="pay-card-actions">
+                          <button
+                            type="button"
+                            class="kit-btn small"
+                            disabled={
+                              busy ||
+                              readyFor !== `${shopId}:${selected}` ||
+                              r.customer_id !== selected
+                            }
+                            onClick={() => void voidLedgerPayment(r)}
+                          >
+                            Void payment
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           )}

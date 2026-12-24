@@ -21,9 +21,15 @@ const api = vi.hoisted(() => ({
     },
   ]),
   listSupplierPayments: vi.fn().mockResolvedValue([]),
+  getDayBookText: vi.fn().mockResolvedValue([]),
+  listCustomerBalances: vi.fn().mockResolvedValue([]),
+  listLedgerPayments: vi.fn().mockResolvedValue({ rows: [], more: false }),
+  listLastSupplierPayments: vi.fn().mockResolvedValue({ last: new Map(), since: null }),
+  listSupplierBillLines: vi.fn().mockResolvedValue(new Map([['bill', []]])),
   getSession: vi.fn().mockResolvedValue({ user: { id: 'u' } }),
   onAuthStateChange: vi.fn(),
 }));
+const phone = vi.hoisted(() => ({ payments: vi.fn().mockResolvedValue([]) }));
 vi.mock('@dsb-pro/adapters', async (original) => ({ ...(await original<object>()), ...api }));
 vi.mock('../components/PaySupplierPanel', () => ({
   PaySupplierPanel: (p: { fixedPartyId?: string; presetBillId?: string }) => (
@@ -40,6 +46,7 @@ vi.mock('../lib/offlineSync', () => ({
   getOfflineRuntimeIdentity: vi.fn(() => null),
   listOpenFinancialAttempts: vi.fn().mockResolvedValue([]),
   listFinancialDrafts: vi.fn().mockResolvedValue([]),
+  listOfflineSupplierPayments: () => phone.payments(),
 }));
 const host = document.createElement('div');
 async function mount(linked = false) {
@@ -201,4 +208,71 @@ test('left open overnight: Bulk Pay is dated the new day', async () => {
   await vi.waitFor(() => expect(host.textContent).toContain('Date: 2026-10-15.'));
   api.getShopBusinessDate.mockResolvedValue('2026-10-14');
   api.getSupplierOutstanding.mockResolvedValue([]);
+});
+
+const openRow = (name: string) =>
+  act(async () =>
+    [...host.querySelectorAll<HTMLElement>('.owed-main')]
+      .find((b) => b.textContent!.includes(name))!
+      .click(),
+  );
+async function fresh() {
+  const { clearSnapshots } = await import('../lib/routeSnapshot');
+  clearSnapshots();
+  api.getSupplierOutstanding.mockResolvedValue([
+    { ...row('supplier', '800000'), partyName: 'Acme' },
+  ]);
+  await openList();
+  await vi.waitFor(() => expect(host.querySelector('.owed-main')).not.toBeNull());
+}
+
+test('payments still on this phone are announced: no figure includes them, so they are not entered twice', async () => {
+  phone.payments.mockResolvedValue([
+    { status: 'QUEUED', amountPaise: '50000' },
+    { status: 'QUEUED', amountPaise: '25000' },
+    { status: 'SYNCED', amountPaise: '900000' },
+  ]);
+  await fresh();
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="unsent-payments"]')?.textContent).toContain(
+      '2 payments (₹750.00)',
+    ),
+  );
+  phone.payments.mockResolvedValue([]);
+  await act(
+    async () => void window.dispatchEvent(new CustomEvent('dsb-offline-supplier-payments')),
+  );
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="unsent-payments"]')).toBeNull());
+});
+
+test('a supplier opens on its bills, Pay Now on the payment form, and Back closes the popup only', async () => {
+  await fresh();
+  await openRow('Acme');
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="supplier-bill"]')?.textContent).toContain('ACME-1'),
+  );
+  const sheet = () => host.querySelector('[role="dialog"][aria-label="Supplier detail"]');
+  expect(sheet()!.textContent).toContain('Total purchased₹8,000.00');
+  await act(async () => void window.dispatchEvent(new PopStateEvent('popstate')));
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(host.querySelector('.owed-main')).not.toBeNull();
+  await act(async () =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent === 'Pay Now')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="pay-panel-mock"]')?.getAttribute('data-party')).toBe(
+      'supplier',
+    ),
+  );
+});
+
+test('with a supplier open, a problem is said inside the popup, not behind it', async () => {
+  await fresh();
+  api.listSupplierBills.mockRejectedValueOnce(new Error('offline'));
+  await openRow('Acme');
+  await vi.waitFor(() =>
+    expect(
+      host.querySelector('[aria-label="Supplier detail"] > [role="alert"]')?.textContent,
+    ).toContain('Trying again…'),
+  );
 });

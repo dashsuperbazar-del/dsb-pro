@@ -40,17 +40,11 @@ async function ready(page: Page, path: string) {
     await check(main.getByText('Loading purchases…', { exact: true })).toHaveCount(0);
     await check(main.getByRole('link', { name: '+ New Bill', exact: true })).toBeVisible();
   } else if (path === '/suppliers') {
-    await check(
-      main.getByRole('heading', { name: 'Suppliers & payments', exact: true }),
-    ).toBeVisible();
-    await check(main.getByLabel('Supplier', { exact: true }).locator('option')).toHaveCount(9);
+    await check(main.getByRole('heading', { name: 'Daily Ledger', exact: true })).toBeVisible();
+    await check(main.getByTestId('owed-row')).toHaveCount(8);
   } else {
-    await check(
-      main.getByRole('heading', { name: 'Customers & ledger', exact: true }),
-    ).toBeVisible();
-    await check(main.getByRole('combobox', { name: /^Customer\b/ }).locator('option')).toHaveCount(
-      9,
-    );
+    await check(main.getByRole('heading', { name: 'Daily Ledger', exact: true })).toBeVisible();
+    await check(main.getByTestId('owed-row')).toHaveCount(8);
     // The create form lives in a collapsed <details>; its summary is the visible, actionable control.
     await check(main.getByText('Add customer', { exact: true })).toBeVisible();
   }

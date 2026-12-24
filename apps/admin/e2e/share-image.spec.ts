@@ -38,7 +38,7 @@ test('statement "Share as image" falls back to a PNG download and a WhatsApp lin
   await page.getByLabel('Name').fill('Image Customer');
   await page.getByLabel('Phone').first().fill('98765 43210');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await page
     .getByRole('navigation', { name: 'Customer tasks' })
     .getByRole('button', { name: 'Ledger', exact: true })

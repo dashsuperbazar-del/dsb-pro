@@ -83,7 +83,7 @@ test('a customer payment with a lost answer is retried with its first date and r
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Night Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  await expect(page.getByText(/Customer owes ₹0.00/)).toBeVisible();
+  await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
 
   let overnight = true;
   await page.route('**/rpc/shop_business_date', (route) =>

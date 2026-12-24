@@ -1,4 +1,4 @@
-import { stockTask, addItemForm, fillBillItem, openAllScreens } from './design-helpers';
+import { stockTask, addItemForm, fillBillItem, openAllScreens, openParty } from './design-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { recordSupplierPayment } from './record-payment';
@@ -45,19 +45,14 @@ async function ownerWithBill(page: Page) {
   await page.goto('/');
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Suppliers & payments' }).click();
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Acme Traders' });
+  await openParty(page, 'Acme Traders');
   // Finish the initial account reads before a case enables write-failure interception.
   // Keep fault injection after a fully loaded baseline, including payment history and drafts.
-  await expect(bills(page).locator('tbody tr')).toHaveCount(1);
+  await expect(bills(page)).toHaveCount(1);
+  await expect(bills(page)).toContainText('Rice bag (10 piece)');
 }
-const bills = (page: Page) =>
-  page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Open bills', includeHidden: true }) });
-const history = (page: Page) =>
-  page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Payment history', includeHidden: true }) });
+const bills = (page: Page) => page.getByTestId('supplier-bill');
+const history = (page: Page) => page.getByTestId('supplier-payment');
 
 async function ledgerTask(page: Page) {
   await page
@@ -205,9 +200,9 @@ test('a ticked bill is paid in full; release the match, allocate the advance and
   page,
 }) => {
   await ownerWithBill(page);
-  await expect(bills(page).locator('tbody tr')).toContainText('₹100.00');
+  await expect(bills(page)).toContainText('₹100.00');
   await record(page, '100', 'ACME-1');
-  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹0.00');
+  await expect(bills(page).getByTestId('bill-balance')).toHaveText('Bal: ₹0.00');
 
   // Prompts in order: the release reason, then the bill and amount for the advance, then the void reason.
   const answers = ['test reason', 'ACME-1', '60'];
@@ -222,34 +217,30 @@ test('a ticked bill is paid in full; release the match, allocate the advance and
       .click();
   // Release the bill match: the cash stays recorded and becomes an advance.
   await payments();
-  await history(page).locator('tbody tr').first().getByRole('button', { name: 'Bills' }).click();
+  await history(page).first().getByRole('button', { name: 'Bills' }).click();
   await payments();
   await history(page).getByRole('button', { name: 'Release' }).first().click();
   await expect(
     page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
   ).toBeVisible();
-  await expect(history(page).locator('tbody tr').first()).toContainText('POSTED');
-  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹100.00');
+  await expect(history(page).first()).toContainText('Advance left ₹100.00');
+  await expect(bills(page).getByTestId('bill-balance')).toHaveText('Bal: ₹100.00');
 
   // Allocate part of the advance back to the bill.
   await payments();
-  await history(page)
-    .locator('tbody tr')
-    .first()
-    .getByRole('button', { name: 'Allocate advance' })
-    .click();
+  await history(page).first().getByRole('button', { name: 'Allocate advance' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
   ).toBeVisible();
-  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹40.00');
+  await expect(bills(page).getByTestId('bill-balance')).toHaveText('Bal: ₹40.00');
 
   await payments();
-  await history(page).locator('tbody tr').first().getByRole('button', { name: 'Void' }).click();
+  await history(page).first().getByRole('button', { name: 'Void' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'confirmed by the server' }).first(),
   ).toBeVisible();
-  await expect(history(page).locator('tbody tr').first()).toContainText('VOID');
-  await expect(bills(page).locator('tbody tr').first().locator('td').nth(5)).toHaveText('₹100.00');
+  await expect(history(page).first().locator('.kit-badge.void')).toHaveText('Void');
+  await expect(bills(page).getByTestId('bill-balance')).toHaveText('Bal: ₹100.00');
 });
 
 test('a payment whose answer is lost after commit is synced once, never recorded twice', async ({
@@ -280,11 +271,11 @@ test('a payment whose answer is lost after commit is synced once, never recorded
   await expect(page.getByTestId('sync-outbox-count')).toHaveText('0', { timeout: 20000 });
   expect(calls).toBeGreaterThanOrEqual(1);
   await page.goto('/suppliers');
-  await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Acme Traders' });
+  await openParty(page, 'Acme Traders');
   await page
     .getByRole('navigation', { name: 'Supplier tasks' })
     .getByRole('button', { name: 'Payments', exact: true })
     .click();
-  await expect(history(page).locator('tbody tr')).toHaveCount(1);
-  await expect(history(page).locator('tbody tr').first()).toContainText('₹30.00');
+  await expect(history(page)).toHaveCount(1);
+  await expect(history(page).first()).toContainText('₹30.00');
 });
