@@ -199,7 +199,7 @@ export function BillScanBox(props: {
   }
 
   function close(id: string) {
-    setOpen('');
+    setOpen((now) => (now === id ? '' : now));
     setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k]) => k !== id)));
   }
 
@@ -229,6 +229,7 @@ export function BillScanBox(props: {
     try {
       await removeBillScan(scan.id);
       seen.current = seen.current.filter((id) => id !== scan.id);
+      close(scan.id);
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Not removed: ${(e as Error).message}`);

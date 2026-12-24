@@ -57,6 +57,7 @@ const navigation = (url: string, cache: RequestCache = 'default') =>
 test('a page the browser brings back from its own old copy still asks the server for the current one', async () => {
   const asked: string[] = [];
   const { listeners } = boot(async (req) => {
+    if (req.url.endsWith('/precache.json')) return json('[]');
     asked.push(req.cache);
     return html('NEW');
   });
@@ -172,5 +173,44 @@ test('a page with no answer opens from the saved copy after 3 s; a late new page
     expect(store().has('https://shop.test/assets/new.js')).toBe(kept === 'NEWER');
     missing = '';
   }
+  vi.useRealTimers();
+});
+
+test('a new version saves its other screens too, and GitHub Pages addresses answered 404 open the live app', async () => {
+  vi.useFakeTimers();
+  let files = '["assets/a.js"]';
+  const asked: string[] = [];
+  const { listeners, stores } = boot(async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.startsWith('/assets/')) asked.push(`${path} ${req.cache}`);
+    if (path === '/precache.json') return json(files);
+    if (path.startsWith('/assets/')) return js();
+    return path === '/' ? html('LIVE') : new Response('not here', { status: 404 });
+  });
+  const open = async () => {
+    const later: Promise<unknown>[] = [];
+    let answer: Promise<Response>;
+    listeners.fetch({
+      request: navigation('https://shop.test/pos'),
+      respondWith: (p: Promise<Response>) => (answer = p),
+      waitUntil: (p: Promise<unknown>) => later.push(p),
+    });
+    const text = await (await answer!).text();
+    // The screen being opened comes first: nothing else is asked for yet.
+    await vi.advanceTimersByTimeAsync(5000);
+    const early = asked.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    for (let i = 0; i < later.length; i++) await later[i];
+    expect(asked.length).toBe(early + 1);
+    return text;
+  };
+  expect(await open()).toBe('LIVE');
+  files = '["assets/a.js","assets/quick-new.js"]';
+  expect(await open()).toBe('LIVE');
+  const store = stores.get('dsb-pro-shell-t')!;
+  expect(store.has('https://shop.test/assets/quick-new.js')).toBe(true);
+  expect(await store.get('https://shop.test/pos')!.clone().text()).toBe('LIVE');
+  // A page answered for a file in the middle of a deploy must not stay in the browser's own cache.
+  expect(asked).toEqual(['/assets/a.js no-store', '/assets/quick-new.js no-store']);
   vi.useRealTimers();
 });

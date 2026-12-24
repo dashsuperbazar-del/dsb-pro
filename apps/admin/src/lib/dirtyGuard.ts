@@ -42,6 +42,9 @@ export function setDirty(key: symbol, value: boolean) {
   }
 }
 
+/** True while an entry is registered, so that leaving the page already asks. */
+export const hasDirty = () => dirty.size > 0;
+
 /** True when nothing is dirty or the user agrees to discard. */
 export function confirmDiscard(): boolean {
   return !dirty.size || window.confirm(DISCARD_PROMPT);

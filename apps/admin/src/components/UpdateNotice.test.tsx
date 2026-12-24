@@ -2,6 +2,7 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setDirty } from '../lib/dirtyGuard';
 import { UpdateNotice } from './UpdateNotice';
 
 const OLD = 'a'.repeat(40);
@@ -9,12 +10,15 @@ const NEW = 'b'.repeat(40);
 const host = document.createElement('div');
 let live: () => Promise<Response>;
 const reload = vi.fn();
+const ask = vi.fn(() => true);
 const answers = (commit: string) => async () => new Response(JSON.stringify({ commit }));
 
 beforeEach(() => {
   vi.useFakeTimers();
   document.body.append(host);
   live = answers(OLD);
+  ask.mockReset().mockReturnValue(true);
+  vi.stubGlobal('confirm', ask);
   vi.stubGlobal(
     'fetch',
     vi.fn(() => live()),
@@ -42,9 +46,20 @@ test('nothing is shown while this is the live version; a new one is offered and 
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(host.textContent).toContain('A new version of the app is ready.');
+  // A cart or a payment half typed is saved nowhere: the update asks, and "Cancel" keeps the page.
+  ask.mockReturnValueOnce(false);
+  await act(async () => host.querySelector('button')!.click());
+  expect(ask).toHaveBeenLastCalledWith(expect.stringContaining('not saved is lost'));
   expect(reload).not.toHaveBeenCalled();
   await act(async () => host.querySelector('button')!.click());
   expect(reload).toHaveBeenCalledTimes(1);
+  // An entry that guards itself: the browser asks when the page reloads, so one question, not two.
+  const key = Symbol('entry');
+  setDirty(key, true);
+  await act(async () => host.querySelector('button')!.click());
+  setDirty(key, false);
+  expect(reload).toHaveBeenCalledTimes(2);
+  expect(ask).toHaveBeenCalledTimes(2);
 });
 
 test('a page left open looks again every half hour', async () => {
@@ -52,6 +67,15 @@ test('a page left open looks again every half hour', async () => {
   await wait(10_000);
   live = answers(NEW);
   await wait(30 * 60_000);
+  expect(host.querySelector('button')).not.toBeNull();
+});
+
+test('no signal just after waking up: it looks once more soon, not at the next half hour', async () => {
+  live = async () => Promise.reject(new TypeError('offline'));
+  await mount();
+  await wait(10_000);
+  live = answers(NEW);
+  await wait(30_000);
   expect(host.querySelector('button')).not.toBeNull();
 });
 

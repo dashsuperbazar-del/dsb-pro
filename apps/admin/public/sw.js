@@ -70,18 +70,25 @@ async function keepLatePage(request, response) {
   const html = await response.clone().text();
   if (html === (await (await cachedNavigation(request)).text())) return;
   const cache = await caches.open(CACHE);
+  await saveMissingFiles(cache);
+  await cache.put(request, response.clone());
+  await cache.put(scopeRoot, response.clone());
+}
+
+// Every built file of the live version that is not stored yet, screens that load on demand too.
+async function saveMissingFiles(cache) {
   const list = await fetch(new Request(new URL('precache.json', scopeRoot), { cache: 'reload' }));
   await Promise.all(
     (await list.json()).map(async (file) => {
       const url = new URL(file, scopeRoot).toString();
       if (await cache.match(url)) return;
-      const res = await fetch(new Request(url));
+      // no-store: asked in the middle of a deploy, the server can answer with a page. The browser would keep that
+      // page under this file's address for a year, and the app would open blank.
+      const res = await fetch(new Request(url, { cache: 'no-store' }));
       if (!isAsset(res)) throw new Error('Unable to fetch ' + url);
       await cache.put(url, res);
     }),
   );
-  await cache.put(request, response.clone());
-  await cache.put(scopeRoot, response.clone());
 }
 
 async function cachedNavigation(request) {
@@ -139,7 +146,10 @@ self.addEventListener('fetch', (event) => {
         const answer = (async () => {
           // Coming back from recent apps after the phone closed the app, the browser asks for its own stored copy
           // (cache: force-cache), and the old version would open for days: the server is always asked.
-          const response = await fetch(new Request(request, { cache: 'no-cache' }));
+          let response = await fetch(new Request(request, { cache: 'no-cache' }));
+          // GitHub Pages answers 404 for every address but the app's root: the live app is there.
+          if (response.status === 404)
+            response = await fetch(new Request(scopeRoot, { cache: 'no-cache' }));
           if (!response.ok) return cachedNavigation(request);
           await response.clone().arrayBuffer(); // the whole page, not only its first bytes
           if (late) {
@@ -154,6 +164,13 @@ self.addEventListener('fetch', (event) => {
             cache.put(request, response.clone()),
             cache.put(scopeRoot, response.clone()),
           ]);
+          // This version's other screens must open without a signal too, also when only the app changed, not this file.
+          // A little later: on a weak signal they must not slow down the screen being opened.
+          event.waitUntil(
+            new Promise((resolve) => setTimeout(resolve, 8000))
+              .then(() => saveMissingFiles(cache))
+              .catch(() => undefined),
+          );
           return response;
         })().catch(() => cachedNavigation(request));
         event.waitUntil(answer);

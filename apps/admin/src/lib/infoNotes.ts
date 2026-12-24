@@ -27,10 +27,15 @@ function headingAbove(hint: Element): HTMLElement | null {
 }
 
 const noteIds = (head: HTMLElement) => (head.dataset.info ?? '').split(' ').filter(Boolean);
-/** An ⓘ of its own leaves with its note: it would stay behind as a dot that shows nothing. */
+/** An ⓘ leaves with its last note: it would stay behind as a dot that shows nothing. */
 function dropEmptyDots() {
-  document.querySelectorAll<HTMLElement>('.info-dot').forEach((dot) => {
-    if (!noteIds(dot).some((id) => document.getElementById(id))) dot.remove();
+  document.querySelectorAll<HTMLElement>('[data-info]').forEach((el) => {
+    if (noteIds(el).some((id) => document.getElementById(id))) return;
+    if (el.matches('.info-dot')) el.remove();
+    else {
+      delete el.dataset.info;
+      el.removeAttribute('aria-describedby');
+    }
   });
 }
 
