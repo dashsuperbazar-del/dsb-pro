@@ -1,5 +1,5 @@
 import { paiseForTier, parseRupeesToPaise, titleCaseName, type UnitTier } from '@dsb-pro/core';
-import { defaultCostMode, rememberCostMode } from '../lib/costModePref';
+import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -9,11 +9,18 @@ import {
   type Party,
 } from '@dsb-pro/adapters';
 import {
+  asksUnit,
+  dropItem,
   emptyCard,
   evaluateCard,
   isBlankCard,
   isUntouchedCard,
   moreBadges,
+  pickUnit,
+  readInUnit,
+  ownFigures,
+  saidOnRead,
+  waitsForAnswer,
   withCreatedItem,
   withItem,
   switchCostMode,
@@ -25,7 +32,7 @@ import {
 } from '../lib/billCards';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { deriveUnitCostFromTotal } from '../lib/purchaseCost';
-import { readPurchaseVoice } from '../lib/purchaseVoice';
+import { readPurchaseVoice, type PurchaseVoice } from '../lib/purchaseVoice';
 import { dayText } from '../lib/itemView';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -58,6 +65,7 @@ import { learnedPresets } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
+import { BillReadLine } from './BillReadLine';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
 
@@ -141,6 +149,10 @@ export function PurchaseBillCards(props: {
   /** The item's last line from the bill's supplier (only while its unit is unchanged): the unit is used
    * when the item is chosen, the rate is offered as one tap. */
   lastLine?: (item: Item) => UsualItem | undefined;
+  /** What this supplier usually sells: offered for a line whose name could not be read. */
+  usualRows?: readonly UsualItem[];
+  /** Where this bill's photos are kept on this device (to show the handwriting of such a line). */
+  photoScope?: string;
   /** Creates an item with the Add item adapter and refreshes the item list; absent = no "+ Create". */
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item & { mapped?: boolean }>;
   /** onCreateItem also works offline (saves the item on this device; it syncs before the bill). */
@@ -183,11 +195,12 @@ export function PurchaseBillCards(props: {
   useEffect(() => {
     if (!focusKey) return;
     const [key, field] = focusKey.split('|');
-    host.current
-      ?.querySelector<HTMLInputElement>(
-        `[data-card="${key}"] ${field ? `[data-field="${field}"]` : 'input'}`,
-      )
-      ?.focus();
+    const box = host.current?.querySelector<HTMLInputElement>(
+      `[data-card="${key}"] ${field ? `[data-field="${field}"]` : 'input'}`,
+    );
+    // The quantity box of a line from a photo is hidden while it waits for its unit: the unit chips are next.
+    if (box?.closest('[hidden]')) focusUnits(key!);
+    else box?.focus();
     setFocusKey('');
   }, [focusKey, cards]);
   // A create form belongs to a card that still has no item; it goes away once the card gets one (a tap,
@@ -330,13 +343,17 @@ export function PurchaseBillCards(props: {
         // read stay while their unit does.
         const placed = withCreatedItem(now[index]!, item, keepFigures);
         patch(key, (c) => withCreatedItem(c, item, keepFigures));
-        if (!keepFigures && !placed.qty) setFocusKey(`${key}|qty`);
+        if (!keepFigures && !placed.qty && !asksUnit(placed)) setFocusKey(`${key}|qty`);
         latest.current.onMessage(
           placed.qty
             ? item.mapped
               ? `${made} It is on item ${index + 1}. Check its quantity and cost.`
               : `Created ${item.name} for item ${index + 1}. Check its quantity and cost.`
-            : `${made} Enter the quantity and cost for item ${index + 1}.`,
+            : `${made} ${
+                asksUnit(placed)
+                  ? `Tap the unit item ${index + 1} was bought in.`
+                  : `Enter the quantity and cost for item ${index + 1}.`
+              }`,
         );
       } else
         latest.current.onMessage(
@@ -498,8 +515,11 @@ export function PurchaseBillCards(props: {
   // A chosen item starts in the unit it was last bought in from this supplier (shown as a pressed chip);
   // then the quantity is typed.
   function choose(key: string, item: Item) {
+    const from = latest.current.cards.find((c) => c.key === key);
+    const next = from && withItem(from, item, usualLevel(item));
     patch(key, (c) => withItem(c, item, usualLevel(item)));
-    setFocusKey(`${key}|qty`);
+    // A line read from a photo brings its own figures: no keyboard over the unit chips or the next line.
+    if (!next?.read || (!asksUnit(next) && !next.qty)) setFocusKey(`${key}|qty`);
   }
   // Scan and voice results: fill the card they were started from while nothing is chosen or entered on it,
   // otherwise open a new card, so a result never overwrites an item already on the bill. Returns the
@@ -508,7 +528,8 @@ export function PurchaseBillCards(props: {
     const now = latest.current.cards;
     const index = now.findIndex((c) => c.key === key);
     if (index < 0) return null;
-    if (isUntouchedCard(now[index]!)) {
+    // A line of a photo waiting for its unit is still that line: a second one would put it on the bill twice.
+    if (isUntouchedCard(now[index]!) || waitsForAnswer(now[index]!)) {
       change(now.map((c, i) => (i === index ? fill(c) : c)));
       return index + 1;
     }
@@ -519,10 +540,17 @@ export function PurchaseBillCards(props: {
     return now.length + 1;
   }
 
+  function focusUnits(key: string) {
+    host.current
+      ?.querySelector<HTMLButtonElement>(`[data-card="${key}"] .bill-card-units button`)
+      ?.focus();
+  }
   // Enter in the item name picks the item when the typed name settles it (an exact name, or the only
   // match), then goes to the quantity; otherwise it goes to the first match to tap. Never posts.
   function nameEnter(card: BillCard) {
     const { items: list } = latest.current;
+    // Waiting for its unit, the quantity box is not there yet: the unit chips are next.
+    if (asksUnit(card)) return focusUnits(card.key);
     if (card.item) return setFocusKey(`${card.key}|qty`);
     const search = card.search.trim();
     if (!search) return;
@@ -595,6 +623,7 @@ export function PurchaseBillCards(props: {
     then();
   };
 
+  const onBill = new Set(cards.flatMap((c) => (c.item ? [c.item.id] : [])));
   const canFold = cards.some((c) => !moreClosed.includes(c.key) && isFinished(c));
   return (
     <div class="bill-items" ref={host}>
@@ -620,17 +649,21 @@ export function PurchaseBillCards(props: {
         const item = card.item;
         const result = evaluateCard(card);
         const searching = card.search.trim() && !item;
+        // Its figures are shown with the paper's line until the item (and unit) is named: no empty boxes to fill.
+        const waits = waitsForAnswer(card);
         const picker = searching ? boundedItemOptions(items, card.search, '', MATCH_LIMIT) : null;
         const typedTotal = card.costMode === 'total' && card.qty.trim() && card.price.trim();
         const priceLabel = card.costMode === 'total' ? 'total ₹' : 'rate ₹';
         const newForm = newForms[card.key];
         const similar = newForm && card.proposed && !item ? similarItems(items, newForm.name) : [];
         // The unit the quantity and rate are in, also before the new item is saved.
-        const figureUnit = item
-          ? unitName(item, card.unitLevel)
-          : card.proposed
-            ? unitNameAt(card.proposed, card.proposed.level)
-            : '';
+        const figureUnit = asksUnit(card)
+          ? ''
+          : item
+            ? unitName(item, card.unitLevel)
+            : card.proposed
+              ? unitNameAt(card.proposed, card.proposed.level)
+              : '';
         const likeRow = similar.length > 0 && newForm && (
           <div class="bill-card-like" role="group" aria-label={`Similar items for item ${n}`}>
             <small>Already in your list?</small>
@@ -676,7 +709,8 @@ export function PurchaseBillCards(props: {
           !!(card.discount?.trim() && Number(card.discount) !== 0);
         const conv = item ? conversionLines(item) : [];
         const hasMore = !!item || badges.length > 0;
-        const offer = item && !card.price.trim() ? lastRate(item, card.unitLevel) : null;
+        const offer =
+          item && !card.price.trim() && !asksUnit(card) ? lastRate(item, card.unitLevel) : null;
         const suggested =
           card.suggested && card.price === card.suggested.price && card.costMode === 'unit'
             ? card.suggested
@@ -720,22 +754,7 @@ export function PurchaseBillCards(props: {
                     updateForm(card.key, { name: search, error: '' });
                   // Typing over a chosen item drops it, with the quantity and cost entered for it.
                   patch(card.key, (c) =>
-                    c.item && search !== c.item.name
-                      ? {
-                          ...c,
-                          search,
-                          item: null,
-                          unitLevel: 1,
-                          qty: '',
-                          price: '',
-                          costMode: defaultCostMode(),
-                          unitHint: undefined,
-                          sale: undefined,
-                          discount: undefined,
-                          gst: undefined,
-                          suggested: undefined,
-                        }
-                      : { ...c, search },
+                    c.item && search !== c.item.name ? dropItem(c, search) : { ...c, search },
                   );
                 }}
               />
@@ -750,10 +769,20 @@ export function PurchaseBillCards(props: {
                         props.onMessage(`Barcode ${code} is not linked to any item.`);
                         return;
                       }
-                      const at = place(card.key, (c) => withItem(c, hit.item, hit.unitLevel));
+                      let put = card;
+                      const at = place(
+                        card.key,
+                        (c) => (put = withItem(c, hit.item, hit.unitLevel)),
+                      );
                       if (at === null) return;
                       props.onMessage(
-                        `Scanned ${hit.item.name} into item ${at}. Enter the quantity and cost.`,
+                        `Scanned ${hit.item.name} into item ${at}. ${
+                          asksUnit(put)
+                            ? 'Tap the unit it was bought in.'
+                            : put.qty
+                              ? 'Check its quantity and cost.'
+                              : 'Enter the quantity and cost.'
+                        }`,
                       );
                     } catch (e) {
                       props.onMessage(`Barcode lookup failed: ${errorText(e)}`);
@@ -766,7 +795,22 @@ export function PurchaseBillCards(props: {
                 name={`Speak item ${n}`}
                 disabled={disabled}
                 onText={(text) => {
-                  const v = readPurchaseVoice(text, latest.current.items);
+                  // The figures are on the paper: an item's whole name ("toy 80") is that item, not 80 toys.
+                  const plain = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+                  const named = card.read
+                    ? latest.current.items.filter((i) => plain(i.name) === plain(text))
+                    : [];
+                  const v: PurchaseVoice =
+                    named.length === 1
+                      ? {
+                          kind: 'line',
+                          item: named[0]!,
+                          level: null,
+                          qty: '',
+                          price: '',
+                          costMode: null,
+                        }
+                      : readPurchaseVoice(text, latest.current.items);
                   if (v.kind === 'nothing') {
                     props.onMessage(
                       `Did not understand “${text}”. Say the item name, then the quantity.`,
@@ -780,12 +824,14 @@ export function PurchaseBillCards(props: {
                     // U2 (owner, 5 Dec): a spoken name is shown (and created) in Title Case.
                     const search = titleCaseName(v.name);
                     const at = place(card.key, (c) => ({
-                      ...c,
+                      ...(c.item ? dropItem(c, search) : c),
                       item: null,
                       proposed: undefined,
                       sale: undefined,
                       search,
                       unitLevel: 1,
+                      // Other figures than the paper's were said: its own must not go on the item tapped next.
+                      ...(c.read && v.figures ? { read: ownFigures(c.read) } : {}),
                     }));
                     if (at === null) return;
                     const { matches } = boundedItemOptions(latest.current.items, search, '', 1);
@@ -794,20 +840,26 @@ export function PurchaseBillCards(props: {
                         ? `Heard “${text}”: no item matches “${v.name}”.`
                         : v.kind === 'unsure' && v.why !== 'item'
                           ? `Heard “${text}”: not sure of the ${v.why === 'unit' ? 'unit' : 'quantity'}. Tap the item in item ${at}, then type the quantity and rate.`
-                          : `Heard “${text}”: ${matches} item${matches === 1 ? '' : 's'} match. Tap the right one in item ${at}.`,
+                          : `Heard “${text}”: ${matches} item${matches === 1 ? '' : 's'} match. Tap the right one in item ${at}${v.figures ? ', then type the quantity and rate' : ''}.`,
                     );
                     return;
                   }
-                  const at = place(card.key, (c) => ({
-                    ...withItem(c, v.item, v.level ?? usualLevel(v.item)),
-                    ...(v.costMode ? { costMode: v.costMode } : {}),
-                    unitHint: undefined,
-                    qty: v.qty,
-                    price: v.price,
-                  }));
+                  let put = card;
+                  const at = place(card.key, (c) => {
+                    if (c.read) return (put = saidOnRead(c, v, usualLevel(v.item)));
+                    return {
+                      ...withItem(c, v.item, v.level ?? usualLevel(v.item)),
+                      ...(v.costMode ? { costMode: v.costMode } : {}),
+                      unitHint: undefined,
+                      qty: v.qty,
+                      price: v.price,
+                    };
+                  });
                   if (at === null) return;
                   props.onMessage(
-                    `Heard “${text}”. Check item ${at}: ${v.item.name}, the unit, quantity and rate.`,
+                    `Heard “${text}”. ${
+                      asksUnit(put) ? `Item ${at}: tap the unit of` : `Check item ${at}:`
+                    } ${v.item.name}${asksUnit(put) ? '.' : ', the unit, quantity and rate.'}`,
                   );
                 }}
               />
@@ -822,6 +874,24 @@ export function PurchaseBillCards(props: {
                 ×
               </button>
             </div>
+            {card.read && (
+              <BillReadLine
+                n={n}
+                card={card}
+                scope={props.photoScope ?? ''}
+                items={items}
+                usualRows={props.usualRows ?? []}
+                onBill={onBill}
+                disabled={disabled}
+                onPick={(m) =>
+                  // Picked by its last rate: the rate on the paper is that unit's rate too.
+                  patch(card.key, (c) => {
+                    const chosen = withItem(c, m.item, m.row?.unitLevel ?? 1);
+                    return m.row && asksUnit(chosen) ? readInUnit(chosen, m.row.unitLevel) : chosen;
+                  })
+                }
+              />
+            )}
             {newForm && !item && (
               <p class="bill-card-pending-badge" data-testid="not-added-badge">
                 Not added yet — tap Save item
@@ -965,18 +1035,16 @@ export function PurchaseBillCards(props: {
                   <button
                     type="button"
                     key={u.level}
-                    aria-pressed={card.unitLevel === u.level}
+                    aria-pressed={card.unitLevel === u.level && !asksUnit(card)}
                     disabled={disabled}
-                    onClick={() =>
-                      patch(card.key, (c) => (c.item ? withItem(c, c.item, u.level) : c))
-                    }
+                    onClick={() => patch(card.key, (c) => pickUnit(c, u.level))}
                   >
                     {u.name}
                   </button>
                 ))}
               </div>
             )}
-            <div class="bill-row-figs">
+            <div class="bill-row-figs" hidden={waits}>
               <label>
                 <small>Qty{figureUnit ? ` · ${figureUnit}` : ''}</small>
                 <input
@@ -1045,7 +1113,7 @@ export function PurchaseBillCards(props: {
                 ) : null}
               </p>
             </div>
-            <div class="bill-row-tools">
+            <div class="bill-row-tools" hidden={waits}>
               <div class="bill-card-mode" role="group" aria-label={`Item ${n} cost entered as`}>
                 <button
                   type="button"
@@ -1145,7 +1213,7 @@ export function PurchaseBillCards(props: {
                 }
               />
             )}
-            <div class="bill-row-extra" hidden={!open} data-testid={`item-${n}-more`}>
+            <div class="bill-row-extra" hidden={!open || waits} data-testid={`item-${n}-more`}>
               {conv.length > 0 && (
                 <small class="bill-card-conv" data-testid={`item-${n}-conversion`}>
                   {conv.join(' · ')}

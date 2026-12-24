@@ -2240,11 +2240,42 @@ if [[ "$billscan" != '0' && "$dbguard" != '2' && ! ( "$billscan" == '1' && "$dbg
  echo 'Bill scans (0104) appears ahead of completed dbguard. Refusing migration.' >&2; exit 1
 fi
 
+billnames_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _billnames_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _billnames_receipt select exists(select 1 from public.app_migration_receipts where version='0105');
+ else insert into _billnames_receipt values(false); end if;
+end $$;
+select (select present from _billnames_receipt),
+ (select count(*) from (values
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.send_bill_scan_about(uuid,text,jsonb,jsonb)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.send_bill_scan_about(uuid,text,jsonb,jsonb)'),'execute'),false)),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.set_bill_scan_about(uuid,jsonb)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.set_bill_scan_about(uuid,jsonb)'),'execute'),false)),
+   (exists(select 1 from pg_attribute where attrelid=to_regclass('public.purchase_draft_lines') and attname='photo_strip' and not attisdropped))
+ ) p(ok) where ok);
+SQL
+)
+read -r billnames_receipt billnames_anchors <<<"$(tail -n 1 <<<"$billnames_probe")"
+case "$billnames_receipt:$billnames_anchors" in
+ f:0) billnames=0; needs_billnames=true ;;
+ f:3) billnames=1; needs_billnames=true ;;
+ t:3) billnames=2; needs_billnames=false ;;
+ *) echo "Bill names (0105) partial/drift state ($billnames_receipt/$billnames_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$billnames" == '2' ]]; then
+ billnames_expected=$(sha256sum "$repo_root/supabase/migrations/0105_bill_names.sql" | cut -d' ' -f1)
+ billnames_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0105'")
+ [[ "$billnames_expected" == "$billnames_recorded" ]] || { echo '0105 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$billnames" != '0' && "$billscan" != '2' && ! ( "$billnames" == '1' && "$billscan" == '1' ) ]]; then
+ echo 'Bill names (0105) appears ahead of completed billscan. Refusing migration.' >&2; exit 1
+fi
+
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" && "$needs_billnames" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -2361,6 +2392,8 @@ emit_state() {
   printf 'needs_dbguard=%s\n' "$needs_dbguard"
   printf 'billscan_state=%s\n' "$billscan"
   printf 'needs_billscan=%s\n' "$needs_billscan"
+  printf 'billnames_state=%s\n' "$billnames"
+  printf 'needs_billnames=%s\n' "$needs_billnames"
 }
 
 # Legacy (0030-0043) classification is unchanged from before Packet P1: the

@@ -18,8 +18,9 @@ export type PurchaseVoice =
       price: string;
       costMode: CostMode | null;
     }
-  | { kind: 'unsure'; name: string; why: 'item' | 'figures' | 'unit' }
-  | { kind: 'none'; name: string }
+  /** `figures`: numbers were said besides the name. They are not filled in; the owner types them. */
+  | { kind: 'unsure'; name: string; why: 'item' | 'figures' | 'unit'; figures: boolean }
+  | { kind: 'none'; name: string; figures: boolean }
   | { kind: 'nothing'; name: '' };
 
 const SIZE_UNIT: Record<string, string> = {
@@ -77,6 +78,12 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
     .replace(/\s+/g, ' ');
   const { name, rest } = split(text);
   if (!name) return { kind: 'nothing', name: '' };
+  const unsure = (n: string, why: 'item' | 'figures' | 'unit', figures = true): PurchaseVoice => ({
+    kind: 'unsure',
+    name: n,
+    why,
+    figures,
+  });
   const smart = items.map((i) => ({
     id: i.id,
     name: i.name,
@@ -94,8 +101,8 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
     const word = e.unit ?? e.rateUnit;
     const level = word ? levelOf(item, word) : null;
     if (level === undefined || (e.unit && e.rateUnit && e.unit !== e.rateUnit))
-      return { kind: 'unsure', name: item.name, why: 'unit' };
-    if (e.qty === undefined || e.disc) return { kind: 'unsure', name: item.name, why: 'figures' };
+      return unsure(item.name, 'unit');
+    if (e.qty === undefined || e.disc) return unsure(item.name, 'figures');
     const paise = e.totalPaise ?? e.ratePaise;
     const numbers = count(text);
     const own = count(item.name);
@@ -120,7 +127,7 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
       (numbers === own + 1 && !e.unit && !e.rateUnit && said.some((x) => /\d(?:kg|l)$/.test(x))) ||
       (paise === undefined && e.qty.includes('.') && !FRACTION.test(text))
     )
-      return { kind: 'unsure', name, why: 'figures' };
+      return unsure(name, 'figures');
     // The reader says 1 when no quantity was said; a purchase quantity is always typed or spoken.
     const qtySaid = e.qty !== '1' || numbers > own + (paise === undefined ? 0 : 1);
     return {
@@ -142,7 +149,7 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
   if (hits.length === 1 && figures && want.length) {
     const item = hits[0]!;
     const level = figures[2] ? levelOf(item, figures[2]) : null;
-    if (level === undefined) return { kind: 'unsure', name: item.name, why: 'unit' };
+    if (level === undefined) return unsure(item.name, 'unit');
     return {
       kind: 'line',
       item,
@@ -152,6 +159,7 @@ export function readPurchaseVoice(spoken: string, items: readonly Item[]): Purch
       costMode: figures[3] ? 'unit' : null,
     };
   }
-  if (!hits.length && r?.kind !== 'choose') return { kind: 'none', name };
-  return { kind: 'unsure', name, why: hits.length === 1 ? 'figures' : 'item' };
+  const more = /\d/.test(rest) || FRACTION.test(text);
+  if (!hits.length && r?.kind !== 'choose') return { kind: 'none', name, figures: more };
+  return unsure(name, hits.length === 1 ? 'figures' : 'item', more);
 }

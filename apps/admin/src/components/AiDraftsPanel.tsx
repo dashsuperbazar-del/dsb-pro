@@ -36,6 +36,8 @@ export function AiDraftsPanel(props: {
   /** Drafts already saved on this device: an opened AI draft resumes from here, keeping the owner's edits. */
   existing: SavedPurchaseDraft[];
   disabled: boolean;
+  /** The suppliers, the most used first: who a photographed bill is from. */
+  suppliers: Party[];
   /** Re-reads items and suppliers: a party or item added after this page loaded is otherwise unknown here. */
   onReload: () => Promise<Lists>;
   onOpen: (saved: SavedPurchaseDraft, lists: Lists) => void;
@@ -151,7 +153,7 @@ export function AiDraftsPanel(props: {
       const kept: string[] = [];
       let missing = '';
       try {
-        for (const photo of await getAiDraftPhotos(d.id))
+        for (const [i, photo] of (await getAiDraftPhotos(d.id)).entries())
           try {
             const doc = await aiPhotoToBillDocument(photo, {
               tenantId: d.tenant_id,
@@ -161,6 +163,8 @@ export function AiDraftsPanel(props: {
             });
             draft.documents = [...(draft.documents ?? []), doc];
             draft.document ??= doc;
+            for (const c of draft.cards ?? [])
+              if (c.read?.strip?.page === i + 1) c.read.strip.doc = doc.id;
             kept.push(photo.id);
           } catch (e) {
             missing = (e as Error).message;
@@ -201,6 +205,7 @@ export function AiDraftsPanel(props: {
     <BillScanBox
       shopId={props.shopId}
       disabled={props.disabled}
+      suppliers={props.suppliers}
       onRead={() => setTick((t) => t + 1)}
     />
   );

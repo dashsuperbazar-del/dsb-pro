@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0104.
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0105.
 // The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
 // injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
 // public (it ships in the app). Nothing here can post a bill, pay, or read stock.
@@ -25,12 +25,34 @@ export const PLACEHOLDER_KEY = 'dsbai_' + '0'.repeat(64);
 
 // A new item without its units makes the owner type the name, the units, the quantity and the rate again.
 // Refused here, before anything is sent, so the draft arrives ready to save in one tap.
+// 0105: what the paper does not say is never a reason to refuse. The line says so in its flags and the owner picks:
+//   name_unclear  no item and no name: source_text is what can be made out, strip is where it is on the photo
+//   unit_unclear  the unit of the quantity is not written and not known
+//   qty_unclear   the quantity cannot be read or worked out: send qty 1 and printed_line_total_paise
 export function checkLines(lines) {
   (Array.isArray(lines) ? lines : []).forEach((l, i) => {
     const at = `line ${i + 1}`;
-    if (!l || l.item_id) return;
+    if (!l) return;
+    const flags = Array.isArray(l.flags) ? l.flags : [];
+    if (l.strip) {
+      const { page, top, bottom } = l.strip;
+      if (!(Number.isInteger(page) && page > 0 && top >= 0 && bottom <= 100 && top < bottom))
+        throw new Error(
+          `${at}: strip is {page, top, bottom}: % of the page's height, top above bottom`,
+        );
+    }
+    if (flags.includes('qty_unclear') && !(l.printed_line_total_paise > 0))
+      throw new Error(`${at}: qty_unclear needs printed_line_total_paise`);
+    if (flags.includes('name_unclear')) {
+      if (!String(l.source_text ?? '').trim())
+        throw new Error(`${at}: name_unclear needs source_text (what can be made out)`);
+      return;
+    }
+    if (l.item_id) return;
     if (!String(l.proposed_item_name ?? '').trim())
       throw new Error(`${at}: item_id or proposed_item_name is needed`);
+    // The name is clear, its units are not: the owner names the unit once, on the bill.
+    if (flags.includes('unit_unclear')) return;
     const p = l.proposed_item ?? {};
     const name = (v) => typeof v === 'string' && v.trim() !== '';
     const count = (v) => typeof v === 'number' && v > 0;
@@ -54,6 +76,16 @@ const CALLS = {
     if (!a) throw new Error('draft needs a JSON file');
     const draft = JSON.parse(read(a));
     checkLines(draft?.lines);
+    // The owner can add names while a bill is being read: the server compares, so they are never missed.
+    if (draft?.id && draft.scan_note === undefined)
+      throw new Error('scan_note is needed with id: the note as `scans` listed it, or null');
+    // A guess is only ever offered: it never travels as the item, whatever version the server is.
+    (draft?.lines ?? []).forEach((l) => {
+      if (!l?.flags?.includes?.('name_unclear')) return;
+      if (l.item_id) l.proposed_item = { ...l.proposed_item, guess_item_id: l.item_id };
+      delete l.item_id;
+      delete l.proposed_item_name;
+    });
     return ['ai_draft_upsert', { p_draft: draft }];
   },
   mine: (a) => ['ai_drafts_mine', { p_status: a ?? 'ai_draft' }],
