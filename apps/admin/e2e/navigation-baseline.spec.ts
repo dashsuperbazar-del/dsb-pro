@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Request } from './test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
