@@ -232,10 +232,6 @@
   text-align: left;
   text-transform: none;
 }
-.item-block .item-retail {
-  color: var(--success);
-  font-weight: 700;
-}
 .item-block .unset {
   color: var(--text-muted);
   font-weight: 500;
@@ -245,17 +241,121 @@
   font-size: 11px;
   font-weight: 500;
 }
-.item-cost-main {
-  font-size: 22px;
-  font-weight: 700;
-}
-.item-cost {
-  font-size: 15px;
-  font-weight: 600;
-}
 .item-facts {
   color: var(--text-muted);
   font-size: 13px;
+}
+.item-facts strong {
+  color: var(--text);
+  font-weight: 800;
+}
+/* One colour for one meaning: blue = in stock, amber = what you paid, green = retail, blue-grey = wholesale. */
+.item-sheet .kit-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.item-sheet .kit-stat {
+  padding: 12px;
+}
+.item-sheet .kit-stat-value {
+  font-size: clamp(18px, 6vw, 26px);
+  font-weight: 900;
+  line-height: 1.2;
+}
+/* A stock of several units may take two lines; an amount never breaks. */
+.item-stock-tile .kit-stat-value {
+  white-space: normal;
+}
+.item-stock-tile {
+  border-color: transparent;
+  background: var(--brand-subtle);
+}
+.item-stock-tile .kit-stat-value {
+  color: var(--brand-subtle-text);
+}
+.item-stock-low {
+  background: var(--danger-bg);
+}
+.item-stock-low .kit-stat-value {
+  color: var(--danger);
+}
+.item-rate-tile {
+  border-color: transparent;
+  background: var(--warning-bg);
+}
+.item-rate-tile .kit-stat-value,
+.item-rate-other strong {
+  color: var(--warning);
+}
+.item-rate-bill {
+  display: block;
+  text-align: left;
+  white-space: normal;
+}
+.item-sheet .item-rate-other {
+  margin-top: 4px;
+  text-align: left;
+  white-space: normal;
+}
+.item-rate-other strong {
+  font-size: 16px;
+  font-weight: 800;
+}
+.item-prices table {
+  border-collapse: separate;
+  border-spacing: 0 6px;
+  table-layout: fixed;
+}
+.item-prices th {
+  width: 20%;
+  padding-right: 4px;
+  border: 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.item-prices td {
+  padding: 8px;
+  border: solid var(--surface-sunken);
+  border-width: 0 0 0 6px;
+  border-radius: var(--radius);
+  text-align: left;
+  white-space: normal;
+}
+.item-prices td strong {
+  display: block;
+  font-size: clamp(15px, 5vw, 20px);
+  font-weight: 900;
+  line-height: 1.25;
+}
+.item-prices .item-retail {
+  background-color: var(--success-bg);
+}
+.item-prices .item-retail strong {
+  color: var(--success);
+}
+.item-prices .item-wholesale {
+  background-color: var(--brand-subtle);
+}
+.item-prices .item-wholesale strong {
+  color: var(--info);
+}
+.item-prices .item-profit {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+}
+.item-prices .money-positive {
+  color: var(--success);
+}
+.item-prices .money-negative {
+  color: var(--danger);
+}
+.item-sheet .price-history p strong {
+  white-space: nowrap;
+}
+.item-sheet .buy-side strong,
+.item-sheet .demand-total {
+  font-size: 16px;
+  font-weight: 800;
 }
 .item-edit {
   padding: 12px;

@@ -180,7 +180,7 @@ export function priceSeries(
  */
 export function withPurchaseCosts(
   prices: readonly DeskPrice[],
-  lastBuys: ReadonlyArray<{ itemId: string; unitLevel: number; unitPricePaise: number }>,
+  lastBuys: ReadonlyArray<{ itemId: string; unitLevel: number; costPaise: number }>,
 ): DeskPrice[] {
   const bought = new Map(lastBuys.map((b) => [b.itemId, b]));
   return [
@@ -189,7 +189,7 @@ export function withPurchaseCosts(
       item_id: b.itemId,
       kind: 'cost_last',
       unit_level: b.unitLevel,
-      price_paise: b.unitPricePaise,
+      price_paise: b.costPaise,
     })),
   ];
 }

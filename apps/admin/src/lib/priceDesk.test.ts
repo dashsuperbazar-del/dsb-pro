@@ -125,7 +125,7 @@ describe('last purchase cost', () => {
         { item_id: 'b', kind: 'cost_last', unit_level: 1, price_paise: 200 },
         { item_id: 'a', kind: 'retail', unit_level: 1, price_paise: 150 },
       ],
-      [{ itemId: 'a', unitLevel: 2, unitPricePaise: 9 }],
+      [{ itemId: 'a', unitLevel: 2, costPaise: 9 }],
     );
     expect(out).toEqual([
       { item_id: 'b', kind: 'cost_last', unit_level: 1, price_paise: 200 },

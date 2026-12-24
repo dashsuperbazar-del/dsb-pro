@@ -37,15 +37,15 @@ test('stock in shelf units with the smallest-unit total, never hiding a minus', 
   expect(isLow(item({ min_stock: 0 }), -5)).toBe(false);
 });
 test('a cost bought in the small unit converts to the big one', () => {
-  expect(lastCosts(item(), { unitLevel: 2, unitPricePaise: 46000 })).toEqual([
+  expect(lastCosts(item(), { unitLevel: 2, costPaise: 46000 })).toEqual([
     { level: 1, unit: 'Bag', paise: 230000 },
     { level: 2, unit: 'Pkt', paise: 46000 },
   ]);
   expect(lastCosts(item(), null)).toEqual([]);
 });
 test('the newest purchase goes by bill date, not by when it was typed, and skips free lines', () => {
-  const row = (businessDate: string, createdAt: string, unitPricePaise: number) =>
-    ({ businessDate, createdAt, unitPricePaise, lineNo: 1 }) as never;
+  const row = (businessDate: string, createdAt: string, lineTotalPaise: number) =>
+    ({ businessDate, createdAt, lineTotalPaise, lineNo: 1 }) as never;
   const newest = row('2026-12-10', 'b', 500);
   expect(newestPurchase([row('2026-12-01', 'z', 400), newest, row('2026-12-12', 'c', 0)])).toBe(
     newest,

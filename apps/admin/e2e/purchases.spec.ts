@@ -516,6 +516,15 @@ test('a cash bill with item discount/GST and a named charge posts with its round
     .filter({ hasText: 'CASH-1' })
     .first();
   await expect(billRow.locator('td[data-label="Change"]')).toHaveText('₹114.00');
+
+  // What one piece cost: ₹103.51 ÷ 3, not the ₹33.53 typed as its rate. The Items list and the item page agree.
+  await page.goto('/inventory');
+  await page.getByLabel('Find stock item').fill('Cash Oil');
+  await expect(itemRow(page, 'Cash Oil')).toContainText('₹34.50');
+  await itemRow(page, 'Cash Oil').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByTestId('item-rate')).toHaveText('₹34.50');
+  await expect(sheet).toContainText('Bill rate ₹33.53, with its GST and discount');
 });
 
 test('returning a whole rounded bill shows the return round off in Returns and the supplier ledger', async ({

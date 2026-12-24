@@ -28,6 +28,7 @@ import { FullScreenPage } from '../components/FullScreenPage';
 import { PriceHistory } from '../components/PriceHistory';
 import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
+import { newestPurchase } from '../lib/itemView';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
 import { RepackForm } from '../components/RepackForm';
@@ -145,19 +146,17 @@ export function ItemPriceScreen() {
       listItemPriceHistory(itemId),
       listItemPurchasePrices(shop, itemId, 200),
     ]);
-    // Same "last" as the desk: newest entered line (then highest line number).
-    const last = [...buys].sort(
-      (a, b) => b.createdAt.localeCompare(a.createdAt) || b.lineNo - a.lineNo,
-    )[0];
+    // Same "last" as the desk and the item page: newest bill date, then entry time, then line.
+    const last = newestPurchase(buys);
     setPrices(
       withPurchaseCosts(
         cur,
-        last ? [{ itemId, unitLevel: last.unitLevel, unitPricePaise: last.unitPricePaise }] : [],
+        last ? [{ itemId, unitLevel: last.unitLevel, costPaise: last.costPaise }] : [],
       ),
     );
-    // Cost line of the trend chart = what was actually paid per purchase (unit price at its bought unit).
+    // Cost line of the trend chart = what was actually paid per purchase, per bought unit.
     setBuyPoints(
-      buys.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.unitPricePaise })),
+      buys.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.costPaise })),
     );
     setHistory(hist.filter((h) => h.kind !== 'cost_last' || !last));
     // U5: the two newest purchases, for "cost changed since the sale price was set".

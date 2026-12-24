@@ -54,10 +54,7 @@ api.listRetailPrices.mockResolvedValue([
 ]);
 api.listLastPurchases.mockResolvedValue(
   new Map([
-    [
-      'i0',
-      { businessDate: '2026-12-18', partyName: 'Gupta', unitLevel: 1, unitPricePaise: 230000 },
-    ],
+    ['i0', { businessDate: '2026-12-18', partyName: 'Gupta', unitLevel: 1, costPaise: 230000 }],
   ]),
 );
 afterEach(() => {
