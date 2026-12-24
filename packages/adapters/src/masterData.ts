@@ -153,8 +153,8 @@ export type ItemChanges = Partial<
 export type ItemEditCode = 'in_use' | 'relabel' | 'refused' | 'unknown';
 /** Why the server did not make an edit, for the screens that offer another way. */
 export class ItemEditError extends Error {
-  /** in_use: it has stock or bills. relabel: needs a clear yes. refused: nothing was saved. unknown: no clear answer
-   * came back, so it may have been saved; only the same edit with the same id may be sent again. */
+  /** in_use: it has stock or bills. relabel: needs a clear yes. refused: nothing was saved. unknown: this or an earlier
+   * try may have been saved; only the same edit with the same id may be sent again. */
   readonly code: ItemEditCode;
   constructor(code: ItemEditCode, message: string) {
     super(message);
@@ -188,7 +188,7 @@ export async function updateItem(
       ? 'in_use'
       : raw.includes('DSB_ITEM_RELABEL')
         ? 'relabel'
-        : (error as { code?: string }).code // the database's own answer: nothing was saved
+        : /DSB_(ITEM_|INVALID_ITEM)/.test(raw) // asked after the id was looked up: no try was saved
           ? 'refused'
           : 'unknown';
     const taken = /DSB_ITEM_NAME_TAKEN: an item called (.*) already exists/.exec(raw);

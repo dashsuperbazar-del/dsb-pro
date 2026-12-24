@@ -398,4 +398,10 @@ test('a saved line whose item is gone asks for the item and keeps its figures be
   const total = askItemAgain({ ...typed, price: '120.50', costMode: 'total' as const });
   expect(total.read).toMatchObject({ price: '', totalPaise: 12050 });
   expect(askItemAgain({ ...emptyCard(), item: pack }).read).toBeUndefined();
+  // A line from a photo that still waited for its unit keeps the paper's figures and its strip.
+  const read = { text: 'Vim 20', qty: '20', price: '140', totalPaise: 280000 };
+  const strip = { page: 1, top: 10, bottom: 14 };
+  const waited = askItemAgain({ ...emptyCard(), item: pack, read: { ...read, strip } });
+  expect(waited.read).toMatchObject({ ...read, strip, changed: true, otherUnit: true });
+  expect(asksUnit(withItem(waited, plainItem({ unit2: 'pcs', conv1: 144 })))).toBe(true);
 });

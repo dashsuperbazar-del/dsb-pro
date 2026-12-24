@@ -79,7 +79,7 @@ export function BillReadLine(props: {
       <p class="bill-read-says">
         <strong>{says}</strong>
         <small class="muted">
-          {read.changed ? 'You had typed' : 'On the bill'}: “{read.text}”
+          {read.typed ? 'You had typed' : 'On the bill'}: “{read.text}”
           {read.workedOut ? ' · quantity worked out from the amount' : ''}
         </small>
       </p>

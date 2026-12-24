@@ -128,6 +128,7 @@ test('a pack size that can no longer change becomes a new item with its own name
 test('no clear answer: the fields stay as sent and the retry is the same edit; a refusal opens them again', async () => {
   onSave
     .mockRejectedValueOnce(refused('unknown', 'No answer from the server.'))
+    .mockRejectedValueOnce(new Error('You are offline.'))
     .mockRejectedValueOnce(refused('refused', '“Soap” already exists.'));
   await mount();
   await type('small unit', 'pcs');
@@ -135,7 +136,11 @@ test('no clear answer: the fields stay as sent and the retry is the same edit; a
   await click('Save changes');
   expect(box('small units per big').readOnly).toBe(true);
   await click('Save changes');
-  const [first, again] = onSave.mock.calls;
-  expect(again![2]).toBe(first![2]);
+  // Offline now: that says nothing about the first try, which may have been saved with 144.
+  expect(host.textContent).toContain('You are offline.');
+  expect(box('small units per big').readOnly).toBe(true);
+  await click('Save changes');
+  const [first, , again] = onSave.mock.calls;
+  expect(again).toEqual(first);
   expect(box('small units per big').readOnly).toBe(false);
 });

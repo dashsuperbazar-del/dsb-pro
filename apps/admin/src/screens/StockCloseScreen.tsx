@@ -38,6 +38,8 @@ type Entry = {
   stamp?: number;
   /** When it was counted, so an old draft is recognised. */
   at?: number;
+  /** Shown when the item is corrected or archived before the close is posted. */
+  name?: string;
 };
 type Stock = { qty: number; stamp: number };
 type Draft = { entries: Record<string, Entry>; takings: string; notes: string };
@@ -204,6 +206,10 @@ export function StockCloseScreen() {
   const moved = counted.filter((x) => x.moved);
   // Damaged goods typed without a count would not be sent, and the next close would record them as sold.
   const damagedOnly = allRows.filter((x) => x.r.counted === null && x.e.damaged.trim() !== '');
+  // Counted, and its item corrected or archived since: said, never left out in silence.
+  const gone = items.length
+    ? Object.entries(entries).filter(([id]) => !items.some((i) => i.id === id))
+    : [];
   const oldest = Math.min(...Object.values(entries).map((e) => e.at ?? Infinity));
   const takingsPaise = takings.trim() === '' ? null : Math.round(Number(takings) * 100);
 
@@ -216,7 +222,8 @@ export function StockCloseScreen() {
       if (k === 'counted') {
         // ₹ typed for the earlier stock figure was for another quantity.
         if (hasMoved(e, now)) next.amount = '';
-        Object.assign(next, { system: now.qty, stamp: now.stamp, at: Date.now() });
+        const name = items.find((i) => i.id === id)?.name;
+        Object.assign(next, { system: now.qty, stamp: now.stamp, at: Date.now(), name });
       }
       return next.counted.trim() || next.damaged.trim() || next.amount.trim()
         ? { ...all, [id]: next }
@@ -280,7 +287,11 @@ export function StockCloseScreen() {
   }
 
   const blocked =
-    missingAmount.length > 0 || invalid.length > 0 || moved.length > 0 || damagedOnly.length > 0;
+    missingAmount.length > 0 ||
+    invalid.length > 0 ||
+    moved.length > 0 ||
+    damagedOnly.length > 0 ||
+    gone.length > 0;
   async function post() {
     if (!counted.length || blocked) return;
     // The list may have been open for hours: stock is read again before anything is recorded as sold.
@@ -479,6 +490,28 @@ export function StockCloseScreen() {
               <p role="alert">
                 Stock changed after you counted: {moved.map((x) => x.item.name).join(', ')}. Count
                 them again, or confirm the count beside each item.
+              </p>
+            )}
+            {gone.length > 0 && (
+              <p role="alert">
+                Changed or archived after you counted:{' '}
+                {gone.map(([, e]) => `${e.name ?? 'an item'} (${e.counted || '–'})`).join(', ')}.
+                Remove {gone.length === 1 ? 'this count' : 'these counts'}, then count the item as
+                it is now.{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    typed.current = true;
+                    setEntries((all) =>
+                      without(
+                        all,
+                        gone.map(([id]) => id),
+                      ),
+                    );
+                  }}
+                >
+                  Remove
+                </button>
               </p>
             )}
             {damagedOnly.length > 0 && (

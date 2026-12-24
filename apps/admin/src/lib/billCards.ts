@@ -402,9 +402,16 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
           totalPaise: Number.isSafeInteger(paise) ? paise : null,
           otherUnit: true,
           changed: true,
+          typed: true,
           ...(c.read?.strip ? { strip: c.read.strip } : {}),
         }
-      : undefined,
+      : // Not answered yet, or left for the owner to type: what the paper says stays.
+        c.read && {
+          ...c.read,
+          state: c.read.state === 'own' ? 'own' : undefined,
+          otherUnit: true,
+          changed: true,
+        },
   };
 }
 

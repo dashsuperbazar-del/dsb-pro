@@ -164,6 +164,11 @@ describe('updateItem', () => {
       'refused',
     );
     expect((await refuse('TypeError: Failed to fetch', ''))!.code).toBe('unknown');
+    // An expired sign-in says nothing about an earlier try.
+    expect((await refuse('JWT expired', 'PGRST301'))!.code).toBe('unknown');
+    expect((await refuse('DSB_PAYLOAD_MISMATCH: this correction was already saved'))!.code).toBe(
+      'unknown',
+    );
   });
   it('says in plain words why an edit was refused, and which way is left', async () => {
     expect(

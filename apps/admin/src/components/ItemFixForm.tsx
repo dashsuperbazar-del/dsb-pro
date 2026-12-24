@@ -63,8 +63,10 @@ export function ItemFixForm(props: {
     } catch (e) {
       const code = (e as { code?: unknown } | null)?.code;
       const text = e instanceof Error ? e.message : String(e);
+      // Only the server's own refusal opens the fields again. Any other error (offline, signed out) says nothing about
+      // an earlier try, and the same id with other figures would be another edit.
       if (code === 'unknown') setSent(true);
-      else if (ask !== 'new') setSent(false);
+      else if (typeof code === 'string' && ask !== 'new') setSent(false);
       if (code === 'relabel') setAsk('relabel');
       else if (code === 'in_use' && props.onCreate) offerNew(text);
       else setError(text);

@@ -297,3 +297,20 @@ test('review: old counts show their age and can be cleared', async () => {
   await open();
   expect(input('Counted Prime Salt 1kg').value).toBe('');
 });
+test('review: a count of an item corrected since is said and blocks posting, never left out in silence', async () => {
+  await open();
+  await type(input('Counted Prime Salt 1kg'), '20');
+  await type(input('Counted Tea 250g'), '4');
+  await act(async () => render(null, host));
+  // Tea was corrected on another screen: a new item took its place.
+  const list = await api.listItems();
+  api.listItems.mockResolvedValue(
+    list.map((i: { id: string }) => (i.id === 'tea' ? { ...i, id: 'tea2' } : i)),
+  );
+  await open();
+  expect(host.textContent).toContain('Changed or archived after you counted: Tea 250g (4).');
+  expect(postButton().disabled).toBe(true);
+  await act(async () => button('Remove').click());
+  expect(host.textContent).not.toContain('Changed or archived');
+  expect(input('Counted Prime Salt 1kg').value).toBe('20');
+});

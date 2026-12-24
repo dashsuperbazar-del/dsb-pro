@@ -46,7 +46,18 @@ begin
    select * into v_new from items where tenant_id=v_tenant and client_id=p_client_id;
    if found then
      if v_new.id is distinct from p_new_id then raise exception 'DSB_PAYLOAD_MISMATCH: client_id already used for a different item'; end if;
-     return jsonb_build_object('itemId',v_new.id,'changed',false,'replaced',true,'pricesLeft',0);
+     -- The same edit again, never another one: "144" saved must not answer "saved" to a later "120".
+     if (p_changes ? 'name' and v_new.name is distinct from v_name)
+        or (p_changes ? 'unit1' and v_new.unit1 is distinct from btrim(coalesce(p_changes->>'unit1','')))
+        or (p_changes ? 'unit2' and v_new.unit2 is distinct from nullif(btrim(coalesce(p_changes->>'unit2','')),''))
+        or (p_changes ? 'unit3' and v_new.unit3 is distinct from nullif(btrim(coalesce(p_changes->>'unit3','')),''))
+        or (p_changes ? 'conv1' and v_new.conv1 is distinct from nullif(p_changes->>'conv1','')::numeric)
+        or (p_changes ? 'conv2' and v_new.conv2 is distinct from nullif(p_changes->>'conv2','')::numeric) then
+       raise exception 'DSB_PAYLOAD_MISMATCH: this correction was already saved with other figures; close it and open the item again';
+     end if;
+     select count(*) into v_prices from item_prices where tenant_id=v_tenant and item_id=p_item_id and deleted_at is null
+       and kind in ('retail','wholesale') and (effective_to is null or effective_to>clock_timestamp());
+     return jsonb_build_object('itemId',v_new.id,'changed',false,'replaced',true,'pricesLeft',v_prices);
    end if;
  end if;
  perform pg_advisory_xact_lock(hashtextextended('dsb:item-name:'||v_tenant::text||':'||lower(coalesce(v_name,'')),0));
@@ -116,15 +127,20 @@ begin
  if p_new_id is null or p_client_id is null then raise exception 'DSB_INVALID_ITEM: a new item id is needed for other units'; end if;
  if exists(select 1 from items where id=p_new_id) then raise exception 'DSB_PAYLOAD_MISMATCH: item id already used'; end if;
  select count(*) into v_prices from item_prices where tenant_id=v_tenant and item_id=p_item_id and deleted_at is null
-   and (effective_to is null or effective_to>clock_timestamp());
+   and kind in ('retail','wholesale') and (effective_to is null or effective_to>clock_timestamp());
  update items set deleted_at=(extract(epoch from clock_timestamp())*1000)::bigint,is_active=false,sku=null where id=p_item_id and tenant_id=v_tenant;
  insert into items(id,tenant_id,name,sku,hsn,category_id,unit1,unit2,unit3,conv1,conv2,tax_rate_bp,min_stock,image_path,is_active,client_id)
  values(p_new_id,v_tenant,v_new.name,v_old.sku,v_old.hsn,v_old.category_id,v_new.unit1,v_new.unit2,v_new.unit3,v_new.conv1,v_new.conv2,v_old.tax_rate_bp,
-   -- Kept in the smallest unit: 2 ctn stays 2 ctn while the big unit is the same one, else it is set anew.
+   -- Kept in the smallest unit: 2 ctn stays 2 ctn while the big unit is the same one, and 48 pcs stays 48 pcs when a
+   -- carton is put above it. Else it is set anew.
    case when lower(v_new.unit1)=lower(v_old.unit1)
-     then v_old.min_stock*(coalesce(v_new.conv1,1)*coalesce(v_new.conv2,1))/(coalesce(v_old.conv1,1)*coalesce(v_old.conv2,1)) else 0 end,
+     then v_old.min_stock*(coalesce(v_new.conv1,1)*coalesce(v_new.conv2,1))/(coalesce(v_old.conv1,1)*coalesce(v_old.conv2,1))
+     when lower(coalesce(v_new.unit3,v_new.unit2,v_new.unit1))=lower(coalesce(v_old.unit3,v_old.unit2,v_old.unit1)) then v_old.min_stock
+     else 0 end,
    v_old.image_path,v_old.is_active,p_client_id);
  update item_aliases set item_id=p_new_id where tenant_id=v_tenant and item_id=p_item_id;
+ -- Shown in the online shop again once it has a retail price of its own (public_catalog lists priced units only).
+ update storefront_items set item_id=p_new_id where tenant_id=v_tenant and item_id=p_item_id;
  -- A barcode is on one unit's pack: it goes to the unit of the same name, else this edit is refused as a whole.
  for v_code in select id,barcode,case unit_level when 1 then v_old.unit1 when 2 then v_old.unit2 else v_old.unit3 end unit
    from item_barcodes where tenant_id=v_tenant and item_id=p_item_id and deleted_at is null loop

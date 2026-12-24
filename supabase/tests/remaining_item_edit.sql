@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(60);
+select plan(64);
 insert into auth.users(id) values
  ('a1060000-0000-0000-0000-000000000001'),('a1060000-0000-0000-0000-000000000002'),
  ('a1060000-0000-0000-0000-000000000003'),('a1060000-0000-0000-0000-000000000004');
@@ -52,7 +52,7 @@ select is(pg_temp.units('vim'),'Vim Bar 5/-|ctn|pcs|-|144|-|288','the unit and s
 reset role;
 select is((select concat_ws('|',name,unit1,coalesce(unit2,'-'),deleted_at is not null) from items where id=pg_temp.id('vim.was')),'Vim Bar 5/-|ctn|-|t','the wrong item keeps its units and is archived');
 set role authenticated;
-select throws_ok(format($q$select post_purchase(%L,null,'B-1',(now() at time zone 'Asia/Kolkata')::date,0,0,'ie-old',jsonb_build_array(jsonb_build_object('item_id',%L::uuid,'unit_level',1,'qty',24,'unit_price_paise',500)),null)$q$,pg_temp.id('shop'),pg_temp.id('vim.was')),null,null,'a bill still naming the wrong item is refused, never read in the new units');
+select throws_like(format($q$select post_purchase(%L,null,'B-1',(now() at time zone 'Asia/Kolkata')::date,0,0,'ie-old',jsonb_build_array(jsonb_build_object('item_id',%L::uuid,'unit_level',1,'qty',24,'unit_price_paise',500)),null)$q$,pg_temp.id('shop'),pg_temp.id('vim.was')),'%item not in tenant%','a bill still naming the wrong item is refused, never read in the new units');
 select is(pg_temp.edit('vim','{"conv1":"120"}')->>'replaced','true','a wrong pack size is corrected');
 select is(pg_temp.units('vim'),'Vim Bar 5/-|ctn|pcs|-|120|-|240','only the sent field changes; the minimum is still 2 ctn');
 select is(pg_temp.edit('salt','{"unit1":"ctn","unit2":"pcs","conv1":24}')->>'replaced','true','a single unit becomes a pack');
@@ -68,6 +68,7 @@ select is(update_item(pg_temp.id('lost'),'{"unit2":"gm","conv1":1000}',false,pg_
 select is(update_item(pg_temp.id('lost'),'{"unit2":"gm","conv1":1000}',false,pg_temp.id('req'),pg_temp.id('req')::text)->>'itemId',current_setting('ie.req'),'the retry is the same item');
 select is((select count(*)::int from items where name='Salt' and deleted_at is null),1,'and there is only one Salt');
 select throws_like(format('select update_item(%L,%L,false,%L,%L)',pg_temp.id('lost'),'{"unit2":"gm","conv1":500}',gen_random_uuid(),pg_temp.id('req')::text),'%DSB_PAYLOAD_MISMATCH%','a request id is one item');
+select throws_like(format('select update_item(%L,%L,false,%L,%L)',pg_temp.id('lost'),'{"unit2":"gm","conv1":500}',pg_temp.id('req'),pg_temp.id('req')::text),'%DSB_PAYLOAD_MISMATCH%already saved with other figures%','the same request with another pack is never answered as saved');
 select throws_like(format('select update_item(%L,%L,false,gen_random_uuid(),gen_random_uuid()::text)',pg_temp.id('lost'),'{"unit2":"gm","conv1":500}'),'%DSB_ITEM_NOT_FOUND%','another phone still showing the wrong item cannot correct it again');
 select throws_like(format('select update_item(%L,%L)',pg_temp.id('vim'),'{"conv1":"100"}'),'%DSB_INVALID_ITEM%new item id%','other units need an id for the new item');
 select set_config('ie.salt',current_setting('ie.req'),false);
@@ -116,10 +117,22 @@ insert into item_aliases(tenant_id,item_id,alias,client_id,created_by) values
 set role authenticated;
 select throws_like(format('select update_item(%L,%L,false,gen_random_uuid(),gen_random_uuid()::text)',pg_temp.id('salt'),'{"unit1":"ctn","unit2":"box","conv1":24}'),'%DSB_ITEM_IN_USE%barcode 8901234567890%','a barcode whose unit is gone refuses the edit');
 select is((select deleted_at from items where id=pg_temp.id('salt')),null,'and nothing was archived by it');
+reset role;
+update items set min_stock=48 where id=pg_temp.id('salt');
+insert into item_prices(tenant_id,item_id,shop_id,kind,unit_level,price_paise,client_id,created_by) values
+ (pg_temp.id('tenant'),pg_temp.id('salt'),pg_temp.id('shop'),'cost_last',1,400,'ie-cost','a1060000-0000-0000-0000-000000000001');
+insert into storefront_items(tenant_id,shop_id,item_id,published,client_id,created_by) values
+ (pg_temp.id('tenant'),pg_temp.id('shop'),pg_temp.id('salt'),true,'ie-list','a1060000-0000-0000-0000-000000000001');
+set role authenticated;
 select is(pg_temp.edit('salt','{"unit1":"ctn","unit2":"PCS","conv1":24}'),'{"changed":true,"replaced":true,"pricesLeft":1}'::jsonb,'a priced item is replaced too, and the answer says a price stays behind');
 select is((select count(*)::int from item_prices where item_id=pg_temp.id('salt') and deleted_at is null),0,'the new item has no price: ₹5 per pcs is never ₹5 per ctn');
 select is((select unit_level::int from item_barcodes where barcode='8901234567890' and item_id=pg_temp.id('salt')),2,'the barcode goes to the unit of the same name');
 select is((select item_id from item_aliases where alias='namak' and tenant_id=pg_temp.id('tenant')),pg_temp.id('salt'),'and the names learned for it move along');
+select is(pg_temp.units('salt'),'Salt|ctn|PCS|-|24|-|48','a minimum of 48 pcs stays 48 pcs under a carton');
+select is(update_item(pg_temp.id('salt.was'),'{"unit1":"ctn","unit2":"PCS","conv1":24}',false,pg_temp.id('salt'),pg_temp.id('salt')::text)->>'pricesLeft','1','a retry says it too');
+reset role;
+select is((select item_id from storefront_items where client_id='ie-list'),pg_temp.id('salt'),'its online shop listing moves along');
+set role authenticated;
 
 -- Used items: the pack is fixed, a unit's name needs a clear yes, the item's name is free.
 reset role;
