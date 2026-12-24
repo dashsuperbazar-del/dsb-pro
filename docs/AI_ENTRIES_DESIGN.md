@@ -139,7 +139,8 @@ not. So names are asked for, figures are not:
   supplier's items at nearly the same rate are offered, none is chosen) and the unit if there is more than one. Until then the line is
   "not ready", so the bill cannot post without it. The total written on the bill is compared with the items.
 - A line has one state (`BillRead.state`): waiting (no quantity boxes, one question), `placed` (the paper's figures are on it; the wrong
-  item or unit can be tapped again and they follow) or `shown` (an ordinary line, the paper only beside it). A figure the owner typed
+  item or unit can be tapped again and they follow) `shown` (an ordinary line, the paper only beside it) or `own`
+  (other figures were said, for another item or before one was picked: the boxes are empty). A figure the owner typed or said
   never goes back to the one that was read. Figures in a unit the item does not have are never put on it: an unclear name with
   a pack written ("2 dz") is flagged `unit_unclear` too, and the app also looks for the word itself.
 - Said aloud on such a line: the item is chosen; figures said without a unit wait for it like the paper's (`BillRead.said`). The
