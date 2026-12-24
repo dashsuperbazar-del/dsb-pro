@@ -19,6 +19,7 @@ import { useInfoNotes } from './lib/infoNotes';
 import { useSearchSelects } from './lib/searchSelect';
 import { useResetCleanup } from './lib/resetCleanup';
 import { t } from './lib/i18n';
+import { UpdateNotice } from './components/UpdateNotice';
 import { VerificationBanner } from './components/VerificationBanner';
 import { MoreScreen } from './screens/MoreScreen';
 import { NoPricePanel } from './components/NoPricePanel';
@@ -161,6 +162,7 @@ export function App() {
           </a>
         )}
       </header>
+      <UpdateNotice />
       {(orderPulse.fresh > 0 || orderPulse.expiring > 0) && currentPath !== appRoute.orders && (
         <a
           class="order-alert no-print"

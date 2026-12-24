@@ -137,7 +137,9 @@ self.addEventListener('fetch', (event) => {
           return copy;
         });
         const answer = (async () => {
-          const response = await fetch(request);
+          // Coming back from recent apps after the phone closed the app, the browser asks for its own stored copy
+          // (cache: force-cache), and the old version would open for days: the server is always asked.
+          const response = await fetch(new Request(request, { cache: 'no-cache' }));
           if (!response.ok) return cachedNavigation(request);
           await response.clone().arrayBuffer(); // the whole page, not only its first bytes
           if (late) {
