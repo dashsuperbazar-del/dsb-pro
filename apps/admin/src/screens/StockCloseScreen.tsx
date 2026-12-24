@@ -11,7 +11,6 @@ import {
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
 import { useAsk, useNewDay } from '../lib/businessDay';
-import { appRoute } from '../lib/paths';
 import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
@@ -23,6 +22,7 @@ import {
   suggestedAmount,
   type RetailPrice,
 } from '../lib/stockClose';
+import { PageHead } from '../components/Kit';
 
 // MIG 0102 (owner, 19 Dec): until sales billing goes live, a shelf count closes the period. Sold stock is
 // posted as one summary sale at the amounts below (out of cash, day book and GST; in profit). Plan:
@@ -314,10 +314,7 @@ export function StockCloseScreen() {
 
   return (
     <main class="stock-close">
-      <div class="row">
-        <h1>Stock close</h1>
-        <a href={appRoute.inventory}>Stock</a>
-      </div>
+      <PageHead title="Stock close" back="inventory" />
       <p class="hint">
         Before sales billing starts: count the shelf. Sold = system − counted − damaged, recorded as
         one summary sale for {date || 'today'} at the amounts below (retail price, marked estimated,
@@ -339,7 +336,7 @@ export function StockCloseScreen() {
               value={search}
               onInput={(e) => setSearch(e.currentTarget.value)}
             />
-            <label>
+            <label class="inline-check">
               <input
                 type="checkbox"
                 checked={allItems}
@@ -356,14 +353,14 @@ export function StockCloseScreen() {
               </button>
             </p>
           )}
-          <div class="record-list close-list">
+          <div class="close-list">
             {rows.map((x) => (
-              <div class="close-row" key={x.item.id} data-item={x.item.name}>
+              <div class="close-row form2" key={x.item.id} data-item={x.item.name}>
                 <strong>{x.item.name}</strong>
                 <small>
                   System {formatQuantity(x.r.system)} {smallestUnit(x.item)}
                 </small>
-                <label>
+                <label class="half">
                   Counted
                   <input
                     type="number"
@@ -375,7 +372,7 @@ export function StockCloseScreen() {
                     onInput={(e) => set(x.item.id, 'counted', e.currentTarget.value)}
                   />
                 </label>
-                <label>
+                <label class="half">
                   Damaged
                   <input
                     type="number"
@@ -434,7 +431,7 @@ export function StockCloseScreen() {
               </div>
             ))}
           </div>
-          <div class="card close-summary">
+          <div class="card form2 close-summary">
             <p>
               <strong>{counted.length}</strong> item{counted.length === 1 ? '' : 's'} counted ·
               sales <strong>{rupees(total)}</strong>

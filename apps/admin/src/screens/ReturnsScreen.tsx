@@ -10,7 +10,6 @@ import {
 } from '@dsb-pro/adapters';
 import { ScrollTable } from '../components/ScrollTable';
 import { rupees } from '../lib/money';
-import { appRoute } from '../lib/paths';
 import { offlineToday, shopToday } from '../lib/businessDay';
 import { roundOffLabel } from '../lib/money';
 import {
@@ -26,6 +25,8 @@ import {
   waitForOfflineRuntime,
 } from '../lib/offlineSync';
 import type { OfflineReturnRecord } from '@dsb-pro/sync';
+import { PageHead } from '../components/Kit';
+import { dayText } from '../lib/dayText';
 
 const money = (paise: number) => rupees(paise);
 const dispositions: { value: ReturnDisposition; label: string }[] = [
@@ -237,12 +238,7 @@ export function ReturnsScreen() {
 
   return (
     <main class="page wide">
-      <p>
-        <a class="back-home" href={appRoute.home}>
-          ← Home
-        </a>
-      </p>
-      <h1>Returns</h1>
+      <PageHead title="Returns" />
       <p class="hint">
         Returns are separate immutable documents. The server calculates amounts, refund limits,
         stock movements and ledger entries.
@@ -270,10 +266,10 @@ export function ReturnsScreen() {
       )}
       <section class="card">
         <h2>Post a return</h2>
-        <form onSubmit={submit}>
-          <div class="grid-form">
-            <label>
-              Return type{' '}
+        <form class="form2" onSubmit={submit}>
+          <div class="form2">
+            <label class="half">
+              Return type
               <select
                 disabled={busy}
                 value={type}
@@ -285,8 +281,8 @@ export function ReturnsScreen() {
                 <option value="PURCHASE">Supplier purchase return</option>
               </select>
             </label>
-            <label>
-              Business date{' '}
+            <label class="half">
+              Business date
               <input
                 type="date"
                 required
@@ -299,7 +295,7 @@ export function ReturnsScreen() {
               />
             </label>
             <label>
-              Source document{' '}
+              Source document
               <select
                 required
                 disabled={busy}
@@ -309,7 +305,7 @@ export function ReturnsScreen() {
                 <option value="">Choose…</option>
                 {sources.map((source) => (
                   <option key={source.id} value={source.id}>
-                    {source.doc_no} · {source.business_date} · {money(source.total_paise)}
+                    {source.doc_no} · {dayText(source.business_date)} · {money(source.total_paise)}
                     {source.customer_name
                       ? ` · ${source.customer_name}`
                       : source.party_name
@@ -322,7 +318,7 @@ export function ReturnsScreen() {
           </div>
           {lines.length > 0 && (
             <ScrollTable>
-              <table>
+              <table class="row-cards">
                 <thead>
                   <tr>
                     <th>Item</th>
@@ -337,17 +333,19 @@ export function ReturnsScreen() {
                     const row = draft.find((x) => x.sourceLineId === line.id);
                     return (
                       <tr key={line.id}>
-                        <td>
+                        <td class="lead">
                           {line.item_name_snapshot}
                           {line.free_text && (
                             <small class="muted"> · not in the item list, cannot be returned</small>
                           )}
                         </td>
-                        <td class="num">
+                        <td class="num" data-label="Sold/bought">
                           {formatQuantity(line.qty)} {line.unit_name_snapshot}
                         </td>
-                        <td class="num">{formatQuantity(line.returned_qty)}</td>
-                        <td>
+                        <td class="num" data-label="Already returned">
+                          {formatQuantity(line.returned_qty)}
+                        </td>
+                        <td class="half" data-label="Return qty">
                           <input
                             aria-label={`Return quantity for ${line.item_name_snapshot}`}
                             type="number"
@@ -363,7 +361,7 @@ export function ReturnsScreen() {
                             }
                           />
                         </td>
-                        <td>
+                        <td class="half" data-label="Goods go to">
                           <select
                             aria-label={`Disposition for ${line.item_name_snapshot}`}
                             disabled={line.remaining_qty <= 0 || busy}
@@ -390,20 +388,18 @@ export function ReturnsScreen() {
             </ScrollTable>
           )}
           <label>
-            Notes{' '}
+            Notes
             <textarea
               value={notes}
               onInput={(e) => setNotes((e.currentTarget as HTMLTextAreaElement).value)}
             />
           </label>
-          <p>
-            <button
-              class="primary"
-              disabled={busy || !sourceId || !lines.some((line) => line.remaining_qty > 0)}
-            >
-              {busy ? 'Posting…' : 'Post return'}
-            </button>
-          </p>
+          <button
+            class="primary"
+            disabled={busy || !sourceId || !lines.some((line) => line.remaining_qty > 0)}
+          >
+            {busy ? 'Posting…' : 'Post return'}
+          </button>
         </form>
       </section>
       <section class="card">
@@ -435,7 +431,7 @@ export function ReturnsScreen() {
           <p>No returns posted.</p>
         ) : (
           <ScrollTable>
-            <table>
+            <table class="row-cards">
               <thead>
                 <tr>
                   <th>Document</th>
@@ -450,10 +446,10 @@ export function ReturnsScreen() {
               <tbody>
                 {recent.map((row) => (
                   <tr key={`${row.return_type}:${row.id}`}>
-                    <td>{row.doc_no}</td>
+                    <td class="lead">{row.doc_no}</td>
                     <td>{row.return_type}</td>
-                    <td>{row.business_date}</td>
-                    <td>
+                    <td>{dayText(row.business_date)}</td>
+                    <td class="amt">
                       {money(row.total_paise)}
                       {/* Already inside the total: the return that completes a rounded bill reverses it. */}
                       {roundOffLabel(row.round_off_paise) && (

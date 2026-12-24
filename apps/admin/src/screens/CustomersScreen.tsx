@@ -1,4 +1,5 @@
-import { StatGrid, StatTile } from '../components/Kit';
+import { Sheet, StatGrid, StatTile } from '../components/Kit';
+import { errorText } from '../lib/friendlyError';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { useLoad } from '../lib/useLoad';
 import { withAccountLock } from '../lib/accountLock';
@@ -109,6 +110,8 @@ export function CustomersScreen() {
   const [balances, setBalances] = useState<Record<string, number>>({});
   // ?customer=<id> (from search) opens that customer.
   const [selected, setSelected] = useState(() => takeParam('customer'));
+  const [adding, setAdding] = useState(() => takeParam('add') === '1');
+  const [creating, setCreating] = useState(false);
   // The customer the screen shows right now. An action that finishes after the user switched customer
   // must never repaint or act on the old customer (V003 VF-007): every refresh and ledger action is
   // checked against this, not against the `selected` captured when the action started.
@@ -257,14 +260,12 @@ export function CustomersScreen() {
 
   async function addCustomer(ev: Event) {
     ev.preventDefault();
+    if (creating || !tenantId) return; // a second tap would make the customer twice
     setError('');
-    if (!tenantId) {
-      setError('Shop data is still loading.');
-      return;
-    }
     const form = ev.currentTarget as HTMLFormElement;
     const f = new FormData(form);
     const before = selectedRef.current;
+    setCreating(true);
     try {
       const c = await createCustomer({
         tenantId,
@@ -277,10 +278,12 @@ export function CustomersScreen() {
       await refreshBase();
       // Another customer opened while this one was being saved stays open: a payment typed there is theirs.
       if (selectedRef.current === before) selectCustomer(c.id);
-      form.reset();
+      setAdding(false);
       setMessage(`Customer ${c.name} created.`);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -512,29 +515,46 @@ export function CustomersScreen() {
           currentId={selected}
         />
       )}
-      <details class="ledger-add">
-        <summary>Add customer</summary>
-        <form onSubmit={addCustomer} class="grid-form">
+      <button
+        type="button"
+        class="kit-btn wide"
+        onClick={() => {
+          setError('');
+          setAdding(true);
+        }}
+      >
+        Add customer
+      </button>
+      <Sheet open={adding} title="Add customer" onClose={() => setAdding(false)}>
+        <form onSubmit={addCustomer} class="form2">
           <label>
             Name
-            <input name="name" required />
+            <input name="name" autoComplete="off" required />
           </label>
-          <label>
+          <label class="half">
             Phone
-            <input name="phone" />
-          </label>
-          <label>
-            Address
-            <input name="address" />
+            <input name="phone" type="tel" placeholder="Optional" />
           </label>
           {canEditMaster && (
-            <label>
-              Credit limit ₹ (blank = no limit) <input name="creditLimit" inputMode="decimal" />
+            <label class="half">
+              Credit limit ₹
+              <input name="creditLimit" inputMode="decimal" placeholder="No limit" />
             </label>
           )}
-          <button disabled={!tenantId}>Create customer</button>
+          <label>
+            Address
+            <input name="address" placeholder="Optional" />
+          </label>
+          {error && (
+            <p role="alert" class="alert">
+              {error}
+            </p>
+          )}
+          <button class="primary" disabled={!tenantId || creating}>
+            {creating ? 'Saving…' : 'Create customer'}
+          </button>
         </form>
-      </details>
+      </Sheet>
 
       {selected && (
         <div class="party-sheet" role="dialog" aria-label="Customer detail">

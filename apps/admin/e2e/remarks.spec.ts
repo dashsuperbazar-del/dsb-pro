@@ -120,17 +120,17 @@ test('remarks on a purchase bill and a sale invoice: add, settle, reopen, badges
   ).toBeVisible();
 
   await page.goto('/sales-history');
-  await page.getByRole('button', { name: 'View' }).first().click();
+  await page.getByTestId('sales-list').getByRole('button').first().click();
   const sale = page.getByLabel('Invoice detail').getByLabel('Pending remarks');
   await sale.getByLabel('New remark').fill('Customer collects 1 item tomorrow');
   await sale.getByRole('button', { name: 'Add remark' }).click();
   await expect(sale.getByTestId('remark')).toContainText('Customer collects 1 item tomorrow');
   await expect(page.getByTestId('sale-pending')).toHaveCount(1);
   await closeBillSheet(page);
-  await page.getByLabel('Only invoices with pending items').check();
+  await page.getByLabel('Pending items only').check();
   await expect(page.getByTestId('sale-pending')).toHaveCount(1);
   // The invoice opens as a popup over the list (old DSB): open it again to settle the remark.
-  await page.getByRole('button', { name: 'View' }).first().click();
+  await page.getByTestId('sales-list').getByRole('button').first().click();
   await sale.getByRole('button', { name: 'Mark settled' }).click();
   await expect(sale.getByText('Settled (1)')).toBeVisible();
   await expect(page.getByTestId('sale-pending')).toHaveCount(0);

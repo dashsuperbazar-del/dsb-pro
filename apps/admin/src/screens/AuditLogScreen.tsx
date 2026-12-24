@@ -13,8 +13,9 @@ import {
 } from '@dsb-pro/adapters';
 import { useSession } from '../lib/useSession';
 import { ScrollTable } from '../components/ScrollTable';
-import { appRoute } from '../lib/paths';
 import { auditType, describeAudit } from '../lib/auditLog';
+import { PageHead } from '../components/Kit';
+import { whenText } from '../lib/dayText';
 
 // Read-only list of the events in audit_log (and remark history) that matter for money and access. Only the
 // owner and the manager hold VIEW_AUDIT_LOG (0070), so RLS (not this screen) is what keeps everyone else out.
@@ -82,10 +83,7 @@ function AuditList() {
 
   return (
     <main class="page wide">
-      <p>
-        <a href={appRoute.more}>← Shop tools</a>
-      </p>
-      <h1>Audit log</h1>
+      <PageHead title="Audit log" back="more" />
       <p class="hint">
         Read-only. Voids, bill edits, credit-limit overrides, price and item changes, customer and
         team changes, newest first. Nothing here can be changed.
@@ -142,7 +140,7 @@ function AuditList() {
       {!loading && !error && !rows.length && <p class="muted">No events match.</p>}
       {rows.length > 0 && (
         <ScrollTable>
-          <table>
+          <table class="row-cards">
             <thead>
               <tr>
                 <th>When</th>
@@ -156,7 +154,7 @@ function AuditList() {
                 const t = auditType(e);
                 return (
                   <tr key={e.id}>
-                    <td data-label="When">{new Date(e.createdAt).toLocaleString()}</td>
+                    <td data-label="When">{whenText(e.createdAt)}</td>
                     <td data-label="Type">
                       {t === 'purchase_void' && e.voidByEdit
                         ? 'Purchase bill edit (its void)'
@@ -165,7 +163,9 @@ function AuditList() {
                           : e.tableName}
                     </td>
                     <td data-label="By">{who(e.userId)}</td>
-                    <td data-label="What happened">{describeAudit(e, who)}</td>
+                    <td class="lead" data-label="What happened">
+                      {describeAudit(e, who)}
+                    </td>
                   </tr>
                 );
               })}

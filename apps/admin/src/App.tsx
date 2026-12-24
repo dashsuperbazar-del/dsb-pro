@@ -334,25 +334,24 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
       <main class={`dashboard${searching ? ' searching' : ''}`}>
         <div class="dashboard-heading">
           <h1>Overview</h1>
-          {['owner', 'manager'].includes(session.membership.role) && (
+          <span class="muted">
+            {new Date().toLocaleDateString('en-IN', {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+            })}
+          </span>
+          {/* Everyone else has these in Tools, one row below. */}
+          {session.membership.role === 'cashier' && (
             <>
-              <a class="quiet-link" href={appRoute.quickBill}>
-                Quick Bill
+              <a class="quiet-link" href={appRoute.search}>
+                Search
               </a>
-              <a class="quiet-link" href={appRoute.calculator}>
-                Calculator
-              </a>
-              <a class="quiet-link" href={appRoute.priceDesk}>
-                Items Price Desk
+              <a class="quiet-link" href={appRoute.sync}>
+                Sync status
               </a>
             </>
           )}
-          <a class="quiet-link" href={appRoute.search}>
-            Search
-          </a>
-          <a class="quiet-link" href={appRoute.sync}>
-            Sync status
-          </a>
         </div>
         {['owner', 'manager'].includes(session.membership.role) && <PriceFlagsPanel />}
         {['owner', 'manager'].includes(session.membership.role) && <NoPricePanel />}

@@ -132,18 +132,24 @@ test('a customer opened while a new one is being saved stays open: a payment goe
   api.createCustomer.mockReturnValueOnce(new Promise((r) => (saved = r)));
   await mount();
   await vi.waitFor(() => expect(row('Ramesh')).toBeTruthy());
-  const form = [...host.querySelectorAll('form')].find((f) =>
-    f.textContent!.includes('Create customer'),
-  )!;
-  await act(async () => {
-    form.querySelector<HTMLInputElement>('[name="name"]')!.value = 'New One';
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  });
+  await act(async () =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent === 'Add customer')!.click(),
+  );
+  const popup = host.querySelector('[role="dialog"][aria-label="Add customer"]')!;
+  const form = popup.querySelector('form')!;
+  form.querySelector<HTMLInputElement>('[name="name"]')!.value = 'New One';
+  // Tapped twice: one customer.
+  for (let i = 0; i < 2; i++)
+    await act(
+      async () => void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    );
+  await act(async () => popup.querySelector<HTMLElement>('[aria-label="Close"]')!.click());
   await act(async () => row('Ramesh').click());
   list.push(customer('c2', 'New One'));
   await act(async () => saved(customer('c2', 'New One')));
   await vi.waitFor(() => expect(host.textContent).toContain('Customer New One created.'));
   expect(heading()).toBe('Ramesh');
+  expect(api.createCustomer).toHaveBeenCalledTimes(1);
 });
 
 test('an amount typed for one customer never waits in another’s form', async () => {

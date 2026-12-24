@@ -96,6 +96,15 @@ describe('sale invoice image', () => {
     expect(doc.meta[2]).toBe('Walk-in customer');
     expect(doc.totals.map((t) => t.left)).toEqual(['Subtotal', 'Total', 'Credit / unpaid']);
   });
+  it('says what is still due when that is known, so a later payment is not left out', () => {
+    const r = receipt({ invoice_type: 'gst_included', tax_paise: 0 });
+    r.payments = [];
+    const last = (due: string) => saleInvoiceDoc(r, null, null, due).totals.at(-1);
+    expect(last('4000')).toEqual({ left: 'Balance due', right: '₹40.00', strong: true });
+    // Nothing was taken on the invoice itself: a return or a later payment settled it.
+    expect(last('0')?.left).toBe('Nothing due');
+    expect(saleInvoiceDoc(receipt(), null, null, '0').totals.at(-1)?.left).toBe('Paid in full');
+  });
 });
 
 describe('purchase bill image', () => {

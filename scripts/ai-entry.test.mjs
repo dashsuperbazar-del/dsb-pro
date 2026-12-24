@@ -114,6 +114,11 @@ test('draft: what a handwritten bill does not say is flagged, never a refusal', 
   assert.throws(() => send({ flags: ['unit_unclear'], qty: 20 }), /needed/);
   assert.throws(() => send({ item_id: 'x', flags: ['qty_unclear'], qty: 1 }), /printed_line_total/);
   assert.ok(send({ item_id: 'x', flags: ['qty_unclear'], qty: 1, printed_line_total_paise: 5 }));
+  assert.ok(send({ item_id: 'x', flags: ['qty_unclear'], qty: 1, printed_line_total_paise: 0 }));
+  assert.throws(
+    () => send({ item_id: 'x', flags: ['qty_unclear'], qty: 1, printed_line_total_paise: null }),
+    /printed_line_total/,
+  );
 });
 
 test('draft: a guess never travels as the item; a waiting bill is sent with the note it was read with', () => {

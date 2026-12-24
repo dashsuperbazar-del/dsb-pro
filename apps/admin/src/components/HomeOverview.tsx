@@ -3,15 +3,21 @@ import {
   getAgingReportV2,
   getDayBook,
   getDefaultShopId,
+  getPurchaseRegister,
   getShopBusinessDate,
   getSupplierOutstanding,
+  getSupplierPaymentsDue,
   listResetPoints,
   listParties,
   listPurchaseHistory,
+  listPurchaseSettlements,
   type PurchaseRecord,
+  type PurchaseSettlement,
   type SupplierOutstandingRow,
+  type SupplierPaymentDue,
 } from '@dsb-pro/adapters';
 import { dayText } from '../lib/dayText';
+import { billMark, topParties } from '../lib/docStatus';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { oldestUnpaidDays } from '../lib/partyNames';
@@ -28,6 +34,9 @@ type Data = {
   todaySales: number | null;
   monthSales: number | null;
   recent: PurchaseRecord[];
+  paid: Map<string, PurchaseSettlement>;
+  byParty: [string, number][];
+  due: SupplierPaymentDue[];
   names: Map<string, string>;
   top: SupplierOutstandingRow[];
   age: Map<string, number>;
@@ -41,11 +50,17 @@ const EMPTY: Data = {
   todaySales: null,
   monthSales: null,
   recent: [],
+  paid: new Map(),
+  byParty: [],
+  due: [],
   names: new Map(),
   top: [],
   age: new Map(),
   today: '',
 };
+
+const lateText = (days: number) =>
+  days === 0 ? 'due today' : `${days} day${days === 1 ? '' : 's'} late`;
 
 export function HomeOverview(props: {
   rev: number;
@@ -56,6 +71,7 @@ export function HomeOverview(props: {
   const [searching, setSearching] = useState(false);
   const [d, setD] = useState<Data>(EMPTY);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [dueOpen, setDueOpen] = useState(false);
   // Owner only (the server refuses others): old data that can still be recovered after a reset.
   const [recover, setRecover] = useState<number | null>(null);
   useEffect(() => {
@@ -93,7 +109,15 @@ export function HomeOverview(props: {
             todaySales: Number(t?.sales_paise ?? 0),
           });
         }),
-        listPurchaseHistory(shop, 0).then((b) => put({ recent: b.slice(0, 5) })),
+        listPurchaseHistory(shop, 0).then(async (b) => {
+          const recent = b.slice(0, 5);
+          put({ recent });
+          put({ paid: await listPurchaseSettlements(shop, recent) });
+        }),
+        getPurchaseRegister(shop, monthStart, today).then((r) =>
+          put({ byParty: topParties(r, 5) }),
+        ),
+        getSupplierPaymentsDue(shop, today).then((due) => put({ due })),
         getAgingReportV2('supplier', shop, today).then((r) => {
           const age = new Map<string, number>();
           for (const a of r.accounts) {
@@ -143,7 +167,7 @@ export function HomeOverview(props: {
             📦 New Bill
           </a>
           <a class="kit-btn" href={appRoute.pos}>
-            ⚡ Walk-in Sale
+            ⚡ Walk-in
           </a>
           <button
             type="button"
@@ -159,6 +183,18 @@ export function HomeOverview(props: {
             <a class="kit-btn small primary" href={appRoute.inventory}>
               📦 Stock
             </a>
+            <a class="kit-btn small" href={appRoute.quickBill}>
+              ⚡ Quick Bill
+            </a>
+            <a class="kit-btn small" href={appRoute.calculator}>
+              🧮 Calculator
+            </a>
+            <a class="kit-btn small" href={appRoute.priceDesk}>
+              🏷 Items Price Desk
+            </a>
+            <a class="kit-btn small" href={appRoute.search}>
+              🔍 Search
+            </a>
             <a class="kit-btn small" href={appRoute.onlineShop}>
               🛒 Shop Listing
             </a>
@@ -166,7 +202,7 @@ export function HomeOverview(props: {
               💸 Add Expense
             </a>
             <a class="kit-btn small" href={appRoute.purchases + '?new=1'}>
-              ⚡ Batch Bills
+              🧾 Batch Bills
             </a>
             <a class="kit-btn small" href={appRoute.returns}>
               ↩ Returns
@@ -188,6 +224,28 @@ export function HomeOverview(props: {
             </a>
           </nav>
         )}
+        {d.due.length > 0 && (
+          <div class="home-due">
+            <button type="button" aria-expanded={dueOpen} onClick={() => setDueOpen((o) => !o)}>
+              <span>🔔 Payment due ({d.due.length})</span>
+              <span>{dueOpen ? '▲ Hide' : '▼ Show'}</span>
+            </button>
+            {dueOpen && (
+              <ul>
+                {d.due.map((r) => (
+                  <li key={r.scheduleId}>
+                    <a href={`${appRoute.suppliers}?supplier=${r.partyId}&view=payment`}>
+                      {r.partyName} · {lateText(r.daysOverdue)}
+                    </a>
+                    <strong class="num">
+                      {r.remainingPaise === null ? 'No amount set' : rupees(r.remainingPaise)}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <a class="kit-btn wide" href={appRoute.daybook}>
           📒 Day Book — Today's Summary
         </a>
@@ -197,17 +255,22 @@ export function HomeOverview(props: {
         {d.recent.length > 0 && (
           <>
             <SectionTitle>Recent bills</SectionTitle>
-            {d.recent.map((b) => (
-              <DocCard
-                key={b.id}
-                party={(b.party_id && d.names.get(b.party_id)) || 'No supplier'}
-                docNo={b.bill_code || b.bill_no || 'Bill'}
-                date={dayText(b.business_date)}
-                amount={rupees(b.total_paise)}
-                status={b.status === 'VOID' ? 'void' : undefined}
-                onOpen={() => (window.location.href = `${appRoute.purchases}?bill=${b.id}`)}
-              />
-            ))}
+            {d.recent.map((b) => {
+              const mark = billMark(b.status, b.total_paise, d.paid.get(b.id));
+              return (
+                <DocCard
+                  key={b.id}
+                  party={(b.party_id && d.names.get(b.party_id)) || 'No supplier'}
+                  docNo={b.bill_code || b.bill_no || 'Bill'}
+                  date={dayText(b.business_date)}
+                  amount={rupees(b.total_paise)}
+                  status={mark.status}
+                  paid={mark.paid}
+                  extra={mark.duePaise && `${rupees(mark.duePaise)} due`}
+                  onOpen={() => (window.location.href = `${appRoute.purchases}?bill=${b.id}`)}
+                />
+              );
+            })}
           </>
         )}
         {d.top.length > 0 && (
@@ -243,6 +306,20 @@ export function HomeOverview(props: {
                   </li>
                 );
               })}
+            </ul>
+          </>
+        )}
+        {d.byParty.length > 0 && (
+          <>
+            {/* Bills only: goods sent back are on the party's own page. */}
+            <SectionTitle>Bills this month by party</SectionTitle>
+            <ul class="home-month" data-testid="month-by-party">
+              {d.byParty.map(([name, paise]) => (
+                <li key={name}>
+                  <span>{name}</span>
+                  <strong class="num">{rupees(paise)}</strong>
+                </li>
+              ))}
             </ul>
           </>
         )}

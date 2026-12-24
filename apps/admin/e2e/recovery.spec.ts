@@ -223,7 +223,7 @@ test('stock count: answer lost after posting; the retry after reload never appli
   await page.goto('/stock-adjust');
   const net = commitThenCrash(page, '**/rpc/post_stock_count');
   await page.getByLabel('Item').selectOption({ label: 'Count Item' });
-  await page.getByLabel('Counted quantity (smallest unit)').fill('7');
+  await page.getByLabel('Counted (smallest unit)').fill('7');
   await page.getByRole('button', { name: 'Post stock count' }).click();
   await expect.poll(() => net.state.committed).toBe(true);
   await page.reload();

@@ -24,10 +24,7 @@ test('owner can open customer ledger and allocation workflow', async ({ page }) 
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
   await expect(page.getByText('No customers yet.')).toBeVisible();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Ledger Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
@@ -57,10 +54,7 @@ test("owner can correct a customer's phone and credit limit and the change survi
   await createOwnerShop(page);
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Edit Me Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
@@ -89,10 +83,7 @@ test('a receipt whose answer is lost after commit is reconciled, never recorded 
   await createOwnerShop(page);
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Receipt Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
@@ -129,15 +120,13 @@ test('global search finds a customer by name and says plainly when nothing match
   await createOwnerShop(page);
   await openAllScreens(page);
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Add customer$/ })
-    .click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Searchable Customer');
   await page.getByRole('button', { name: 'Create customer' }).click();
   await expect(page.getByText(/Customer owes\s*₹0\.00/)).toBeVisible();
   await page.goto('/');
-  await page.getByRole('link', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: /Tools/ }).click();
+  await page.getByRole('link', { name: /Search$/ }).click();
   await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();
   await page.getByPlaceholder('Name, SKU, phone, bill no. or amount').fill('searchab');
   const group = page.getByLabel('Customers', { exact: true });

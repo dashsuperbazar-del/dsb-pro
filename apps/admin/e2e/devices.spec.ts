@@ -183,6 +183,6 @@ test('device screen states that Phase 5 revocation blocks sync on the next reque
 
   await page.goto('/devices');
   await expect(
-    page.getByText(/blocks that browser from pulling or pushing queued Phase 5 sync work/i),
+    page.getByText(/stops that phone from sending and receiving at its next sync/i),
   ).toBeVisible();
 });

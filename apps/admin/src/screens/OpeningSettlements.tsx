@@ -8,6 +8,7 @@ import {
 import { parseRupeesToPaise } from '@dsb-pro/core';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
+import { dayText } from '../lib/dayText';
 
 // O2: settle the unassigned part of a payment against an opening the account owes. No money moves:
 // it only marks which payment paid the opening. Stored before sending; retried with the same id.
@@ -136,8 +137,8 @@ export function OpeningSettlements(props: {
         so it stops showing as unassigned cash. Balances do not change.
       </p>
       {msg && <p role="status">{msg}</p>}
-      <form class="grid-form" onSubmit={(e) => void submit(e)}>
-        <fieldset disabled={Boolean(pending) || busy} class="plain grid-form">
+      <form class="form2" onSubmit={(e) => void submit(e)}>
+        <fieldset disabled={Boolean(pending) || busy} class="form2">
           <label>
             Opening
             <select
@@ -166,7 +167,7 @@ export function OpeningSettlements(props: {
               <option value="">Choose…</option>
               {payments.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.businessDate} — {rupees(p.unassignedPaise)} unassigned of{' '}
+                  {dayText(p.businessDate)} — {rupees(p.unassignedPaise)} unassigned of{' '}
                   {rupees(p.amountPaise)}
                 </option>
               ))}
@@ -187,7 +188,7 @@ export function OpeningSettlements(props: {
       </form>
       {Boolean(opts?.settlements.length) && (
         <div class="table-wrap">
-          <table>
+          <table class="row-cards">
             <thead>
               <tr>
                 <th>Account</th>
@@ -201,9 +202,9 @@ export function OpeningSettlements(props: {
               {opts!.settlements.map((s) => {
                 return (
                   <tr key={s.id}>
-                    <td>{label(s.kind, s.accountId)}</td>
-                    <td>{s.effectiveDate}</td>
-                    <td>{rupees(s.amountPaise)}</td>
+                    <td class="lead">{label(s.kind, s.accountId)}</td>
+                    <td>{dayText(s.effectiveDate)}</td>
+                    <td class="amt">{rupees(s.amountPaise)}</td>
                     <td>{s.status === 'VOID' ? `Voided: ${s.voidReason ?? ''}` : 'Active'}</td>
                     <td>
                       {s.status === 'POSTED' && (

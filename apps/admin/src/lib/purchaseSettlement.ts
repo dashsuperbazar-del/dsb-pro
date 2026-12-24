@@ -7,9 +7,9 @@ export function settlementLabel(s: PurchaseSettlement): string {
     case 'settled':
       return 'Paid';
     case 'partial':
-      return 'Part paid';
+      return 'Partial';
     case 'unpaid':
-      return 'Owed';
+      return 'Credit';
     case 'void':
       return 'Void';
     default:

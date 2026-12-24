@@ -41,7 +41,8 @@ export function checkLines(lines) {
           `${at}: strip is {page, top, bottom}: % of the page's height, top above bottom`,
         );
     }
-    if (flags.includes('qty_unclear') && !(l.printed_line_total_paise > 0))
+    // 0 is a real amount: a free sample.
+    if (flags.includes('qty_unclear') && !(Number(l.printed_line_total_paise ?? -1) >= 0))
       throw new Error(`${at}: qty_unclear needs printed_line_total_paise`);
     if (flags.includes('name_unclear')) {
       if (!String(l.source_text ?? '').trim())

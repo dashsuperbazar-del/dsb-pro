@@ -16,6 +16,8 @@ import { appRoute } from '../lib/paths';
 import { OpeningSettlements } from './OpeningSettlements';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
+import { PageHead } from '../components/Kit';
+import { dayText } from '../lib/dayText';
 
 // O1: opening balances at cutover. Owner only. Each opening is an immutable ledger row; a wrong one is
 // voided and entered again. The request is stored before sending and retried with the same id.
@@ -177,17 +179,14 @@ export function OpeningsScreen() {
   if (allowed === false)
     return (
       <main>
-        <h1>Opening balances</h1>
+        <PageHead title="Opening balances" />
         <p role="status">Only the owner can enter opening balances.</p>
       </main>
     );
 
   return (
     <main>
-      <div class="row">
-        <h1>Opening balances</h1>
-        <a href={appRoute.home}>Home</a>
-      </div>
+      <PageHead title="Opening balances" />
       <p class="hint">
         What each customer and supplier stood at on your cutover date, before your first entry in
         DSB Pro. One opening per account; a wrong one is voided and entered again. Opening stock is
@@ -196,9 +195,9 @@ export function OpeningsScreen() {
       {msg && <p role="status">{msg}</p>}
       <section class="card">
         <h2>Enter an opening</h2>
-        <form class="grid-form" onSubmit={(e) => void submit(e)}>
-          <fieldset disabled={Boolean(pending) || busy} class="plain grid-form">
-            <label>
+        <form class="form2" onSubmit={(e) => void submit(e)}>
+          <fieldset disabled={Boolean(pending) || busy} class="form2">
+            <label class="half">
               Account type
               <select
                 value={kind}
@@ -210,6 +209,16 @@ export function OpeningsScreen() {
                 <option value="CUSTOMER">Customer</option>
                 <option value="SUPPLIER">Supplier</option>
               </select>
+            </label>
+            <label class="half">
+              As of
+              <input
+                type="date"
+                max={today}
+                value={pending?.req.asOfDate ?? asOf}
+                onInput={(e) => setAsOf((e.currentTarget as HTMLInputElement).value)}
+                required
+              />
             </label>
             <label>
               Account
@@ -226,17 +235,16 @@ export function OpeningsScreen() {
                 ))}
               </select>
             </label>
-            <label>
-              As of
+            <label class="half">
+              Amount ₹
               <input
-                type="date"
-                max={today}
-                value={pending?.req.asOfDate ?? asOf}
-                onInput={(e) => setAsOf((e.currentTarget as HTMLInputElement).value)}
+                inputMode="decimal"
+                value={amount}
+                onInput={(e) => setAmount((e.currentTarget as HTMLInputElement).value)}
                 required
               />
             </label>
-            <label>
+            <label class="half">
               Direction
               <select
                 value={direction}
@@ -247,15 +255,6 @@ export function OpeningsScreen() {
                 <option value="owes">{owesLabel}</option>
                 <option value="owed">{owedLabel}</option>
               </select>
-            </label>
-            <label>
-              Amount ₹
-              <input
-                inputMode="decimal"
-                value={amount}
-                onInput={(e) => setAmount((e.currentTarget as HTMLInputElement).value)}
-                required
-              />
             </label>
             <label>
               Note
@@ -277,7 +276,7 @@ export function OpeningsScreen() {
           <p class="muted">None yet.</p>
         ) : (
           <div class="table-wrap">
-            <table>
+            <table class="row-cards">
               <thead>
                 <tr>
                   <th>Account</th>
@@ -291,10 +290,10 @@ export function OpeningsScreen() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td>{names.get(r.customer_id ?? r.party_id ?? '') ?? '—'}</td>
+                    <td class="lead">{names.get(r.customer_id ?? r.party_id ?? '') ?? '—'}</td>
                     <td>{r.account_kind === 'CUSTOMER' ? 'Customer' : 'Supplier'}</td>
-                    <td>{r.as_of_date}</td>
-                    <td>
+                    <td>{dayText(r.as_of_date)}</td>
+                    <td class="amt">
                       {rupees(r.amount_paise.replace('-', ''))}{' '}
                       {Number(r.amount_paise) > 0
                         ? r.account_kind === 'CUSTOMER'

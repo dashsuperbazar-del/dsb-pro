@@ -14,6 +14,8 @@ export type {
   SupplierPurchaseLine,
   SupplierBillLine,
 } from './purchases';
+export type { DayEntries, DayEntry } from './dayEntries';
+export { DAY_ROWS, getDayEntries, getExpensesByCategory } from './dayEntries';
 export type { LedgerDirection, LedgerPayment } from './ledgerPayments';
 export { LEDGER_PAGE, listLastSupplierPayments, listLedgerPayments } from './ledgerPayments';
 export type { ErrorClass } from './errors';
@@ -132,7 +134,7 @@ export {
   getSaleReceipt,
 } from './sales';
 export type { CustomerOutstandingInvoice } from './receivables';
-export { listCustomerOutstandingInvoices } from './receivables';
+export { listCustomerOutstandingInvoices, listSaleDues } from './receivables';
 
 export type { LegacyDsbImportSummary } from './legacyImport';
 export { importLegacyDsbMaster } from './legacyImport';

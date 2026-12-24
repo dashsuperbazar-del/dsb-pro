@@ -9,10 +9,6 @@
     --page-gutter: 12px;
   }
 }
-.supplier-screen .kit-stat-value.num,
-.customer-screen .kit-stat-value.num {
-  text-align: left;
-}
 .ledger-head {
   flex-wrap: nowrap;
 }
@@ -351,23 +347,6 @@ main > section.owed-list:not(.receipt-print) {
 }
 .pay-cards .led-bill-block {
   margin: 8px -14px -12px;
-}
-.ledger-add {
-  margin: 12px 0;
-}
-.ledger-add > summary {
-  min-height: 44px;
-  padding: 11px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-weight: 600;
-  text-align: center;
-  cursor: pointer;
-  list-style: none;
-}
-.ledger-add > summary::-webkit-details-marker {
-  display: none;
 }
 .party-sheet > .ps-schedule,
 .party-sheet > .recovery-tools {

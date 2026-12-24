@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupPosShop, addToCart, toPayment } from './pos-shop-setup';
-// D6: Sales history rows (View primary, Void only inside the More menu with a confirm), the day
+// D6: Sales history cards (Void only inside the opened invoice, with a confirm), the day
 // reconciliation row starting collapsed, the table scroll cue, and the Sync status summary.
 
 async function sell(page: Page) {
@@ -15,36 +15,31 @@ async function sell(page: Page) {
   ).toBeVisible();
 }
 
-test('sales history: View is primary, Void sits behind More and is confirmed; reconciliation collapsed', async ({
+test('sales history: a card opens the invoice, Void is inside and is confirmed; reconciliation collapsed', async ({
   page,
 }) => {
   test.setTimeout(180000);
   await setupPosShop(page, 'd6sh');
   await sell(page);
   await page.goto('/sales-history');
-  const row = page.locator('tbody tr').filter({ hasText: 'INV-' }).first();
-  await expect(row.getByRole('button', { name: 'View', exact: true })).toBeVisible();
-  // Thousands separators.
-  await expect(row).toContainText('₹2,400.00');
-  // Void and print are not on the row until More is opened.
+  const card = page.getByTestId('sales-list').getByRole('button', { name: /INV-/ });
+  // Thousands separators; a walk-in sale that was paid says so.
+  await expect(card).toContainText('₹2,400.00');
+  await expect(card).toContainText('Paid');
+  // Void and print are not on the list until the invoice is opened.
   await expect(page.getByRole('button', { name: 'Void sale' })).toHaveCount(0);
-  const more = row.getByRole('button', { name: /More actions/ });
-  await expect(more).toHaveAttribute('aria-haspopup', 'menu');
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await more.click();
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  const menu = row.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Print thermal', 'Print A4', 'Void sale']);
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
+  await card.click();
+  const sheet = page.getByLabel('Invoice detail');
+  for (const name of [/WhatsApp/, /Print A4/, /Print thermal/, 'Void sale'])
+    await expect(sheet.getByRole('button', { name })).toBeVisible();
+  await expect(sheet.getByTestId('sale-receivable')).toContainText('Fully paid');
+  await expect(sheet.getByTestId('sale-receivable')).not.toContainText('Receivable');
   // Void is confirmed (dismissing the confirm voids nothing).
-  await more.click();
   page.once('dialog', (d) => void d.dismiss());
-  await row.getByRole('menuitem', { name: 'Void sale' }).click();
-  await expect(row.getByText('FINALIZED')).toBeVisible();
-  await more.click();
+  await sheet.getByRole('button', { name: 'Void sale' }).click();
+  await expect(sheet.getByTestId('sale-status')).toHaveText('Paid');
   page.once('dialog', (d) => void d.accept());
-  await row.getByRole('menuitem', { name: 'Void sale' }).click();
+  await sheet.getByRole('button', { name: 'Void sale' }).click();
   await expect(page.getByText(/voided\./).first()).toBeVisible();
 
   // The day reconciliation is one collapsed row until opened.

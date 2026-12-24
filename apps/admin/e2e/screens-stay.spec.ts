@@ -35,7 +35,7 @@ test('Stock close and Stock adjust keep what was typed when the app refreshes', 
   await expect(page).toHaveURL(/\/stock-adjust$/); // the item was taken out of the address
   const item = page.locator('main select').first();
   await expect(item.locator('option:checked')).toContainText('Basmati rice 1kg');
-  const box = page.getByLabel(/^Counted quantity/);
+  const box = page.getByLabel(/^Counted \(/);
   await box.fill('39');
   await orderPoll(page);
   await expect(box).toHaveValue('39');

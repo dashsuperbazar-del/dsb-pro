@@ -1,5 +1,7 @@
 import { BillExpiry } from '../components/BillExpiry';
-import { Tabs } from '../components/Kit';
+import { DocCard, Tabs } from '../components/Kit';
+import { billMark } from '../lib/docStatus';
+import { dayText } from '../lib/dayText';
 import { errorText } from '../lib/friendlyError';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -39,12 +41,7 @@ import { appRoute } from '../lib/paths';
 import { roundOffLabel, rupees } from '../lib/money';
 import { PAYMENT_LABEL, percentText } from '../lib/billExtras';
 import { settlementLabel, voidPaidAccess } from '../lib/purchaseSettlement';
-import {
-  filterBills,
-  filterSummaryText,
-  listBadge,
-  type BillStatusFilter,
-} from '../lib/purchaseListFilter';
+import { filterBills, filterSummaryText, type BillStatusFilter } from '../lib/purchaseListFilter';
 import { HomeRow } from '../components/HomeRow';
 import '../d5.css';
 import { billCodeMatch } from '../lib/billCode';
@@ -641,7 +638,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
             + New Bill
           </a>
         )}
-        <a href={appRoute.purchases}>Bill list</a>
+        {entering && <a href={appRoute.purchases}>Bill list</a>}
         {!entering && <a href={appRoute.suppliers}>Suppliers & payments</a>}
       </nav>
       {error && <p role="alert">{error}</p>}
@@ -670,7 +667,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
         </div>
       )}
       <div hidden={entering}>
-        <section class="card">
+        <section class="flat">
           <Tabs
             label="Show bills"
             value={statusFilter}
@@ -730,8 +727,8 @@ export function PurchasesScreen({ url }: { url?: string }) {
                   <option value="posted">Posted</option>
                   <option value="void">Voided</option>
                   <option value="paid">Paid</option>
-                  <option value="partial">Part paid</option>
-                  <option value="unpaid">Owed</option>
+                  <option value="partial">Partial</option>
+                  <option value="unpaid">Credit</option>
                   <option value="pending">Pending items</option>
                 </select>
               </label>
@@ -781,75 +778,66 @@ export function PurchasesScreen({ url }: { url?: string }) {
           <p class="muted">
             Showing {visible.length} of {rows.length} loaded bills.{hiddenNote(hiddenVoided)}
           </p>
-          <div class="record-list">
+          <div class="doc-list" data-testid="purchase-list">
             {remarkError && (
               <p class="alert" role="alert">
                 {remarkError}
               </p>
             )}
-            {visible.map((b) => (
-              <Fragment key={b.id}>
-                <button
-                  type="button"
-                  key={b.id}
-                  aria-current={openRow?.id === b.id ? 'true' : undefined}
-                  onClick={() => void open(b.id)}
-                  onPointerEnter={() => prefetch(b.id)}
-                  onTouchStart={() => holdPrefetch(b.id)}
-                  onTouchMove={cancelHold}
-                  onTouchEnd={cancelHold}
-                  onTouchCancel={cancelHold}
-                  onFocus={() => prefetch(b.id)}
-                >
-                  <span>
-                    <strong>{name(b.party_id)}</strong>
-                    <small>
-                      {b.bill_no || b.bill_code || b.id.slice(0, 8)} · {b.business_date}
-                    </small>
-                    {isQuickBill(b) && (
-                      <span class="badge remark-open" data-testid="list-pending">
-                        ⚡ Items pending
-                      </span>
-                    )}
-                  </span>
-                  <span class="record-side">
-                    <span class="record-value">{rupees(b.total_paise)}</span>
-                    {listBadge(settlements.get(b.id)) ? (
-                      <span
-                        class={`badge settle-${settlements.get(b.id)!.status}`}
-                        data-testid="list-settlement"
-                      >
-                        {listBadge(settlements.get(b.id))}
-                      </span>
-                    ) : (
-                      <span
-                        class={`badge ${b.status === 'VOID' ? 'settle-void' : 'settle-posted'}`}
-                      >
-                        {b.status === 'VOID' ? 'Void' : 'Posted'}
-                      </span>
-                    )}
-                  </span>
-                </button>
-                {openRemarks.some((r) => r.docId === b.id) && (
-                  <ul class="list-remarks" aria-label={`Open remarks for ${name(b.party_id)}`}>
-                    {openRemarks
-                      .filter((r) => r.docId === b.id)
-                      .map((r) => (
-                        <li key={r.id}>
-                          <label>
-                            <input
-                              type="checkbox"
-                              disabled={settling === r.id}
-                              onChange={() => void settleFromList(r)}
-                            />{' '}
-                            <span data-testid="list-remark">{r.body}</span>
-                          </label>
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </Fragment>
-            ))}
+            {visible.map((b) => {
+              const mark = billMark(b.status, b.total_paise, settlements.get(b.id));
+              return (
+                <Fragment key={b.id}>
+                  <DocCard
+                    party={name(b.party_id)}
+                    docNo={b.bill_no || b.bill_code || b.id.slice(0, 8)}
+                    date={dayText(b.business_date)}
+                    amount={rupees(b.total_paise)}
+                    status={mark.status}
+                    statusId="list-settlement"
+                    paid={mark.paid}
+                    extra={
+                      (mark.duePaise || isQuickBill(b)) && (
+                        <>
+                          {mark.duePaise && `${rupees(mark.duePaise)} due `}
+                          {isQuickBill(b) && (
+                            <span class="kit-badge pending" data-testid="list-pending">
+                              ⚡ Items pending
+                            </span>
+                          )}
+                        </>
+                      )
+                    }
+                    aria-current={openRow?.id === b.id ? 'true' : undefined}
+                    onOpen={() => void open(b.id)}
+                    onPointerEnter={() => prefetch(b.id)}
+                    onTouchStart={() => holdPrefetch(b.id)}
+                    onTouchMove={cancelHold}
+                    onTouchEnd={cancelHold}
+                    onTouchCancel={cancelHold}
+                    onFocus={() => prefetch(b.id)}
+                  />
+                  {openRemarks.some((r) => r.docId === b.id) && (
+                    <ul class="list-remarks" aria-label={`Open remarks for ${name(b.party_id)}`}>
+                      {openRemarks
+                        .filter((r) => r.docId === b.id)
+                        .map((r) => (
+                          <li key={r.id}>
+                            <label>
+                              <input
+                                type="checkbox"
+                                disabled={settling === r.id}
+                                onChange={() => void settleFromList(r)}
+                              />{' '}
+                              <span data-testid="list-remark">{r.body}</span>
+                            </label>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </Fragment>
+              );
+            })}
           </div>
           {!loading && !visible.length && (
             <p>
@@ -898,7 +886,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
               </button>
             </div>
             <p>
-              {name(openRow.party_id)} · {openRow.business_date}
+              {name(openRow.party_id)} · {dayText(openRow.business_date)}
             </p>
             <p>
               <strong>{rupees(openRow.total_paise)}</strong>
@@ -945,16 +933,15 @@ export function PurchasesScreen({ url }: { url?: string }) {
                   Close detail
                 </button>
               </div>
-              <p>
-                {name(detail.bill.party_id)} · {detail.bill.business_date}
-              </p>
+              <p>{name(detail.bill.party_id)}</p>
+              <p>{dayText(detail.bill.business_date)}</p>
               <BillCodeChip code={detail.bill.bill_code} />
               <p>
                 <strong>{rupees(detail.bill.total_paise)}</strong>
                 {extras && (
                   <>
                     {' '}
-                    · {PAYMENT_LABEL[extras.paymentType]} bill ·{' '}
+                    {PAYMENT_LABEL[extras.paymentType]} bill{' '}
                     <span
                       class={`badge settle-${extras.settlement.status}`}
                       data-testid="settlement-badge"
@@ -1023,19 +1010,19 @@ export function PurchasesScreen({ url }: { url?: string }) {
               <button type="button" class="bd-print" onClick={() => void printBill()}>
                 🖨 Print/PDF
               </button>
-              {canVoidHere && (
-                <button
-                  type="button"
-                  class="bd-delete"
-                  onClick={() => {
-                    setVoidOpen(true);
-                    goTo('bill-void');
-                  }}
-                >
-                  Delete Bill
-                </button>
-              )}
             </div>
+            {canVoidHere && (
+              <button
+                type="button"
+                class="bd-delete"
+                onClick={() => {
+                  setVoidOpen(true);
+                  goTo('bill-void');
+                }}
+              >
+                Delete Bill
+              </button>
+            )}
             {creditVoidNote && <p role="status">{creditVoidNote}</p>}
             {links?.replacedById && (
               <p data-testid="bill-replaced">

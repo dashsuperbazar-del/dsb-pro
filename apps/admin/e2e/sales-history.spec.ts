@@ -3,7 +3,6 @@ import {
   addItemForm,
   reviewPayment,
   fillBillItem,
-  openAllScreens,
   acceptNoSupplier,
   openItem,
 } from './design-helpers';
@@ -71,30 +70,31 @@ test('a voided sale is hidden by default, shown with Show voided, and never dele
   ).toBeVisible();
 
   await page.goto('/sales-history');
-  const list = page.locator('section.card.no-print').filter({ hasText: 'Show voided' });
-  await expect(list.getByRole('cell', { name: 'FINALIZED' })).toHaveCount(1);
+  const list = page.getByTestId('sales-list');
+  const cards = list.getByRole('button', { name: /INV-/ });
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Paid');
   page.once('dialog', (d) => void d.accept());
-  await list.getByRole('button', { name: /More actions/ }).click();
-  await list.getByRole('menuitem', { name: 'Void sale' }).click();
+  await cards.click();
+  await page.getByLabel('Invoice detail').getByRole('button', { name: 'Void sale' }).click();
   await expect(page.getByText(/voided\./).first()).toBeVisible();
-  await expect(list.getByRole('cell', { name: 'VOID' })).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
   await expect(page.getByTestId('sales-list-count')).toContainText(
     'Showing 0 of 1 loaded items. 1 voided item hidden.',
   );
-  await list.getByLabel('Show voided').check();
-  await expect(list.getByRole('cell', { name: 'VOID' })).toHaveCount(1);
+  await page.getByLabel('Show voided').check();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Void');
   await expect(page.getByTestId('sales-list-count')).toHaveText('Showing 1 of 1 loaded items.');
   await page.reload();
-  await expect(list.getByLabel('Show voided')).toBeChecked();
-  await expect(list.getByRole('button', { name: 'View' })).toBeVisible();
+  await expect(page.getByLabel('Show voided')).toBeChecked();
+  await expect(cards).toBeVisible();
 });
 
-test('sales history exposes print/void surface and language scaffold', async ({ page }) => {
+test('Sales history follows the language chosen on the More page', async ({ page }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
-  await page.getByRole('link', { name: 'Sales history' }).click();
-  await expect(page.getByRole('heading', { name: 'Sales history' })).toBeVisible();
-  await expect(page.getByLabel('Language')).toBeVisible();
+  await page.goto('/more');
   await page.getByLabel('Language').selectOption('hi');
+  await page.goto('/sales-history');
   await expect(page.getByRole('heading', { name: 'बिक्री इतिहास' })).toBeVisible();
 });

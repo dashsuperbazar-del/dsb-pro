@@ -3,7 +3,7 @@ import { fillBillItem } from './design-helpers';
 import { setupPosShop } from './pos-shop-setup';
 import { swReady } from './sw-ready';
 // D5: Purchases + Suppliers presentation. The pending-purchase review, the collapsed Filter row, the
-// Owed chip, the Void menu and the supplier empty state. No money behaviour is exercised beyond a retry
+// Credit chip, the Void menu and the supplier empty state. No money behaviour is exercised beyond a retry
 // that must still post exactly once.
 const PASSWORD = 'TestOnly-2026!pw';
 
@@ -57,7 +57,7 @@ test('pending purchase: Review brings the block into view, shows the bill and th
   await expect(page.getByRole('button', { name: /D5-PEND/ })).toHaveCount(1);
 });
 
-test('purchases list: Filter row starts collapsed with a summary; credit bills read Owed', async ({
+test('purchases list: Filter row starts collapsed with a summary; credit bills read Credit', async ({
   page,
 }) => {
   test.setTimeout(180000);
@@ -73,8 +73,8 @@ test('purchases list: Filter row starts collapsed with a summary; credit bills r
   await expect(bill).toBeVisible();
   await expect(page.locator('nav.drafts-links')).toBeVisible();
   expect((await bill.boundingBox())!.y - rowBox.y).toBeLessThan(230);
-  // A credit bill is "Owed" (amber), not "Unpaid" (red); the amount has a thousands separator.
-  await expect(bill.getByTestId('list-settlement')).toHaveText('Owed');
+  // A credit bill is "Credit" (old DSB's word), not "Unpaid"; the amount has a thousands separator.
+  await expect(bill.getByTestId('list-settlement')).toHaveText('Credit');
   await expect(bill).toContainText('₹38,000.00');
   await expect(bill).not.toContainText('Unpaid');
   await row.click();
@@ -83,7 +83,7 @@ test('purchases list: Filter row starts collapsed with a summary; credit bills r
   await expect(row).toContainText('Paid');
   await expect(page.getByRole('button', { name: /D4-STOCK/ })).toHaveCount(0);
   await page.getByLabel('Status').selectOption('unpaid');
-  await expect(row).toContainText('Owed');
+  await expect(row).toContainText('Credit');
   await expect(page.getByRole('button', { name: /D4-STOCK/ })).toBeVisible();
   // Open the bill: main actions are buttons, Void opens from Delete Bill, Payments can be folded.
   await page.getByRole('button', { name: /D4-STOCK/ }).click();

@@ -8,9 +8,9 @@ import {
   type Item,
 } from '@dsb-pro/adapters';
 import { takeParam } from '../lib/backClose';
-import { appRoute } from '../lib/paths';
 import { useAsk, offlineToday, shopToday } from '../lib/businessDay';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
+import { PageHead } from '../components/Kit';
 
 const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
 
@@ -154,14 +154,11 @@ export function StockAdjustScreen() {
 
   return (
     <main>
-      <div class="row">
-        <h1>Stock adjust</h1>
-        <a href={appRoute.home}>Home</a>
-      </div>
+      <PageHead title="Stock adjust" />
       {msg && <p role="status">{msg}</p>}
       <section class="card">
         <h2>Physical stock count</h2>
-        <form class="grid-form" onSubmit={(e) => void submit(e)}>
+        <form class="form2" onSubmit={(e) => void submit(e)}>
           <label>
             Item
             <select
@@ -186,8 +183,8 @@ export function StockAdjustScreen() {
           {selected && (
             <p aria-label="expected stock">Expected {qty[selected.id] ?? 0} (smallest unit)</p>
           )}
-          <label>
-            Counted quantity (smallest unit)
+          <label class="half">
+            Counted (smallest unit)
             <input
               inputMode="decimal"
               value={counted}
@@ -196,7 +193,7 @@ export function StockAdjustScreen() {
               required
             />
           </label>
-          <label>
+          <label class="half">
             Reason
             <select
               value={reason}

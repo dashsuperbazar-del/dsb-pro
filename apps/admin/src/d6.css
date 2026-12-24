@@ -46,133 +46,6 @@
   color: var(--money-negative);
 }
 
-/* More menu. */
-.more-menu {
-  position: relative;
-  display: inline-block;
-}
-.more-menu-button {
-  min-height: var(--touch);
-  min-width: 64px;
-}
-.more-menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
-  display: grid;
-  min-width: 190px;
-  padding: var(--space-1);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-}
-.more-menu-list button {
-  justify-content: flex-start;
-  text-align: left;
-  min-height: var(--touch);
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  white-space: nowrap;
-}
-.more-menu-list button:hover:not(:disabled) {
-  background: var(--surface-sunken);
-}
-.more-menu-list button.danger {
-  color: var(--danger);
-  border-top: 1px solid var(--border);
-  margin-top: var(--space-1);
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-}
-
-/* Sales history list: a card per invoice on a phone. */
-.sale-actions {
-  white-space: nowrap;
-}
-.sale-actions > div {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-.sale-code {
-  display: block;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-@media (max-width: 640px) {
-  .sales-cards .table-wrap {
-    overflow: visible;
-    max-height: none;
-  }
-  .sales-cards table,
-  .sales-cards tbody {
-    display: block;
-  }
-  .sales-cards thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .sales-cards tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-    margin-bottom: var(--space-2);
-    padding: var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-  }
-  .sales-cards tbody tr:hover td {
-    background: transparent;
-  }
-  .sales-cards td {
-    display: block;
-    border: 0;
-    padding: 0;
-    min-width: 0;
-  }
-  .sales-cards tbody tr {
-    grid-template-areas: 'inv total' 'date status' 'act act';
-  }
-  .sales-cards .sale-inv {
-    grid-area: inv;
-    font-weight: var(--weight-bold);
-    overflow-wrap: anywhere;
-  }
-  .sales-cards .sale-total {
-    grid-area: total;
-    text-align: right;
-    font-weight: var(--weight-bold);
-    font-size: var(--text-lg);
-  }
-  .sales-cards .sale-date {
-    grid-area: date;
-    color: var(--text-muted);
-    font-size: var(--text-md);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .sales-cards .sale-status {
-    grid-area: status;
-    text-align: right;
-  }
-  .sales-cards .sale-actions {
-    grid-area: act;
-    padding-top: var(--space-2);
-  }
-  .sales-cards .sale-actions > div {
-    justify-content: space-between;
-  }
-  .sales-cards .sale-actions > div > button:first-child {
-    flex: 1 1 auto;
-  }
-}
-
 /* Sync: plain status summary on top. */
 .sync-summary {
   display: grid;
@@ -294,7 +167,7 @@ td.date {
 }
 
 /* The wrapper scrolls (and shows the cue); the table itself stays a real table. */
-.scroll-table > .table-wrap:not(.sales-cards):not(.mobile-records) > table {
+.scroll-table > .table-wrap:not(.mobile-records) > table {
   display: table;
   overflow: visible;
 }

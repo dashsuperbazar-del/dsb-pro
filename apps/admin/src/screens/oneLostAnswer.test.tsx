@@ -16,7 +16,11 @@ const api = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
   getDayBook: vi.fn(),
   getProfitReport: vi.fn(),
+  getDayEntries: vi.fn(),
+  getExpensesByCategory: vi.fn(),
   listRecentSales: vi.fn(),
+  listSaleDues: vi.fn(async () => new Map()),
+  getSaleReceipt: vi.fn(),
   getShopDayReconciliation: vi.fn(),
   listOpenRemarks: vi.fn(async () => []),
   listCustomers: vi.fn(),
@@ -48,6 +52,7 @@ const api = vi.hoisted(() => ({
   listSupplierPayments: vi.fn(async () => []),
   listPurchaseHistory: vi.fn(async () => []),
   listOnlineOrders: vi.fn(),
+  listOnlineOrderLines: vi.fn(async () => []),
   expireDueOnlineOrders: vi.fn(async () => 0),
   listItems: vi.fn(async () => []),
   listStorefrontItems: vi.fn(async () => []),
@@ -129,6 +134,10 @@ beforeEach(() => {
   api.getStorefrontSettings.mockReset().mockResolvedValue(null);
   api.getDayBook.mockReset().mockResolvedValue(day(12300));
   api.getProfitReport.mockReset();
+  api.getDayEntries
+    .mockReset()
+    .mockResolvedValue({ bills: [], sales: [], paid: [], received: [], expenses: [], cut: false });
+  api.getExpensesByCategory.mockReset().mockResolvedValue([]);
   api.listRecentSales.mockReset().mockResolvedValue([]);
   api.getShopDayReconciliation.mockReset().mockImplementation(async (_s, d) => recon(d));
   api.listCustomers.mockReset().mockResolvedValue([{ id: 'c1', name: 'Ramesh', phone: null }]);
@@ -422,6 +431,7 @@ test('Orders: the reason a hand-over failed stays, whatever the background reads
   await mount(<OrdersScreen />);
   await wait(10);
   await act(async () => button(/^Active/).click());
+  await act(async () => host.querySelector<HTMLButtonElement>('.kit-doc')!.click());
   api.listOnlineOrders.mockImplementationOnce(lost);
   await wait(30000);
   expect(alerts()).toHaveLength(1);
@@ -485,7 +495,24 @@ test('Sales history: a void reads the same day again and shows the new totals', 
   await mount(<SalesHistoryScreen />);
   await wait(10);
   api.getShopDayReconciliation.mockImplementation(async (_s: string, d: string) => recon(d, 2));
-  await act(async () => host.querySelector<HTMLButtonElement>('.more-menu-button')!.click());
+  api.getSaleReceipt.mockResolvedValue({
+    invoice: {
+      id: 's1',
+      doc_no: 'INV-1',
+      status: 'FINALIZED',
+      total_paise: 100,
+      business_date: '2026-12-23',
+      subtotal_paise: 100,
+      discount_paise: 0,
+      extra_paise: 0,
+      round_off_paise: 0,
+      tax_paise: 0,
+    },
+    lines: [],
+    payments: [],
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('.kit-doc')!.click());
+  await wait(10);
   await act(async () => button(/^Void/).click());
   await wait(10);
   expect(api.voidSale).toHaveBeenCalledTimes(1);
@@ -518,7 +545,7 @@ test('moving on from a day that could not be read takes its message away', async
 test('Profit: the profit stays on screen while only the expenses are asked again', async () => {
   const { ProfitScreen } = await import('./DayBookScreen');
   api.getProfitReport.mockResolvedValue({ summary: { grossProfitPaise: 777700 }, items: [] });
-  api.getDayBook.mockImplementationOnce(lost);
+  api.getExpensesByCategory.mockImplementationOnce(lost);
   await mount(<ProfitScreen />);
   await wait(10);
   expect(host.textContent).toContain('7,777');
@@ -669,6 +696,7 @@ test('Orders: an old error does not hide that the list could not be refreshed', 
   await mount(<OrdersScreen />);
   await wait(10);
   await act(async () => button(/^Active/).click());
+  await act(async () => host.querySelector<HTMLButtonElement>('.kit-doc')!.click());
   await act(async () => button(/^Hand over/).click());
   await wait(10);
   expect(alerts()).toEqual(['order changed']);

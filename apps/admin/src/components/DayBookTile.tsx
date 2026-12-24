@@ -6,6 +6,7 @@ import {
   hasAnyItem,
   type DayBookRow,
 } from '@dsb-pro/adapters';
+import { dayText } from '../lib/dayText';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
 import { peekSnapshot, putSnapshot, snapshotUserId } from '../lib/routeSnapshot';
@@ -131,7 +132,7 @@ export function DayBookTile({ onRefresh, rev = 0 }: { onRefresh?: () => void; re
     <section class="card daybook-tile" aria-label="Day book today">
       <h2>
         {saved && updatedAt !== null && isOld(updatedAt) ? 'Saved figures' : 'Today'}{' '}
-        {date && `· ${date}`}
+        {date && `· ${dayText(date)}`}
       </h2>
       <dl class="tiles">
         <div class="stat tone-accent">

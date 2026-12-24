@@ -73,6 +73,9 @@
   font-size: 20px;
   font-weight: var(--weight-bold);
 }
+.kit-stat-value.num {
+  text-align: left;
+}
 .kit-stat-value.danger {
   color: var(--danger);
 }
@@ -84,6 +87,7 @@
 }
 .kit-doc {
   display: flex;
+  flex-wrap: wrap;
   width: 100%;
   justify-content: space-between;
   gap: 12px;
@@ -102,8 +106,25 @@
   gap: 4px;
   min-width: 0;
 }
+.kit-doc-main {
+  flex: 1;
+}
 .kit-doc-side {
   justify-items: end;
+  align-content: start;
+}
+/* How much of a part-paid bill is paid (old DSB). */
+.kit-doc-bar {
+  flex-basis: 100%;
+  height: 6px;
+  overflow: hidden;
+  background: var(--surface-sunken);
+  border-radius: 3px;
+}
+.kit-doc-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--warning);
 }
 .kit-doc-party {
   font-weight: var(--weight-semibold);
@@ -212,6 +233,51 @@
   gap: 8px;
   margin-top: 14px;
 }
+main > section:is(.home-overview, .sales-overview, .flat):not(.receipt-print) {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.home-due {
+  margin-top: 10px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-radius: var(--radius);
+}
+.home-due > button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+.home-due ul,
+.home-month {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 8px;
+}
+.home-due li,
+.home-month li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.home-due a {
+  color: inherit;
+}
+.home-month {
+  padding: 0;
+}
+.home-month li {
+  border-bottom: 1px solid var(--border);
+}
 .home-owed {
   list-style: none;
   margin: 0;
@@ -293,19 +359,6 @@
   background: var(--warning-bg);
   border-color: var(--warning-border);
 }
-/* L4 bill list: old-DSB cards (party, no. · date, badge left; amount right). */
-.record-list > button {
-  margin-bottom: 10px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-.record-list > button .record-value {
-  font-weight: var(--weight-bold);
-  font-size: 16px;
-}
 .badge.settle-unpaid {
   background: var(--danger-bg);
   color: var(--danger);
@@ -321,7 +374,9 @@
 .sales-overview {
   display: grid;
   gap: 12px;
-  margin-bottom: 12px;
+}
+.sales-overview .kit-stat:last-child {
+  grid-column: 1 / -1;
 }
 .sales-actions {
   display: grid;
@@ -513,6 +568,33 @@ main.bill-sheet .bill-attachment button {
   font-weight: 600;
 }
 
+/* A list straight on the page, with no box around its cards (old DSB). */
+.flat {
+  display: grid;
+  gap: 10px;
+}
+.flat > * {
+  margin: 0;
+}
+.list-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.sale-list .kit-doc {
+  border-left: 4px solid var(--success);
+}
+.sale-list .kit-doc-amount {
+  color: var(--success);
+}
+.sale-list .kit-doc.is-void {
+  border-left-color: var(--border);
+  opacity: 0.7;
+}
+.sale-list .kit-doc.is-void .kit-doc-amount {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
 /* ---- Bill detail as an old-DSB popup sheet (rebuild R2) ---- */
 .doc-sheet {
   position: fixed;
@@ -631,6 +713,9 @@ main.bill-sheet .bill-attachment button {
 .bd-head .bill-code {
   font-size: 12px;
 }
+.bd-head .bill-code small {
+  color: inherit;
+}
 .bd-head .bill-code button {
   min-height: 28px;
   padding: 2px 8px;
@@ -662,6 +747,28 @@ main.bill-sheet .bill-attachment button {
 .doc-sheet > .bd-totals {
   order: 23;
   font-size: 12px;
+}
+/* An invoice's totals, one under the other, the grand total last and biggest. */
+.doc-sheet > .sale-totals {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  font-size: 14px;
+}
+.sale-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sale-totals dt,
+.sale-totals dd {
+  margin: 0;
+}
+.sale-totals .strong {
+  font-size: 17px;
+  font-weight: var(--weight-bold);
 }
 .doc-sheet > [data-testid='bill-notes'] {
   order: 24;
@@ -796,7 +903,9 @@ small.hint {
   grid-column: 1 / -1;
   font-size: 12px;
 }
-.doc-sheet > .bill-actions > .bd-delete {
+.doc-sheet > .bill-actions > .bd-delete,
+.doc-sheet > .bd-delete {
+  order: 43;
   grid-column: 1 / -1;
   min-height: 40px;
   border: 0;
@@ -840,11 +949,6 @@ main.purchase-workspace:not(.bill-sheet) > nav.context-actions > a:not(.primary)
 }
 main.bill-sheet > nav.context-actions > a.bills-batch {
   display: none;
-}
-.record-list > button .record-side {
-  display: grid;
-  gap: 4px;
-  justify-items: end;
 }
 
 /* ---- Type-to-search pickers (lib/searchSelect.ts) ---- */
@@ -1061,6 +1165,15 @@ select.ss-native {
 .orders-head h1 {
   margin: 0;
 }
+.doc-sheet > .order-contact {
+  order: 6;
+}
+.order-contact p {
+  margin: 0 0 4px;
+}
+.doc-sheet > .wa-notify {
+  order: 5;
+}
 .orders-empty {
   padding: 64px 16px;
   text-align: center;
@@ -1127,10 +1240,14 @@ select.ss-native {
 .db-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
-.db-back {
+.db-head .back-home {
+  min-width: 44px;
+  justify-content: center;
+  margin-left: -10px;
+  padding: 0;
   font-size: 22px;
   color: var(--text-muted);
   text-decoration: none;
@@ -1152,19 +1269,13 @@ select.ss-native {
 }
 .db-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 12px;
-}
-.db-grid.three {
-  grid-template-columns: repeat(3, 1fr);
 }
 .db-grid .kit-stat,
 .db-net {
   text-align: center;
-}
-.db-grid.three .kit-stat-value {
-  font-size: 16px;
 }
 .db-net {
   padding: 20px;
@@ -1181,6 +1292,189 @@ select.ss-native {
 .db-grid .kit-stat-value,
 .db-net .db-net-value {
   text-align: center;
+}
+.db-danger {
+  color: var(--danger);
+}
+.db-success {
+  color: var(--success);
+}
+.db-warning {
+  color: var(--warning);
+}
+.db-brand {
+  color: var(--brand);
+}
+.flat + .flat {
+  margin-top: 18px;
+}
+.flat > .kit-section {
+  margin: 0;
+}
+a.kit-doc {
+  margin: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.db-rows > p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+/* Forms (old DSB): full-width boxes, short ones side by side, one full-width button. */
+.form2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 10px;
+  align-items: end;
+}
+fieldset.form2 {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.form2[hidden] {
+  display: none;
+}
+.form2 > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.form2 > .half {
+  grid-column: auto;
+}
+.form2 input:not([type='checkbox']),
+.form2 select,
+.form2 > button {
+  width: 100%;
+}
+.pay-supplier > .muted {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+.bulk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.bulk-row small {
+  display: block;
+}
+.form2 .bulk-row > input {
+  flex: 0 0 110px;
+  width: 110px;
+}
+fieldset.stack {
+  display: grid;
+  gap: 12px;
+}
+fieldset.stack > * {
+  margin: 0;
+}
+.close-row {
+  margin-bottom: 10px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.close-row > small {
+  margin-top: -10px;
+  color: var(--text-muted);
+}
+/* People, phones, invites: a line each, buttons at its end. */
+.plain-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.plain-rows > li:first-child {
+  border-top: 0;
+}
+.plain-rows > li > span:first-child {
+  flex: 1 1 130px;
+}
+.plain-rows small {
+  display: block;
+}
+/* The item page's charts, in the app's blue. */
+.price-chart {
+  color: var(--brand);
+}
+/* On a phone each row of the table is a card: name and amount, then the rest. Nothing is cut off at the side. */
+@media (max-width: 640px) {
+  .row-cards,
+  .row-cards > tbody {
+    display: block;
+    min-width: 0;
+  }
+  .row-cards > thead {
+    display: none;
+  }
+  .row-cards > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .row-cards > tbody > tr > td {
+    order: 3;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .row-cards > tbody > tr > .lead {
+    order: 1;
+    flex: 1 1 55%;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .row-cards > tbody > tr:not(:has(> .amt)) > .lead {
+    flex-basis: 100%;
+  }
+  .row-cards > tbody > tr > .amt {
+    order: 2;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .row-cards > tbody > tr > .num[data-label]::before,
+  .row-cards > tbody > tr > .half::before {
+    content: attr(data-label) ' ';
+  }
+  .row-cards > tbody > tr > .half {
+    order: 4;
+    flex: 1 1 40%;
+  }
+  .row-cards > tbody > tr > .half > * {
+    width: 100%;
+  }
+  .row-cards > tbody > tr > td:empty {
+    display: none;
+  }
 }
 /* R13: Home Tools ▾ row (old DSB). */
 .home-tools {

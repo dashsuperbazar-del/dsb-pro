@@ -97,20 +97,24 @@ test('a purchase bill and a sale invoice get a bill code that search, copy and t
   ).toBeVisible();
 
   await page.goto('/sales-history');
-  const saleRow = page.locator('tbody tr').filter({ hasText: CODE }).first();
-  await expect(saleRow).toBeVisible();
-  const saleCode = (await saleRow.textContent())!.match(CODE)![0];
+  // The card is named by its invoice number; the code is on the opened invoice.
+  const saleRow = page.getByTestId('sales-list').getByRole('button', { name: /INV-/ });
+  await saleRow.click();
+  const saleCode = (await page.getByTestId('bill-code').textContent())!.match(CODE)![0];
+  await page.getByRole('button', { name: 'Close detail' }).click();
   expect(saleCode).not.toBe(purchaseCode);
   await page.getByLabel('Find an invoice').fill(saleCode.toLowerCase().replace('-', ''));
-  await expect(page.locator('tbody tr').filter({ hasText: saleCode })).toHaveCount(1);
+  await expect(saleRow).toBeVisible();
   await page.getByLabel('Find an invoice').fill('NOPE-9999');
-  await expect(page.locator('tbody tr').filter({ hasText: CODE })).toHaveCount(0);
+  await expect(saleRow).toHaveCount(0);
   await page.getByLabel('Find an invoice').fill('');
-  await saleRow.getByRole('button', { name: 'View' }).click();
+  await saleRow.click();
   await expect(page.locator('section[aria-label="Invoice detail"]')).toContainText(saleCode);
   await expect(page.getByTestId('bill-code')).toContainText(saleCode);
-  await saleRow.getByRole('button', { name: /More actions/ }).click();
-  await saleRow.getByRole('menuitem', { name: /Print thermal|thermal/i }).click();
+  await page
+    .getByLabel('Invoice detail')
+    .getByRole('button', { name: /Print thermal/ })
+    .click();
   await expect(page.getByLabel('invoice receipt')).toContainText(`Bill code ${saleCode}`);
 
   // Global search finds either document by a part of its code, in any case, across the dash.

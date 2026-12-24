@@ -93,19 +93,22 @@ export function BulkSupplierPayments(props: {
   }
 
   return (
-    <details class="card" aria-label="Pay several suppliers">
-      <summary>Record payments to several suppliers</summary>
+    <div class="form2" role="group" aria-label="Pay several suppliers">
       <p class="hint">
         For money you have already paid. Each supplier is recorded on its own, oldest bills first;
         any extra stays as an advance. Date: {props.businessDate}.
       </p>
       {owed.length === 0 && <p>No supplier balance is owed.</p>}
       {owed.map((s) => (
-        <label key={s.partyId} class="row">
-          {s.partyName} (owed {rupees(s.netLedgerBalance)})
+        <label key={s.partyId} class="bulk-row">
+          <span>
+            <strong>{s.partyName}</strong>
+            <small class="muted">Outstanding: {rupees(s.netLedgerBalance)}</small>
+          </span>
           <input
             aria-label={`Amount paid to ${s.partyName}`}
             inputMode="decimal"
+            placeholder="₹0"
             value={amounts[s.partyId] ?? ''}
             disabled={busy}
             onInput={(e) => {
@@ -117,8 +120,8 @@ export function BulkSupplierPayments(props: {
       ))}
       {owed.length > 0 && (
         <>
-          <label>
-            Paid by{' '}
+          <label class="half">
+            Paid by
             <select
               value={mode}
               disabled={busy}
@@ -130,18 +133,19 @@ export function BulkSupplierPayments(props: {
               <option value="card">Card</option>
               <option value="other">Other</option>
             </select>
-          </label>{' '}
-          <label>
-            Reference{' '}
+          </label>
+          <label class="half">
+            Reference
             <input
               value={reference}
               disabled={busy}
               onInput={(e) => setReference(e.currentTarget.value)}
             />
-          </label>{' '}
+          </label>
           {!reviewing ? (
             <button
               type="button"
+              class="primary"
               disabled={busy}
               onClick={() => {
                 setErrors(checked.ok ? [] : checked.errors);
@@ -204,6 +208,6 @@ export function BulkSupplierPayments(props: {
           ))}
         </ul>
       )}
-    </details>
+    </div>
   );
 }
