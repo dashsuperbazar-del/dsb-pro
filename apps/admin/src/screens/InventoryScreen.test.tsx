@@ -68,6 +68,7 @@ const COMMITTED_CREDIT = {
   businessDate: '2026-10-12',
 };
 const offline = vi.hoisted(() => ({
+  serverTime: (at: number) => at,
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),

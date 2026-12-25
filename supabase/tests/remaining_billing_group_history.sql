@@ -6,16 +6,16 @@ select no_plan();
 insert into auth.users(id) select ('ca930000-0000-0000-0000-0000000000'||lpad(g::text,2,'0'))::uuid from generate_series(1,30) g;
 create function pg_temp.id(p_key text) returns uuid language sql as $$ select current_setting('bh.'||p_key)::uuid $$;
 create function pg_temp.day() returns date language sql as $$ select (now() at time zone 'Asia/Kolkata')::date $$;
--- One transaction has one time: everything written so far moves a second back.
+-- One transaction has one time (some rows take the clock's): everything written so far moves to p_by before it.
 create function pg_temp.tick(p_by interval default '1 second') returns void language plpgsql security definer as $$
-declare t text; begin
+declare t text; v_by interval:=clock_timestamp()-now()+p_by; begin
  set local session_replication_role=replica;
  foreach t in array array['stock_movements','purchase_bill_items','purchase_bills','sale_invoice_items','stock_counts','stock_count_lines','group_counts','sale_invoices','sale_returns','purchase_returns','purchase_return_items','repacks'] loop
-  execute format('update public.%I set created_at=created_at-$2 where tenant_id=$1',t) using current_setting('bh.tenant')::uuid,p_by;
+  execute format('update public.%I set created_at=created_at-$2 where tenant_id=$1',t) using current_setting('bh.tenant')::uuid,v_by;
  end loop;
- update public.group_counts set counted_at=counted_at-p_by where tenant_id=current_setting('bh.tenant')::uuid;
- update public.sale_invoices set made_at=made_at-p_by where tenant_id=current_setting('bh.tenant')::uuid;
- update public.items set group_since=group_since-p_by where tenant_id=current_setting('bh.tenant')::uuid;
+ update public.group_counts set counted_at=counted_at-v_by where tenant_id=current_setting('bh.tenant')::uuid;
+ update public.sale_invoices set made_at=made_at-v_by where tenant_id=current_setting('bh.tenant')::uuid;
+ update public.items set group_since=group_since-v_by where tenant_id=current_setting('bh.tenant')::uuid;
  set local session_replication_role=origin;
 end $$;
 -- p_left: what was left before this delivery, counted p_ago before now.
@@ -206,6 +206,88 @@ select throws_like($$select create_item_v2(gen_random_uuid(),gen_random_uuid()::
 reset role; update stock_current set reserved=5 where item_id=pg_temp.id('cream') and shop_id=pg_temp.id('shop'); set role authenticated;
 select throws_like(format('select pg_temp.cnt(%L)','{"butter":20,"cream":3}'),'%DSB_COUNT_RESERVED: 5 of cream%','fewer than the online orders wait for');
 reset role; update stock_current set reserved=0 where item_id=pg_temp.id('cream') and shop_id=pg_temp.id('shop'); set role authenticated;
+select ok((check_invariants()->>'ok')::boolean,'invariants so far');
+
+-- Mistakes in the books are no loss; what was seen damaged, or is missing later on, is one.
+create function pg_temp.adj(p_item text,p_left numeric,p_reason text) returns bigint language plpgsql as $$ begin
+ perform post_stock_count(create_stock_count(pg_temp.id('shop'),pg_temp.day(),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id(p_item),'counted_qty',p_left,'reason',p_reason)),null,gen_random_uuid()::text));
+ perform pg_temp.tick(); return pg_temp.sum('stockLossPaise');
+end $$;
+create function pg_temp.alone(n int) returns void language sql as $$
+ select pg_temp.shop(n); select set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),null); select pg_temp.tick(); $$;
+select pg_temp.alone(13);
+select is(pg_temp.adj('butter',200,'physical count'),0::bigint,'200 typed for 20');
+select is(pg_temp.adj('butter',20,'physical count'),0::bigint,'put right: nothing is lost');
+select is(pg_temp.adj('butter',2,'physical count'),7200::bigint,'2 typed for 20');
+select is(pg_temp.adj('butter',20,'entry mistake'),0::bigint,'put right as a mistake: nothing is lost');
+select is(pg_temp.adj('butter',200,'physical count')+pg_temp.adj('butter',20,'entry mistake'),0::bigint,'the same the other way');
+select is(pg_temp.adj('butter',15,'physical count'),2000::bigint,'and 5 that are missing after all that are lost');
+select is(pg_temp.adj('butter',17,'found extra'),1200::bigint,'2 of them turn up');
+select is(pg_temp.adj('butter',20,'found extra'),0::bigint,'and the other 3');
+select is(pg_temp.adj('butter',26,'found extra'),0::bigint,'6 more than were ever bought');
+select is(pg_temp.adj('butter',24,'damaged'),800::bigint,'2 seen torn are lost all the same');
+select is(pg_temp.adj('butter',21,'physical count'),800::bigint,'3 fewer the same day: the count before was wrong');
+
+-- Goods on the shelf before their bill is entered: the count finds them, the bill books them once more.
+create function pg_temp.late(p_item text,p_qty numeric,p_date date) returns uuid language sql as $$
+ select (post_purchase_v2(pg_temp.id('shop'),gen_random_uuid()::text,jsonb_build_object('business_date',p_date,'payment_type','credit','round_off_paise',0,'total_paise',p_qty*400,
+  'lines',jsonb_build_array(jsonb_build_object('item_id',pg_temp.id(p_item),'unit_level',2,'qty',p_qty,'unit_price_paise',400,'line_total_paise',p_qty*400))))->>'billId')::uuid $$;
+select pg_temp.shop(14);
+select is(pg_temp.cnt('{"butter":44,"cream":20}')->>'foundBase','24','24 came, their bill did not'); select pg_temp.tick('3 days');
+select pg_temp.keep('late',pg_temp.late('butter',24,pg_temp.day()-4)); select pg_temp.tick();
+select is(pg_temp.cnt('{"butter":44,"cream":20}')->>'lostBase','24','the same shelf after the bill is entered'); select pg_temp.tick();
+select is(pg_temp.sum('stockLossPaise'),0::bigint,'is no loss');
+select is(pg_temp.cnt('{"butter":40,"cream":19}')->>'lostBase','5','the next count is 5 short'); select pg_temp.tick();
+select is(pg_temp.sum('stockLossPaise'),2000::bigint,'and that is one');
+select pg_temp.shop(15);
+select pg_temp.cnt('{"butter":44,"cream":20}'); select pg_temp.tick('3 days');   -- 24 the shop had before it used the app
+select pg_temp.late('butter',24,pg_temp.day()); select pg_temp.tick();
+select is(pg_temp.cnt('{"butter":63,"cream":20}')->>'lostBase','5','5 short after a new delivery');
+select is(pg_temp.sum('stockLossPaise'),2000::bigint,'are lost, whatever was found before');
+
+-- A bill of the group made before an item left it, and sent after.
+select pg_temp.shop(16); select register_device('bh-dev','test');
+select set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),null); select is(pg_temp.state('butter'),'out','nothing was billed on the group: it is on its own');
+select pg_temp.sync('group',2,'-1 second'); select is(pg_temp.state('butter'),'out','a bill made now is of the item that is still in it');
+select pg_temp.sync('group',8,'5 minutes'); select is(pg_temp.state('butter'),'left','one from before may be butter: to count once more');
+select lives_ok($$select pg_temp.sync('group',25,'5 minutes')$$,'and there is enough for the next one');
+select is(pg_temp.has('butter')+pg_temp.has('cream'),5::numeric,'5 are left');
+select is(pg_temp.cnt('{"butter":5,"cream":0}')->>'lostBase','0','counted, nothing is missing'); select is(pg_temp.state('butter'),'out','and it is on its own again');
+select pg_temp.shop(17); select register_device('bh-dev','test');
+select set_item_group(pg_temp.id('shop'),i,null) from unnest(array[pg_temp.id('butter'),pg_temp.id('cream')]) i;
+select lives_ok($$select pg_temp.sync('group',30,'5 minutes')$$,'also when nothing is in it any more');
+select is(pg_temp.has('butter')+pg_temp.has('cream'),10::numeric,'10 are left');
+
+-- An old bill of a group is cancelled when one of its items is in another group by now.
+create function pg_temp.moved(n int) returns void language plpgsql as $$ declare v_first uuid; begin
+ perform pg_temp.shop(n,20,10); perform pg_temp.item('marie'),pg_temp.buy('marie',10);
+ perform pg_temp.keep('s1',pg_temp.sell(2500,pg_temp.line('group',5))); perform pg_temp.tick();   -- 5 cream; the split says butter
+ perform pg_temp.cnt('{"butter":20,"cream":5}'); perform pg_temp.tick();
+ v_first:=pg_temp.id('group'); perform pg_temp.keep('first',v_first),pg_temp.keep('second',gen_random_uuid());
+ perform create_billing_group(pg_temp.id('shop'),pg_temp.id('marie'),'Biscuits 6',null,null,'[]',pg_temp.id('second'),gen_random_uuid()::text);
+ perform set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),null); perform set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),pg_temp.id('second')); perform pg_temp.tick();
+ perform void_sale(pg_temp.id('s1'),gen_random_uuid()::text); perform pg_temp.tick();
+end $$;
+select pg_temp.moved(18); select pg_temp.keep('group',pg_temp.id('second'));
+select is(pg_temp.cnt('{"butter":20,"marie":10}')->>'lostBase','5','the books gave the 5 to butter'); select pg_temp.tick(); select pg_temp.keep('group',pg_temp.id('first'));
+select is(pg_temp.cnt('{"cream":10}')->>'foundBase','5','the shelf has them as cream'); select is(pg_temp.sum('stockLossPaise'),0::bigint,'nothing was lost');
+select pg_temp.moved(19); select pg_temp.cnt('{"cream":10}'); select pg_temp.tick(); select pg_temp.keep('group',pg_temp.id('second')); select pg_temp.cnt('{"butter":20,"marie":10}');
+select is(pg_temp.sum('stockLossPaise'),0::bigint,'whichever group is counted first');
+
+-- Sold by name while the split says none, and the others are kept for online orders: as the group itself may be sold.
+select pg_temp.shop(20,10,10); reset role; update stock_current set reserved=6 where item_id=pg_temp.id('cream') and shop_id=pg_temp.id('shop'); set role authenticated;
+select pg_temp.sell(7000,pg_temp.line('group',14)); select pg_temp.tick();
+select lives_ok($$select pg_temp.sell(1000,pg_temp.line('butter',2))$$,'a sale may use what is kept');
+select throws_like($$select pg_temp.took('butter',2,'damaged')$$,'%DSB_%','damage may not');
+
+-- An archived item in the count: what is missing of it can still be told as sold.
+select pg_temp.shop(21,10,4); select pg_temp.keep('s1',pg_temp.sell(5000,pg_temp.line('group',10))); select pg_temp.tick();
+select pg_temp.sell(500*pg_temp.has('butter')::bigint,pg_temp.line('butter',pg_temp.has('butter'))) where pg_temp.has('butter')>0; select pg_temp.tick();
+select archive_master('items',pg_temp.id('butter')); select void_sale(pg_temp.id('s1'),gen_random_uuid()::text); select pg_temp.tick();
+select cmp_ok(pg_temp.has('butter'),'>',1::numeric,'pieces came back to the archived item');
+select lives_ok($$select post_group_count(pg_temp.id('shop'),pg_temp.id('group'),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('butter'),'expected_base',pg_temp.has('butter'),'counted_base',0),
+ jsonb_build_object('item_id',pg_temp.id('cream'),'expected_base',pg_temp.has('cream'),'counted_base',pg_temp.has('cream'))),pg_temp.has('butter'),1000,null,'bh-arch')$$,'sold without a bill');
+
 select ok((check_invariants()->>'ok')::boolean,'invariants at the end');
 select * from finish();
 rollback;

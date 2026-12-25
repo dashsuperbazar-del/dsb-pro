@@ -8,14 +8,14 @@ create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','ca920000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
 create function pg_temp.id(p_key text) returns uuid language sql as $$ select current_setting('bg.'||p_key)::uuid $$;
 create function pg_temp.day() returns date language sql as $$ select (now() at time zone 'Asia/Kolkata')::date $$;
--- One transaction has one time: everything written so far moves a second back.
+-- One transaction has one time (some rows take the clock's): everything written so far moves to a second before it.
 create function pg_temp.tick() returns void language plpgsql security definer as $$
-declare t text; begin
+declare t text; v_by interval:=clock_timestamp()-now()+interval '1 second'; begin
  set local session_replication_role=replica;
  foreach t in array array['stock_movements','purchase_bill_items','purchase_bills','sale_invoice_items','stock_counts','stock_count_lines','group_counts','sale_invoices','sale_returns','purchase_returns','purchase_return_items','repacks'] loop
-  execute format('update public.%I set created_at=created_at-interval ''1 second'' where tenant_id=$1',t) using current_setting('bg.tenant')::uuid;
+  execute format('update public.%I set created_at=created_at-$2 where tenant_id=$1',t) using current_setting('bg.tenant')::uuid,v_by;
  end loop;
- update public.group_counts set counted_at=counted_at-interval '1 second' where tenant_id=current_setting('bg.tenant')::uuid;
+ update public.group_counts set counted_at=counted_at-v_by where tenant_id=current_setting('bg.tenant')::uuid;
  set local session_replication_role=origin;
 end $$;
 -- Buys pieces of one item: price per piece, optionally what was left before the delivery.
@@ -51,7 +51,7 @@ select ok(not has_function_privilege('anon','public.create_billing_group(uuid,uu
  and not has_function_privilege('anon','public.post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text)','execute')
  and not has_function_privilege('anon','public.get_group_stock(uuid)','execute'),'no anonymous access');
 select is((select count(*)::int from pg_proc where pronamespace='public'::regnamespace
- and proname in ('group_cover','group_take','group_shift','group_spare','fifo_events','profit_line_costs','stock_loss_net','group_count_now','group_family')
+ and proname in ('group_cover','group_take','group_shift','group_spare','fifo_events','profit_line_costs','stock_loss_net','group_count_now','group_family','group_reopen_late')
  and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('anon',oid,'execute'))),0,'the helpers are internal');
 select ok((select relrowsecurity from pg_class where oid='public.group_counts'::regclass) and not has_table_privilege('authenticated','group_counts','INSERT,UPDATE,DELETE')
  and not has_table_privilege('anon','group_counts','SELECT'),'the counts are read only for the app');
@@ -286,6 +286,7 @@ select is(pg_temp.price('fresh2','retail',2),550::bigint,'with the group''s pric
 select is((select on_hand from get_low_stock_report(pg_temp.id('shop')) where item_id=pg_temp.id('group')),null::numeric,'a group with stock is not low');
 select is((select count(*)::int from get_stock_valuation(pg_temp.id('shop')) where item_id=pg_temp.id('group')),0,'and is not valued a second time');
 select register_device('bg-dev','test');
+select pg_sleep(greatest(0,1.2-extract(epoch from clock_timestamp()-now())));   -- a phone is told what is more than a second old
 select ok((phase5_sync_pull('bg-dev',pg_temp.id('shop'),1,'{}')->'items'->0) ?& array['is_group','group_id'],'the phone is told the groups');
 create function pg_temp.sync(p_client text,p_total bigint,p_lines jsonb) returns jsonb language sql as $$
  select sp_sync_post_sale('bg-dev',1,pg_temp.id('shop'),null,pg_temp.day(),0,0,p_client,p_lines,jsonb_build_array(jsonb_build_object('amount_paise',p_total,'mode','cash')),null,'gst_included',false,p_total) $$;

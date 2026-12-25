@@ -142,6 +142,7 @@ import {
   queueBillChangeOffline,
   queuePurchaseOffline,
   runSyncNow,
+  serverTime,
   type OfflineItemRecord,
   waitForOfflineRuntime,
   countUnsentWork,
@@ -2452,7 +2453,9 @@ export function InventoryScreen({
         // Blank GST is null (price already includes GST), never 0 ("0% added").
         gstBp: l.gstBp,
         ...(l.pack === undefined ? {} : { pack: l.pack }),
-        ...(l.leftBefore === undefined ? {} : { leftBefore: l.leftBefore, leftAt: l.leftAt }),
+        ...(l.leftBefore === undefined
+          ? {}
+          : { leftBefore: l.leftBefore, leftAt: l.leftAt && serverTime(l.leftAt) }),
       })),
       charges: chargesResult.charges,
       images: purchaseEditOf ? [] : billDocuments.map((d) => d.path),

@@ -124,6 +124,22 @@ create function group_reopen(p_tenant uuid,p_lines uuid[]) returns void language
     select c.item_id,l.item_id,l.created_at from sale_invoice_items l join stock_count_lines c on c.tenant_id=l.tenant_id and c.group_item_id=l.item_id and c.created_at>=l.created_at
      where l.tenant_id=p_tenant and l.id=any(p_lines)) x order by x.item_id,x.created_at desc) q
   where i.tenant_id=p_tenant and i.id=q.item_id and i.group_id is null and i.left_group_id is null and not i.is_group $$;
+-- A bill of these groups was made offline at p_made and only comes now. An item that was in one of them then and left it since, settled as far as
+-- was known, may be what was sold: it is counted with that group once more too.
+create function group_reopen_late(p_tenant uuid,p_groups uuid[],p_made timestamptz) returns void language plpgsql security definer set search_path=public as $$
+declare v_ids uuid[]; v_from uuid[];
+begin
+ if p_made is null or p_made>=now() then return; end if;
+ select array_agg(q.row_id),array_agg(q.g) into v_ids,v_from from (
+   select distinct on (a.row_id) a.row_id,(a.before->>'group_id')::uuid g from audit_log a
+    where a.tenant_id=p_tenant and a.created_at>=p_made and a.table_name='items' and a.action='UPDATE' and (a.before->>'group_id')::uuid=any(p_groups)
+     and a.after->>'group_id' is distinct from a.before->>'group_id' order by a.row_id,a.created_at desc) q;
+ if v_ids is null then return; end if;
+ perform 1 from items where tenant_id=p_tenant and id=any(v_ids) order by id for update;
+ update items i set left_group_id=q.g from unnest(v_ids,v_from) q(id,g)
+  where i.tenant_id=p_tenant and i.id=q.id and i.group_id is null and i.left_group_id is null and not i.is_group
+   and ((i.deleted_at is null and i.is_active) or exists(select 1 from stock_current c where c.tenant_id=p_tenant and c.item_id=i.id and c.on_hand>0));
+end $$;
 
 -- Pieces move from one item of a group to another. What they cost is not kept here: the report takes it from the pieces themselves.
 create function group_shift(p_tenant uuid,p_shop uuid,p_from uuid,p_to uuid,p_qty numeric,p_source uuid,p_date date default null) returns void
@@ -137,7 +153,7 @@ end $$;
 
 -- These quantities are about to leave these items. Is one in a group and does the split say it has less, the others give what is missing,
 -- as far as they have it beyond their own part of this. Afterwards the usual rules decide. A sale may use stock held for an online order,
--- as always. All of a bill's items at once and before its lines. p_date: the day of that bill.
+-- as always, but the others' only when nothing else is left. All of a bill's items at once and before its lines. p_date: the day of that bill.
 create function group_cover(p_tenant uuid,p_shop uuid,p_items uuid[],p_qty numeric[],p_sale boolean,p_date date default null) returns void
 language plpgsql security definer set search_path=public as $$
 declare v_groups uuid[]; v_need numeric; v_take numeric; v_source uuid; d record; r record;
@@ -150,13 +166,15 @@ begin
    left join stock_current sc on sc.tenant_id=p_tenant and sc.shop_id=p_shop and sc.item_id=n.id order by n.id loop
   v_need:=d.short;
   continue when v_need<=0;
-  for r in select i.id,sc.on_hand-sc.reserved-coalesce((select sum(x.qty) from unnest(p_items,p_qty) x(id,qty) where x.id=i.id),0) free
+  for v_pass in 1..case when p_sale then 2 else 1 end loop
+  for r in select i.id,sc.on_hand-case v_pass when 1 then sc.reserved else 0 end-coalesce((select sum(x.qty) from unnest(p_items,p_qty) x(id,qty) where x.id=i.id),0) free
     from items i join stock_current sc on sc.tenant_id=i.tenant_id and sc.shop_id=p_shop and sc.item_id=i.id
     where i.tenant_id=p_tenant and d.group_id in (i.group_id,i.left_group_id) and i.id<>d.id order by 2 desc,i.name,i.id loop
     exit when v_need<=0 or r.free<=0;
     v_take:=least(v_need,r.free); v_source:=coalesce(v_source,gen_random_uuid());
     perform group_shift(p_tenant,p_shop,r.id,d.id,v_take,v_source,p_date);
     v_need:=v_need-v_take;
+  end loop;
   end loop;
  end loop;
 end $$;
@@ -175,7 +193,7 @@ begin
   into v_ids,v_free,v_held,v_gone,v_n
   from items o left join stock_current sc on sc.tenant_id=o.tenant_id and sc.shop_id=p_shop and sc.item_id=o.id
   where o.tenant_id=p_tenant and p_group in (o.group_id,o.left_group_id);
- if v_n=0 then raise exception 'DSB_GROUP_EMPTY: this group has no items; put its items in it first'; end if;
+ if v_ids is null then raise exception 'DSB_GROUP_EMPTY: this group has no items; put its items in it first'; end if;
  select greatest(ceil(p_qty/3),coalesce(g.conv1,1)*coalesce(g.conv2,1)) into v_step from items g where g.id=p_group;
  v_out:=array_fill(0::numeric,array[array_length(v_ids,1)]);  -- the first v_n are in the group, the others left it
  while v_left>0 loop
@@ -204,6 +222,8 @@ create function group_movement_guard() returns trigger language plpgsql security
 declare v_item record;
 begin
  if new.source_type='GROUP_SHIFT' then return new; end if;
+ -- The stock is locked by now: a bill that had to wait for a count is written after it.
+ if new.sale_line_id is not null then new.created_at:=clock_timestamp(); end if;
  select is_group,coalesce(group_id,left_group_id) group_id,name into v_item from items where id=new.item_id;
  if v_item.is_group then
    raise exception 'DSB_GROUP_STOCK: % is a billing group; buy, count and pack the items in it',v_item.name;
@@ -547,8 +567,8 @@ begin
    v_q:=least(v_left,v_since[j]); v_cnt[j]:=v_cnt[j]-v_q; v_since[j]:=v_since[j]-v_q; v_left:=v_left-v_q;
  end loop;
 
- insert into stock_counts(tenant_id,shop_id,business_date,status,notes,posted_at,client_id,kind,group_item_id)
- values(v_tenant,p_shop_id,shop_business_date(p_shop_id),'POSTED',v_note,clock_timestamp(),p_client_id,'group',p_group_id) returning id into v_count;
+ insert into stock_counts(tenant_id,shop_id,business_date,status,notes,posted_at,created_at,client_id,kind,group_item_id)
+ values(v_tenant,p_shop_id,shop_business_date(p_shop_id),'POSTED',v_note,clock_timestamp(),clock_timestamp(),p_client_id,'group',p_group_id) returning id into v_count;
 
  -- Move pieces from the items that have too many in the books to those that have too few.
  for i in 1..n loop
@@ -828,6 +848,7 @@ begin
   from (select case when i.is_group then i.id else coalesce(i.group_id,i.left_group_id) end g from items i where i.tenant_id=v_tenant and i.id=any(v_item_ids)) q;
  v_lock:=v_item_ids;
  if v_groups<>'{}' then
+   perform group_reopen_late(v_tenant,v_groups,to_timestamp(nullif(current_setting('dsb.sale_made_at',true),'')::numeric/1000));
    perform 1 from items where tenant_id=v_tenant and (group_id=any(v_groups) or left_group_id=any(v_groups)) order by id for share;
    select coalesce(array_agg(q.id),'{}') into v_lock from (
      select x id from unnest(v_item_ids) x where x<>all(v_groups)
@@ -1857,7 +1878,7 @@ begin
  return jsonb_build_object('itemId',p_item_id,'requestedItemId',p_item_id,'created',true,'mapped',false);
 end $function$;
 
--- Unchanged except the block marked 0110.
+-- Unchanged except the two places marked 0110.
 CREATE OR REPLACE FUNCTION public.post_stock_close(p_shop_id uuid, p_lines jsonb, p_notes text, p_client_id text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1897,7 +1918,8 @@ begin
    if (v_line->>'counted_base')::numeric<0 or coalesce((v_line->>'damaged_base')::numeric,0)<0 then
      raise exception 'DSB_STOCK_CLOSE_INVALID: counted and damaged cannot be negative';
    end if;
-   if not exists(select 1 from items where id=(v_line->>'item_id')::uuid and tenant_id=v_tenant and deleted_at is null) then
+   if not exists(select 1 from items where id=(v_line->>'item_id')::uuid and tenant_id=v_tenant
+      and (deleted_at is null or coalesce(current_setting('dsb.group_count',true),'')='on')) then  -- 0110: an archived item may still be in its group's count
      raise exception 'item not in tenant';
    end if;
    -- 0110: what a group's bills took would be sold here once more.
@@ -1990,7 +2012,7 @@ exception when unique_violation then
 end $function$;
 
 -- What an item was bought, sold, moved and lost for, in FIFO order. From 0101, with the bills of a group read from the movements on its items, the
--- pieces that moved between them ('X', to other, on the day of the bill they moved for), and which count corrections are a loss or a find (adj, pool:
+-- pieces that moved between them ('X', to other, on the day of the bill they moved for), and what each count correction is for stock_loss_net (adj; pool:
 -- the group counted). Items that ever swapped pieces are one comp: their events come in one order, so that a piece can take its cost along.
 drop function fifo_events(uuid,uuid,date,date,uuid);
 
@@ -2054,7 +2076,7 @@ begin
    where r.tenant_id=p_tenant and r.shop_id=p_shop_id and r.business_date<=p_to
    union all
    select sm.item_id,(sm.created_at at time zone v_tz)::date,0,sm.created_at,0,sm.id,'L',sm.qty_base,0::numeric,false,false,
-     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'found' end,coalesce(cl.group_item_id,sm.item_id),null
+     case when cl.id is not null then 'found' end,coalesce(cl.group_item_id,sm.item_id),null
    from stock_movements sm left join stock_count_lines cl on cl.stock_count_id=sm.source_id and cl.item_id=sm.item_id
    where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='ADJUSTMENT' and sm.qty_base>0
      and (sm.created_at at time zone v_tz)::date<=p_to
@@ -2077,7 +2099,7 @@ begin
    where pri.tenant_id=p_tenant and pri.shop_id=p_shop_id and pr.status='POSTED' and pr.business_date<=p_to and pri.base_qty>0
    union all
    select sm.item_id,(sm.created_at at time zone v_tz)::date,1,sm.created_at,0,sm.id,'O',-sm.qty_base,0::numeric,true,false,
-     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'loss' end,coalesce(cl.group_item_id,sm.item_id),null
+     case when cl.id is not null then case when cl.reason='entry mistake' then 'mistake' when cl.reason in ('damaged','expired','theft / loss') then 'loss' else 'short' end end,coalesce(cl.group_item_id,sm.item_id),null
    from stock_movements sm left join stock_count_lines cl on cl.stock_count_id=sm.source_id and cl.item_id=sm.item_id
    where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='ADJUSTMENT' and sm.qty_base<0
      and (sm.created_at at time zone v_tz)::date<=p_to
@@ -2091,7 +2113,7 @@ end $function$;
 
 -- What every sold line of the period cost, from the pieces really taken (a group line: one row per item it was taken from). 0110: linked items are
 -- replayed together, and a moved piece goes on with what it cost where it came from; so every rupee bought is in a sale, a loss or the stock left,
--- also after an old bill is corrected. pool: the group of such a line. New rows: kind 'loss' and 'found', all of them up to the end of the period, for stock_loss_net; and with
+-- also after an old bill is corrected. pool: the group of such a line. New rows: kinds 'loss', 'short', 'mistake' and 'found', all of them up to the end of the period, for stock_loss_net; and with
 -- p_take one of kind 'take': what the next p_take pieces of p_items[1] cost (est_unit: per piece without a known cost, null if there is no guess).
 drop function profit_line_costs(uuid,uuid,date,date);
 create function profit_line_costs(p_tenant uuid,p_shop_id uuid,p_from date,p_to date,p_items uuid[] default null,p_take numeric default null)
@@ -2167,10 +2189,10 @@ begin
    -- instead of losing up to half a paisa on every line (3 pieces costing 10.03 sold one by one: 3.34+3.34+3.35).
    c_cum:=c_cum+v_known_raw; v_line_known:=round(c_cum)::bigint-c_booked; c_booked:=c_booked+v_line_known;
   else v_line_known:=round(v_known_raw)::bigint; end if;
-  if (e.kind='S' and e.wanted) or e.adj='loss' or e.kind='T' then
+  if (e.kind='S' and e.wanted) or e.adj is not null or e.kind='T' then
    v_rest:=v_unk_q+v_need; v_unit:=coalesce(c_last,c_first);
    line_id:=e.oid; item_id:=e.item_id; d:=e.d; qty:=e.qty; known_cost:=v_line_known; known_raw:=v_known_raw; ts:=e.ts; pool:=e.pool;
-   kind:=case e.kind when 'S' then 'sale' when 'T' then 'take' else 'loss' end;
+   kind:=case e.kind when 'S' then 'sale' when 'T' then 'take' else e.adj end;
    est_qty:=v_carry_q+case when v_unit is null then 0 else v_rest end;
    est_cost:=round(v_carry+case when v_unit is null then 0 else v_rest*v_unit end)::bigint;
    unknown_qty:=case when v_unit is null then v_rest else 0 end;
@@ -2195,40 +2217,65 @@ begin
   from profit_line_costs(p_tenant,p_shop_id,v_today,v_today,v_items,p_qty) c where c.kind='take';
 end $$;
 
--- Losses and finds in time order. A find takes back the newest open losses of the same item first, wherever it was counted, then those of the other
--- items of its group, at what each cost, and no more: counting short one month and finding it the next adds up to nothing, and stock that was
--- never booked is no profit. It is told under the item whose loss is taken back.
+-- Losses and finds in time order. A find takes back the newest open losses, at what each cost, and no more: counting short one month and finding it
+-- the next adds up to nothing, and stock that was never booked is no profit. It is told under the item whose loss is taken back. The other way
+-- round, pieces counted short ('short') are no loss when they were only a mistake in the books: up to the next day, what a count had found
+-- (typed 100 for 10, put right); later, as many as came with a supplier's bill ('bill') entered after that count for goods from before it (bd: its
+-- date), so found on the shelf first and booked once more. Pieces seen damaged, expired or stolen ('loss') always count; 'mistake' (the owner's
+-- word) never does. Each looks at the same item first, then at its group (pool), then at groups that ever shared an item with it (near).
 create function stock_loss_net(p_rows jsonb,p_from date,p_to date) returns table(item_id uuid,qty numeric,paise bigint,unknown_qty numeric)
 language plpgsql immutable set search_path=public as $$
 #variable_conflict use_column
 declare
- r record; v_comp uuid; n int:=0; j int; v_left numeric; v_take numeric; v_back bigint; v_unk numeric;
- o_item uuid[]:='{}'; o_pool uuid[]:='{}'; o_qty numeric[]:='{}'; o_paise bigint[]:='{}'; o_unk numeric[]:='{}';
+ r record; v_comp uuid; n int:=0; m int:=0; j int; v_left numeric; v_take numeric; v_back bigint; v_unk numeric;
+ o_item uuid[]:='{}'; o_pool uuid[]:='{}'; o_qty numeric[]:='{}'; o_paise bigint[]:='{}'; o_unk numeric[]:='{}'; o_real boolean[]:='{}';  -- open losses
+ f_item uuid[]:='{}'; f_pool uuid[]:='{}'; f_qty numeric[]:='{}'; f_open numeric[]:='{}'; f_d date[]:='{}';  -- finds; open: booked once more since
 begin
- for r in with x as (select x.* from jsonb_to_recordset(p_rows) x(item_id uuid,d date,qty numeric,paise bigint,unknown_qty numeric,kind text,ts timestamptz,pool uuid,line_id uuid)),
-   grouped as (select distinct x.item_id from x where x.pool<>x.item_id)
+ for r in with x as (select x.* from jsonb_to_recordset(p_rows) x(item_id uuid,d date,qty numeric,paise bigint,unknown_qty numeric,kind text,ts timestamptz,pool uuid,line_id uuid,near uuid[],bd date)),
+   grouped as (select distinct x.item_id from x where x.pool<>x.item_id or x.near is not null)
   select x.*,case when x.item_id in (select g.item_id from grouped g) then '00000000-0000-0000-0000-000000000000'::uuid else x.item_id end comp
-   from x order by comp,x.d,x.ts,case x.kind when 'loss' then 0 else 1 end,x.line_id loop
-  if r.comp is distinct from v_comp then v_comp:=r.comp; n:=0; o_item:='{}'; o_pool:='{}'; o_qty:='{}'; o_paise:='{}'; o_unk:='{}'; end if;
-  if r.kind='loss' then
-   n:=n+1; o_item[n]:=r.item_id; o_pool[n]:=r.pool; o_qty[n]:=r.qty; o_paise[n]:=r.paise; o_unk[n]:=r.unknown_qty;
-   if r.d between p_from and p_to then item_id:=r.item_id; qty:=r.qty; paise:=r.paise; unknown_qty:=r.unknown_qty; return next; end if;
-   continue;
+   from x order by comp,x.d,x.ts,case x.kind when 'found' then 1 else 0 end,x.line_id loop
+  if r.comp is distinct from v_comp then
+   v_comp:=r.comp; n:=0; o_item:='{}'; o_pool:='{}'; o_qty:='{}'; o_paise:='{}'; o_unk:='{}'; o_real:='{}'; m:=0; f_item:='{}'; f_pool:='{}'; f_qty:='{}'; f_open:='{}'; f_d:='{}';
   end if;
   v_left:=r.qty;
-  for v_pass in 1..2 loop
-   j:=n;
-   while j>0 and v_left>0 loop
-    if o_qty[j]>0 and (case v_pass when 1 then o_item[j]=r.item_id else r.pool<>r.item_id and o_pool[j]=r.pool end) then
-     v_take:=least(v_left,o_qty[j]); v_back:=round(o_paise[j]*v_take/o_qty[j])::bigint; v_unk:=o_unk[j]*v_take/o_qty[j];
-     o_qty[j]:=o_qty[j]-v_take; o_paise[j]:=o_paise[j]-v_back; o_unk[j]:=o_unk[j]-v_unk; v_left:=v_left-v_take;
-     if r.d between p_from and p_to then item_id:=o_item[j]; qty:=-v_take; paise:=-v_back; unknown_qty:=-v_unk; return next; end if;
-    end if;
-    j:=j-1;
+  if r.kind='found' then
+   for v_pass in 1..3 loop
+    j:=n;
+    while j>0 and v_left>0 loop
+     if o_qty[j]>0 and coalesce(case v_pass when 1 then o_item[j]=r.item_id when 2 then r.pool<>r.item_id and o_pool[j]=r.pool else o_pool[j]=any(r.near) end,false) then
+      v_take:=least(v_left,o_qty[j]); v_back:=round(o_paise[j]*v_take/o_qty[j])::bigint; v_unk:=o_unk[j]*v_take/o_qty[j];
+      o_qty[j]:=o_qty[j]-v_take; o_paise[j]:=o_paise[j]-v_back; o_unk[j]:=o_unk[j]-v_unk; v_left:=v_left-v_take;
+      if o_real[j] and r.d between p_from and p_to then item_id:=o_item[j]; qty:=-v_take; paise:=-v_back; unknown_qty:=-v_unk; return next; end if;
+     end if;
+     j:=j-1;
+    end loop;
    end loop;
-   exit when v_left<=0;
-  end loop;
-  while n>0 and o_qty[n]=0 loop n:=n-1; end loop;
+   while n>0 and o_qty[n]=0 loop n:=n-1; end loop;
+   if v_left>0 then m:=m+1; f_item[m]:=r.item_id; f_pool[m]:=r.pool; f_qty[m]:=v_left; f_open[m]:=0; f_d[m]:=r.d; end if;
+   continue;
+  end if;
+  if r.kind<>'loss' then
+   for v_pass in 1..3 loop
+    j:=m;
+    while j>0 and v_left>0 loop
+     if f_qty[j]>0 and coalesce(case v_pass when 1 then f_item[j]=r.item_id when 2 then r.pool<>r.item_id and f_pool[j]=r.pool else f_pool[j]=any(r.near) end,false) then
+      if r.kind='bill' then
+       if f_d[j]>=r.bd then v_take:=least(v_left,f_qty[j]-f_open[j]); f_open[j]:=f_open[j]+v_take; v_left:=v_left-v_take; end if;
+      else
+       v_take:=least(v_left,case when r.d<=f_d[j]+1 then f_qty[j] else f_open[j] end);
+       f_qty[j]:=f_qty[j]-v_take; f_open[j]:=greatest(f_open[j]-v_take,0); v_left:=v_left-v_take;
+      end if;
+     end if;
+     j:=j-1;
+    end loop;
+   end loop;
+   while m>0 and f_qty[m]=0 loop m:=m-1; end loop;
+   continue when r.kind='bill' or v_left<=0;
+  end if;
+  n:=n+1; o_item[n]:=r.item_id; o_pool[n]:=r.pool; o_qty[n]:=v_left; o_real[n]:=r.kind<>'mistake';
+  o_paise[n]:=case when o_real[n] then round(r.paise*v_left/r.qty)::bigint else 0 end; o_unk[n]:=case when o_real[n] then r.unknown_qty*v_left/r.qty else 0 end;
+  if o_real[n] and r.d between p_from and p_to then item_id:=r.item_id; qty:=v_left; paise:=o_paise[n]; unknown_qty:=o_unk[n]; return next; end if;
  end loop;
 end $$;
 
@@ -2251,10 +2298,20 @@ begin
   select line_id,item_id,d,qty,known_cost,est_qty,est_cost,unknown_qty from raw_cost where kind='sale' and pool is null
   union all
   select line_id,pool,min(d),sum(qty),sum(known_cost)::bigint,sum(est_qty),sum(est_cost)::bigint,sum(unknown_qty) from raw_cost where kind='sale' and pool is not null group by line_id,pool
+ ), counted as (  -- which items were ever counted in which group
+  select distinct item_id,group_item_id g from stock_count_lines where tenant_id=v_tenant and shop_id=p_shop_id and group_item_id is not null
+ ), late as (  -- goods from before a count, entered after it
+  select q.item_id,(q.at at time zone q.tz)::date d,q.base_qty,0::bigint,0::bigint,0::numeric,'bill',q.at,q.item_id,q.id,q.bd
+  from (select pbi.item_id,pbi.base_qty,pbi.id,b.business_date bd,coalesce(s.timezone,'Asia/Kolkata') tz,case when b.edited_from_id is null then b.created_at else purchase_first_at(b.id) end at
+    from (select min(ts) ts,max(d) d from raw_cost where kind='found') f join purchase_bills b on b.tenant_id=v_tenant and b.shop_id=p_shop_id and b.status='POSTED' and b.business_date<=f.d and b.created_at>f.ts
+    join purchase_bill_items pbi on pbi.tenant_id=b.tenant_id and pbi.purchase_bill_id=b.id and pbi.base_qty>0 join shops s on s.id=b.shop_id) q
+  where (q.at at time zone q.tz)::date<=p_to
  ), loss as (
   select l.item_id,sum(l.qty) qty,sum(l.paise)::bigint paise,sum(l.unknown_qty) unknown_qty
   from stock_loss_net((select coalesce(jsonb_agg(jsonb_build_object('item_id',c.item_id,'d',c.d,'qty',c.qty,'paise',c.known_cost+c.est_cost,'unknown_qty',c.unknown_qty,
-     'kind',c.kind,'ts',c.ts,'pool',c.pool,'line_id',c.line_id)),'[]'::jsonb) from raw_cost c where c.kind<>'sale'),p_from,p_to) l group by l.item_id
+     'kind',c.kind,'ts',c.ts,'pool',c.pool,'line_id',c.line_id,'bd',c.bd,
+     'near',(select jsonb_agg(distinct b.g) from counted a join counted b on b.item_id=a.item_id where case c.kind when 'bill' then a.item_id=c.item_id else a.g=c.pool end))),'[]'::jsonb)
+    from (select item_id,d,qty,known_cost,est_cost,unknown_qty,kind,ts,pool,line_id,null::date bd from raw_cost where kind<>'sale' union all select * from late) c),p_from,p_to) l group by l.item_id
  ), sale_caps0 as (  -- the item-sales report's net allocation: header discount spread by line total, remainder on the last line
   select sii.id,sii.sale_invoice_id,sii.line_no,sii.item_name_snapshot item_name,sii.line_total_paise,
          greatest(si.subtotal_paise-si.discount_paise,0) net,
@@ -3007,7 +3064,7 @@ revoke all on function item_unit_factor(items,int),item_level_of(items,numeric),
  group_cover(uuid,uuid,uuid[],numeric[],boolean,date),group_take(uuid,uuid,uuid,numeric),group_movement_guard(),items_group_guard(),items_group_release(),
  item_prices_group(),stock_count_line_group(),group_prices_to(uuid,items,items,boolean),group_count_now(uuid,uuid,uuid,uuid),group_sold_since(uuid,uuid,uuid,uuid,timestamptz),stock_loss_net(jsonb,date,date),
  fifo_events(uuid,uuid,date,date,uuid[]),profit_line_costs(uuid,uuid,date,date,uuid[],numeric),fifo_take_cost(uuid,uuid,uuid,numeric),
- group_lock(uuid,uuid,uuid[]),group_reopen(uuid,uuid[]),group_split_open(uuid,uuid,uuid),items_group_left(),sale_made_at(),purchase_first_at(uuid) from public,anon,authenticated;
+ group_lock(uuid,uuid,uuid[]),group_reopen(uuid,uuid[]),group_reopen_late(uuid,uuid[],timestamptz),group_split_open(uuid,uuid,uuid),items_group_left(),sale_made_at(),purchase_first_at(uuid) from public,anon,authenticated;
 revoke all on function set_item_group(uuid,uuid,uuid,boolean),create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text),
  post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text),get_group_stock(uuid) from public,anon;
 grant execute on function set_item_group(uuid,uuid,uuid,boolean),create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text),

@@ -164,6 +164,8 @@ type Runtime = {
   syncedOnce: boolean;
   /** When the most recent fully successful cycle STARTED (what it pulled is at least this fresh). */
   lastGoodCycleStartedAt: number;
+  /** Server clock minus this device's, from the last answer. */
+  clockOffsetMs: number;
   /** The shop the stored pull cursors belong to (null until the first cycle). */
   cursorShopId: string | null;
 };
@@ -289,9 +291,14 @@ export async function startOfflineSync(input: {
   if (superseded()) {
     return;
   }
+  const clockOffsetMs = (await getMeta<number>(db, 'clockOffsetMs').catch(() => 0)) ?? 0;
+  if (superseded()) {
+    return;
+  }
   runtime = {
     identity,
     db,
+    clockOffsetMs,
     timer: 0,
     unsubscribeRealtime: null,
     running: null,
@@ -592,7 +599,7 @@ async function processOutbox(rt: Runtime) {
                 expectedTotalPaise: payload.expectedTotalPaise ?? -1,
               }
             : undefined,
-        madeAt: sending.createdAt,
+        madeAt: serverTime(sending.createdAt),
         lines: payload.lines as Array<SaleLineInput & SaleLineExtras>,
         payments: payload.payments as SalePaymentInput[],
         notes: payload.notes,
@@ -641,6 +648,13 @@ async function processOutbox(rt: Runtime) {
   throw new Error('Sync outbox safety limit reached.');
 }
 
+/** A time from this device's clock as the server's clock had it: a phone set wrong must not put a sale on the wrong side of
+ *  a stock count. A few seconds are only the network's. */
+export function serverTime(at: number): number {
+  const off = runtime?.clockOffsetMs ?? 0;
+  return Math.abs(off) > 60_000 ? at + off : at;
+}
+
 /** Returns how many rows arrived. */
 async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string): Promise<number> {
   let rows = 0;
@@ -655,6 +669,7 @@ async function pullTablePages(rt: Runtime, table: SyncPullTable, shopId: string)
     });
     if (runtime !== rt) return rows;
     await applySyncPull(rt.db, asPull(pulled));
+    rt.clockOffsetMs = pulled.serverNowMs - Date.now();
     rows += pulled[table].length;
     if (pulled[table].length < SYNC_PULL_LIMITS[table]) return rows;
   }

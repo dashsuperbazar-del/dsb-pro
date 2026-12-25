@@ -6101,6 +6101,10 @@ export type Database = {
         Args: { p_lines: string[]; p_tenant: string }
         Returns: undefined
       }
+      group_reopen_late: {
+        Args: { p_groups: string[]; p_made: string; p_tenant: string }
+        Returns: undefined
+      }
       group_shift: {
         Args: {
           p_date?: string
