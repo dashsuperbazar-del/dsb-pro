@@ -25,7 +25,7 @@ import { MissedPhrases } from '../components/MissedPhrases';
 import { recordMiss, recordPick, type MissWhy } from '../lib/missedPhrases';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
-import { firstPack, useCartonSizes } from '../lib/cartonSizes';
+import { firstPack, packAgain, useCartonSizes } from '../lib/cartonSizes';
 import { SellUnits } from '../components/SellUnits';
 import {
   QUICK_SLOTS,
@@ -664,7 +664,10 @@ export function QuickBillScreen() {
     }
     for (const l of last) {
       const p = prices.get(l.itemId) ?? [];
-      const pack = packFor(itemById.get(l.itemId)!, l.unitLevel); // the size to use up now, not then
+      // The carton sold then; once that size has run out, the one to use up now.
+      const item = itemById.get(l.itemId)!;
+      const pack =
+        l.unitLevel === 1 ? packAgain(item as never, l.pack, sizes?.get(l.itemId)) : undefined;
       const kind = pickPrice(p, shopId, draft.kind, l.unitLevel, pack) ? draft.kind : l.priceKind;
       addLine({
         ...l,

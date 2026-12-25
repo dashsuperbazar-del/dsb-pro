@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   disk: new Map<string, unknown>(),
   wake: (() => undefined) as () => void,
   newItems: [] as unknown[],
+  prices: (async () => []) as () => Promise<unknown[]>,
   slow: null as Promise<void> | null, // every table but the items waits for this
 }));
 const fakeDb = { outbox: { orderBy: () => ({ toArray: async () => [] }) } };
@@ -27,6 +28,10 @@ vi.mock('@dsb-pro/sync', async (orig) => ({
   },
   getMeta: async (_db: unknown, key: string) => h.disk.get(key),
   getCachedItems: async () => [],
+  readCartonPrices: async (_db: unknown, shop: string) => h.disk.get(`cartonPrices:${shop}`) ?? [],
+  saveCartonPrices: async (_db: unknown, shop: string, rows: unknown) => {
+    h.disk.set(`cartonPrices:${shop}`, rows);
+  },
   queueOfflinePurchase: async () => ({}),
   queueOfflineItem: async () => ({}),
   queueOfflineBillChange: async () => ({}),
@@ -50,10 +55,15 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
     return { items, barcodes: [], prices: [], customers: [], stock: [] };
   },
   pullReturnSources: async () => [],
+  listCartonPrices: () => h.prices(),
+  setCartonPrice: async () => 'price',
   ackSync: async () => undefined,
 }));
 
 import {
+  cartonPricesNow,
+  cartonPricesOf,
+  saveCartonPrice,
   getSyncedOfflineCatalog,
   queueBillChangeOffline,
   queueItemOffline,
@@ -194,3 +204,31 @@ test.each([
     }
   },
 );
+
+test('a carton price is set over the price on the server, never over an old copy; a late read changes nothing', async () => {
+  const row = (price_paise: number) => ({ item_id: 'p', kind: 'retail', pack: 144, price_paise });
+  const paise = (rows: unknown[]) => (rows as { price_paise: number }[]).map((r) => r.price_paise);
+  h.prices = async () => [row(72000)];
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  await vi.waitFor(async () => expect(paise(await cartonPricesOf('p'))).toEqual([72000]));
+  // No answer: a bill still has the copy, a price box says that it could not read.
+  h.prices = async () => Promise.reject(new Error('offline'));
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11_000 });
+  try {
+    await expect(cartonPricesNow('shop-a', 'p')).rejects.toThrow('offline');
+    expect(paise(await cartonPricesOf('p'))).toEqual([72000]);
+    // Asked again at once, not after the ten seconds of a good answer.
+    let slow!: (rows: unknown[]) => void;
+    h.prices = () => new Promise((r) => (slow = r));
+    const late = cartonPricesNow('shop-a', 'p');
+    h.prices = async () => [row(71500)];
+    await saveCartonPrice({} as never);
+    slow([row(72000)]);
+    await late;
+    expect(paise(await cartonPricesOf('p'))).toEqual([71500]);
+    expect(paise(await cartonPricesNow('shop-a', 'p'))).toEqual([71500]);
+  } finally {
+    vi.useRealTimers();
+    h.prices = async () => [];
+  }
+});

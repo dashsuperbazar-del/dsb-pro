@@ -128,6 +128,15 @@ export function firstPack(
   const pack = full?.pack ?? packs[0];
   return pack === Number(i.conv1) ? undefined : pack;
 }
+/** A line billed again: the same size while there is any, or while the sizes are not known; else the one to use up. */
+export const packAgain = (
+  i: SellItem,
+  pack: number | undefined,
+  sizes: readonly CartonSize[] | undefined,
+): number | undefined =>
+  !sizes || sizes.some((s) => s.pack === (pack ?? Number(i.conv1)) && s.pieces > 0)
+    ? pack
+    : firstPack(i, sizes);
 /** The sizes a price can be set for: in stock or bought last, and not the item's own. */
 export const pricedPacks = (i: SellItem, sizes: readonly CartonSize[] | undefined): number[] =>
   sellPacks(i, sizes).filter((p) => p !== Number(i.conv1));

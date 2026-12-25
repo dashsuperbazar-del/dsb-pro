@@ -125,7 +125,7 @@ export function ItemSheet(props: {
   const cartons = useItemCartons(shopId, item, stock);
   // The other carton sizes it is sold in, each with a price of its own (0109).
   const packs = pricedPacks(item, cartons.sizes);
-  const packPrices = useCartonPrices(item.id, packs.length > 0);
+  const packPrices = useCartonPrices(shopId, item.id, Boolean(shopId) && packs.length > 0);
   // A carton of another size than the item's own: its cost stands beside the cost of an own carton.
   const otherSize =
     !!last && Math.abs((boughtPer(last) ?? 0) - smallPer(item, last.unitLevel as 1 | 2 | 3)) > 1e-6;

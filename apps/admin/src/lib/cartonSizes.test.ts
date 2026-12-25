@@ -26,6 +26,7 @@ import {
   atOwnSize,
   cartonCount,
   firstPack,
+  packAgain,
   fullCartons,
   pricedPacks,
   sellPacks,
@@ -293,6 +294,15 @@ test('POS starts on the oldest size with a full carton, and only offers sizes in
   // A line keeps the size it was billed in, also one that ran out since.
   expect(sellPacks(parle, [held(120, 240, true)], 144)).toEqual([120, 144]);
   expect(pricedPacks(parle, both)).toEqual([144]);
+});
+test('a bill repeated keeps its carton size while there is any of it', () => {
+  const both = [held(120, 240), held(144, 30, true)];
+  expect(packAgain(parle, 144, both)).toBe(144); // 120 is the one to use up, but 144 was sold
+  expect(packAgain(parle, undefined, both)).toBeUndefined();
+  expect(packAgain(parle, 144, undefined)).toBe(144); // the sizes are not known here
+  // Run out: the size to use up now.
+  expect(packAgain(parle, 144, [held(120, 240), held(144, 0, true)])).toBeUndefined();
+  expect(packAgain(parle, undefined, [held(120, 0), held(144, 144, true)])).toBe(144);
 });
 test('cartons on the shelf per size; unknown is not nought', () => {
   const both = [held(120, 250), held(144, 143, true)];

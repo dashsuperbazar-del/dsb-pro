@@ -143,7 +143,7 @@ import {
   type OfflineItemRecord,
   waitForOfflineRuntime,
   countUnsentWork,
-  cartonPricesOf,
+  cartonPricesNow,
   saveCartonPrice,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
@@ -260,10 +260,13 @@ function queuedItemAsItem(r: OfflineItemRecord): Item {
 const RETRYABLE = new Set<PriceRetry['state']>(['failed', 'check', 'late']);
 const entryId = (key: string, clientId: string) => `${key}|${clientId}`;
 /** An item's sale prices, those of its other carton sizes among them. */
-const allSalePrices = async (itemId: string): Promise<SizedPrice[]> => [
-  ...((await listCurrentPrices(itemId)) ?? []),
-  ...(await cartonPricesOf(itemId)),
-];
+const allSalePrices = async (shopId: string, itemId: string): Promise<SizedPrice[]> => {
+  const [own, sizes] = await Promise.all([
+    listCurrentPrices(itemId),
+    cartonPricesNow(shopId, itemId),
+  ]);
+  return [...(own ?? []), ...sizes];
+};
 const writeSalePrice = (shopId: string, w: PlannedPriceWrite) => {
   const { itemId, kind, unitLevel, pricePaise, clientId, pack } = w;
   return pack === undefined
@@ -1314,7 +1317,7 @@ export function InventoryScreen({
         if (saleGenSeen.current === gen) setSaleLoads((l) => ({ ...l, [id]: load }));
       };
       void Promise.resolve()
-        .then(() => allSalePrices(id))
+        .then(() => allSalePrices(shopId, id))
         .then(
           (prices) => settle({ state: 'ok', prices }),
           () => settle({ state: 'failed' }),
@@ -1373,7 +1376,7 @@ export function InventoryScreen({
       if (!byItem.has(w.itemId))
         byItem.set(
           w.itemId,
-          allSalePrices(w.itemId).catch(() => null),
+          allSalePrices(shop, w.itemId).catch(() => null),
         );
       const prices = await byItem.get(w.itemId)!;
       const nowPaise = prices
@@ -1466,7 +1469,7 @@ export function InventoryScreen({
       // Someone may have changed the price since the bill was entered: read it now and ask before
       // replacing a price the bill never saw (every Retry, failed/check/late alike).
       const nowPaise = currentPricePaise(
-        await allSalePrices(w.itemId),
+        await allSalePrices(entry.shop, w.itemId),
         entry.shop,
         w.kind,
         w.unitLevel,

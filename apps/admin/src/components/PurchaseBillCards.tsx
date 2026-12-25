@@ -1539,8 +1539,8 @@ function SalePriceBox(props: {
   };
   // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
   // editable). An existing price there, or a box the owner typed in, is never overwritten.
-  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) => {
-    const next: CardSale = { ...(card.sale ?? {}), level: f.level, [field]: value };
+  const fill = (next: CardSale, field: 'retail' | 'wsQty' | 'wsPrice', late = false): CardSale => {
+    const value = next[field] ?? '';
     const more = { ...(next.more ?? {}) };
     const qty = Number((field === 'wsQty' ? value : (next.wsQty ?? '')).trim() || '1');
     const mainPaise = (kind: 'retail' | 'wholesale') => {
@@ -1560,6 +1560,7 @@ function SalePriceBox(props: {
         const key = kind === 'retail' ? 'retail' : 'wsPrice';
         const auto = kind === 'retail' ? 'autoRetail' : 'autoWs';
         if (nowAt(kind, u.level) !== null || (row[key]?.trim() && !row[auto])) continue;
+        if (late && row[auto] !== undefined) continue; // Already filled, or changed by the owner.
         // Only a NEW main price fills: retyping the current price writes nothing, as before.
         const m0 = mainPaise(kind);
         const m = m0 !== null && m0 !== nowAt(kind, f.level) ? m0 : null;
@@ -1569,8 +1570,21 @@ function SalePriceBox(props: {
         more[u.level] = row;
       }
     }
-    props.onSale(Object.keys(more).length ? { ...next, more } : next);
+    return Object.keys(more).length ? { ...next, more } : next;
   };
+  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) =>
+    props.onSale(fill({ ...(card.sale ?? {}), level: f.level, [field]: value }, field));
+  // A price typed before the item's prices were read fills the bigger units once they are here.
+  const ready = load?.state === 'ok';
+  const wasReady = useRef(ready);
+  useEffect(() => {
+    const typed = card.sale;
+    if (ready && !wasReady.current && typed && (typed.retail?.trim() || typed.wsPrice?.trim())) {
+      const next = fill(fill({ ...typed, level: f.level }, 'retail', true), 'wsPrice', true);
+      if (JSON.stringify(next) !== JSON.stringify({ ...typed, level: f.level })) props.onSale(next);
+    }
+    wasReady.current = ready;
+  }, [ready]);
   const typeMore = (level: 1 | 2 | 3, key: 'retail' | 'wsPrice', value: string) => {
     const row = { ...(card.sale?.more?.[level] ?? {}), [key]: value };
     if (key === 'retail') row.autoRetail = false;

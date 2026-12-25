@@ -5,23 +5,27 @@ import { suggestedPrice } from '../lib/cartonSizes';
 import type { SizedPrice } from '../lib/billSalePrices';
 import { friendlyError } from '../lib/friendlyError';
 import { paiseToDecimal, rupees } from '../lib/money';
-import { cartonPricesOf, saveCartonPrice } from '../lib/offlineSync';
+import { cartonPricesNow, saveCartonPrice } from '../lib/offlineSync';
 import { pickPrice } from '../lib/posPicker';
 
 const KINDS = ['retail', 'wholesale'] as const;
 
 /** The prices of an item's other carton sizes (0109); null while they are not known. */
-export function useCartonPrices(itemId: string, wanted: boolean) {
+export function useCartonPrices(shopId: string, itemId: string, wanted: boolean) {
   const [read, setRead] = useState<{ id: string; rows: SizedPrice[] } | null>(null);
   const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    void cartonPricesOf(itemId).then((rows) => live && setRead({ id: itemId, rows }));
+    // Not read: no price is shown for a size, rather than "not set" for one that has a price.
+    cartonPricesNow(shopId, itemId).then(
+      (rows) => live && setRead({ id: itemId, rows }),
+      () => undefined,
+    );
     return () => {
       live = false;
     };
-  }, [itemId, wanted, again]);
+  }, [shopId, itemId, wanted, again]);
   return {
     rows: read?.id === itemId ? read.rows : null,
     reload: () => setAgain((n) => n + 1),

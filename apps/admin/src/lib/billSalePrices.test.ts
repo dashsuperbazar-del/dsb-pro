@@ -423,6 +423,20 @@ describe('carton sizes (0109)', () => {
     expect(pickPack(line({ level: 1, retail: '160' }), 18).sale).toEqual({ level: 1 });
     expect(pickPack(typed, 15).sale).toEqual(typed.sale); // the same size: nothing changes
   });
+  it('another purchase unit never turns the price of one carton size into that of the other', () => {
+    // ₹160 typed for a CTN of 15, then the line is bought in pieces: "CTN" is the item's own one again.
+    const typed = line({ level: 1, retail: '160', more: { 2: { retail: '11' } } });
+    expect(withItem(typed, typed.item!, 2).sale).toEqual({
+      level: 1,
+      more: { 2: { retail: '11' } },
+    });
+    // And back: ₹125 typed for the own CTN on a line in pieces that remembers the size of 15.
+    const own = { ...line({ level: 1, retail: '125' }), unitLevel: 2 as const };
+    expect(withItem(own, own.item!, 1).sale).toEqual({ level: 1 });
+    // The same size all along: the price stays.
+    const same = { ...line({ level: 1, retail: '125' }, 12), unitLevel: 2 as const };
+    expect(withItem(same, same.item!, 1).sale).toEqual({ level: 1, retail: '125' });
+  });
   it('a plan kept on the device keeps its size', () => {
     const { writes } = salePricePlan(
       [line({ level: 1, retail: '160' })],

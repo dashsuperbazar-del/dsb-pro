@@ -874,14 +874,34 @@ export async function refreshOfflineReturnSources(): Promise<void> {
     await pullReturnSources({ deviceId: rt.identity.deviceId, shopId: rt.identity.shopId }),
   );
 }
-/** Prices of carton sizes (0109): a small list, read whole. The copy on the device is what a sale is priced from. */
-export async function refreshCartonPrices(): Promise<CartonPrice[]> {
-  const rt = requireRuntime();
-  const { shopId } = rt.identity;
-  const rows = await listCartonPrices(shopId);
-  await saveCartonPrices(rt.db, shopId, rows);
-  return rows;
+let cartonRead: { shopId: string; at: number; rows: Promise<CartonPrice[]> } | null = null;
+/**
+ * Prices of carton sizes (0109): a small list, read whole. The copy on the device is what a sale is priced from; only
+ * the read asked for last is kept, so a slow one never puts back the price from before a change.
+ */
+function readCartonPricesNow(shopId: string): Promise<CartonPrice[]> {
+  const mine = { shopId, at: Date.now(), rows: listCartonPrices(shopId) };
+  cartonRead = mine;
+  mine.rows = mine.rows.then(
+    async (rows) => {
+      if (cartonRead === mine && runtime?.identity.shopId === shopId)
+        await saveCartonPrices(runtime.db, shopId, rows);
+      return rows;
+    },
+    (e) => {
+      if (cartonRead === mine) cartonRead = null; // Asked for again the next time.
+      throw e;
+    },
+  );
+  return mine.rows;
 }
+/** One read for a whole list of rows: asked for again after 10 seconds. */
+const recentCartonPrices = (shopId: string): Promise<CartonPrice[]> =>
+  cartonRead?.shopId === shopId && Date.now() - cartonRead.at <= 10_000
+    ? cartonRead.rows
+    : readCartonPricesNow(shopId);
+export const refreshCartonPrices = async (): Promise<CartonPrice[]> =>
+  readCartonPricesNow(requireRuntime().identity.shopId);
 /** The carton sizes of the shop's items as this phone last read them; null when it never did. */
 export async function keptCartonSizes(shopId: string): Promise<KeptCartonSizes | null> {
   await waitForOfflineRuntime();
@@ -901,21 +921,20 @@ export async function saveCartonPrice(
   await refreshCartonPrices().catch(() => undefined);
   return id;
 }
-let cartonRead: { shopId: string; at: number; done: Promise<unknown> } | null = null;
 /**
- * The carton prices of an item, read again when the copy is over 10 seconds old and there is a connection (one read
- * for a whole list of rows). No copy at all = no price: the owner is asked for one, a price is never made up.
+ * The carton prices of an item to bill from: the newest there are, else this device's copy. No copy at all = no price:
+ * the owner is asked for one, a price is never made up.
  */
 export async function cartonPricesOf(itemId: string): Promise<CartonPrice[]> {
   const rt = runtime;
   if (!rt) return [];
   const { shopId } = rt.identity;
-  if (navigator.onLine) {
-    if (cartonRead?.shopId !== shopId || Date.now() - cartonRead.at > 10_000)
-      cartonRead = { shopId, at: Date.now(), done: refreshCartonPrices().catch(() => undefined) };
-    await cartonRead.done;
-  }
+  if (navigator.onLine) await recentCartonPrices(shopId).catch(() => undefined);
   return (await readCartonPrices(rt.db, shopId)).filter((r) => r.item_id === itemId);
+}
+/** Where a price is set: the prices on the server. An old copy would hide a price set on another phone. */
+export async function cartonPricesNow(shopId: string, itemId: string): Promise<CartonPrice[]> {
+  return (await recentCartonPrices(shopId)).filter((r) => r.item_id === itemId);
 }
 export async function getOfflineReturnSources(type: OfflineReturnType) {
   const rt = requireRuntime();

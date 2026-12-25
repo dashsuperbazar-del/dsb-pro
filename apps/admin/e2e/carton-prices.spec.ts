@@ -147,6 +147,8 @@ test('each carton size has its own price: set on the bill, asked in POS, billed 
 
   // Quick Bill: pieces as before, and the new size with its own price in one tap.
   await page.goto('/quick');
+  // The new price has reached this device.
+  await expect(page.getByRole('button', { name: 'Add Parle G' })).toContainText('5.50/PC');
   await page.getByLabel('Quick add').fill('parle g 2');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const lines = page.getByRole('list', { name: 'Bill lines' });
