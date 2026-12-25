@@ -229,8 +229,8 @@ create policy carton_counts_read on carton_counts for select
 -- first: the one whose oldest carton is still here. A size with nothing left comes last, with 0: New Bill offers it
 -- again. newest: the size on the last bill, which New Bill starts with. No cost, supplier or date is returned, so
 -- staff who sell may read it.
--- The bills and sales are played back in the order they were entered: a carton sold as a carton leaves its own size, a
--- loose packet comes out of the oldest carton that was here at that moment.
+-- The bills and sales since the last count are played back in the order they were entered: a carton sold as a carton
+-- leaves its own size, a loose packet comes out of the oldest carton that was here at that moment.
 create function list_carton_stock(p_shop_id uuid,p_item_ids uuid[] default null)
 returns table(item_id uuid,pack numeric,pieces numeric,seq int,newest boolean)
 language plpgsql stable security definer set search_path=public as $$
@@ -267,28 +267,58 @@ begin
     coalesce(array_agg('-infinity'::date),'{}') into k,q,d
    from jsonb_array_elements(v_it.counted) with ordinality c(e,n) where (c.e->>'pieces')::numeric>0;
   for v_e in
-   select l.created_at as entered,0 as way,b.business_date as bill_day,l.line_no as n,l.id,case when l.unit_level=1 and coalesce(l.conv2_snapshot,1)=v_it.c2 then coalesce(l.conv1_snapshot,v_it.own) else v_it.own end as pack,
-     l.base_qty-coalesce((select sum(ri.base_qty) from purchase_return_items ri
-       join purchase_returns r on r.tenant_id=ri.tenant_id and r.id=ri.purchase_return_id and r.status='POSTED'
-       where ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id),0) as qty
-    from purchase_bill_items l join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id and b.status='POSTED'
-    where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id and l.created_at>v_it.since
-   union all
-   select l.created_at,1,s.business_date,l.line_no,l.id,
-     case when l.unit_level=1 then l.conv1_snapshot
-          when s.summary_kind is null and mod(l.base_qty,v_it.own*v_it.c2)<>0 then
-           (select max(z) from unnest(v_sizes) z where z<>v_it.own and mod(l.base_qty,z*v_it.c2)=0) end,
-     l.base_qty-coalesce((select sum(ri.base_qty) from sale_return_items ri
-       join sale_returns r on r.tenant_id=ri.tenant_id and r.id=ri.sale_return_id and r.status='POSTED'
-       where ri.tenant_id=v_tenant and ri.sale_invoice_item_id=l.id and ri.disposition='RETURN_TO_SELLABLE'),0)
-    from sale_invoice_items l join sale_invoices s on s.tenant_id=l.tenant_id and s.id=l.sale_invoice_id and s.status='FINALIZED'
-    where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id and l.created_at>v_it.since
-   order by 1,2,4,5
+   with bought as (
+    select l.id,l.line_no,l.base_qty,l.created_at,b.status,b.voided_at,b.business_date,
+      case when l.unit_level=1 and coalesce(l.conv2_snapshot,1)=v_it.c2 then coalesce(l.conv1_snapshot,v_it.own) else v_it.own end pack
+     from purchase_bill_items l join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id
+     where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id
+   ), sold as (
+    select l.id,l.base_qty,l.created_at,s.status,s.voided_at,
+      case when l.unit_level=1 then l.conv1_snapshot
+           when s.summary_kind is null and mod(l.base_qty,v_it.own*v_it.c2)<>0 then
+            (select max(z) from unnest(v_sizes) z where z<>v_it.own and mod(l.base_qty,z*v_it.c2)=0) end pack
+     from sale_invoice_items l join sale_invoices s on s.tenant_id=l.tenant_id and s.id=l.sale_invoice_id
+     where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id
+   ), e as (
+    -- way 0: a lot comes in; 1: pieces go out; 2: sold pieces come back, to the front. The second half is for what the
+    -- last count already held: a bill edited, voided or sent back after it moves only that bill's own size.
+    select created_at entered,0 way,business_date bill_day,line_no n,id,pack,false sale,
+      base_qty-coalesce((select sum(ri.base_qty) from purchase_return_items ri
+        join purchase_returns r on r.tenant_id=ri.tenant_id and r.id=ri.purchase_return_id and r.status='POSTED'
+        where ri.tenant_id=v_tenant and ri.purchase_bill_item_id=bought.id),0) qty
+     from bought where status='POSTED' and created_at>v_it.since
+    union all select voided_at,1,null,line_no,id,pack,false,base_qty
+     from bought where status='VOID' and created_at<=v_it.since and voided_at>v_it.since
+    union all select r.created_at,1,null,l.line_no,ri.id,l.pack,false,ri.base_qty
+     from bought l join purchase_return_items ri on ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id
+      join purchase_returns r on r.tenant_id=v_tenant and r.id=ri.purchase_return_id and r.status='POSTED'
+     where l.status='POSTED' and l.created_at<=v_it.since and r.created_at>v_it.since
+    union all select created_at,1,null,0,id,pack,true,
+      base_qty-coalesce((select sum(ri.base_qty) from sale_return_items ri
+        join sale_returns r on r.tenant_id=ri.tenant_id and r.id=ri.sale_return_id and r.status='POSTED'
+        where ri.tenant_id=v_tenant and ri.sale_invoice_item_id=sold.id and ri.disposition='RETURN_TO_SELLABLE'),0)
+     from sold where status='FINALIZED' and created_at>v_it.since
+    union all select voided_at,2,null,0,id,pack,false,base_qty
+     from sold where status='VOID' and created_at<=v_it.since and voided_at>v_it.since
+    union all select r.created_at,2,null,0,ri.id,l.pack,false,ri.base_qty
+     from sold l join sale_return_items ri on ri.tenant_id=v_tenant and ri.sale_invoice_item_id=l.id and ri.disposition='RETURN_TO_SELLABLE'
+      join sale_returns r on r.tenant_id=v_tenant and r.id=ri.sale_return_id and r.status='POSTED'
+     where l.status='FINALIZED' and l.created_at<=v_it.since and r.created_at>v_it.since
+   ), turns as (
+    select b.*,count(*) filter (where step) over (order by entered,way,n,id rows unbounded preceding) turn
+     from (select e.*,not sale or (lag(sale) over w and pack is not distinct from lag(pack) over w) is not true step
+           from e window w as (order by entered,way,n,id)) b
+   )
+   -- Sales of the same kind in a row are one step, which changes nothing in the result: years of sales stay quick.
+   select way,bill_day,pack,sum(qty) qty from turns group by turn,way,bill_day,pack order by turn
   loop
    continue when v_e.qty<=0;
    if v_e.way=0 then  -- a lot comes in, behind every lot of the same or an earlier bill date
     v_at:=(select count(*) from unnest(d) x where x<=v_e.bill_day);
     k:=k[1:v_at]||v_e.pack||k[v_at+1:]; q:=q[1:v_at]||v_e.qty||q[v_at+1:]; d:=d[1:v_at]||v_e.bill_day||d[v_at+1:];
+    continue;
+   elsif v_e.way=2 then  -- a loose piece goes back to the carton in use
+    k:=coalesce(v_e.pack,k[1],v_it.own)||k; q:=v_e.qty||q; d:='-infinity'::date||d;
     continue;
    end if;
    v_left:=v_e.qty;
@@ -395,4 +425,31 @@ begin
   'purchaseDrafts',coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at,x.id) from (select * from purchase_drafts where tenant_id=v_tenant and shop_id=p_shop_id) x),'[]'::jsonb),
   'purchaseDraftLines',coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at,x.id) from (select l.* from purchase_draft_lines l join purchase_drafts d on d.id=l.draft_id where l.tenant_id=v_tenant and d.shop_id=p_shop_id) x),'[]'::jsonb)
  );
+end $$;
+
+-- The AI that reads bills compares a rate with the last one: that one says its carton size when it is not the item's own.
+create or replace function ai_catalog(p_q text) returns jsonb
+language plpgsql security definer set search_path=public as $$
+declare v_key ai_keys%rowtype; v_q text;
+begin
+ v_key:=dsb_ai_auth('ai_catalog');
+ begin
+ v_q:=btrim(coalesce(p_q,''));
+ if char_length(v_q) not between 1 and 60 then raise exception 'DSB_AI_INVALID: search 1 to 60 characters'; end if;
+ return coalesce((select jsonb_agg(x order by x->>'name') from (
+  select jsonb_build_object('id',i.id,'name',i.name,'unit1',i.unit1,'unit2',i.unit2,'unit3',i.unit3,'conv1',i.conv1,'conv2',i.conv2,
+   'aliases',coalesce((select jsonb_agg(a.alias) from item_aliases a where a.tenant_id=i.tenant_id and a.item_id=i.id and a.deleted_at is null),'[]'::jsonb),
+   'lastCosts',coalesce((select jsonb_agg(jsonb_build_object('unitLevel',l.unit_level,'unitPricePaise',l.unit_price_paise::text)||case when l.unit_level=1 and l.conv1_snapshot<>i.conv1 then jsonb_build_object('conv1',l.conv1_snapshot) else '{}'::jsonb end) from (
+      select distinct on (pi.unit_level) pi.unit_level,pi.unit_price_paise,pi.conv1_snapshot from purchase_bill_items pi
+      join purchase_bills pb on pb.id=pi.purchase_bill_id
+      where pi.tenant_id=i.tenant_id and pi.item_id=i.id and pb.shop_id=v_key.shop_id and pb.voided_at is null
+      order by pi.unit_level,pb.business_date desc,pb.created_at desc) l),'[]'::jsonb)) x
+  from items i
+  where i.tenant_id=v_key.tenant_id and i.deleted_at is null and i.is_active
+    and (strpos(lower(i.name),lower(v_q))>0 or exists(select 1 from item_aliases a where a.tenant_id=i.tenant_id and a.item_id=i.id
+         and a.deleted_at is null and strpos(a.alias,lower(v_q))>0))
+  limit 50) s),'[]'::jsonb);
+ exception when others then
+   return jsonb_build_object('error',left(SQLERRM,300));
+ end;
 end $$;

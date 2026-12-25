@@ -6,7 +6,9 @@ import {
   hasSizes,
   lineUnitName,
   packOf,
+  pickPack,
   sentPack,
+  settledPack,
   sizedItem,
   startPack,
   withCorrectedItem,
@@ -15,6 +17,7 @@ import {
   cardDrafts,
   type BillCard,
 } from './billCards';
+import { itemsToCsv } from './itemExport';
 import { cartonCount, sizeStock, stockWords } from './cartonSizes';
 import { lastCosts } from './itemView';
 
@@ -149,4 +152,50 @@ test('the last cost of a carton of 144 is not the cost of 120 pieces', () => {
     ['PC', 500],
   ]);
   expect(lastCosts(parle, { unitLevel: 1, costPaise: 60000, per: 120 })[0]!.paise).toBe(60000);
+});
+
+test('which size a line without one gets', () => {
+  const known = [
+    { pack: 144, pieces: 144, newest: true },
+    { pack: 120, pieces: 240, newest: false },
+  ];
+  // Nothing typed: the size bought last.
+  expect(settledPack(card({ qty: '', price: '' }), known)).toBe(144);
+  // Figures typed under the item's own size keep it, also after the sizes are known: an old draft, a refused bill.
+  expect(settledPack(card({ qty: '2', price: '600' }), known)).toBe(120);
+  expect(settledPack(card({ qty: '2', price: '600' }), undefined)).toBe(120);
+  // Read from paper, spoken or from a batch: nobody saw a size yet.
+  const read = card({ qty: '2', price: '720', packOpen: true });
+  expect(settledPack(read, undefined)).toBeUndefined();
+  expect(settledPack(read, known)).toBe(144);
+  // Never one that has a size, and never a small unit.
+  expect(settledPack(card({ pack: 120, packOpen: true }), known)).toBeUndefined();
+  expect(settledPack(card({ unitLevel: 2, qty: '5' }), known)).toBeUndefined();
+});
+test('putting an item on a line leaves its size open, also in a saved draft; the same item again does not', () => {
+  const blank = { ...card(), item: null, search: '', qty: '2', price: '' };
+  const put = withItem(blank, parle, 1);
+  expect(put.packOpen).toBe(true);
+  expect(cardDrafts([put])[0]).toMatchObject({ packOpen: true });
+  expect(withItem(card({ qty: '2' }), parle, 1)).not.toHaveProperty('packOpen');
+  expect(dropItem(put, 'x').packOpen).toBeUndefined();
+});
+test('a rate suggested for one size does not stay on another; a typed one does', () => {
+  const s = card({ pack: 144, price: '720', suggested: { date: '2026-12-01', price: '720' } });
+  expect(pickPack(s, 120)).toMatchObject({ pack: 120, price: '', suggested: undefined });
+  expect(pickPack(s, 144)).toMatchObject({ pack: 144, price: '720', suggested: s.suggested });
+  expect(pickPack({ ...s, price: '725' }, 120)).toMatchObject({ pack: 120, price: '725' });
+});
+test("the CSV gives the cost of a carton of 144 for the item's own units", () => {
+  const csv = itemsToCsv(
+    [{ ...parle, sku: null, tax_rate_bp: 0 }],
+    [
+      { item_id: parle.id, kind: 'retail', unit_level: 1, price_paise: 66000 },
+      { item_id: parle.id, kind: 'retail', unit_level: 2, price_paise: 600 },
+      { item_id: parle.id, kind: 'cost_last', unit_level: 1, price_paise: 72000, per: 144 },
+    ],
+    { includeCost: true },
+  ).split('\r\n');
+  expect(csv[1]).toContain('CTN,660.00,,600.00');
+  expect(csv[2]).toContain('PC,6.00,,5.00');
 });

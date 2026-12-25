@@ -23,6 +23,8 @@ export type ExportPrice = {
   kind: string;
   unit_level: number;
   price_paise: number;
+  /** Smallest units in the unit a cost was paid for, when it came in another carton size (0108). */
+  per?: number;
 };
 
 export const ITEM_EXPORT_HEADER = 'v,name,unit,price,wprice,cost,gst,sku';
@@ -60,7 +62,7 @@ export function itemsToCsv(
       let costText = '';
       const cost = costs.find((c) => c.unit_level === level) ?? costs[0];
       if (opts.includeCost && cost) {
-        const paise = costInUnit(item, cost.price_paise, cost.unit_level, level);
+        const paise = costInUnit(item, cost.price_paise, cost.unit_level, level, cost.per);
         if (paise !== null) costText = rupees(paise);
       }
       rows.push([

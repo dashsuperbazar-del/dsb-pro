@@ -29,6 +29,9 @@ export type BillCardDraft = {
   /** 0108: how many of the next unit ONE big unit holds on this line (a carton of 144 of an item kept in 120s).
    * Unset: nobody chose yet, and it is the item's own size. Kept with the line, so it never changes by itself. */
   pack?: number;
+  /** Nobody has seen a carton size on this line yet (a new item on it, a line read from paper): it still starts in
+   * the size bought last. Gone once a figure is typed under the size shown. */
+  packOpen?: true;
   qty: string;
   /** Rupees as typed: the cost per unit, or the whole amount for this item when costMode is 'total'. */
   price: string;
@@ -144,7 +147,13 @@ export function isUntouchedCard(c: BillCardDraft): boolean {
  * entered for the old one ("2 x Rs 1800" per carton must never become 2 pieces at Rs 1800). */
 export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3 = 1): T {
   const read = c.item && c.item.id !== item.id ? readAgain(c) : c.read;
-  return settleRead({ ...putItem(c, item, unitLevel), ...(read ? { read } : {}) });
+  const same = c.item?.id === item.id && c.unitLevel === unitLevel;
+  const put = putItem(c, item, unitLevel);
+  return settleRead({
+    ...put,
+    ...(same || put.pack !== undefined || !hasSizes(item) ? {} : { packOpen: true as const }),
+    ...(read ? { read } : {}),
+  });
 }
 /** Typing over a chosen item drops it, with the quantity and cost entered for it. */
 export function dropItem<T extends BillCardDraft>(c: T, search: string): T {
@@ -154,6 +163,7 @@ export function dropItem<T extends BillCardDraft>(c: T, search: string): T {
     item: null,
     unitLevel: 1,
     pack: undefined,
+    packOpen: undefined,
     qty: '',
     price: '',
     costMode: defaultCostMode(),
@@ -396,6 +406,7 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
     search: name,
     unitLevel: 1,
     pack: undefined,
+    packOpen: undefined,
     qty: '',
     price: '',
     costMode: defaultCostMode(),
@@ -475,6 +486,30 @@ export function startPack(
   const last = lastFromSupplier?.unitLevel === 1 ? lastFromSupplier.conv1 : null;
   if (validPack(last) && (last !== own(item) || sizes)) return last;
   return sizes?.find((s) => s.newest)?.pack;
+}
+
+/**
+ * The size to put on a line that has none yet, or nothing to change. Figures typed with the item's own size on the
+ * screen keep that size for good (a saved draft, a refused offline bill): only a blank line, or one whose size nobody
+ * saw yet, may start in the size bought last.
+ */
+export function settledPack(
+  c: BillCardDraft,
+  sizes: readonly { pack: number; newest: boolean }[] | undefined,
+  lastFromSupplier?: { unitLevel: number; conv1: number | null },
+): number | undefined {
+  if (!c.item || c.unitLevel !== 1 || c.pack !== undefined || asksUnit(c) || !hasSizes(c.item))
+    return undefined;
+  if (!c.packOpen && (c.qty.trim() || c.price.trim())) return own(c.item) ?? undefined;
+  return startPack(c.item, sizes, lastFromSupplier);
+}
+
+/** Another size chosen: a rate suggested for the size before (₹720 a carton of 144) must not stay on this one. */
+export function pickPack<T extends BillCardDraft>(c: T, pack: number | undefined): T {
+  const picked = { ...c, pack, packOpen: undefined };
+  if (!c.item || packOf(c.item, pack) === packOf(c.item, c.pack)) return picked;
+  const stale = !!c.suggested && c.costMode === 'unit' && c.price === c.suggested.price;
+  return { ...picked, ...(stale ? { price: '', suggested: undefined } : {}) };
 }
 
 export function evaluateCard(c: BillCardDraft): CardResult {
@@ -713,6 +748,7 @@ export function cardDrafts(cards: BillCard[]): BillCardDraft[] {
     search: c.search,
     unitLevel: c.unitLevel,
     ...(c.pack !== undefined ? { pack: c.pack } : {}),
+    ...(c.packOpen ? { packOpen: true as const } : {}),
     qty: c.qty,
     price: c.price,
     costMode: c.costMode,

@@ -88,6 +88,7 @@ beforeEach(() => {
     { id: 'p2', name: 'Beta' },
   ]);
   api.listSupplierPurchaseLines.mockResolvedValue([]);
+  api.listCartonStock.mockResolvedValue(new Map());
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => true);
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   document.body.append(host);
@@ -623,6 +624,44 @@ test('an item in two sizes starts in the one bought last; the old one is one tap
   await tap(postButton());
   await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
   expect(sentLine()).not.toHaveProperty('pack'); // the item's own size: the bill is as it always was
+});
+test('a size typed in the box counts at once, with no tap on Use', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '12');
+  api.postPurchaseV2Outcome.mockResolvedValue(committed(62000));
+  await tap(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sentLine()).toMatchObject({ qty: '2', pack: 12 });
+});
+test('Escape, or an empty box, puts the size before it back', async () => {
+  await mountEditor();
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '12');
+  await setField(label('Item 1 pack in one bag'), '');
+  expect(pressed()).toEqual(['10 pack']);
+  await setField(label('Item 1 pack in one bag'), '15');
+  await act(async () => {
+    field('Item 1 pack in one bag').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+  expect(pressed()).toEqual(['10 pack']);
+});
+test('figures typed before the sizes are known keep the size that was on the screen', async () => {
+  let arrive!: (m: Map<string, unknown>) => void;
+  api.listCartonStock.mockReturnValue(new Promise((r) => (arrive = r)));
+  await mountEditor();
+  await riceLine();
+  await act(async () => {
+    arrive(new Map([['c', [{ pack: 12, pieces: 32, newest: true }]]]));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(pressed()).toEqual(['10 pack']);
+  expect(sizeGroup().textContent).toContain('Bought last: 12 pack');
 });
 test('a size chosen by hand is not changed by the list of sizes arriving late', async () => {
   let arrive!: (m: Map<string, unknown>) => void;

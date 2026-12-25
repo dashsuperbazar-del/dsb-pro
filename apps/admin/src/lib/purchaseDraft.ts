@@ -152,6 +152,7 @@ function checked(value: unknown): PurchaseDraft {
             (typeof c.item?.id === 'string' && typeof c.item.unit1 === 'string')) &&
           [1, 2, 3].includes(c.unitLevel) &&
           (c.pack === undefined || validPack(c.pack)) &&
+          (c.packOpen === undefined || c.packOpen === true) &&
           typeof c.search === 'string' &&
           typeof c.qty === 'string' &&
           typeof c.price === 'string' &&

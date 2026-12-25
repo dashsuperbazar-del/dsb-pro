@@ -122,6 +122,15 @@ export function CartonStock(props: {
               ) : (
                 <p class="muted num" data-testid="carton-loose">
                   Loose: {formatQuantity(count.loose)} {small}
+                  {/* So many loose pieces are shown as full cartons: said before it is saved. */}
+                  {count.loose >= Number(rows[0]!.pack) * c2 &&
+                    `. Will show as ${sizeStock(
+                      item,
+                      stock,
+                      count.sizes.map((s) => ({ ...s, newest: false })),
+                    )
+                      .map((s) => s.text)
+                      .join(' · ')}`}
                 </p>
               ))}
             {error && (

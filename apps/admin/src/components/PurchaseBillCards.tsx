@@ -1,4 +1,4 @@
-import { parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
+import { formatQuantity, parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
 import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -25,7 +25,9 @@ import {
   ownFigures,
   saidOnRead,
   sizedItem,
-  startPack,
+  pickPack,
+  sentPack,
+  settledPack,
   waitsForAnswer,
   withCorrectedItem,
   withCreatedItem,
@@ -237,19 +239,19 @@ export function PurchaseBillCards(props: {
     });
   }, [cards]);
 
-  // A line nobody chose a carton size on takes the size bought last, once it is known; the pressed chip shows it. A
-  // size already on the line is never changed: not by the list arriving late, nor by another supplier.
+  // A line nobody chose a carton size on gets one: see settledPack. The pressed chip shows it, and a size already on
+  // the line is never changed: not by the list arriving late, nor by another supplier.
   useEffect(() => {
     if (disabled) return;
     const start = (c: BillCard) =>
-      c.item && c.unitLevel === 1 && c.pack === undefined
-        ? startPack(c.item, props.cartons?.get(c.item.id), latest.current.lastLine?.(c.item))
+      c.item
+        ? settledPack(c, props.cartons?.get(c.item.id), latest.current.lastLine?.(c.item))
         : undefined;
     if (!cards.some((c) => start(c) !== undefined)) return;
     change(
       latest.current.cards.map((c) => {
         const pack = start(c);
-        return pack === undefined ? c : { ...c, pack };
+        return pack === undefined ? c : { ...c, pack, packOpen: undefined };
       }),
     );
   }, [cards, props.cartons, props.usualRows, disabled]);
@@ -1151,7 +1153,7 @@ export function PurchaseBillCards(props: {
                 sizes={props.cartons?.get(item.id)}
                 qty={card.qty}
                 disabled={disabled}
-                onPick={(pack) => patch(card.key, (c) => ({ ...c, pack }))}
+                onPick={(pack) => patch(card.key, (c) => pickPack(c, pack))}
               />
             )}
             <div class="bill-row-figs" hidden={waits}>
@@ -1170,7 +1172,7 @@ export function PurchaseBillCards(props: {
                   disabled={disabled}
                   onInput={(e) => {
                     const qty = e.currentTarget.value;
-                    patch(card.key, (c) => ({ ...c, qty }));
+                    patch(card.key, (c) => ({ ...c, qty, packOpen: undefined }));
                   }}
                 />
               </label>
@@ -1194,7 +1196,7 @@ export function PurchaseBillCards(props: {
                   onKeyDown={(e) => enterKey(e, () => rateEnter(card))}
                   onInput={(e) => {
                     const price = e.currentTarget.value;
-                    patch(card.key, (c) => ({ ...c, price }));
+                    patch(card.key, (c) => ({ ...c, price, packOpen: undefined }));
                   }}
                 />
               </label>
@@ -1503,9 +1505,15 @@ function SalePriceBox(props: {
 }) {
   const { n, card, item, load } = props;
   const f = saleFields(card, load, props.shopId);
-  const unit = unitName(item, f.level);
+  // A price per CTN is for the item's own carton: said when this line is another size.
+  const named = unitChoices(item).map((u) =>
+    sentPack(item, u.level, card.pack).pack === undefined
+      ? u
+      : { ...u, name: `${u.name} of ${formatQuantity(String(item.conv1))} ${item.unit2}` },
+  );
+  const unit = named.find((u) => u.level === f.level)?.name ?? unitName(item, f.level);
   const result = cardSaleResult(card, load, props.shopId);
-  const others = unitChoices(item).filter((u) => u.level !== f.level);
+  const others = named.filter((u) => u.level !== f.level);
   const nowAt = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3) =>
     load?.state === 'ok' ? currentPricePaise(load.prices, props.shopId, kind, level) : undefined;
   // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
@@ -1624,7 +1632,7 @@ function SalePriceBox(props: {
       </strong>
       <div class="bill-card-units" role="group" aria-label={`Item ${n} prices entered per`}>
         <small class="muted">Prices entered per</small>
-        {unitChoices(item).map((u) => (
+        {named.map((u) => (
           <button
             type="button"
             key={u.level}

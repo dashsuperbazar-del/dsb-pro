@@ -27,7 +27,8 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    a. the owner's `note`: item names in the order of the bill, top to bottom. Same count as the lines: line by line. Another count:
    only where the writing or the rate agrees;
    b. `learned`: the same writing from this supplier;
-   c. `catalog "<word>"`: one item whose name fits the writing AND whose last cost fits the rate;
+   c. `catalog "<word>"`: one item whose name fits the writing AND whose last cost fits the rate; a last cost with its own
+   `conv1` was paid for a carton of that size, not the item's own;
    d. none: flag `name_unclear`, `source_text` = what can be made out, no `proposed_item_name`. Put your best guess in `item_id` if
    you have one: with this flag it is only offered to the owner, never used by itself. A unit written on such a line (dz, ctn, bag):
    also flag `unit_unclear`, and keep it in `source_text` ("2 dz TAADY"), so dozens never become pieces.

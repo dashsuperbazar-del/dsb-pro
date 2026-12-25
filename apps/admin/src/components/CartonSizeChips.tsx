@@ -1,7 +1,12 @@
 import type { CartonSize, Item } from '@dsb-pro/adapters';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { hasSizes, packOf, validPack } from '../lib/billCards';
 import { formatQuantity } from '@dsb-pro/core';
+
+const sizeTyped = (text: string): number | undefined => {
+  const t = text.trim();
+  return /^\d{1,6}(\.\d{1,3})?$/.test(t) && validPack(Number(t)) ? Number(t) : undefined;
+};
 
 /**
  * How many pieces the carton on this bill holds: the sizes the item is known in, one tap each, and "+ other" for a
@@ -14,10 +19,13 @@ export function CartonSizeChips(props: {
   sizes: readonly CartonSize[] | undefined;
   qty: string;
   disabled?: boolean;
-  onPick: (pack: number) => void;
+  /** undefined: back to no size of its own. */
+  onPick: (pack: number | undefined) => void;
 }) {
   const { n, item, pack, sizes, disabled } = props;
   const [typed, setTyped] = useState<string | null>(null);
+  // The size the line had when the box was opened.
+  const before = useRef<number | undefined>(undefined);
   if (!hasSizes(item)) return null;
   const now = packOf(item, pack)!;
   const own = Number(item.conv1);
@@ -26,15 +34,11 @@ export function CartonSizeChips(props: {
     ...(sizes ?? []).filter((s) => s.newest),
     ...(sizes ?? []).filter((s) => !s.newest && (s.pieces > 0 || s.pack === own)),
   ].map((s) => s.pack);
-  const packs = [...new Set([...known, own, now])];
+  // While a size is typed the box is what counts, so it is not repeated as a button.
+  const packs = [...new Set([...known, own, ...(typed === null ? [now] : [])])];
+  const newest = sizes?.find((s) => s.newest)?.pack;
   const small = item.unit2!;
-  const value = typed === null ? null : Number(typed.trim());
-  const ok = typed !== null && /^\d{1,6}(\.\d{1,3})?$/.test(typed.trim()) && validPack(value);
-  const use = () => {
-    if (!ok) return;
-    props.onPick(value!);
-    setTyped(null);
-  };
+  const ok = typed !== null && sizeTyped(typed) !== undefined;
   const qty = Number(props.qty);
   const c2 = item.unit3 ? Number(item.conv2 ?? 1) : 1;
   return (
@@ -60,7 +64,10 @@ export function CartonSizeChips(props: {
           class="link"
           aria-label={`Item ${n} other ${item.unit1} size`}
           disabled={disabled}
-          onClick={() => setTyped('')}
+          onClick={() => {
+            before.current = pack;
+            setTyped('');
+          }}
         >
           + other
         </button>
@@ -77,18 +84,32 @@ export function CartonSizeChips(props: {
             ref={(el) => {
               if (el && typed === '' && document.activeElement !== el) el.focus();
             }}
-            onInput={(e) => setTyped(e.currentTarget.value)}
+            // The size typed is the size of the line at once: a box left open can never say 144 while the bill
+            // is saved with 120. What is no size (empty, 0) puts the size before it back, and its button shows it.
+            onInput={(e) => {
+              const text = e.currentTarget.value;
+              setTyped(text);
+              props.onPick(sizeTyped(text) ?? before.current);
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setTyped(null);
+              if (e.key === 'Escape') {
+                props.onPick(before.current);
+                setTyped(null);
+              }
               if (e.key !== 'Enter') return;
               e.preventDefault(); // Enter never posts the bill
-              use();
+              if (ok) setTyped(null);
             }}
           />
-          <button type="button" disabled={disabled || !ok} onClick={use}>
+          <button type="button" disabled={disabled || !ok} onClick={() => setTyped(null)}>
             Use
           </button>
         </span>
+      )}
+      {typed === null && newest !== undefined && newest !== now && (
+        <small class="muted">
+          Bought last: {newest} {small}
+        </small>
       )}
       {packs.length > 1 && qty > 0 && qty !== 1 && (
         <small class="muted num" data-testid={`item-${n}-pieces`}>

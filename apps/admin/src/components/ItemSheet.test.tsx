@@ -202,7 +202,10 @@ test('stock in two carton sizes is shown per size, and the split can be correcte
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('but the stock is 60');
   await type('Full Bag of 5', '6');
   await type('Full Bag of 6', '4');
-  expect(host.querySelector('[data-testid="carton-loose"]')!.textContent).toBe('Loose: 6 Pkt');
+  // 6 loose packets are one more bag of 5: said before it is saved, as that is how the item will show.
+  expect(host.querySelector('[data-testid="carton-loose"]')!.textContent).toBe(
+    'Loose: 6 Pkt. Will show as 7 Bag of 5 + 1 Pkt · 4 Bag of 6',
+  );
   // No clear answer: the same count goes again under the same id.
   api.setCartonStock.mockResolvedValueOnce({ kind: 'unknown', message: 'timeout' });
   await press('Save cartons');
