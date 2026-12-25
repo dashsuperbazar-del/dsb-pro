@@ -1,14 +1,15 @@
 import { canonicalQuantity, quantityTimesPaise } from '@dsb-pro/core';
 import { BILL_DOCUMENT_PATH, type Item, type Party, type BillDocument } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
-import { askItemAgain, validPack, type BillCardDraft } from './billCards';
+import { askItemAgain, sentPack, validPack, type BillCardDraft } from './billCards';
 import { hasTypedSale } from './billSalePrices';
 import { validRead } from './billRead';
 
 export type PurchaseDraft = {
   /** 2 = written by the bill-extras editor (payment type, notes, charges, discount/GST, photos). Older app
-   * versions accept only 1, so they keep a v2 draft as unreadable instead of posting it without those fields. */
-  version: 1 | 2;
+   * versions accept only 1, so they keep a v2 draft as unreadable instead of posting it without those fields.
+   * 3 = also holds a carton size (see draftVersion). */
+  version: 1 | 2 | 3;
   clientId: string;
   savedAt: number;
   supplier: string;
@@ -111,7 +112,7 @@ function checked(value: unknown): PurchaseDraft {
     throw new Error('This saved draft is unreadable on this device.');
   if (
     !d ||
-    (d.version !== 1 && d.version !== 2) ||
+    ![1, 2, 3].includes(d.version) ||
     typeof d.clientId !== 'string' ||
     !d.clientId ||
     !Number.isFinite(d.savedAt) ||
@@ -292,6 +293,15 @@ export function clearPurchaseDrafts(prefix: string, clientId: string) {
   }
   for (const key of keys) localStorage.removeItem(key);
 }
+/** 3 when a line is in a carton size of its own (0108): an app from before it would post 2 cartons of 144 as 2 of the
+ * item's own 120, so it must not be able to open the draft. */
+export const draftVersion = (cards: readonly BillCardDraft[]): 2 | 3 =>
+  cards.some(
+    (c) => c.read?.pack || (c.item && sentPack(c.item, c.unitLevel, c.pack).pack !== undefined),
+  )
+    ? 3
+    : 2;
+
 /** The bill photos of a draft, whichever version saved it. */
 export function draftDocuments(d: PurchaseDraft): BillDocument[] {
   return d.documents ?? (d.document ? [d.document] : []);

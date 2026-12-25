@@ -210,6 +210,7 @@ import {
   restorePurchaseDraft,
   hasTypedPurchaseInput,
   draftDocuments,
+  draftVersion,
   unreferencedDocumentIds,
   type PurchaseDraft,
   type SavedPurchaseDraft,
@@ -1503,7 +1504,7 @@ export function InventoryScreen({
   const supplierOffer =
     supplierOnBill && !purchaseSupplier ? partyOffer(supplierOnBill, parties) : null;
   const draftSnapshot: PurchaseDraft = {
-    version: 2,
+    version: draftVersion(purchaseCards),
     clientId: purchaseClientId,
     // The editor's own snapshot keeps the AI note too, so it outlives the AI's first copy.
     ...(aiNoteForBill ? { aiNote: aiNoteForBill } : {}),

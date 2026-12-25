@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
-import type { Item } from '@dsb-pro/adapters';
+import type { CartonSize, Item } from '@dsb-pro/adapters';
 import { PurchaseBillCards } from './PurchaseBillCards';
 import { billFromCards, emptyCard, type BillCard } from '../lib/billCards';
 import { usualItems } from '../lib/usualItems';
@@ -46,7 +46,12 @@ let rec: { onresult: (e: unknown) => void; onend: () => void };
 
 let unpriced: string[] = [];
 let loading: string[] = [];
-function Harness(p: { start: BillCard[]; usual: ReturnType<typeof lines>; canSee: boolean }) {
+function Harness(p: {
+  start: BillCard[];
+  usual: ReturnType<typeof lines>;
+  canSee: boolean;
+  cartons?: ReadonlyMap<string, CartonSize[]>;
+}) {
   const [cards, setCards] = useState(p.start);
   current = cards;
   return (
@@ -57,6 +62,7 @@ function Harness(p: { start: BillCard[]; usual: ReturnType<typeof lines>; canSee
       shopId="shop"
       parties={[{ id: 'other', name: 'Other Traders' }] as never}
       canSeePrices={p.canSee}
+      cartons={p.cartons}
       lastLine={(i) => p.usual.find((u) => u.itemId === i.id)}
       saleLoads={Object.fromEntries(
         items.map((i) => [
@@ -157,6 +163,43 @@ test('an item picked by typing offers its last rate from this supplier; nothing 
   // Another unit: that rate is not for it.
   await click(button(/^Box$/));
   expect(byLabel('Use the last rate for item 1')).toBeNull();
+});
+
+test('anything entered on a line keeps the carton size shown on it when the sizes arrive late', async () => {
+  const line = card(items[1]!, { qty: '2', price: '600', packOpen: true });
+  const newer = new Map([['soap', [{ pack: 30, pieces: 60, newest: true }]]]);
+  const arrive = () =>
+    act(async () => render(<Harness start={[]} usual={lines()} canSee cartons={newer} />, host));
+  await mount([line]);
+  await arrive();
+  expect(current[0]).toMatchObject({ pack: 30, price: '600' }); // read from paper, nobody saw a size
+  await act(async () => render(null, host));
+  await mount([line]);
+  await type('Item 1 discount %', '5');
+  await arrive();
+  expect(current[0]).toMatchObject({ pack: 24, price: '600' });
+  await act(async () => render(null, host));
+  // The last rate (from another supplier) tapped under "24 pc" is the rate of 24.
+  history.rows = [
+    {
+      billId: 'b',
+      lineNo: 1,
+      createdAt: '',
+      businessDate: '2026-12-10',
+      partyId: 'other',
+      unitName: 'Box',
+      unitLevel: 1,
+      qty: 2,
+      baseQty: 48,
+      unitPricePaise: 60000,
+      lineTotalPaise: 120000,
+    },
+  ];
+  await mount([emptyCard()], lines({ item_id: 'salt' }));
+  await pick(1, 'Lux Soap 100gm');
+  await click(byLabel<HTMLButtonElement>('Use the last rate for item 1'));
+  await arrive();
+  expect(current[0]).toMatchObject({ pack: 24, price: '600.00' });
 });
 
 test('a last line with discount and GST brings both, and says so', async () => {

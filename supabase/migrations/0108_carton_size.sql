@@ -267,10 +267,18 @@ begin
     coalesce(array_agg('-infinity'::date),'{}') into k,q,d
    from jsonb_array_elements(v_it.counted) with ordinality c(e,n) where (c.e->>'pieces')::numeric>0;
   for v_e in
-   with bought as (
-    select l.id,l.line_no,l.base_qty,l.created_at,b.status,b.voided_at,b.business_date,
+   with recursive chain as (  -- a corrected bill is a new bill: its goods came when the first one was entered
+    select b.id bill,b.id at,b.edited_from_id prev,b.created_at from purchase_bills b where b.tenant_id=v_tenant
+     and b.id in (select l.purchase_bill_id from purchase_bill_items l where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id)
+    union all select c.bill,p.id,p.edited_from_id,p.created_at from chain c join purchase_bills p on p.tenant_id=v_tenant and p.id=c.prev
+   ), bought as (
+    select l.id,l.line_no,l.base_qty,l.created_at,b.status,b.voided_at,b.business_date,r.at first_bill,r.created_at first_at,
+      l.base_qty-coalesce((select sum(ri.base_qty) from purchase_return_items ri
+        join purchase_returns pr on pr.tenant_id=ri.tenant_id and pr.id=ri.purchase_return_id and pr.status='POSTED'
+        where ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id and ri.disposition<>'RETURN_TO_SELLABLE'),0) kept,
       case when l.unit_level=1 and coalesce(l.conv2_snapshot,1)=v_it.c2 then coalesce(l.conv1_snapshot,v_it.own) else v_it.own end pack
      from purchase_bill_items l join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id
+      join chain r on r.bill=b.id and r.prev is null
      where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id
    ), sold as (
     select l.id,l.base_qty,l.created_at,s.status,s.voided_at,
@@ -280,19 +288,24 @@ begin
      from sale_invoice_items l join sale_invoices s on s.tenant_id=l.tenant_id and s.id=l.sale_invoice_id
      where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id
    ), e as (
-    -- way 0: a lot comes in; 1: pieces go out; 2: sold pieces come back, to the front. The second half is for what the
-    -- last count already held: a bill edited, voided or sent back after it moves only that bill's own size.
-    select created_at entered,0 way,business_date bill_day,line_no n,id,pack,false sale,
-      base_qty-coalesce((select sum(ri.base_qty) from purchase_return_items ri
-        join purchase_returns r on r.tenant_id=ri.tenant_id and r.id=ri.purchase_return_id and r.status='POSTED'
-        where ri.tenant_id=v_tenant and ri.purchase_bill_item_id=bought.id),0) qty
-     from bought where status='POSTED' and created_at>v_it.since
-    union all select voided_at,1,null,line_no,id,pack,false,base_qty
-     from bought where status='VOID' and created_at<=v_it.since and voided_at>v_it.since
-    union all select r.created_at,1,null,l.line_no,ri.id,l.pack,false,ri.base_qty
-     from bought l join purchase_return_items ri on ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id
-      join purchase_returns r on r.tenant_id=v_tenant and r.id=ri.purchase_return_id and r.status='POSTED'
-     where l.status='POSTED' and l.created_at<=v_it.since and r.created_at>v_it.since
+    -- way 0: a lot comes in; 1: pieces go out; 2: sold pieces come back, to the front. What the last count already
+    -- held is not played again: a counted bill corrected or voided after it, or goods sent back, moves only what is
+    -- different, in that bill's own size. A supplier return kept as sellable stock moved no stock.
+    select first_at entered,0 way,business_date bill_day,line_no n,id,pack,false sale,kept qty
+     from bought where status='POSTED' and first_at>v_it.since
+    union all select case when sum(z.q)>0 then max(z.at) else min(z.at) end,case when sum(z.q)>0 then 0 else 1 end,max(z.bill_day),
+      min(z.line_no),z.first_bill,z.pack,false,abs(sum(z.q))
+     from (select first_bill,pack,line_no,kept q,created_at at,business_date bill_day from bought
+            where status='POSTED' and first_at<=v_it.since and created_at>v_it.since
+           union all select first_bill,pack,line_no,-base_qty,voided_at,business_date from bought
+            where status='VOID' and created_at<=v_it.since and voided_at>v_it.since) z
+     group by z.first_bill,z.pack
+    union all select case when r.status='VOID' then r.voided_at else r.created_at end,case when r.status='VOID' then 0 else 1 end,
+      l.business_date,l.line_no,ri.id,l.pack,false,ri.base_qty
+     from bought l join purchase_return_items ri on ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id and ri.disposition<>'RETURN_TO_SELLABLE'
+      join purchase_returns r on r.tenant_id=v_tenant and r.id=ri.purchase_return_id
+     where l.created_at<=v_it.since and ((r.status='POSTED' and l.status='POSTED' and r.created_at>v_it.since)
+       or (r.status='VOID' and r.created_at<=v_it.since and r.voided_at>v_it.since))
     union all select created_at,1,null,0,id,pack,true,
       base_qty-coalesce((select sum(ri.base_qty) from sale_return_items ri
         join sale_returns r on r.tenant_id=ri.tenant_id and r.id=ri.sale_return_id and r.status='POSTED'
@@ -300,10 +313,12 @@ begin
      from sold where status='FINALIZED' and created_at>v_it.since
     union all select voided_at,2,null,0,id,pack,false,base_qty
      from sold where status='VOID' and created_at<=v_it.since and voided_at>v_it.since
-    union all select r.created_at,2,null,0,ri.id,l.pack,false,ri.base_qty
+    union all select case when r.status='VOID' then r.voided_at else r.created_at end,case when r.status='VOID' then 1 else 2 end,
+      null,0,ri.id,l.pack,false,ri.base_qty
      from sold l join sale_return_items ri on ri.tenant_id=v_tenant and ri.sale_invoice_item_id=l.id and ri.disposition='RETURN_TO_SELLABLE'
-      join sale_returns r on r.tenant_id=v_tenant and r.id=ri.sale_return_id and r.status='POSTED'
-     where l.status='FINALIZED' and l.created_at<=v_it.since and r.created_at>v_it.since
+      join sale_returns r on r.tenant_id=v_tenant and r.id=ri.sale_return_id
+     where l.created_at<=v_it.since and ((r.status='POSTED' and l.status='FINALIZED' and r.created_at>v_it.since)
+       or (r.status='VOID' and r.created_at<=v_it.since and r.voided_at>v_it.since))
    ), turns as (
     select b.*,count(*) filter (where step) over (order by entered,way,n,id rows unbounded preceding) turn
      from (select e.*,not sale or (lag(sale) over w and pack is not distinct from lag(pack) over w) is not true step
