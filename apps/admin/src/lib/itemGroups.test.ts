@@ -48,6 +48,11 @@ describe('billing groups', () => {
     expect(membersOf(items, 'biscuits').map((i) => i.id)).toEqual(['butter', 'marie']);
     expect(groupOf(items, items[1]!)?.id).toBe('biscuits');
     expect(groupOf(items, items[3]!)).toBeUndefined();
+    // One that left and was not counted since may hold what the group still sells.
+    const left = item('cream', { group_id: null, left_group_id: 'biscuits' });
+    expect(
+      withGroupStock([...items, left], new Map([...stock, ['cream', 5]])).get('biscuits'),
+    ).toBe(12);
     // An empty group shows 0, not an unknown stock.
     expect(withGroupStock([items[0]!], new Map()).get('biscuits')).toBe(0);
   });

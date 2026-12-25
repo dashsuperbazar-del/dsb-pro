@@ -20,7 +20,7 @@ export const groupOf = <T extends Grouped>(
   item: Pick<Grouped, 'group_id'>,
 ): T | undefined => (item.group_id ? items.find((i) => i.id === item.group_id) : undefined);
 
-/** Stock per item, with each group's as the sum of its items. */
+/** Stock per item, with each group's as the sum of its items, those that left and are still counted with it too. */
 export function withGroupStock(
   items: readonly Grouped[],
   stock: ReadonlyMap<string, number>,
@@ -29,7 +29,8 @@ export function withGroupStock(
   const sums = new Map<string, number>();
   for (const i of items) {
     if (i.is_group) sums.set(i.id, sums.get(i.id) ?? 0);
-    if (i.group_id) sums.set(i.group_id, (sums.get(i.group_id) ?? 0) + (stock.get(i.id) ?? 0));
+    const group = countedWith(i);
+    if (group) sums.set(group, (sums.get(group) ?? 0) + (stock.get(i.id) ?? 0));
   }
   for (const [id, n] of sums) out.set(id, Math.round(n * 1e6) / 1e6);
   return out;

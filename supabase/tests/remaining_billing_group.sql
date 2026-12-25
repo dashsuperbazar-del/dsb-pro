@@ -51,7 +51,7 @@ select ok(not has_function_privilege('anon','public.create_billing_group(uuid,uu
  and not has_function_privilege('anon','public.post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text)','execute')
  and not has_function_privilege('anon','public.get_group_stock(uuid)','execute'),'no anonymous access');
 select is((select count(*)::int from pg_proc where pronamespace='public'::regnamespace
- and proname in ('group_cover','group_take','group_shift','group_spare','fifo_events','profit_line_costs','stock_loss_net','group_count_now','group_family','group_reopen_late')
+ and proname in ('group_cover','group_take','group_shift','group_spare','fifo_events','profit_line_costs','stock_loss_net','group_count_now','group_family','group_reopen_late','purchase_booked','group_links')
  and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('anon',oid,'execute'))),0,'the helpers are internal');
 select ok((select relrowsecurity from pg_class where oid='public.group_counts'::regclass) and not has_table_privilege('authenticated','group_counts','INSERT,UPDATE,DELETE')
  and not has_table_privilege('anon','group_counts','SELECT'),'the counts are read only for the app');

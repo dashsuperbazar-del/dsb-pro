@@ -68,9 +68,12 @@ export function ProfitReportView({ report }: { report: ProfitReport }) {
                     const found = l.qty.startsWith('-');
                     return (
                       <li key={l.itemId}>
-                        {l.name}: {qty(l.qty.replace('-', ''))} {found ? 'found' : 'lost'},{' '}
-                        {rupees(l.costPaise.replace('-', ''))}
-                        {qty(l.unknownCostQty) !== '0' && ' (cost of some not known)'}
+                        {l.name}:{' '}
+                        {qty(l.qty) !== '0' &&
+                          `${qty(l.qty.replace('-', ''))} ${found ? 'found' : 'lost'}, ${rupees(l.costPaise.replace('-', ''))}. `}
+                        {qty(l.unknownCostQty) !== '0' && '(cost of some not known) '}
+                        {qty(l.notLostQty) !== '0' &&
+                          `${qty(l.notLostQty)} short but not lost: an earlier count had found them.`}
                       </li>
                     );
                   })}

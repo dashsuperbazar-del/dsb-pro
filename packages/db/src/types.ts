@@ -6084,6 +6084,14 @@ export type Database = {
         Args: { p_items: string[]; p_tenant: string }
         Returns: string[]
       }
+      group_links: {
+        Args: { p_shop: string; p_tenant: string }
+        Returns: {
+          g: string
+          item_id: string
+          root: string
+        }[]
+      }
       group_lock: {
         Args: { p_items: string[]; p_shop: string; p_tenant: string }
         Returns: undefined
@@ -6656,6 +6664,14 @@ export type Database = {
         Returns: Json
       }
       public_storefront: { Args: { p_slug: string }; Returns: Json }
+      purchase_booked: {
+        Args: { p_bill: string }
+        Returns: {
+          at: string
+          item_id: string
+          qty: number
+        }[]
+      }
       purchase_draft_photo: { Args: { p_draft_id: string }; Returns: Json }
       purchase_draft_photo_pages: {
         Args: { p_draft_id: string }
@@ -6979,6 +6995,7 @@ export type Database = {
         Args: { p_from: string; p_rows: Json; p_to: string }
         Returns: {
           item_id: string
+          not_lost: number
           paise: number
           qty: number
           unknown_qty: number

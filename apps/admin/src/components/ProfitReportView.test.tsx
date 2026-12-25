@@ -189,6 +189,7 @@ test('pieces lost are taken off the profit, and what was found again is said as 
         qty: '3.000000',
         costPaise: '1200',
         unknownCostQty: '0.000000',
+        notLostQty: '0',
       },
       {
         itemId: 'b',
@@ -196,6 +197,15 @@ test('pieces lost are taken off the profit, and what was found again is said as 
         qty: '-1.000000',
         costPaise: '-300',
         unknownCostQty: '0.000000',
+        notLostQty: '0',
+      },
+      {
+        itemId: 'c',
+        name: 'Marie',
+        qty: '0',
+        costPaise: '0',
+        unknownCostQty: '0',
+        notLostQty: '46',
       },
     ],
   };
@@ -205,6 +215,7 @@ test('pieces lost are taken off the profit, and what was found again is said as 
   expect(box).toContain('Profit after loss ₹18,791.00');
   expect(box).toContain('Butter: 3 lost, ₹12.00');
   expect(box).toContain('Cream: 1 found, ₹3.00');
+  expect(box).toContain('Marie: 46 short but not lost: an earlier count had found them.');
   // A month with a loss and no sale still shows it.
   await act(async () => render(<ProfitReportView report={{ ...lost, items: [] }} />, host));
   expect(text()).toContain('Stock loss');

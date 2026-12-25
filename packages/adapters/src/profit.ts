@@ -29,6 +29,8 @@ export type StockLoss = {
   qty: string;
   costPaise: string;
   unknownCostQty: string;
+  /** Counted short, but only what an earlier count had found: no loss. */
+  notLostQty: string;
 };
 /** Report label for the one row that gathers every free-text sale line (backlog 0070). */
 export const FREE_TEXT_REPORT_NAME = 'Items not in the list (free text)';
@@ -118,7 +120,8 @@ function requireReport(data: unknown): ProfitReport {
       typeof l.name !== 'string' ||
       !paise(l.costPaise) ||
       !qty(l.qty) ||
-      !qty(l.unknownCostQty)
+      !qty(l.unknownCostQty) ||
+      !qty(l.notLostQty)
     )
       throw fail();
   if (typeof data.itemsTruncated !== 'boolean') throw fail();

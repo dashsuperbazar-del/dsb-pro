@@ -24,8 +24,8 @@ create function pg_temp.buy(p_item text,p_qty numeric,p_price bigint default 400
   'round_off_paise',0,'total_paise',p_qty*p_price,'lines',jsonb_build_array(jsonb_build_object('item_id',pg_temp.id(p_item),'unit_level',2,'qty',p_qty,
    'unit_price_paise',p_price,'line_total_paise',p_qty*p_price)||case when p_left is null then '{}'::jsonb
     else jsonb_build_object('left_before',p_left,'left_at',floor(extract(epoch from now()-p_ago)*1000)) end)))->>'billId')::uuid $$;
-create function pg_temp.fix(p_bill uuid,p_item text,p_qty numeric,p_price bigint) returns jsonb language sql as $$
- select edit_purchase_bill(p_bill,gen_random_uuid()::text,jsonb_build_object('party_id',null,'bill_no',null,'business_date',pg_temp.day(),'discount_paise',0,'payment_type','credit','notes',null,
+create function pg_temp.fix(p_bill uuid,p_item text,p_qty numeric,p_price bigint,p_date date default null) returns jsonb language sql as $$
+ select edit_purchase_bill(p_bill,gen_random_uuid()::text,jsonb_build_object('party_id',null,'bill_no',null,'business_date',coalesce(p_date,pg_temp.day()),'discount_paise',0,'payment_type','credit','notes',null,
   'round_off_paise',0,'total_paise',p_qty*p_price,'lines',jsonb_build_array(jsonb_build_object('item_id',pg_temp.id(p_item),'unit_level',2,'qty',p_qty,'unit_price_paise',p_price,'line_total_paise',p_qty*p_price)))) $$;
 create function pg_temp.line(p_item text,p_qty numeric) returns jsonb language sql as $$
  select jsonb_build_object('item_id',pg_temp.id(p_item),'unit_level',case when p_item='group' then 1 else 2 end,'qty',p_qty,'price_kind','retail','discount_paise',0) $$;
@@ -245,6 +245,31 @@ select pg_temp.late('butter',24,pg_temp.day()); select pg_temp.tick();
 select is(pg_temp.cnt('{"butter":63,"cream":20}')->>'lostBase','5','5 short after a new delivery');
 select is(pg_temp.sum('stockLossPaise'),2000::bigint,'are lost, whatever was found before');
 
+-- A mistake said once does not turn a later one into a loss, and an edited bill books what the edit added when it was edited.
+select pg_temp.alone(23);
+select is(pg_temp.adj('butter',15,'entry mistake')+pg_temp.adj('butter',200,'physical count')+pg_temp.adj('butter',15,'physical count'),0::bigint,'200 typed for 15, after an entry mistake: nothing is lost');
+select pg_temp.shop(24); select pg_temp.keep('b1',pg_temp.late('butter',10,pg_temp.day()-4)); select pg_temp.tick();   -- 20 came
+select is(pg_temp.cnt('{"butter":40,"cream":20}')->>'foundBase','10','10 more than the bill says'); select pg_temp.tick('3 days');
+select pg_temp.fix(pg_temp.id('b1'),'butter',20,400,pg_temp.day()-4); select pg_temp.tick(); select is(pg_temp.has('butter'),50::numeric,'the bill is put right');
+select is(pg_temp.cnt('{"butter":40,"cream":20}')->>'lostBase','10','the same shelf'); select is(pg_temp.sum('stockLossPaise'),0::bigint,'is no loss');
+
+-- What the pieces cost stays with them when a typing mistake is put right.
+select pg_temp.alone(25); select pg_temp.buy('butter',10,600); select pg_temp.tick();
+select is(pg_temp.adj('butter',300,'physical count')+pg_temp.adj('butter',30,'physical count'),0::bigint,'300 typed for 30');
+select is(pg_temp.worth('butter'),14000::numeric,'20 at 4 and 10 at 6 are left');
+
+-- A bill of the very day of a count: before it only when the count had found most of it, of an item bought before.
+create function pg_temp.not_lost(p_item text) returns numeric language sql as $$
+ select (l->>'notLostQty')::numeric from jsonb_array_elements(get_profit_report(pg_temp.id('shop'),pg_temp.day(),pg_temp.day())->'losses') l where (l->>'itemId')::uuid=pg_temp.id(p_item) $$;
+select pg_temp.shop(26); select pg_temp.item('marie'); select pg_temp.adj('marie',100,'physical count'); select pg_temp.tick('30 days');
+select pg_temp.late('marie',60,pg_temp.day()-30); select pg_temp.tick(); select is(pg_temp.adj('marie',120,'physical count'),16000::bigint,'the first count of an item, a delivery the same day: 40 missing a month later are lost');
+create function pg_temp.old_item(n int) returns void language sql as $$ select pg_temp.shop(n); select pg_temp.item('rusk'); select pg_temp.late('rusk',20,pg_temp.day()-9); select pg_temp.tick(); $$;
+select pg_temp.old_item(27); select pg_temp.adj('rusk',32,'physical count'); select pg_temp.tick('7 days');
+select pg_temp.late('rusk',48,pg_temp.day()-7); select pg_temp.tick(); select is(pg_temp.adj('rusk',68,'physical count'),4800::bigint,'12 found, then 48 came: 12 missing are lost');
+select pg_temp.old_item(28); select pg_temp.adj('rusk',66,'physical count'); select pg_temp.tick('7 days');   -- 48 came, 2 were gone
+select pg_temp.late('rusk',48,pg_temp.day()-7); select pg_temp.tick(); select is(pg_temp.adj('rusk',66,'physical count'),800::bigint,'46 found, then the bill of 48 is entered: 2 are lost');
+select is(pg_temp.not_lost('rusk'),46::numeric,'and the report says that 46 were counted short and are no loss');
+
 -- A bill of the group made before an item left it, and sent after.
 select pg_temp.shop(16); select register_device('bh-dev','test');
 select set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),null); select is(pg_temp.state('butter'),'out','nothing was billed on the group: it is on its own');
@@ -257,6 +282,17 @@ select pg_temp.shop(17); select register_device('bh-dev','test');
 select set_item_group(pg_temp.id('shop'),i,null) from unnest(array[pg_temp.id('butter'),pg_temp.id('cream')]) i;
 select lives_ok($$select pg_temp.sync('group',30,'5 minutes')$$,'also when nothing is in it any more');
 select is(pg_temp.has('butter')+pg_temp.has('cream'),10::numeric,'10 are left');
+
+-- Two shops: an item that left is counted once more in each shop where the group was billed.
+select pg_temp.shop(22); select pg_temp.keep('one',pg_temp.id('shop'));
+reset role; insert into shops(tenant_id,name) values(pg_temp.id('tenant'),'Second'); select set_config('bh.shop',(select id::text from shops where tenant_id=pg_temp.id('tenant') and name='Second'),false); set role authenticated;
+select pg_temp.keep('two',pg_temp.id('shop')); select set_item_price(pg_temp.id('group'),pg_temp.id('shop'),'retail',1::smallint,500,'bh-two'); select pg_temp.buy('butter',3); select pg_temp.buy('cream',20);
+select pg_temp.sell(2500,pg_temp.line('group',5)); select pg_temp.tick();
+select set_item_group(pg_temp.id('shop'),pg_temp.id('butter'),null); select pg_temp.tick(); select is(pg_temp.state('butter'),'left','billed in the second shop: to count');
+select pg_temp.keep('shop',pg_temp.id('one')); select pg_temp.cnt('{"butter":20,"cream":20}'); select pg_temp.tick(); select is(pg_temp.state('butter'),'left','the first shop is counted, the second is not');
+select pg_temp.keep('shop',pg_temp.id('two')); reset role; update items set min_stock=17 where id=pg_temp.id('group'); set role authenticated;
+select is((select on_hand from get_low_stock_report(pg_temp.id('shop')) where item_id=pg_temp.id('group')),null::numeric,'the group still has what the item that left has: not low');
+select pg_temp.cnt('{"butter":1,"cream":17}'); select is(pg_temp.state('butter'),'out','now both are');
 
 -- An old bill of a group is cancelled when one of its items is in another group by now.
 create function pg_temp.moved(n int) returns void language plpgsql as $$ declare v_first uuid; begin
