@@ -826,6 +826,8 @@ test('voiding a credit bill needs a reason, reverses its stock and supplier bala
       await page.getByText('Add a supplier', { exact: true }).click();
       await supplier.getByPlaceholder('New supplier name').fill('Void Supplier');
       await supplier.getByRole('button', { name: 'Create & select supplier' }).click();
+      // Until it is saved the bill has no supplier, and posting asks about that.
+      await expect(purchase.locator('select[name="partyId"]')).not.toHaveValue('');
     }
     if (no !== 'VOID-1')
       // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.

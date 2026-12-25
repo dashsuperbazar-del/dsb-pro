@@ -41,7 +41,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
   page,
   context,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   acceptNoSupplier(page);
   const shop = `Groups ${Date.now()}`;
   await page.setViewportSize({ width: 390, height: 844 });
@@ -178,4 +178,36 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
   await page.goto('/inventory');
   await openItem(page, 'Butter');
   await expect(page.getByRole('dialog')).toContainText('Billed as Biscuits 5');
+
+  // Butter leaves after another bill: which of the two that took is not known, so it is counted once more.
+  await page.goto('/pos');
+  await sell('60.00');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Sale finalized' }).first(),
+  ).toBeVisible();
+  await page.goto('/stock-manager');
+  await page.getByText('Items in this group').click();
+  await page.getByRole('button', { name: 'Take Butter out of Biscuits 5' }).click();
+  await expect(page.getByText('Left the group. Count it here once more')).toBeVisible();
+  // Two torn ones are taken off: how many go, not how many are left.
+  await page.goto('/stock-adjust');
+  await page.getByLabel('Item').selectOption({ label: 'Butter' });
+  await page.getByLabel('How many to take off (smallest unit)').fill('2');
+  await page.getByRole('button', { name: 'Post stock count' }).click();
+  await expect(page.getByRole('status')).toContainText('Stock adjusted');
+  // 150 less 12 billed less 2 torn.
+  await page.goto('/stock-manager');
+  await page.getByLabel('Butter: PC on the shelf').fill('90');
+  await page.getByLabel('Cream: PC on the shelf').fill('46');
+  await expect(page.getByTestId('count-result')).toContainText('nothing missing');
+  page.once('dialog', (d) => void d.accept());
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'count saved' })).toBeVisible();
+  await expect(page.getByLabel('Butter: PC on the shelf')).toHaveCount(0);
+  expect((await read(shop)).stock).toEqual(
+    expect.arrayContaining([
+      { name: 'Butter', qty: 90 },
+      { name: 'Cream', qty: 46 },
+    ]),
+  );
 });
