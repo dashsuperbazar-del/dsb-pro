@@ -51,6 +51,8 @@ const COMMITTED_CREDIT = {
   businessDate: '2026-10-12',
 };
 const offline = vi.hoisted(() => ({
+  cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
+  saveCartonPrice: vi.fn(async () => 'cp'),
   getSyncedOfflineCatalog: vi.fn(),
   runSyncNow: vi.fn(),
   // Offline purchases (docs/OFFLINE_PURCHASES_PLAN.md).

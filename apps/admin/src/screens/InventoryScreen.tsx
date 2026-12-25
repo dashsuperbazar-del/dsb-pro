@@ -143,6 +143,8 @@ import {
   type OfflineItemRecord,
   waitForOfflineRuntime,
   countUnsentWork,
+  cartonPricesOf,
+  saveCartonPrice,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -188,6 +190,7 @@ import {
   writePriceList,
   type PlannedPriceWrite,
   type PriceLoad,
+  type SizedPrice,
   type StoredPlan,
 } from '../lib/billSalePrices';
 import {
@@ -256,6 +259,17 @@ function queuedItemAsItem(r: OfflineItemRecord): Item {
 }
 const RETRYABLE = new Set<PriceRetry['state']>(['failed', 'check', 'late']);
 const entryId = (key: string, clientId: string) => `${key}|${clientId}`;
+/** An item's sale prices, those of its other carton sizes among them. */
+const allSalePrices = async (itemId: string): Promise<SizedPrice[]> => [
+  ...((await listCurrentPrices(itemId)) ?? []),
+  ...(await cartonPricesOf(itemId)),
+];
+const writeSalePrice = (shopId: string, w: PlannedPriceWrite) => {
+  const { itemId, kind, unitLevel, pricePaise, clientId, pack } = w;
+  return pack === undefined
+    ? setItemPrice({ itemId, shopId, kind, unitLevel, pricePaise, clientId })
+    : saveCartonPrice({ itemId, shopId, kind, pack, pricePaise, clientId });
+};
 const sameEntry = (a: PriceRetry, b: PriceRetry) =>
   a.key === b.key && a.write.clientId === b.write.clientId;
 
@@ -1300,9 +1314,9 @@ export function InventoryScreen({
         if (saleGenSeen.current === gen) setSaleLoads((l) => ({ ...l, [id]: load }));
       };
       void Promise.resolve()
-        .then(() => listCurrentPrices(id))
+        .then(() => allSalePrices(id))
         .then(
-          (prices) => settle({ state: 'ok', prices: prices ?? [] }),
+          (prices) => settle({ state: 'ok', prices }),
           () => settle({ state: 'failed' }),
         );
     }
@@ -1353,16 +1367,18 @@ export function InventoryScreen({
   // unreadable price counts as changed (it cannot be shown to be unchanged).
   async function changedSinceBill(shop: string, writes: PlannedPriceWrite[]) {
     const out: PlannedPriceWrite[] = [];
-    const byItem = new Map<string, Promise<ItemPrice[] | null>>();
+    const byItem = new Map<string, Promise<SizedPrice[] | null>>();
     for (const w of writes) {
       if (w.oldPaise === undefined) continue;
       if (!byItem.has(w.itemId))
         byItem.set(
           w.itemId,
-          listCurrentPrices(w.itemId).catch(() => null),
+          allSalePrices(w.itemId).catch(() => null),
         );
       const prices = await byItem.get(w.itemId)!;
-      const nowPaise = prices ? currentPricePaise(prices, shop, w.kind, w.unitLevel) : undefined;
+      const nowPaise = prices
+        ? currentPricePaise(prices, shop, w.kind, w.unitLevel, w.pack)
+        : undefined;
       if (nowPaise === undefined || priceChangedQuestion(w, nowPaise)) out.push(w);
     }
     return out;
@@ -1401,16 +1417,7 @@ export function InventoryScreen({
         );
         writes = writes.filter((w) => !changed.includes(w));
       }
-      const failed = await writePriceList(writes, (w) =>
-        setItemPrice({
-          itemId: w.itemId,
-          shopId: shop,
-          kind: w.kind,
-          unitLevel: w.unitLevel,
-          pricePaise: w.pricePaise,
-          clientId: w.clientId,
-        }),
-      );
+      const failed = await writePriceList(writes, (w) => writeSalePrice(shop, w));
       done += writes.length - failed.length;
       // Re-read before storing: a write discarded while these ran is never stored again.
       const kept = loadPricePlan(plan.key)?.writes ?? [];
@@ -1459,21 +1466,15 @@ export function InventoryScreen({
       // Someone may have changed the price since the bill was entered: read it now and ask before
       // replacing a price the bill never saw (every Retry, failed/check/late alike).
       const nowPaise = currentPricePaise(
-        await listCurrentPrices(w.itemId),
+        await allSalePrices(w.itemId),
         entry.shop,
         w.kind,
         w.unitLevel,
+        w.pack,
       );
       const question = priceChangedQuestion(w, nowPaise);
       if (question && !confirm(question)) return;
-      await setItemPrice({
-        itemId: w.itemId,
-        shopId: entry.shop,
-        kind: w.kind,
-        unitLevel: w.unitLevel,
-        pricePaise: w.pricePaise,
-        clientId: w.clientId,
-      });
+      await writeSalePrice(entry.shop, w);
       // Written: the same id in any other plan is written too.
       setPriceRetries((r) => {
         for (const x of r) if (x.write.clientId === w.clientId) dropFromPlan(x);
@@ -3196,7 +3197,9 @@ export function InventoryScreen({
         const what = `${w.itemName} (${w.kind} ${rupees(w.pricePaise)} per ${w.unitName})`;
         const load = saleLoads[w.itemId];
         const now =
-          load?.state === 'ok' ? currentPricePaise(load.prices, r.shop, w.kind, w.unitLevel) : null;
+          load?.state === 'ok'
+            ? currentPricePaise(load.prices, r.shop, w.kind, w.unitLevel, w.pack)
+            : null;
         const text = {
           failed: `Bill saved. Sale price not updated for ${what}.`,
           check: `Sale price for ${what} was entered with a bill and not written. Check that the bill was posted, then Retry or Discard.`,

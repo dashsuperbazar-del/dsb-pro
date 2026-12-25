@@ -345,12 +345,14 @@ export function ReturnsScreen() {
                         <td class="num" data-label="Sold/bought">
                           {formatQuantity(line.qty)} {line.unit_name_snapshot}
                           {/* Two lines of one item may be cartons of 120 and of 144. */}
-                          {line.base_qty > 0 && Number(line.base_qty) !== Number(line.qty) && (
-                            <small class="muted">
-                              {' '}
-                              × {formatQuantity(String(perUnit(line.base_qty, line.qty)))}
-                            </small>
-                          )}
+                          {line.base_qty > 0 &&
+                            Number(line.base_qty) !== Number(line.qty) &&
+                            !/ of [\d.]+$/.test(line.unit_name_snapshot) && (
+                              <small class="muted">
+                                {' '}
+                                × {formatQuantity(String(perUnit(line.base_qty, line.qty)))}
+                              </small>
+                            )}
                         </td>
                         <td class="num" data-label="Already returned">
                           {formatQuantity(line.returned_qty)}

@@ -65,6 +65,18 @@ describe('synced-sale authoritative acknowledgement', () => {
     );
   });
 
+  it('sends the carton size of a line as a number, and none for the own size (0109)', async () => {
+    rpc.mockResolvedValue({
+      data: { ...acknowledgement, lines: [{ ...acknowledgement.lines[0], pack: 144 }] },
+      error: null,
+    });
+    await pushSyncedSale({ ...input, lines: [{ ...input.lines[0]!, pack: 144 }] });
+    await pushSyncedSale(input).catch(() => undefined);
+    const lines = rpc.mock.calls.map((c) => (c[1] as { p_lines: object[] }).p_lines[0]!);
+    expect(lines[0]).toMatchObject({ pack: 144 });
+    expect(lines[1]).not.toHaveProperty('pack');
+  });
+
   it('sends a free-text line with its name and GST and no item; accepts the item-less answer (0070)', async () => {
     const ft = {
       itemId: '',

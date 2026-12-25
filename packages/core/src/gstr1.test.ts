@@ -197,6 +197,14 @@ describe('helpers', () => {
       'OTH',
     ]);
   });
+  it('a carton of another size is a carton (0109), and a name with "of" in it is not cut', () => {
+    expect(['CTN of 144', 'Pkt. of 12', 'ctn of 7.5', 'box of soap'].map(uqcFor)).toEqual([
+      'CTN',
+      'PAC',
+      'CTN',
+      'OTH',
+    ]);
+  });
   it('credit-note deadline is 30 Nov after the FY', () => {
     expect(creditNoteDeadline('2026-03-31')).toBe('2026-11-30');
     expect(creditNoteDeadline('2026-04-01')).toBe('2027-11-30');

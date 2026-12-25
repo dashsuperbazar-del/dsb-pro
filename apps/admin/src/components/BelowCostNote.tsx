@@ -2,6 +2,7 @@ import { listItemPurchasePrices, type Item } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
 import { newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
+import { sizedItem } from '../lib/billCards';
 
 // Old DSB price-anomaly warning: a sale price below the last purchase cost. A warning only: it never
 // blocks, never changes the price, and is shown to owners/managers only (cashiers never see costs).
@@ -39,6 +40,8 @@ export function BelowCostNote(props: {
   item: Item;
   unitLevel: 1 | 2 | 3;
   unitPricePaise: number;
+  /** The carton size sold, when it is not the item's own. */
+  pack?: number;
 }) {
   const { shopId, item } = props;
   const [cost, setCost] = useState<number | null>(null);
@@ -51,7 +54,7 @@ export function BelowCostNote(props: {
     };
   }, [shopId, item.id]);
   if (cost === null) return null;
-  const unitCost = Math.round(cost * baseFactor(item, props.unitLevel));
+  const unitCost = Math.round(cost * baseFactor(sizedItem(item, props.pack), props.unitLevel));
   if (!(props.unitPricePaise < unitCost)) return null;
   return (
     <small class="typed-price alert-text" role="note" data-testid="below-cost">

@@ -7,6 +7,8 @@ import {
   getOrCreateDeviceId,
   listServerSyncConflicts,
   pullSyncTable,
+  listCartonPrices,
+  setCartonPrice,
   pushSyncedSale,
   recordServerSyncConflict,
   resolveServerSyncConflict,
@@ -43,6 +45,8 @@ import { syncQueuedItem } from './offlineItemSync';
 import { syncQueuedBillChange } from './offlineBillChangeSync';
 import {
   applySyncPull,
+  readCartonPrices,
+  saveCartonPrices,
   setMeta,
   completeOfflineSale,
   getCachedBusinessDate,
@@ -110,6 +114,7 @@ import {
   type SyncIdentity,
   type SyncPullPayload,
   type SyncedSaleResult,
+  type CartonPrice,
   type FreeTextLine,
   PURCHASE_OUTBOX_TARGET,
   queueOfflinePurchase,
@@ -675,7 +680,7 @@ async function pullAllPages(rt: Runtime) {
     (table) => table !== 'items',
   );
   await Promise.all(remaining.map((table) => pullTablePages(rt, table, shopId)));
-  await refreshOfflineReturnSources();
+  await Promise.all([refreshOfflineReturnSources(), refreshCartonPrices().catch(() => undefined)]);
   return getSyncCursors(rt.db);
 }
 
@@ -731,7 +736,9 @@ export async function finalizeSaleResilient(input: {
   discountPaise: number;
   extraChargesPaise: number;
   clientId: string;
-  lines: Array<SaleLineInput & { manualUnitPricePaise?: number; freeText?: FreeTextLine }>;
+  lines: Array<
+    SaleLineInput & { manualUnitPricePaise?: number; freeText?: FreeTextLine; pack?: number }
+  >;
   payments: SalePaymentInput[];
   notes?: string;
   /** salepricing (0065): typed prices / invoice type / credit limit go through sp_sync_post_sale. */
@@ -863,6 +870,38 @@ export async function refreshOfflineReturnSources(): Promise<void> {
     rt.identity.shopId,
     await pullReturnSources({ deviceId: rt.identity.deviceId, shopId: rt.identity.shopId }),
   );
+}
+/** Prices of carton sizes (0109): a small list, read whole. The copy on the device is what a sale is priced from. */
+export async function refreshCartonPrices(): Promise<CartonPrice[]> {
+  const rt = requireRuntime();
+  const { shopId } = rt.identity;
+  const rows = await listCartonPrices(shopId);
+  await saveCartonPrices(rt.db, shopId, rows);
+  return rows;
+}
+/** Sets the price of a carton size, and has it on this device before the next line is billed. */
+export async function saveCartonPrice(
+  input: Parameters<typeof setCartonPrice>[0],
+): Promise<string> {
+  const id = await setCartonPrice(input);
+  await refreshCartonPrices().catch(() => undefined);
+  return id;
+}
+let cartonRead: { shopId: string; at: number; done: Promise<unknown> } | null = null;
+/**
+ * The carton prices of an item, read again when the copy is over 10 seconds old and there is a connection (one read
+ * for a whole list of rows). No copy at all = no price: the owner is asked for one, a price is never made up.
+ */
+export async function cartonPricesOf(itemId: string): Promise<CartonPrice[]> {
+  const rt = runtime;
+  if (!rt) return [];
+  const { shopId } = rt.identity;
+  if (navigator.onLine) {
+    if (cartonRead?.shopId !== shopId || Date.now() - cartonRead.at > 10_000)
+      cartonRead = { shopId, at: Date.now(), done: refreshCartonPrices().catch(() => undefined) };
+    await cartonRead.done;
+  }
+  return (await readCartonPrices(rt.db, shopId)).filter((r) => r.item_id === itemId);
 }
 export async function getOfflineReturnSources(type: OfflineReturnType) {
   const rt = requireRuntime();

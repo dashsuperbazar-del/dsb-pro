@@ -23,7 +23,7 @@ import {
   type PriceLoad,
   costChangeSuggestion,
 } from './billSalePrices';
-import { emptyCard, withItem, type BillCard } from './billCards';
+import { emptyCard, pickPack, withItem, withPack, type BillCard } from './billCards';
 
 const ctn: Item = {
   id: 'i1',
@@ -347,5 +347,94 @@ describe('U5 costChangeSuggestion', () => {
     expect(costChangeSuggestion(100, 100, 120)).toBeNull();
     expect(costChangeSuggestion(null, 100, 120)).toBeNull();
     expect(costChangeSuggestion(100, 110, null)).toBeNull();
+  });
+});
+
+describe('carton sizes (0109)', () => {
+  const load = (rows: Array<Partial<ItemPrice> & { pack?: number }>): PriceLoad => ({
+    state: 'ok',
+    prices: rows.map((r) => ({
+      ...price({ ...r, item_id: 'i2' }),
+      ...(r.pack ? { pack: r.pack } : {}),
+    })),
+  });
+  // Soap: a carton of 12; this line is cartons of 15.
+  const line = (sale: BillCard['sale'], pack: number | undefined = 15): BillCard => ({
+    ...withItem({ ...emptyCard(), key: 'c' }, two),
+    unitLevel: 1,
+    pack,
+    qty: '1',
+    price: '100',
+    sale,
+  });
+  const known = load([
+    { kind: 'retail', unit_level: 1, price_paise: 12000 },
+    { kind: 'retail', unit_level: 1, price_paise: 15000, pack: 15 },
+    { kind: 'retail', unit_level: 2, price_paise: 1000 },
+  ]);
+  it('shows and writes the price of the size on the line, never the item own carton', () => {
+    expect(saleFields(line({ level: 1 }), known, 'shop').retail).toBe('150.00');
+    expect(saleFields(line({ level: 1 }, 12), known, 'shop').retail).toBe('120.00');
+    expect(cardSaleResult(line({ level: 1, retail: '160' }), known, 'shop').writes).toEqual([
+      {
+        itemId: 'i2',
+        itemName: 'Soap',
+        kind: 'retail',
+        unitLevel: 1,
+        unitName: 'ctn of 15 pcs',
+        pack: 15,
+        pricePaise: 16000,
+        oldPaise: 15000,
+      },
+    ]);
+  });
+  it('a piece price has no size, and one filled in for the carton goes to the size of the line', () => {
+    const r = cardSaleResult(
+      line({ level: 2, retail: '11', more: { 1: { retail: '165', autoRetail: true } } }),
+      load([{ kind: 'retail', unit_level: 1, price_paise: 12000 }]),
+      'shop',
+    );
+    expect(r.writes.map((w) => [w.unitLevel, w.pack, w.pricePaise, w.oldPaise])).toEqual([
+      [2, undefined, 1100, null],
+      [1, 15, 16500, null],
+    ]);
+  });
+  it('two sizes on one bill are two prices, not a conflict; each has a request id of its own', () => {
+    const plan = salePricePlan(
+      [line({ level: 1, retail: '125' }, 12), line({ level: 1, retail: '160' })],
+      { i2: known },
+      'shop',
+      'bill',
+    );
+    expect(plan.problems).toEqual([]);
+    expect(plan.writes.map((w) => w.clientId)).toEqual([
+      'bill-price:bill:i2:retail:1:12500',
+      'bill-price:bill:i2:retail:1:16000:15',
+    ]);
+  });
+  it('another size drops the carton prices typed for the one before, and keeps the piece price', () => {
+    const typed = line({
+      level: 2,
+      retail: '11',
+      more: { 1: { retail: '165', autoRetail: true } },
+    });
+    expect(pickPack(typed, 18).sale).toEqual({ level: 2, retail: '11', more: {} });
+    expect(withPack(typed, 18)).toMatchObject({ pack: 18, price: '100' });
+    expect(pickPack(line({ level: 1, retail: '160' }), 18).sale).toEqual({ level: 1 });
+    expect(pickPack(typed, 15).sale).toEqual(typed.sale); // the same size: nothing changes
+  });
+  it('a plan kept on the device keeps its size', () => {
+    const { writes } = salePricePlan(
+      [line({ level: 1, retail: '160' })],
+      { i2: known },
+      'shop',
+      'b',
+    );
+    const key = planKey('u', 'shop', 'b', 'w');
+    savePricePlan(key, { bill: 'b', savedAt: 1, writes });
+    expect(loadPricePlan(key)?.writes[0]).toMatchObject({ pack: 15, pricePaise: 16000 });
+    savePricePlan(key, { bill: 'b', savedAt: 1, writes: [{ ...writes[0]!, unitLevel: 2 }] });
+    expect(loadPricePlan(key)).toBeNull();
+    removePricePlan(key);
   });
 });

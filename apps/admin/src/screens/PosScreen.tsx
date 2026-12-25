@@ -4,7 +4,6 @@ import { formatQuantity } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
 import { createBurstDetector, isScanTarget } from '../lib/scanBurst';
 import { haptic } from '../lib/haptics';
-import { stockText } from '../lib/priceDeskCard';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   billRoundOff,
@@ -28,6 +27,15 @@ import {
   writeRecent,
 } from '../lib/posPicker';
 import { BelowCostNote } from '../components/BelowCostNote';
+import { SellUnits } from '../components/SellUnits';
+import {
+  atOwnSize,
+  firstPack,
+  fullCartons,
+  stockWords,
+  suggestedPrice,
+  useCartonSizes,
+} from '../lib/cartonSizes';
 import {
   createCustomer,
   findItemByBarcode,
@@ -40,6 +48,7 @@ import {
   listStock,
   recordCustomerPayment,
   getSaleReceipt,
+  type CartonSize,
   type Customer,
   type PriceCheck,
   type Item,
@@ -59,6 +68,7 @@ import {
 import { appRoute } from '../lib/paths';
 import { localToday, offlineToday, shopToday } from '../lib/businessDay';
 import {
+  cartonPricesOf,
   finalizeSaleResilient,
   findOfflineBarcode,
   getOfflineCustomers,
@@ -75,6 +85,7 @@ import {
   listHeldCartsForShop,
   claimHeldCartForResume,
   releaseHeldCartForResume,
+  saveCartonPrice,
   completeHeldCartForResume,
   discardHeldCartById,
   setQuickCheckoutFlag,
@@ -85,7 +96,7 @@ import { SaleReceiptPrint } from '../components/SaleReceiptPrint';
 import { SaleDoneCard, type SaleDoneInfo } from '../components/SaleDoneCard';
 import { ShareImageButton } from '../components/ShareImageButton';
 import { saleInvoiceDoc } from '../lib/shareImage';
-import { rupees } from '../lib/money';
+import { paiseToDecimal, rupees } from '../lib/money';
 import { friendlyError, type FriendlyError } from '../lib/friendlyError';
 import {
   figuresFromReceipt,
@@ -97,7 +108,14 @@ import { loadShopProfile, type ProfileLoad } from '../lib/shopProfile';
 import { addSalePricePlans, flushSalePricePlans, type SalePricePlan } from '../lib/salePricePlans';
 
 /** The price fields the list rows need (a server row and a device row both have them). */
-type PriceLite = { kind: string; unit_level: number; shop_id: string | null; price_paise: number };
+type PriceLite = {
+  kind: string;
+  unit_level: number;
+  shop_id: string | null;
+  price_paise: number;
+  /** The price of another carton size than the item's own (0109). */
+  pack?: number;
+};
 const PICK_PAGE = 8;
 const PICK_MORE = 20;
 
@@ -121,10 +139,26 @@ type CartLine = {
    * and GST % (id ''); the line has no stock and always a typed price.
    */
   freeText?: boolean;
+  /** The carton size sold when it is not the item's own (0109): "CTN of 144". */
+  pack?: number;
   /** Bill switched and this line kept its old price: no price of that type, or its discount exceeds the new price. */
   kindMissing?: 'retail' | 'wholesale' | 'discount';
 };
 /** A resolved held/quick catalog line → cart line; a typed price (owner/manager) stays 'manual' with its list price. */
+/** More cartons of one size on the bill than are left of it. A hint only: the stock itself is counted in pieces. */
+function SizeLeft({ line, sizes }: { line: CartLine; sizes: CartonSize[] | undefined }) {
+  if (line.freeText || line.unitLevel !== 1 || !sizes) return null;
+  const left = fullCartons(line.item, sizes, line.pack);
+  if (left === null || !(Number(line.qty) > left)) return null;
+  const size = line.pack ?? line.item.conv1;
+  return (
+    <small role="note">
+      {left > 0
+        ? `Only ${left} ${line.item.unit1} of ${size} left`
+        : `No full ${line.item.unit1} of ${size} left`}
+    </small>
+  );
+}
 function heldCatalogLine(l: ResolvedHeldCartLine<Item>): CartLine {
   const { typed, ...rest } = l;
   return typed
@@ -154,6 +188,9 @@ type PendingPrice = {
   qty: string;
   priceKind: 'retail' | 'wholesale';
   discountPaise: number;
+  pack?: number;
+  /** The line of the bill another carton size was tapped on: that line changes, none is added. */
+  replaces?: CartLine;
 };
 type Tender = { mode: 'cash' | 'upi' | 'card' | 'bank' | 'other'; amount: string };
 // One money format on the counter (₹2,647.00, same as Home); never "₹NaN" and never a minus sign on zero.
@@ -211,9 +248,9 @@ function writeHoldLabelDraft(value: string) {
   }
 }
 
-function unitName(item: Item, level: 1 | 2 | 3) {
+function unitName(item: Item, level: 1 | 2 | 3, pack?: number) {
   return level === 1
-    ? item.unit1
+    ? item.unit1 + (pack === undefined ? '' : ` of ${pack}`)
     : level === 2
       ? (item.unit2 ?? item.unit1)
       : (item.unit3 ?? item.unit2 ?? item.unit1);
@@ -286,7 +323,7 @@ export function PosScreen() {
   // retail/wholesale, prices and stock read for the rows, recently added items on this device).
   const [activeId, setActiveId] = useState('');
   const [shownRows, setShownRows] = useState(PICK_PAGE);
-  const [rowLevel, setRowLevel] = useState<Record<string, 1 | 2 | 3>>({});
+  const [rowUnit, setRowUnit] = useState<Record<string, { level: 1 | 2 | 3; pack?: number }>>({});
   const [pickKind, setPickKind] = useState<'retail' | 'wholesale'>('retail');
   // Read by async handlers (barcode scans) so a scan in flight uses the kind chosen NOW.
   const pickKindRef = useRef<'retail' | 'wholesale'>('retail');
@@ -297,6 +334,7 @@ export function PosScreen() {
   const [lastAdded, setLastAdded] = useState<{ id: string; name: string } | null>(null);
   const pricesAsked = useRef(new Set<string>());
   const [listTick, setListTick] = useState(0);
+  const sizes = useCartonSizes(shopId, listTick);
   const [saleClientId, setSaleClientId] = useState(() => crypto.randomUUID());
   const [paymentClientId, setPaymentClientId] = useState(() => crypto.randomUUID());
   const sentPayment = useRef({ key: '', date: '' });
@@ -318,6 +356,10 @@ export function PosScreen() {
   const [pendingPrice, setPendingPrice] = useState<PendingPrice | null>(null);
   const pendingPriceRef = useRef<PendingPrice | null>(null);
   pendingPriceRef.current = pendingPrice;
+  // The line was changed or removed while its new price was asked: the question no longer fits it.
+  useEffect(() => {
+    if (pendingPrice?.replaces && !cart.includes(pendingPrice.replaces)) setPendingPrice(null);
+  }, [cart, pendingPrice]);
   const [pendingPriceInput, setPendingPriceInput] = useState('');
   const [pendingSave, setPendingSave] = useState(false);
   const [editingPrice, setEditingPrice] = useState<number | null>(null);
@@ -440,7 +482,12 @@ export function PosScreen() {
   /** Saves typed prices the owner asked to keep, once their sale is confirmed. */
   async function savePlannedPrices(shop: string): Promise<string> {
     try {
-      const { saved, failed } = await flushSalePricePlans(shop, getOfflineSaleStatus);
+      const { saved, failed } = await flushSalePricePlans(
+        shop,
+        getOfflineSaleStatus,
+        undefined,
+        saveCartonPrice,
+      );
       if (failed.length)
         setError(`The sale is saved, but a sale price was not: ${failed.join('; ')}`);
       return saved.length ? ` Saved as sale price: ${saved.join(', ')}.` : '';
@@ -665,6 +712,11 @@ export function PosScreen() {
     .filter(Boolean)
     .join(' · ');
 
+  /** What a row bills in until another unit is tapped; for a carton, the size to use up first. */
+  const firstUnit = (i: Item): { level: 1 | 2 | 3; pack?: number } => {
+    const level = defaultSellLevel(i);
+    return { level, pack: level === 1 ? firstPack(i, sizes?.get(i.id)) : undefined };
+  };
   async function currentPrices(itemId: string) {
     let prices;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -676,9 +728,11 @@ export function PosScreen() {
         prices = await getOfflinePrices(itemId);
       }
     }
+    // 0109: the prices of its other carton sizes, each marked with its size.
+    const all: PriceLite[] = [...prices, ...(await cartonPricesOf(itemId))];
     // The rows show the same figures the cart used (a fresh read replaces what a row showed).
-    setRowPrices((m) => new Map(m).set(itemId, prices as PriceLite[]));
-    return prices;
+    setRowPrices((m) => new Map(m).set(itemId, all));
+    return all;
   }
   // Owner decision 4 Dec 2026: Retail / Wholesale applies to the WHOLE bill. Catalog lines with a list price are
   // re-priced from the item's price of that type; typed prices and free-text lines never change. A line whose item
@@ -691,14 +745,14 @@ export function PosScreen() {
     setPickKind(kind);
     const ids = [...new Set(cart.filter((l) => !l.freeText).map((l) => l.item.id))];
     const found = new Map<string, readonly PriceLite[]>();
-    for (const id of ids) found.set(id, (await currentPrices(id)) as PriceLite[]);
+    for (const id of ids) found.set(id, await currentPrices(id));
     if (seq !== billKindSeq.current) return;
     setCart((v) =>
       v.map((l) => {
         if (l.freeText || l.priceSource !== undefined) return l;
         if (l.priceKind === kind) return l.kindMissing ? { ...l, kindMissing: undefined } : l;
         const prices = found.get(l.item.id);
-        const chosen = prices ? pickPrice(prices, shopId, kind, l.unitLevel) : undefined;
+        const chosen = prices ? pickPrice(prices, shopId, kind, l.unitLevel, l.pack) : undefined;
         if (!chosen) return { ...l, kindMissing: kind };
         if (l.discountPaise > quantityTimesPaise(l.qty, chosen.price_paise))
           return { ...l, kindMissing: 'discount' };
@@ -722,21 +776,23 @@ export function PosScreen() {
     discountPaise = 0,
     /** A tap on a list row: the same item/unit/price with no discount just gets one more. */
     merge = false,
+    /** The carton size tapped; none = the one to use up first. */
+    size?: { pack?: number },
   ): Promise<boolean> {
     const qty = canonicalQuantity(rawQty);
+    const pack =
+      unitLevel !== 1 ? undefined : size ? size.pack : firstPack(item, sizes?.get(item.id));
     const prices = await currentPrices(item.id);
-    const chosen = pickPrice(prices, shopId, priceKind, unitLevel);
+    const chosen = pickPrice(prices, shopId, priceKind, unitLevel, pack);
     if (!chosen) {
       // Owner decisions 2026-10-20 + 4 Dec 2026 (0089): only an owner/manager types a price for an item with no
       // sale price; staff cannot sell it (it shows under "No sale price" for the owner to price).
       if (canTypePrice) {
-        setPendingPrice({ item, unitLevel, qty, priceKind, discountPaise });
-        setPendingPriceInput('');
-        setPendingSave(false);
+        askPrice({ item, unitLevel, qty, priceKind, discountPaise, pack }, prices);
         return false;
       }
       throw new Error(
-        `${item.name} / ${unitName(item, unitLevel)} has no ${priceKind} price. Ask the owner or a manager to set it.`,
+        `${item.name} / ${unitName(item, unitLevel, pack)} has no ${priceKind} price. Ask the owner or a manager to set it.`,
       );
     }
     const line: CartLine = {
@@ -747,7 +803,8 @@ export function PosScreen() {
       unitPricePaise: chosen.price_paise,
       discountPaise,
       listPricePaise: chosen.price_paise,
-      mrpPaise: pickPrice(prices, shopId, 'mrp', unitLevel)?.price_paise ?? null,
+      mrpPaise: mrpOf(item, prices, unitLevel, pack),
+      ...(pack === undefined ? {} : { pack }),
     };
     haptic.tap();
     setCart((v) => {
@@ -758,6 +815,7 @@ export function PosScreen() {
             !l.freeText &&
             l.item.id === item.id &&
             l.unitLevel === unitLevel &&
+            l.pack === pack &&
             l.priceKind === priceKind &&
             l.priceSource === undefined &&
             l.discountPaise === 0 &&
@@ -770,10 +828,31 @@ export function PosScreen() {
     });
     return true;
   }
+  /** Asks an owner/manager for a price the item has none of. A carton size is offered the rate of the item's own. */
+  function askPrice(asked: PendingPrice, prices: readonly PriceLite[]) {
+    const rate =
+      asked.pack === undefined
+        ? null
+        : suggestedPrice(asked.item, prices, shopId, asked.priceKind, asked.pack);
+    setPendingPrice(asked);
+    setPendingPriceInput(rate === null ? '' : paiseToDecimal(rate));
+    setPendingSave(asked.pack !== undefined);
+  }
+  const mrpOf = (
+    item: Item,
+    prices: readonly PriceLite[],
+    level: 1 | 2 | 3,
+    pack: number | undefined,
+  ) => {
+    const mrp = pickPrice(prices, shopId, 'mrp', level)?.price_paise ?? null;
+    return mrp === null || pack === undefined || !item.conv1
+      ? mrp
+      : Math.round((mrp * pack) / Number(item.conv1));
+  };
   /** U6: sell this line in another unit of the item (pcs ↔ pack ↔ box). Same qty, that unit's list price. */
-  async function switchUnit(n: number, level: 1 | 2 | 3) {
+  async function switchUnit(n: number, level: 1 | 2 | 3, pack?: number) {
     const l = cart[n];
-    if (!l || l.freeText || l.unitLevel === level) return;
+    if (!l || l.freeText || (l.unitLevel === level && l.pack === pack)) return;
     if (l.discountPaise > 0 || l.priceSource !== undefined) {
       setError(
         `${l.item.name} has a discount or typed price. Remove the line and add it in the other unit.`,
@@ -784,10 +863,25 @@ export function PosScreen() {
     try {
       const kind = pickKindRef.current;
       const prices = await currentPrices(l.item.id);
-      const chosen = pickPrice(prices, shopId, kind, level);
+      const chosen = pickPrice(prices, shopId, kind, level, pack);
+      if (!chosen && pack !== undefined && canTypePrice) {
+        askPrice(
+          {
+            item: l.item,
+            unitLevel: level,
+            qty: l.qty,
+            priceKind: kind,
+            discountPaise: 0,
+            pack,
+            replaces: l,
+          },
+          prices,
+        );
+        return;
+      }
       if (!chosen) {
         setError(
-          `${l.item.name} / ${unitName(l.item, level)} has no ${kind} price. Set it in Items Price Desk.`,
+          `${l.item.name} / ${unitName(l.item, level, pack)} has no ${kind} price. Set it in Items Price Desk.`,
         );
         return;
       }
@@ -797,11 +891,12 @@ export function PosScreen() {
             ? {
                 ...x,
                 unitLevel: level,
+                pack,
                 priceKind: kind,
                 kindMissing: undefined,
                 unitPricePaise: chosen.price_paise,
                 listPricePaise: chosen.price_paise,
-                mrpPaise: pickPrice(prices, shopId, 'mrp', level)?.price_paise ?? null,
+                mrpPaise: mrpOf(x.item, prices, level, pack),
               }
             : x,
         ),
@@ -820,6 +915,7 @@ export function PosScreen() {
     priceKind: 'retail' | 'wholesale',
     unitLevel: 1 | 2 | 3,
     price: number,
+    pack?: number,
   ): Promise<boolean> {
     if (!navigator.onLine) {
       if (canTypePrice) return true; // checked and flagged by the server when the sale syncs
@@ -833,7 +929,8 @@ export function PosScreen() {
         itemId: item.id,
         kind: priceKind,
         unitLevel,
-        pricePaise: price,
+        // The server knows the cost of the item's own carton: the same rate per piece is what it is asked about.
+        pricePaise: atOwnSize(item, pack, price),
       });
     } catch (e) {
       if (canTypePrice) return true;
@@ -865,7 +962,7 @@ export function PosScreen() {
   ) {
     for (const l of lines) {
       if (isResolvedFreeText(l) || !l.typed) continue;
-      if (!(await typedPriceAllowed(l.item, l.priceKind, l.unitLevel, l.unitPricePaise)))
+      if (!(await typedPriceAllowed(l.item, l.priceKind, l.unitLevel, l.unitPricePaise, l.pack)))
         throw new Error(`${l.item.name}: the typed price was not used. Nothing was loaded.`);
     }
   }
@@ -879,16 +976,18 @@ export function PosScreen() {
     }
     setError('');
     const asked = pendingPrice;
-    if (!(await typedPriceAllowed(asked.item, asked.priceKind, asked.unitLevel, price))) return;
+    if (!(await typedPriceAllowed(asked.item, asked.priceKind, asked.unitLevel, price, asked.pack)))
+      return;
     if (pendingPriceRef.current !== asked) return; // closed or replaced while the server was asked
+    const { replaces, ...sale } = asked;
     const line: CartLine = {
-      ...pendingPrice,
+      ...sale,
       unitPricePaise: price,
       priceSource: 'manual',
       listPricePaise: null,
       savePrice: canTypePrice && pendingSave,
     };
-    setCart((v) => [...v, line]);
+    setCart((v) => (replaces ? v.map((x) => (x === replaces ? line : x)) : [...v, line]));
     setPendingPrice(null);
   }
   // backlog (0070): an item that is not in the list. Owner/manager only (a typed price); no stock.
@@ -940,7 +1039,15 @@ export function PosScreen() {
     setError('');
     const target = cart[n];
     if (target && !target.freeText && price !== target.listPricePaise) {
-      if (!(await typedPriceAllowed(target.item, target.priceKind, target.unitLevel, price)))
+      if (
+        !(await typedPriceAllowed(
+          target.item,
+          target.priceKind,
+          target.unitLevel,
+          price,
+          target.pack,
+        ))
+      )
         return;
       if (cartRef.current[n] !== target) return; // the cart changed while the server was asked
     }
@@ -986,6 +1093,7 @@ export function PosScreen() {
           qty: l.qty,
           priceKind: l.priceKind,
           discountPaise: l.discountPaise,
+          ...(l.pack === undefined ? {} : { pack: l.pack }),
         })),
       });
       setCart([]);
@@ -1145,8 +1253,8 @@ export function PosScreen() {
   async function tapAdd(item: Item) {
     setError('');
     try {
-      const level = rowLevel[item.id] ?? defaultSellLevel(item);
-      const added = await addLine(item, level, 1, pickKindRef.current, 0, true);
+      const unit = rowUnit[item.id] ?? firstUnit(item);
+      const added = await addLine(item, unit.level, 1, pickKindRef.current, 0, true, unit);
       if (added) {
         setLastAdded({ id: item.id, name: item.name });
         // Ready for the next search: on a desktop the text is selected so typing replaces it; on a phone
@@ -1248,7 +1356,7 @@ export function PosScreen() {
       invoiceType === 'gst_extra' ||
       !!customerId ||
       !!paidInFull || // K2: the server must confirm the exact total the one-tap tender was built from
-      cart.some((l) => l.priceSource === 'manual');
+      cart.some((l) => l.priceSource === 'manual' || l.pack !== undefined);
     const plans: SalePricePlan[] = cart
       .filter((l) => l.priceSource === 'manual' && l.savePrice && !l.freeText)
       .map((l) => ({
@@ -1258,6 +1366,7 @@ export function PosScreen() {
         kind: l.priceKind,
         unitLevel: l.unitLevel,
         pricePaise: l.unitPricePaise,
+        ...(l.pack === undefined ? {} : { pack: l.pack }),
       }));
     setBusy(true);
     setError('');
@@ -1283,6 +1392,7 @@ export function PosScreen() {
           qty: canonicalQuantity(l.qty),
           priceKind: l.priceKind,
           discountPaise: l.discountPaise,
+          ...(l.pack === undefined ? {} : { pack: l.pack }),
           ...(l.priceSource === 'manual' ? { manualUnitPricePaise: l.unitPricePaise } : {}),
           ...(l.freeText ? { freeText: { name: l.item.name, taxRateBp: l.item.tax_rate_bp } } : {}),
         })),
@@ -1792,13 +1902,12 @@ export function PosScreen() {
         ) : (
           <ul class="pick-list" id="pos-pick-list" aria-labelledby="pos-pick-head">
             {pickShown.map((i) => {
-              const level = rowLevel[i.id] ?? defaultSellLevel(i);
-              const unit = unitName(i, level);
+              const { level, pack } = rowUnit[i.id] ?? firstUnit(i);
+              const unit = unitName(i, level, pack);
               const prices = rowPrices.get(i.id);
-              const price = prices ? pickPrice(prices, shopId, pickKind, level) : undefined;
+              const price = prices ? pickPrice(prices, shopId, pickKind, level, pack) : undefined;
               const stock = stockMap ? (stockMap.get(i.id) ?? 0) : null;
               const state = stockState(stock, i.min_stock ?? 0);
-              const levels = [1, i.unit2 ? 2 : 0, i.unit3 ? 3 : 0].filter(Boolean) as (1 | 2 | 3)[];
               const count = inBill.get(i.id) ?? 0;
               return (
                 <li
@@ -1822,7 +1931,9 @@ export function PosScreen() {
                         {[
                           i.sku,
                           `per ${unit}`,
-                          stock === null ? '' : `${stockText(i, stock)} in stock`,
+                          stock === null
+                            ? ''
+                            : `${stockWords(i, stock, sizes?.get(i.id))} in stock`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -1839,20 +1950,16 @@ export function PosScreen() {
                       {price ? money(price.price_paise) : prices ? 'No price' : '…'}
                     </span>
                   </button>
-                  {levels.length > 1 && (
-                    <div class="pick-units" role="group" aria-label={`Unit for ${i.name}`}>
-                      {levels.map((lv) => (
-                        <button
-                          type="button"
-                          key={lv}
-                          aria-pressed={level === lv}
-                          onClick={() => setRowLevel((m) => ({ ...m, [i.id]: lv }))}
-                        >
-                          {unitName(i, lv)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <SellUnits
+                    item={i}
+                    level={level}
+                    pack={pack}
+                    sizes={sizes?.get(i.id)}
+                    label={`Unit for ${i.name}`}
+                    onPick={(lv, size) =>
+                      setRowUnit((m) => ({ ...m, [i.id]: { level: lv, pack: size } }))
+                    }
+                  />
                 </li>
               );
             })}
@@ -1945,10 +2052,13 @@ export function PosScreen() {
           >
             <p>
               <strong>{pendingPrice.item.name}</strong> has no {pendingPrice.priceKind} price for{' '}
-              {unitName(pendingPrice.item, pendingPrice.unitLevel)}. Enter the price for this sale.
+              {unitName(pendingPrice.item, pendingPrice.unitLevel, pendingPrice.pack)}.{' '}
+              {pendingPrice.pack !== undefined && pendingPriceInput
+                ? `This is the same rate as your ${pendingPrice.item.unit1} of ${pendingPrice.item.conv1}: check it.`
+                : 'Enter the price for this sale.'}
             </p>
             <label>
-              Price ₹ per {unitName(pendingPrice.item, pendingPrice.unitLevel)}{' '}
+              Price ₹ per {unitName(pendingPrice.item, pendingPrice.unitLevel, pendingPrice.pack)}{' '}
               <input
                 autofocus
                 aria-label="Price for this sale ₹"
@@ -1964,7 +2074,9 @@ export function PosScreen() {
                   checked={pendingSave}
                   onChange={(e) => setPendingSave((e.currentTarget as HTMLInputElement).checked)}
                 />{' '}
-                Save as this item's sale price
+                {pendingPrice.pack === undefined
+                  ? "Save as this item's sale price"
+                  : `Save as the price of ${unitName(pendingPrice.item, 1, pendingPrice.pack)}`}
               </label>
             )}
             <button class="primary">Use this price</button>{' '}
@@ -2000,29 +2112,19 @@ export function PosScreen() {
                     <td data-label="Item" class="cart-item-name">
                       {l.item.name}
                       <small>
-                        {unitName(l.item, l.unitLevel)} · {l.priceKind}
+                        {unitName(l.item, l.unitLevel, l.pack)} · {l.priceKind}
                         {!l.freeText && l.item.unit2 && (
-                          <span
-                            class="unit-toggle"
-                            role="group"
-                            aria-label={`Bill unit for ${l.item.name}`}
-                          >
-                            {([1, 2, 3] as const)
-                              .filter((lv) =>
-                                lv === 1 ? true : lv === 2 ? !!l.item.unit2 : !!l.item.unit3,
-                              )
-                              .map((lv) => (
-                                <button
-                                  type="button"
-                                  class={l.unitLevel === lv ? 'chip on' : 'chip'}
-                                  aria-pressed={l.unitLevel === lv}
-                                  onClick={() => void switchUnit(n, lv)}
-                                >
-                                  {unitName(l.item, lv)}
-                                </button>
-                              ))}
-                          </span>
+                          <SellUnits
+                            chips
+                            item={l.item}
+                            level={l.unitLevel}
+                            pack={l.pack}
+                            sizes={sizes?.get(l.item.id)}
+                            label={`Bill unit for ${l.item.name}`}
+                            onPick={(lv, size) => void switchUnit(n, lv, size)}
+                          />
                         )}
+                        <SizeLeft line={l} sizes={sizes?.get(l.item.id)} />
                         {l.kindMissing && (
                           <span class="warn">
                             {' '}
@@ -2085,6 +2187,7 @@ export function PosScreen() {
                           item={l.item}
                           unitLevel={l.unitLevel}
                           unitPricePaise={l.unitPricePaise}
+                          pack={l.pack}
                         />
                       )}
                       {l.freeText ? (

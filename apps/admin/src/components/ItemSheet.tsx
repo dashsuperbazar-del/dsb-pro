@@ -31,6 +31,8 @@ import { levelsOf } from '../lib/priceDesk';
 import { profitAt } from '../lib/priceDeskCard';
 import { useBackClose } from '../lib/backClose';
 import { CartonStock, useItemCartons } from './CartonStock';
+import { CartonPriceForm, useCartonPrices } from './CartonPrices';
+import { pricedPacks } from '../lib/cartonSizes';
 import { DemandChart } from './DemandChart';
 import { ItemThumb } from './ItemThumb';
 import { Sheet, StatGrid } from './Kit';
@@ -121,6 +123,9 @@ export function ItemSheet(props: {
   const last = useMemo(() => newestPurchase(bought ?? []), [bought]);
   const cost = lastCosts(item, last && { ...last, per: boughtPer(last) });
   const cartons = useItemCartons(shopId, item, stock);
+  // The other carton sizes it is sold in, each with a price of its own (0109).
+  const packs = pricedPacks(item, cartons.sizes);
+  const packPrices = useCartonPrices(item.id, packs.length > 0);
   // A carton of another size than the item's own: its cost stands beside the cost of an own carton.
   const otherSize =
     !!last && Math.abs((boughtPer(last) ?? 0) - smallPer(item, last.unitLevel as 1 | 2 | 3)) > 1e-6;
@@ -285,9 +290,38 @@ export function ItemSheet(props: {
                       </tr>
                     );
                   })}
+                  {packPrices.rows &&
+                    packs.map((pack) => {
+                      const own = costOf(1);
+                      const cost =
+                        own === null ? null : Math.round((own * pack) / Number(item.conv1));
+                      const at = (kind: 'retail' | 'wholesale') =>
+                        currentPricePaise(packPrices.rows!, shopId, kind, 1, pack);
+                      return (
+                        <tr key={`of-${pack}`}>
+                          <th scope="row">
+                            {item.unit1} of {formatQuantity(String(pack))}
+                          </th>
+                          <PriceCell kind="retail" paise={at('retail')} cost={cost} />
+                          <PriceCell kind="wholesale" paise={at('wholesale')} cost={cost} />
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             )}
+            {(role === 'owner' || role === 'manager') &&
+              packPrices.rows &&
+              prices.state !== 'failed' &&
+              prices.state !== 'loading' && (
+                <CartonPriceForm
+                  shopId={shopId}
+                  item={item}
+                  packs={packs}
+                  prices={[...prices.rows, ...packPrices.rows]}
+                  onSaved={packPrices.reload}
+                />
+              )}
           </section>
         </div>
         {supplierNames.length > 0 && (

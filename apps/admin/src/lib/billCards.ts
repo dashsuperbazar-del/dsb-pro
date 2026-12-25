@@ -516,9 +516,26 @@ export function settledPack(
   return startPack(c.item, sizes, lastFromSupplier);
 }
 
+/** Sale prices typed (or filled in) per carton were for the size before (0109); those of the smaller units stay. */
+function dropCartonSale(c: BillCardDraft): CardSale | undefined {
+  if (!c.sale || c.unitLevel !== 1) return c.sale;
+  const { more, ...main } = c.sale;
+  const rest = more && Object.fromEntries(Object.entries(more).filter(([level]) => level !== '1'));
+  return { ...(main.level === 1 ? { level: 1 } : main), ...(rest ? { more: rest } : {}) };
+}
+/** Puts a line in a carton size. Its cost stays. */
+export function withPack<T extends BillCardDraft>(c: T, pack: number | undefined): T {
+  const same = !c.item || packOf(c.item, pack) === packOf(c.item, c.pack);
+  return {
+    ...c,
+    pack,
+    packOpen: undefined,
+    ...(same || !c.sale ? {} : { sale: dropCartonSale(c) }),
+  };
+}
 /** Another size chosen: a rate suggested for the size before (₹720 a carton of 144) must not stay on this one. */
 export function pickPack<T extends BillCardDraft>(c: T, pack: number | undefined): T {
-  const picked = { ...c, pack, packOpen: undefined };
+  const picked = withPack(c, pack);
   if (!c.item || packOf(c.item, pack) === packOf(c.item, c.pack)) return picked;
   const stale = !!c.suggested && c.costMode === 'unit' && c.price === c.suggested.price;
   return { ...picked, ...(stale ? { price: '', suggested: undefined } : {}) };

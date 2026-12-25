@@ -1,4 +1,4 @@
-import { formatQuantity, parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
+import { parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
 import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -26,12 +26,13 @@ import {
   saidOnRead,
   sizedItem,
   pickPack,
-  sentPack,
+  lineUnitName,
   settledPack,
   waitsForAnswer,
   withCorrectedItem,
   withCreatedItem,
   withItem,
+  withPack,
   switchCostMode,
   unitChoices,
   unitName,
@@ -63,6 +64,7 @@ import {
   cardSaleResult,
   conversionLines,
   saleFields,
+  salePack,
   type CardSale,
   type PriceLoad,
   costChangeSuggestion,
@@ -251,7 +253,7 @@ export function PurchaseBillCards(props: {
     change(
       latest.current.cards.map((c) => {
         const pack = start(c);
-        return pack === undefined ? c : { ...c, pack, packOpen: undefined };
+        return pack === undefined ? c : withPack(c, pack);
       }),
     );
   }, [cards, props.cartons, props.usualRows, disabled]);
@@ -1513,19 +1515,22 @@ function SalePriceBox(props: {
   /** 'ask': the cost changed and a new sale price is suggested; 'wait': the last cost is not known yet. */
   onPrompt: (state: CostPrompt) => void;
 }) {
-  const { n, card, item, load } = props;
+  const { n, card, load } = props;
+  // A line of cartons of 144: here a CTN is one of 144, with a price of its own (0109).
+  const pack = salePack(card);
+  const item = sizedItem(props.item, pack);
   const f = saleFields(card, load, props.shopId);
-  // A price per CTN is for the item's own carton: said when this line is another size.
-  const named = unitChoices(item).map((u) =>
-    sentPack(item, u.level, card.pack).pack === undefined
-      ? u
-      : { ...u, name: `${u.name} of ${formatQuantity(String(item.conv1))} ${item.unit2}` },
-  );
-  const unit = named.find((u) => u.level === f.level)?.name ?? unitName(item, f.level);
+  const named = unitChoices(item).map((u) => ({
+    ...u,
+    name: lineUnitName(props.item, u.level, pack),
+  }));
+  const unit = lineUnitName(props.item, f.level, pack);
   const result = cardSaleResult(card, load, props.shopId);
   const others = named.filter((u) => u.level !== f.level);
   const nowAt = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3) =>
-    load?.state === 'ok' ? currentPricePaise(load.prices, props.shopId, kind, level) : undefined;
+    load?.state === 'ok'
+      ? currentPricePaise(load.prices, props.shopId, kind, level, pack)
+      : undefined;
   // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
   // editable). An existing price there, or a box the owner typed in, is never overwritten.
   const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) => {
@@ -1624,6 +1629,7 @@ function SalePriceBox(props: {
         props.shopId,
         'retail',
         f.level,
+        pack,
       );
       const s = costChangeSuggestion(oldC, newC, nowSale);
       return s && { ...s, oldC, newC, nowSale: nowSale! };

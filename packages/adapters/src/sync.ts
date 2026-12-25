@@ -197,11 +197,12 @@ export async function ackSync(input: {
   });
   if (error) throw new Error(friendly(error));
 }
-/** Extra fields a synced sale line may carry (0065 typed price, 0070 free-text line). */
+/** Extra fields a synced sale line may carry (0065 typed price, 0070 free-text line, 0109 carton size). */
 export type SaleLineExtras = {
   expectedUnitPricePaise?: number;
   manualUnitPricePaise?: number;
   freeText?: { name: string; taxRateBp: number };
+  pack?: number;
 };
 export async function pushSyncedSale(input: {
   deviceId: string;
@@ -241,6 +242,7 @@ export async function pushSyncedSale(input: {
     ...(input.saleV2 && l.manualUnitPricePaise !== undefined
       ? { manual_unit_price_paise: l.manualUnitPricePaise }
       : {}),
+    ...(l.pack === undefined ? {} : { pack: l.pack }),
     ...(input.intentFingerprint ? { intent_fingerprint: input.intentFingerprint } : {}),
   }));
   const common = {

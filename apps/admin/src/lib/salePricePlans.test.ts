@@ -60,3 +60,29 @@ test('unreadable storage means no plans, never a crash', () => {
   );
   expect(readSalePricePlans('shop')).toEqual([]);
 });
+
+test('a price typed for a carton of 144 is saved for that size, never for the carton of 120', async () => {
+  const sized = { ...plan('sale-a', 72000), itemName: 'Parle G', pack: 144 };
+  addSalePricePlans('shop', [sized]);
+  expect(readSalePricePlans('shop')).toEqual([sized]);
+  const write = vi.fn();
+  const writePack = vi.fn().mockResolvedValue('id');
+  await flushSalePricePlans('shop', async () => 'SYNCED', write, writePack);
+  expect(write).not.toHaveBeenCalled();
+  expect(writePack).toHaveBeenCalledWith({
+    itemId: 'item-1',
+    shopId: 'shop',
+    kind: 'retail',
+    pack: 144,
+    pricePaise: 72000,
+    clientId: 'sale-price:sale-a:item-1:retail:1:72000:144',
+  });
+  expect(readSalePricePlans('shop')).toEqual([]);
+});
+test('a kept plan with a size on a unit that has none is not read', () => {
+  localStorage.setItem(
+    'dsb-sale-price-plans:shop',
+    JSON.stringify([{ ...plan('sale-a'), unitLevel: 2, pack: 144 }]),
+  );
+  expect(readSalePricePlans('shop')).toEqual([]);
+});
