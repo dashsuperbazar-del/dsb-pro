@@ -80,7 +80,7 @@ select ok((select doc_no like 'CLOSE-%' from sale_invoices where id=pg_temp.id('
 select is((select coalesce(sum(gross_sales_paise),0)::bigint from get_gst_summary(pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0))),0::bigint,'GST summary leaves it out');
 reset role;
 select is((select known_cost from profit_line_costs((select tenant_id from shops where id=pg_temp.id('shop')),pg_temp.id('shop'),pg_temp.d(0),pg_temp.d(0))
- where item_id=pg_temp.id('sugar')),24000::bigint,'profit uses FIFO cost of the 6 kg sold (6 × ₹40)');
+ where item_id=pg_temp.id('sugar') and kind='sale'),24000::bigint,'profit uses FIFO cost of the 6 kg sold (6 × ₹40)');
 set role authenticated;
 
 -- Retry returns the first close; the summary sale cannot be returned or voided.

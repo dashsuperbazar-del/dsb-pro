@@ -1045,6 +1045,107 @@ export type Database = {
           },
         ]
       }
+      group_counts: {
+        Row: {
+          client_id: string
+          counted_at: string
+          counted_qty: number
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          group_item_id: string | null
+          id: string
+          item_id: string
+          purchase_bill_id: string | null
+          shop_id: string
+          stock_count_id: string | null
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          counted_at: string
+          counted_qty: number
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          group_item_id?: string | null
+          id?: string
+          item_id: string
+          purchase_bill_id?: string | null
+          shop_id: string
+          stock_count_id?: string | null
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          counted_at?: string
+          counted_qty?: number
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          group_item_id?: string | null
+          id?: string
+          item_id?: string
+          purchase_bill_id?: string | null
+          shop_id?: string
+          stock_count_id?: string | null
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_counts_group_item_id_fkey"
+            columns: ["group_item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_counts_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_counts_purchase_bill_id_fkey"
+            columns: ["purchase_bill_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_bill_outstanding"
+            referencedColumns: ["purchase_bill_id"]
+          },
+          {
+            foreignKeyName: "group_counts_purchase_bill_id_fkey"
+            columns: ["purchase_bill_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_bills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_counts_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_counts_stock_count_id_fkey"
+            columns: ["stock_count_id"]
+            isOneToOne: false
+            referencedRelation: "stock_counts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_counts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gstr1_filings: {
         Row: {
           client_id: string
@@ -1446,10 +1547,12 @@ export type Database = {
           created_at: string
           created_by: string
           deleted_at: number | null
+          group_id: string | null
           hsn: string | null
           id: string
           image_path: string | null
           is_active: boolean
+          is_group: boolean
           min_stock: number
           name: string
           sku: string | null
@@ -1468,10 +1571,12 @@ export type Database = {
           created_at?: string
           created_by?: string
           deleted_at?: number | null
+          group_id?: string | null
           hsn?: string | null
           id?: string
           image_path?: string | null
           is_active?: boolean
+          is_group?: boolean
           min_stock?: number
           name: string
           sku?: string | null
@@ -1490,10 +1595,12 @@ export type Database = {
           created_at?: string
           created_by?: string
           deleted_at?: number | null
+          group_id?: string | null
           hsn?: string | null
           id?: string
           image_path?: string | null
           is_active?: boolean
+          is_group?: boolean
           min_stock?: number
           name?: string
           sku?: string | null
@@ -1517,6 +1624,13 @@ export type Database = {
             columns: ["tenant_id", "category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["tenant_id", "id"]
+          },
+          {
+            foreignKeyName: "items_group_same_tenant_fk"
+            columns: ["tenant_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "items"
             referencedColumns: ["tenant_id", "id"]
           },
           {
@@ -4171,6 +4285,7 @@ export type Database = {
           damaged_qty: number
           deleted_at: number | null
           expected_qty: number
+          group_item_id: string | null
           id: string
           item_id: string
           reason: string | null
@@ -4191,6 +4306,7 @@ export type Database = {
           damaged_qty?: number
           deleted_at?: number | null
           expected_qty: number
+          group_item_id?: string | null
           id?: string
           item_id: string
           reason?: string | null
@@ -4211,6 +4327,7 @@ export type Database = {
           damaged_qty?: number
           deleted_at?: number | null
           expected_qty?: number
+          group_item_id?: string | null
           id?: string
           item_id?: string
           reason?: string | null
@@ -4259,6 +4376,7 @@ export type Database = {
           created_at: string
           created_by: string
           deleted_at: number | null
+          group_item_id: string | null
           id: string
           kind: string
           notes: string | null
@@ -4276,6 +4394,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           deleted_at?: number | null
+          group_item_id?: string | null
           id?: string
           kind?: string
           notes?: string | null
@@ -4293,6 +4412,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           deleted_at?: number | null
+          group_item_id?: string | null
           id?: string
           kind?: string
           notes?: string | null
@@ -4392,6 +4512,8 @@ export type Database = {
           id: string
           item_id: string
           qty_base: number
+          sale_line_id: string | null
+          shift_unit_cost: number | null
           shop_id: string
           source_id: string
           source_type: string
@@ -4406,6 +4528,8 @@ export type Database = {
           id?: string
           item_id: string
           qty_base: number
+          sale_line_id?: string | null
+          shift_unit_cost?: number | null
           shop_id: string
           source_id: string
           source_type: string
@@ -4420,6 +4544,8 @@ export type Database = {
           id?: string
           item_id?: string
           qty_base?: number
+          sale_line_id?: string | null
+          shift_unit_cost?: number | null
           shop_id?: string
           source_id?: string
           source_type?: string
@@ -5415,6 +5541,19 @@ export type Database = {
       }
       check_invariants: { Args: never; Returns: Json }
       create_ai_key: { Args: { p_shop_id: string }; Returns: Json }
+      create_billing_group: {
+        Args: {
+          p_client_id: string
+          p_item_id: string
+          p_name: string
+          p_new_id: string
+          p_pack_qty: number
+          p_pack_unit: string
+          p_prices: Json
+          p_shop_id: string
+        }
+        Returns: Json
+      }
       create_invite: {
         Args: { p_role: string; p_shop_ids: string[] }
         Returns: {
@@ -5609,6 +5748,7 @@ export type Database = {
           p_to: string
         }
         Returns: {
+          adj: string
           d: string
           first_unit: number
           item_id: string
@@ -5617,6 +5757,7 @@ export type Database = {
           ko: number
           line_no: number
           oid: string
+          pool: string
           qty: number
           ts: string
           unit: number
@@ -5705,6 +5846,7 @@ export type Database = {
         Args: { p_client_id: string; p_operation: string; p_shop_id: string }
         Returns: Json
       }
+      get_group_stock: { Args: { p_shop_id: string }; Returns: Json }
       get_gst_summary: {
         Args: { p_from: string; p_shop_id: string; p_to: string }
         Returns: {
@@ -5888,10 +6030,95 @@ export type Database = {
           schedule_id: string
         }[]
       }
+      group_count_now: {
+        Args: {
+          p_group: string
+          p_item: string
+          p_shop: string
+          p_tenant: string
+        }
+        Returns: {
+          at: string
+          bill_id: string
+          counted: number
+          forward: number
+          sold: number
+        }[]
+      }
+      group_cover: {
+        Args: {
+          p_items: string[]
+          p_qty: number[]
+          p_sale: boolean
+          p_shop: string
+          p_tenant: string
+        }
+        Returns: undefined
+      }
+      group_family: {
+        Args: { p_items: string[]; p_tenant: string }
+        Returns: string[]
+      }
+      group_prices_to: {
+        Args: {
+          p_check: boolean
+          p_group: Database["public"]["Tables"]["items"]["Row"]
+          p_item: Database["public"]["Tables"]["items"]["Row"]
+          p_shop: string
+        }
+        Returns: number
+      }
+      group_shift: {
+        Args: {
+          p_from: string
+          p_qty: number
+          p_shop: string
+          p_source: string
+          p_tenant: string
+          p_to: string
+        }
+        Returns: undefined
+      }
+      group_sold_since: {
+        Args: {
+          p_group: string
+          p_item: string
+          p_shop: string
+          p_since: string
+          p_tenant: string
+        }
+        Returns: number
+      }
+      group_take: {
+        Args: {
+          p_group: string
+          p_qty: number
+          p_shop: string
+          p_tenant: string
+        }
+        Returns: {
+          item_id: string
+          qty: number
+        }[]
+      }
       has_perm: { Args: { p_code: string }; Returns: boolean }
       import_legacy_dsb_master: {
         Args: { p_client_id: string; p_plan: Json; p_shop_id: string }
         Returns: Json
+      }
+      item_level_of: {
+        Args: {
+          p_factor: number
+          p_item: Database["public"]["Tables"]["items"]["Row"]
+        }
+        Returns: number
+      }
+      item_unit_factor: {
+        Args: {
+          p_item: Database["public"]["Tables"]["items"]["Row"]
+          p_level: number
+        }
+        Returns: number
       }
       k8_gstr1_fingerprint: {
         Args: { p_period: string; p_shop_id: string }
@@ -6247,6 +6474,18 @@ export type Database = {
         }
         Returns: string
       }
+      post_group_count: {
+        Args: {
+          p_client_id: string
+          p_group_id: string
+          p_lines: Json
+          p_notes: string
+          p_shop_id: string
+          p_sold_base: number
+          p_sold_paise: number
+        }
+        Returns: Json
+      }
       post_purchase: {
         Args: {
           p_bill_image_path?: string
@@ -6341,9 +6580,12 @@ export type Database = {
           est_cost: number
           est_qty: number
           item_id: string
+          kind: string
           known_cost: number
           line_id: string
+          pool: string
           qty: number
+          ts: string
           unknown_qty: number
         }[]
       }
@@ -6524,6 +6766,15 @@ export type Database = {
         Args: { p_id: string; p_label: string }
         Returns: undefined
       }
+      set_item_group: {
+        Args: {
+          p_group_id: string
+          p_item_id: string
+          p_shop_id: string
+          p_take_price?: boolean
+        }
+        Returns: Json
+      }
       set_item_price: {
         Args: {
           p_client_id: string
@@ -6656,6 +6907,15 @@ export type Database = {
       start_purchase_draft_review: {
         Args: { p_draft_id: string }
         Returns: number
+      }
+      stock_loss_net: {
+        Args: { p_from: string; p_rows: Json; p_to: string }
+        Returns: {
+          item_id: string
+          paise: number
+          qty: number
+          unknown_qty: number
+        }[]
       }
       storefront_public_shop: {
         Args: { p_slug: string }
