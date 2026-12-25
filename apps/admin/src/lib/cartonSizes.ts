@@ -61,6 +61,14 @@ export function sizeStock(
   }));
 }
 
+/** "2 CTN of 120 + 1 CTN of 144", or the stock in the item's own units when it has one size. */
+export function stockWords(i: UnitItem, stock: number, sizes: CartonSize[] | undefined): string {
+  const split = sizeStock(i, stock, sizes);
+  return split.length
+    ? split.map((s) => `${s.text} of ${s.pack}`).join(' + ')
+    : stockText(i, stock);
+}
+
 /** Full cartons typed per size → what is saved: the loose pieces left over belong to the carton in use. */
 export function cartonCount(
   i: { unit1: string; unit2?: string | null; unit3?: string | null; conv2?: number | null },

@@ -27,6 +27,7 @@ import { FullScreenPage } from '../components/FullScreenPage';
 import { PriceHistory } from '../components/PriceHistory';
 import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
+import { hasSizes } from '../lib/billCards';
 import { boughtPer, paidPurchases } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
@@ -397,7 +398,15 @@ export function ItemPriceScreen() {
           {item.unit2 && (ident?.role === 'owner' || ident?.role === 'manager') && (
             <details class="pack-size-edit">
               <summary>Pack size changed?</summary>
+              {hasSizes(item) && (
+                <p class="hint">
+                  A {item.unit1} in a new size stays this item: enter it on the bill (tap “+ other”
+                  beside the size).
+                  {item.unit3 && ` Another ${item.unit2} size needs a new item:`}
+                </p>
+              )}
               <form
+                hidden={hasSizes(item) && !item.unit3}
                 onSubmit={(e) => {
                   e.preventDefault();
                   void newPackVersion(new FormData(e.currentTarget as HTMLFormElement));
