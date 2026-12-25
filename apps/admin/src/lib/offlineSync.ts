@@ -46,7 +46,10 @@ import { syncQueuedBillChange } from './offlineBillChangeSync';
 import {
   applySyncPull,
   readCartonPrices,
+  readCartonSizes,
   saveCartonPrices,
+  saveCartonSizes,
+  type KeptCartonSizes,
   setMeta,
   completeOfflineSale,
   getCachedBusinessDate,
@@ -878,6 +881,17 @@ export async function refreshCartonPrices(): Promise<CartonPrice[]> {
   const rows = await listCartonPrices(shopId);
   await saveCartonPrices(rt.db, shopId, rows);
   return rows;
+}
+/** The carton sizes of the shop's items as this phone last read them; null when it never did. */
+export async function keptCartonSizes(shopId: string): Promise<KeptCartonSizes | null> {
+  await waitForOfflineRuntime();
+  return runtime?.identity.shopId === shopId
+    ? ((await readCartonSizes(runtime.db, shopId)) ?? null)
+    : null;
+}
+export async function keepCartonSizes(shopId: string, rows: KeptCartonSizes): Promise<void> {
+  await waitForOfflineRuntime();
+  if (runtime?.identity.shopId === shopId) await saveCartonSizes(runtime.db, shopId, rows);
 }
 /** Sets the price of a carton size, and has it on this device before the next line is billed. */
 export async function saveCartonPrice(

@@ -2,7 +2,7 @@ import { listItemPurchasePrices, type Item } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
 import { newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
-import { sizedItem } from '../lib/billCards';
+import { sizedItem } from '../lib/packs';
 
 // Old DSB price-anomaly warning: a sale price below the last purchase cost. A warning only: it never
 // blocks, never changes the price, and is shown to owners/managers only (cashiers never see costs).

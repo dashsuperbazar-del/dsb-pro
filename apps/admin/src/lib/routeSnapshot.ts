@@ -23,7 +23,7 @@ const store = new Map<string, Snapshot<unknown>>();
 const activeShop = new Map<string, string>();
 let wired = false;
 let currentUid: string | null = null; // null = not known yet
-let hydratedFor: string | null = null;
+let hydration: { userId: string; done: Promise<void> } | null = null;
 let epoch = 0;
 let queue: Promise<void> = Promise.resolve();
 const hooks = { hydrateTimeoutMs: 1500, beforeDiskRead: null as null | (() => Promise<void>) };
@@ -69,7 +69,7 @@ function signedInAs(uid: string) {
   } else {
     store.clear();
     activeShop.clear();
-    hydratedFor = null;
+    hydration = null;
     epoch++;
   }
   void disk((db) =>
@@ -140,10 +140,14 @@ function readRow(r: RouteSnapshotRow, userId: string, now: number): Snapshot<unk
   }
 }
 
-/** Loads this user's disk snapshots into memory once per sign-in. Late results still apply. */
-async function hydrate(userId: string): Promise<void> {
-  if (!hasDisk() || !userId || hydratedFor === userId) return;
-  hydratedFor = userId;
+/** Loads this user's disk snapshots into memory once per sign-in. Everyone who asks meanwhile waits for the same read. */
+function hydrate(userId: string): Promise<void> {
+  if (!hasDisk() || !userId) return Promise.resolve();
+  if (hydration?.userId !== userId) hydration = { userId, done: readDisk(userId) };
+  return hydration.done;
+}
+/** Late results still apply. */
+async function readDisk(userId: string): Promise<void> {
   const e = epoch;
   const found: RouteSnapshotRow[] = [];
   const work = disk(async (db) => {
@@ -260,7 +264,7 @@ export function refused(error: unknown) {
 export function clearSnapshots() {
   store.clear();
   activeShop.clear();
-  hydratedFor = null;
+  hydration = null;
   currentUid = null;
   epoch++;
   void disk((db) => db.snapshots.clear());
@@ -269,7 +273,7 @@ export function clearSnapshots() {
 export function forgetSnapshotsInMemory() {
   store.clear();
   activeShop.clear();
-  hydratedFor = null;
+  hydration = null;
   currentUid = null;
 }
 

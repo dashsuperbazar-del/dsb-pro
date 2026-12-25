@@ -1,4 +1,5 @@
 import { getSupabaseClient } from './client';
+import { everyPage } from './everyPage';
 import { classifyError, errorMessage } from './errors';
 import { rpcOutcome, type WriteOutcome } from './outcomes';
 
@@ -20,21 +21,16 @@ export async function listCartonStock(
   shopId: string,
   itemIds?: string[],
 ): Promise<Map<string, CartonSize[]>> {
-  const { data, error } = await getSupabaseClient().rpc(
-    'list_carton_stock' as never,
-    { p_shop_id: shopId, ...(itemIds ? { p_item_ids: itemIds } : {}) } as never,
+  const { data, error } = await everyPage((from, to) =>
+    getSupabaseClient()
+      .rpc('list_carton_stock', { p_shop_id: shopId, ...(itemIds ? { p_item_ids: itemIds } : {}) })
+      .order('item_id')
+      .order('seq')
+      .range(from, to),
   );
   if (error) throw new Error(errorMessage(classifyError(error), error));
-  if (!Array.isArray(data)) throw new Error('The carton sizes could not be read.');
   const out = new Map<string, CartonSize[]>();
-  const rows = data as {
-    item_id: string;
-    pack: number;
-    pieces: number;
-    seq: number;
-    newest: boolean;
-  }[];
-  for (const r of [...rows].sort((a, b) => a.seq - b.seq)) {
+  for (const r of data) {
     const size = { pack: Number(r.pack), pieces: Number(r.pieces), newest: r.newest === true };
     if (!(size.pack > 0) || !Number.isFinite(size.pieces))
       throw new Error('The carton sizes could not be read.');

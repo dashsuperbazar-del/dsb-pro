@@ -1,37 +1,36 @@
 import { listCartonStock, type CartonSize, type Item } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
-import { hasSizes, sizedItem } from './billCards';
+import { hasSizes, sizedItem } from './packs';
 import type { UnitItem } from './itemView';
 import { stockText } from './priceDeskCard';
 import { pickPrice } from './posPicker';
-import { peekSnapshot, putSnapshot, snapshotRefreshFailed, snapshotUserId } from './routeSnapshot';
+import { keepCartonSizes, keptCartonSizes } from './offlineSync';
 
 // One item bought in cartons of 120 and of 144 (0108). The stock itself is only ever counted in the smallest unit;
 // the split per size is a guide, so a list that could not be read hides the split and changes nothing else.
 export type CartonSizes = ReadonlyMap<string, CartonSize[]>;
-const NAME = 'carton-sizes';
 
-/** The shop's items that are in more than one size. The copy kept on the phone is shown first, also offline. */
+/** The shop's items that are in more than one size. What the phone last read is shown first, and without internet. */
 export function useCartonSizes(shopId: string, changed: unknown): CartonSizes | null {
   const [state, setState] = useState<{ shopId: string; sizes: CartonSizes } | null>(null);
   useEffect(() => {
     if (!shopId) return;
     let live = true;
     let fresh = false;
-    void (async () => {
-      const userId = await snapshotUserId();
-      const kept = peekSnapshot<[string, CartonSize[]][]>(NAME, userId, shopId);
+    const last = async () => {
+      const kept = await keptCartonSizes(shopId);
       if (live && !fresh && kept)
-        setState((s) => (s?.shopId === shopId ? s : { shopId, sizes: new Map(kept.value) }));
-      try {
-        const sizes = await listCartonStock(shopId);
-        fresh = true;
-        putSnapshot(NAME, userId, shopId, [...sizes]);
-        if (live) setState({ shopId, sizes });
-      } catch (e) {
-        snapshotRefreshFailed(NAME, e, userId);
-      }
-    })();
+        setState((s) => (s?.shopId === shopId ? s : { shopId, sizes: new Map(kept) }));
+    };
+    const read = async () => {
+      const sizes = await listCartonStock(shopId);
+      fresh = true;
+      if (live) setState({ shopId, sizes });
+      await keepCartonSizes(shopId, [...sizes]);
+    };
+    // No connection, or no copy yet: the last known sizes stay, and nothing else on the screen depends on them.
+    last().catch(() => undefined);
+    read().catch(() => undefined);
     return () => {
       live = false;
     };

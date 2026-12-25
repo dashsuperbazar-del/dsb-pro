@@ -1,6 +1,6 @@
 import type { Item } from '@dsb-pro/adapters';
 import { expect, test, vi } from 'vitest';
-vi.mock('./routeSnapshot', () => ({}));
+vi.mock('./offlineSync', () => ({}));
 import {
   evaluateCard,
   hasSizes,

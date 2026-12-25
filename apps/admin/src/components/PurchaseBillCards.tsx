@@ -80,7 +80,7 @@ import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
 import { CartonSizeChips } from './CartonSizeChips';
-import type { CartonSizes } from '../lib/cartonSizes';
+import { suggestedPrice, type CartonSizes } from '../lib/cartonSizes';
 import { boughtPer } from '../lib/priceHistory';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
@@ -1531,6 +1531,12 @@ function SalePriceBox(props: {
     load?.state === 'ok'
       ? currentPricePaise(load.prices, props.shopId, kind, level, pack)
       : undefined;
+  /** Said in an empty box: a carton of a new size at the rate of the item's own carton. */
+  const hint = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3, none: string) => {
+    if (level !== 1 || pack === undefined || load?.state !== 'ok') return none;
+    const rate = suggestedPrice(props.item, load.prices, props.shopId, kind, pack);
+    return rate === null ? none : `Same rate: ${paiseToDecimal(rate)}`;
+  };
   // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
   // editable). An existing price there, or a box the owner typed in, is never overwritten.
   const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) => {
@@ -1685,7 +1691,7 @@ function SalePriceBox(props: {
           type="text"
           inputMode="decimal"
           autocomplete="off"
-          placeholder="Sale price"
+          placeholder={hint('retail', f.level, 'Sale price')}
           value={f.retail}
           disabled={props.disabled}
           onInput={(e) => type('retail', e.currentTarget.value)}
@@ -1714,7 +1720,11 @@ function SalePriceBox(props: {
             type="text"
             inputMode="decimal"
             autocomplete="off"
-            placeholder={f.wsNowPaise === null ? 'Wholesale ₹' : paiseToDecimal(f.wsNowPaise)}
+            placeholder={
+              f.wsNowPaise === null
+                ? hint('wholesale', f.level, 'Wholesale ₹')
+                : paiseToDecimal(f.wsNowPaise)
+            }
             value={f.wsPrice}
             disabled={props.disabled}
             onInput={(e) => type('wsPrice', e.currentTarget.value)}
@@ -1740,7 +1750,7 @@ function SalePriceBox(props: {
                 type="text"
                 inputMode="decimal"
                 autocomplete="off"
-                placeholder={r == null ? 'Sale price' : paiseToDecimal(r)}
+                placeholder={r == null ? hint('retail', u.level, 'Sale price') : paiseToDecimal(r)}
                 value={row.retail ?? ''}
                 disabled={props.disabled}
                 onInput={(e) => typeMore(u.level, 'retail', e.currentTarget.value)}
@@ -1754,7 +1764,9 @@ function SalePriceBox(props: {
                 type="text"
                 inputMode="decimal"
                 autocomplete="off"
-                placeholder={w == null ? 'Wholesale ₹' : paiseToDecimal(w)}
+                placeholder={
+                  w == null ? hint('wholesale', u.level, 'Wholesale ₹') : paiseToDecimal(w)
+                }
                 value={row.wsPrice ?? ''}
                 disabled={props.disabled}
                 onInput={(e) => typeMore(u.level, 'wsPrice', e.currentTarget.value)}

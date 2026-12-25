@@ -1,3 +1,4 @@
+import { everyPage } from './everyPage';
 import { getSupabaseClient } from './client';
 import { classifyError, errorMessage } from './errors';
 import { collectPaginatedRows } from './masterData';
@@ -130,20 +131,15 @@ export type CartonPriceRow = {
 };
 /** Every carton size price of the shop. One that cannot be read is an error, never a price left out silently. */
 export async function listCartonPrices(shopId: string): Promise<CartonPriceRow[]> {
-  // The server sends at most 1000 rows at a time, without saying that there are more.
-  const PAGE = 1000;
-  const data: Array<{ item_id: string; kind: string; pack: number; price_paise: number }> = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data: rows, error } = await getSupabaseClient()
+  const { data, error } = await everyPage((from, to) =>
+    getSupabaseClient()
       .rpc('list_carton_prices', { p_shop_id: shopId })
       .order('item_id')
       .order('kind')
       .order('pack')
-      .range(from, from + PAGE - 1);
-    if (error) throw new Error(friendly(error));
-    data.push(...(rows ?? []));
-    if ((rows ?? []).length < PAGE) break;
-  }
+      .range(from, to),
+  );
+  if (error) throw new Error(friendly(error));
   return data.map((r) => {
     const row = {
       item_id: r.item_id,

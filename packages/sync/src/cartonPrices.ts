@@ -16,6 +16,16 @@ export const saveCartonPrices = (db: DsbSyncDb, shopId: string, rows: readonly C
 export const readCartonPrices = async (db: DsbSyncDb, shopId: string): Promise<CartonPrice[]> =>
   (await getMeta<CartonPrice[]>(db, key(shopId))) ?? [];
 
+/** The stock per carton size of each item, as last read. Kept without an end date: a shop may open without internet. */
+export type KeptCartonSizes = Array<
+  [itemId: string, sizes: Array<{ pack: number; pieces: number; newest: boolean }>]
+>;
+const sizesKey = (shopId: string) => `cartonSizes:${shopId}`;
+export const saveCartonSizes = (db: DsbSyncDb, shopId: string, rows: KeptCartonSizes) =>
+  setMeta(db, sizesKey(shopId), rows);
+export const readCartonSizes = (db: DsbSyncDb, shopId: string) =>
+  getMeta<KeptCartonSizes>(db, sizesKey(shopId));
+
 /**
  * The size a line is sold in when that is not the item's own: only a big unit that holds a counted number of small
  * ones has sizes. Anything else is a mistake that would book the wrong pieces, so it is refused, not guessed.

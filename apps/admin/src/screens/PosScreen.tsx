@@ -255,6 +255,10 @@ function unitName(item: Item, level: 1 | 2 | 3, pack?: number) {
       ? (item.unit2 ?? item.unit1)
       : (item.unit3 ?? item.unit2 ?? item.unit1);
 }
+const saveAs = (item: Item, pack: number | undefined) =>
+  pack === undefined
+    ? "Save as this item's sale price"
+    : `Save as the price of ${unitName(item, 1, pack)}`;
 
 function HoldLabelField() {
   const [value, setValue] = useState(readHoldLabelDraft);
@@ -2074,9 +2078,7 @@ export function PosScreen() {
                   checked={pendingSave}
                   onChange={(e) => setPendingSave((e.currentTarget as HTMLInputElement).checked)}
                 />{' '}
-                {pendingPrice.pack === undefined
-                  ? "Save as this item's sale price"
-                  : `Save as the price of ${unitName(pendingPrice.item, 1, pendingPrice.pack)}`}
+                {saveAs(pendingPrice.item, pendingPrice.pack)}
               </label>
             )}
             <button class="primary">Use this price</button>{' '}
@@ -2213,7 +2215,7 @@ export function PosScreen() {
                                   );
                                 }}
                               />{' '}
-                              Save as this item's sale price
+                              {saveAs(l.item, l.pack)}
                             </label>
                           </small>
                         )

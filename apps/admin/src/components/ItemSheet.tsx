@@ -284,7 +284,12 @@ export function ItemSheet(props: {
                     )?.price_paise;
                     return (
                       <tr key={level}>
-                        <th scope="row">{name}</th>
+                        <th scope="row">
+                          {/* Beside "CTN of 144", its own carton is named by its size too. */}
+                          {level === 1 && packPrices.rows && packs.length > 0
+                            ? `${name} of ${formatQuantity(String(item.conv1))}`
+                            : name}
+                        </th>
                         <PriceCell kind="retail" paise={retail} cost={costOf(level)} mrp={mrp} />
                         <PriceCell kind="wholesale" paise={ws} cost={costOf(level)} />
                       </tr>
