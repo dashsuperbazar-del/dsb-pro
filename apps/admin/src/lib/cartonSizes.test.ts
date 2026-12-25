@@ -9,6 +9,7 @@ import {
   askItemAgain,
   pickPack,
   pickUnit,
+  saidOnRead,
   sentPack,
   settledPack,
   sizedItem,
@@ -194,19 +195,47 @@ test('an item asked for again keeps the carton size its figures were typed in', 
   const saved = { ...cardDrafts([{ ...again, key: 'k' }])[0]!, key: 'k' };
   // Its own size was changed to 150 meanwhile, and the last bill was of 160.
   const now = { ...parle, id: 'p2', conv1: 150 } as Item;
+  const last = [{ pack: 160, newest: true }];
   const put = pickUnit(withItem(saved, now, 1), 1);
   expect(put).toMatchObject({ pack: 144, qty: '2', price: '600' });
-  expect(settledPack(put, [{ pack: 160, newest: true }])).toBeUndefined();
-  // Typed under the own size: that one, by number.
-  const own = askItemAgain(card({ qty: '2' }));
+  expect(settledPack(put, last)).toBeUndefined();
+  // Another unit tapped and back, and another size chosen: what was chosen stays.
+  expect(pickUnit(pickUnit(put, 2), 1).pack).toBe(144);
+  expect(pickUnit(pickUnit({ ...put, pack: 160 }, 2), 1).pack).toBe(160);
+  // Tapped on a wrong item first: the right one still gets it.
+  const soap = { ...parle, id: 's', name: 'Soap', conv1: 12 } as Item;
+  const right = pickUnit(withItem(dropItem(pickUnit(withItem(saved, soap, 1), 1), ''), now, 1), 1);
+  expect(right).toMatchObject({ pack: 144, qty: '2' });
+  // Typed under the own size: the own size, as when the item is corrected while the bill is open.
+  const own = askItemAgain(card({ qty: '2', pack: 120 }));
   expect(own.read!.text).toBe('Parle G, 2 CTN of 120 PC');
-  expect(withItem(own, now, 1).pack).toBe(120);
+  const owned = pickUnit(withItem(own, now, 1), 1);
+  expect(owned).toMatchObject({ qty: '2', pack: undefined, packOpen: undefined });
+  expect(settledPack(owned, last)).toBe(150);
+  expect(askItemAgain(card({ qty: '2' })).read).toEqual(own.read);
   // The size was never shown, or the item has no such unit: nothing to keep.
-  expect(withItem(askItemAgain(card({ packOpen: true })), now, 1)).toMatchObject({
-    packOpen: true,
-  });
-  expect(withItem(again, { ...now, unit2: 'Box' } as Item, 1).pack).toBeUndefined();
+  expect(
+    pickUnit(withItem(askItemAgain(card({ qty: '2', packOpen: true })), now, 1), 1),
+  ).toMatchObject({ packOpen: true });
+  expect(pickUnit(withItem(again, { ...now, unit2: 'Box' } as Item, 1), 1).pack).toBeUndefined();
   expect(askItemAgain(card({ unitLevel: 2, pack: 144 })).read!.text).toBe('Parle G, 1 PC');
+});
+test('the size of an asked-for line never goes on other figures', () => {
+  const soap = { ...parle, id: 's', name: 'Soap', conv1: 12 } as Item;
+  const again = askItemAgain(card({ qty: '2', price: '600', pack: 144 }));
+  // Answered, changed to 5, and then another item typed over it with figures of its own.
+  const changed = { ...pickUnit(withItem(again, parle, 1), 1), qty: '5' };
+  const other = pickUnit(
+    { ...withItem(dropItem(changed, 'Soa'), soap, 1), qty: '3', price: '1' },
+    1,
+  );
+  expect(other).toMatchObject({ pack: undefined, packOpen: true, qty: '3' });
+  // Said aloud on the waiting line: figures for the item said, not the ones that waited.
+  const said = saidOnRead(again, { item: soap, level: 1, qty: '3', price: '100' }, 1);
+  expect(said).toMatchObject({ qty: '3', packOpen: true });
+  expect(said.pack).toBeUndefined();
+  // Only the name said: the figures that waited, and their size.
+  expect(saidOnRead(again, { item: parle, level: 1, qty: '', price: '' }, 1).pack).toBe(144);
 });
 test('a draft with a carton size of its own is one an older app refuses', () => {
   expect(draftVersion([card(), card({ pack: 120 }), card({ pack: 144, unitLevel: 2 })])).toBe(2);

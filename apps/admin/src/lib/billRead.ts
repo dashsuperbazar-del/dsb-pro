@@ -23,8 +23,11 @@ export type BillRead = {
   changed?: boolean;
   /** Not from a photo: the figures typed in a saved draft. */
   typed?: boolean;
-  /** The carton size (0108) those figures were typed in, and the unit it counts: it comes back with them. */
-  pack?: { size: number; unit: string };
+  /** The carton size (0108) those figures were typed in, and the unit it counts: it comes back with them. `own`: the
+   * item's own size, whatever that is now. */
+  pack?: { size: number; unit: string; own?: true };
+  /** The line has had its carton size: the one of the draft never comes back over it. */
+  sized?: true | undefined;
   /** The figures the owner said aloud for the item chosen, without naming the unit. They count over the paper's. */
   said?: { qty: string; price: string; costMode: 'unit' | 'total' };
   /** Not there: the line waits for the owner's answer. 'placed': its figures went on the line after the answer.

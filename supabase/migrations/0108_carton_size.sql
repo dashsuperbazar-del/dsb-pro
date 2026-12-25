@@ -245,9 +245,11 @@ begin
   left join lateral (select c.counted_at,c.sizes from carton_counts c where c.tenant_id=v_tenant and c.shop_id=p_shop_id
     and c.item_id=i.id and c.deleted_at is null order by c.counted_at desc,c.id desc limit 1) f on true
   where i.tenant_id=v_tenant and i.deleted_at is null and i.conv1 is not null and (p_item_ids is null or i.id=any(p_item_ids))
-    and exists(select 1 from purchase_bill_items l join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id
+    and (exists(select 1 from purchase_bill_items l join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id
       where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=i.id and l.unit_level=1 and b.status='POSTED'
         and l.conv1_snapshot<>i.conv1 and coalesce(l.conv2_snapshot,1)=coalesce(i.conv2,1))
+     -- Counted in another size, whatever became of the bill it came with.
+     or exists(select 1 from jsonb_array_elements(f.sizes) c(e) where (c.e->>'pack')::numeric<>i.conv1 and (c.e->>'pieces')::numeric>0))
   order by i.id
  loop
   select array_agg(x.p) into v_sizes from (
@@ -273,6 +275,8 @@ begin
     union all select c.bill,p.id,p.edited_from_id,p.created_at from chain c join purchase_bills p on p.tenant_id=v_tenant and p.id=c.prev
    ), bought as (
     select l.id,l.line_no,l.base_qty,l.created_at,b.status,b.voided_at,b.business_date,r.at first_bill,r.created_at first_at,
+      -- The first correction after the count: a later one (a price) does not make the goods come again after a sale.
+      (select min(c.created_at) from chain c where c.bill=b.id and c.created_at>v_it.since) moved_at,
       l.base_qty-coalesce((select sum(ri.base_qty) from purchase_return_items ri
         join purchase_returns pr on pr.tenant_id=ri.tenant_id and pr.id=ri.purchase_return_id and pr.status='POSTED'
         where ri.tenant_id=v_tenant and ri.purchase_bill_item_id=l.id and ri.disposition<>'RETURN_TO_SELLABLE'),0) kept,
@@ -293,9 +297,9 @@ begin
     -- different, in that bill's own size. A supplier return kept as sellable stock moved no stock.
     select first_at entered,0 way,business_date bill_day,line_no n,id,pack,false sale,kept qty
      from bought where status='POSTED' and first_at>v_it.since
-    union all select case when sum(z.q)>0 then max(z.at) else min(z.at) end,case when sum(z.q)>0 then 0 else 1 end,max(z.bill_day),
+    union all select min(z.at),case when sum(z.q)>0 then 0 else 1 end,max(z.bill_day),
       min(z.line_no),z.first_bill,z.pack,false,abs(sum(z.q))
-     from (select first_bill,pack,line_no,kept q,created_at at,business_date bill_day from bought
+     from (select first_bill,pack,line_no,kept q,moved_at at,business_date bill_day from bought
             where status='POSTED' and first_at<=v_it.since and created_at>v_it.since
            union all select first_bill,pack,line_no,-base_qty,voided_at,business_date from bought
             where status='VOID' and created_at<=v_it.since and voided_at>v_it.since) z
