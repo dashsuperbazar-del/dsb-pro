@@ -26,15 +26,15 @@ const numOrNull = (v: unknown) => (v === null || v === undefined || v === '' ? n
 
 /**
  * The item is still bought in the unit of its last line from this supplier: the same level exists,
- * with the same name, and the item's conversions are the ones that line was posted with. A unit
- * redefined since (renamed, or a different count per unit) makes the old rate and unit stale.
+ * with the same name, and it holds what it held on that line. Another carton size (0108) is not a new
+ * unit: the card is made in the size of that line, which the rate belongs to.
  */
 export function sameUnitAsLast(item: Item, u: UsualItem): boolean {
   const unit = unitChoices(item).find((c) => c.level === u.unitLevel);
   return (
     !!unit &&
     unit.name === u.unitName &&
-    numOrNull(item.conv1) === u.conv1 &&
+    (item.unit2 ? u.conv1 !== null : numOrNull(item.conv1) === u.conv1) &&
     numOrNull(item.conv2) === u.conv2
   );
 }

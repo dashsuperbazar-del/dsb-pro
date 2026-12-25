@@ -431,6 +431,8 @@ export {
   type QuickPurchaseRequest,
   type QuickPurchaseResult,
 } from './quickPurchase';
+export type { CartonSize } from './cartonSizes';
+export { listCartonStock, setCartonStock } from './cartonSizes';
 export type { ItemAlias } from './itemAliases';
 export { listItemAliases, saveItemAlias, removeItemAlias } from './itemAliases';
 export type {

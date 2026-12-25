@@ -1,7 +1,7 @@
 import { canonicalQuantity, quantityTimesPaise } from '@dsb-pro/core';
 import { BILL_DOCUMENT_PATH, type Item, type Party, type BillDocument } from '@dsb-pro/adapters';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
-import { askItemAgain, type BillCardDraft } from './billCards';
+import { askItemAgain, validPack, type BillCardDraft } from './billCards';
 import { hasTypedSale } from './billSalePrices';
 import { validRead } from './billRead';
 
@@ -134,6 +134,7 @@ function checked(value: unknown): PurchaseDraft {
         typeof l.item?.id === 'string' &&
         typeof l.item.unit1 === 'string' &&
         [1, 2, 3].includes(l.unitLevel) &&
+        (l.pack === undefined || validPack(l.pack)) &&
         typeof l.qty === 'string' &&
         Number.isSafeInteger(l.unitPricePaise) &&
         l.unitPricePaise >= 0,
@@ -150,6 +151,7 @@ function checked(value: unknown): PurchaseDraft {
           (c.item === null ||
             (typeof c.item?.id === 'string' && typeof c.item.unit1 === 'string')) &&
           [1, 2, 3].includes(c.unitLevel) &&
+          (c.pack === undefined || validPack(c.pack)) &&
           typeof c.search === 'string' &&
           typeof c.qty === 'string' &&
           typeof c.price === 'string' &&

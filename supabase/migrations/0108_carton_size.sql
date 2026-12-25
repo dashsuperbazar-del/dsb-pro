@@ -227,14 +227,15 @@ create policy carton_counts_read on carton_counts for select
 
 -- The stock of every item bought in more than one carton size, per size (smallest units). seq 1 is the size to use up
 -- first: the one whose oldest carton is still here. A size with nothing left comes last, with 0: New Bill offers it
--- again. No cost, supplier or date is returned, so staff who sell may read it.
+-- again. newest: the size on the last bill, which New Bill starts with. No cost, supplier or date is returned, so
+-- staff who sell may read it.
 -- The bills and sales are played back in the order they were entered: a carton sold as a carton leaves its own size, a
 -- loose packet comes out of the oldest carton that was here at that moment.
 create function list_carton_stock(p_shop_id uuid,p_item_ids uuid[] default null)
-returns table(item_id uuid,pack numeric,pieces numeric,seq int)
+returns table(item_id uuid,pack numeric,pieces numeric,seq int,newest boolean)
 language plpgsql stable security definer set search_path=public as $$
 #variable_conflict use_column
-declare v_tenant uuid; v_it record; v_e record; v_sizes numeric[]; k numeric[]; q numeric[]; d date[]; v_left numeric; v_take numeric; v_at int;
+declare v_tenant uuid; v_it record; v_e record; v_sizes numeric[]; k numeric[]; q numeric[]; d date[]; v_left numeric; v_take numeric; v_at int; v_new numeric;
 begin
  v_tenant:=phase3_assert_shop(p_shop_id);
  for v_it in
@@ -255,6 +256,12 @@ begin
     where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id and l.unit_level=1 and l.conv1_snapshot is not null
       and coalesce(l.conv2_snapshot,1)=v_it.c2
    union select (c.e->>'pack')::numeric from jsonb_array_elements(v_it.counted) c(e)) x;
+  -- The same order as the last cost (0107): bill date, entry time, line.
+  select l.conv1_snapshot into v_new from purchase_bill_items l
+    join purchase_bills b on b.tenant_id=l.tenant_id and b.id=l.purchase_bill_id and b.status='POSTED'
+   where l.tenant_id=v_tenant and l.shop_id=p_shop_id and l.item_id=v_it.id and l.unit_level=1 and l.conv1_snapshot=any(v_sizes)
+     and coalesce(l.conv2_snapshot,1)=v_it.c2
+   order by b.business_date desc,l.created_at desc,l.line_no desc limit 1;
   -- k, q, d: size, pieces left and bill date of each lot still here, the oldest first. The last count is the start.
   select coalesce(array_agg((c.e->>'pack')::numeric order by c.n),'{}'),coalesce(array_agg((c.e->>'pieces')::numeric order by c.n),'{}'),
     coalesce(array_agg('-infinity'::date),'{}') into k,q,d
@@ -302,7 +309,7 @@ begin
    v_take:=least(q[v_at],v_left); q[v_at]:=q[v_at]-v_take; v_left:=v_left-v_take;
   end loop;
   return query
-   select v_it.id,z.p,coalesce(r.qty,0),row_number() over (order by r.o nulls last,z.p)::int
+   select v_it.id,z.p,coalesce(r.qty,0),row_number() over (order by r.o nulls last,z.p)::int,z.p is not distinct from v_new
    from unnest(v_sizes) z(p) left join (select x.a,sum(x.b) qty,min(x.o) o from unnest(k,q) with ordinality x(a,b,o)
      where x.b>0 group by x.a) r on r.a=z.p order by 4;
  end loop;
