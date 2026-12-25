@@ -149,6 +149,9 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
   const read = c.item && c.item.id !== item.id ? readAgain(c) : c.read;
   const same = c.item?.id === item.id && c.unitLevel === unitLevel;
   const put = putItem(c, item, unitLevel);
+  // Asked for again (a changed item): "2 CTN of 144 PC" is still that, whatever the item's own size is now.
+  const size = same || put.pack !== undefined ? undefined : read?.pack;
+  if (size && hasSizes(item) && sameWord(item.unit2!, size.unit)) put.pack = size.size;
   return settleRead({
     ...put,
     ...(same || put.pack !== undefined || !hasSizes(item) ? {} : { packOpen: true as const }),
@@ -384,13 +387,17 @@ export function withCorrectedItem<T extends BillCardDraft>(c: T, item: Item): T 
     ...gone,
     // The figures of the paper wait for a unit again.
     ...(!now && c.read ? { read: { ...readAgain(c)!, otherUnit: true } } : {}),
-    // A carton size was chosen among the old units' sizes.
-    ...(describeItemUnits(old) === describeItemUnits(item) ? {} : { pack: undefined }),
+    // The carton size chosen stays while a carton is counted the same way ("PC" written "PCS"), not when the numbers
+    // changed.
+    ...(now && item.unit2 && sameCount(old, item) ? {} : { pack: undefined }),
     // Typed sale prices belong to these units: any change in them, and they are typed again.
     sale: describeItemUnits(old) === describeItemUnits(item) ? c.sale : undefined,
     suggested: undefined,
   });
 }
+
+const sameCount = (a: Item, b: Item) =>
+  Number(a.conv1) === Number(b.conv1) && Number(a.conv2 ?? 1) === Number(b.conv2 ?? 1);
 
 /** A saved draft's line whose item was corrected, archived or merged since: the item is asked for again, and the
  * figures wait beside the line, in the unit they were typed in. */
@@ -400,6 +407,8 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
   const total = c.costMode === 'total';
   const paise = total && c.price.trim() ? Math.round(Number(c.price) * 100) : null;
   const typed = !!c.qty.trim() || !!c.price.trim();
+  // The size its figures were typed under, the item's own included; none when nobody saw one yet.
+  const size = c.unitLevel === 1 && hasSizes(c.item) && !c.packOpen ? packOf(c.item, c.pack) : null;
   return {
     ...c,
     item: null,
@@ -415,13 +424,16 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
     suggested: undefined,
     read: typed
       ? {
-          text: `${name}, ${c.qty.trim() || '?'} ${unitNameAt(c.item, c.unitLevel)}`,
+          text: `${name}, ${c.qty.trim() || '?'} ${unitNameAt(c.item, c.unitLevel)}${
+            size === null ? '' : ` of ${size} ${c.item.unit2}`
+          }`,
           qty: c.qty.trim(),
           price: total ? '' : c.price.trim(),
           totalPaise: Number.isSafeInteger(paise) ? paise : null,
           otherUnit: true,
           changed: true,
           typed: true,
+          ...(size === null ? {} : { pack: { size, unit: c.item.unit2! } }),
           ...(c.read?.strip ? { strip: c.read.strip } : {}),
         }
       : // Not answered yet, or left for the owner to type: what the paper says stays.

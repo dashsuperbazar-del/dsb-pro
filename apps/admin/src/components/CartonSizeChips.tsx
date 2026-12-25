@@ -34,11 +34,11 @@ export function CartonSizeChips(props: {
     ...(sizes ?? []).filter((s) => s.newest),
     ...(sizes ?? []).filter((s) => !s.newest && (s.pieces > 0 || s.pack === own)),
   ].map((s) => s.pack);
-  // While a size is typed the box is what counts, so it is not repeated as a button.
-  const packs = [...new Set([...known, own, ...(typed === null ? [now] : [])])];
   const newest = sizes?.find((s) => s.newest)?.pack;
   const small = item.unit2!;
   const ok = typed !== null && sizeTyped(typed) !== undefined;
+  // A size typed in the box is not repeated as a button; until there is one, the size the line has is shown.
+  const packs = [...new Set([...known, own, ...(ok ? [] : [now])])];
   const qty = Number(props.qty);
   const c2 = item.unit3 ? Number(item.conv2 ?? 1) : 1;
   return (

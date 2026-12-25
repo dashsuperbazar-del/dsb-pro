@@ -490,7 +490,17 @@ export function PurchaseBillCards(props: {
     latest.current.onChange(next);
   }
   function patch(key: string, edit: (c: BillCard) => BillCard) {
-    change(latest.current.cards.map((c) => (c.key === key ? edit(c) : c)));
+    change(
+      latest.current.cards.map((c) => {
+        if (c.key !== key) return c;
+        const next = edit(c);
+        // Anything entered on a line settles the carton size shown on it: the size bought last, arriving late, must
+        // not change what the figures stand for. A line still waiting for its unit shows no size yet.
+        const seen =
+          c.packOpen && c.item && next.item?.id === c.item.id && next.unitLevel === c.unitLevel;
+        return seen && next !== c && !asksUnit(c) ? { ...next, packOpen: undefined } : next;
+      }),
+    );
   }
   /** Every line with a corrected item shows it as it is now; a new item goes only on the line it was made for. */
   function fixed(
@@ -1172,7 +1182,7 @@ export function PurchaseBillCards(props: {
                   disabled={disabled}
                   onInput={(e) => {
                     const qty = e.currentTarget.value;
-                    patch(card.key, (c) => ({ ...c, qty, packOpen: undefined }));
+                    patch(card.key, (c) => ({ ...c, qty }));
                   }}
                 />
               </label>
@@ -1196,7 +1206,7 @@ export function PurchaseBillCards(props: {
                   onKeyDown={(e) => enterKey(e, () => rateEnter(card))}
                   onInput={(e) => {
                     const price = e.currentTarget.value;
-                    patch(card.key, (c) => ({ ...c, price, packOpen: undefined }));
+                    patch(card.key, (c) => ({ ...c, price }));
                   }}
                 />
               </label>

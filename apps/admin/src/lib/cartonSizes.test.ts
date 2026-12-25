@@ -6,7 +6,9 @@ import {
   hasSizes,
   lineUnitName,
   packOf,
+  askItemAgain,
   pickPack,
+  pickUnit,
   sentPack,
   settledPack,
   sizedItem,
@@ -17,6 +19,7 @@ import {
   cardDrafts,
   type BillCard,
 } from './billCards';
+import { draftVersion } from './purchaseDraft';
 import { itemsToCsv } from './itemExport';
 import { cartonCount, sizeStock, stockWords } from './cartonSizes';
 import { lastCosts } from './itemView';
@@ -82,6 +85,11 @@ test('the size leaves with its item and its units, and stays in a saved draft', 
   expect(dropItem(card({ pack: 144 }), 'par').pack).toBeUndefined();
   expect(withCorrectedItem(card({ pack: 144 }), { ...parle, conv1: 100 }).pack).toBeUndefined();
   expect(withCorrectedItem(card({ pack: 144 }), { ...parle, name: 'Parle-G' }).pack).toBe(144);
+  // PC is only written another way: 2 cartons of 144 are not 2 of 120.
+  expect(withCorrectedItem(card({ pack: 144 }), { ...parle, unit2: 'PCS' }).pack).toBe(144);
+  expect(withCorrectedItem(card({ pack: 144 }), { ...parle, unit2: null, conv1: null }).pack).toBe(
+    undefined,
+  );
   expect(cardDrafts([card({ pack: 144 })])[0]!.pack).toBe(144);
 });
 test('figures are shown for the carton of the line, and its unit says so', () => {
@@ -179,6 +187,31 @@ test('putting an item on a line leaves its size open, also in a saved draft; the
   expect(cardDrafts([put])[0]).toMatchObject({ packOpen: true });
   expect(withItem(card({ qty: '2' }), parle, 1)).not.toHaveProperty('packOpen');
   expect(dropItem(put, 'x').packOpen).toBeUndefined();
+});
+test('an item asked for again keeps the carton size its figures were typed in', () => {
+  const again = askItemAgain(card({ qty: '2', price: '600', pack: 144 }));
+  expect(again.read).toMatchObject({ text: 'Parle G, 2 CTN of 144 PC', qty: '2', price: '600' });
+  const saved = { ...cardDrafts([{ ...again, key: 'k' }])[0]!, key: 'k' };
+  // Its own size was changed to 150 meanwhile, and the last bill was of 160.
+  const now = { ...parle, id: 'p2', conv1: 150 } as Item;
+  const put = pickUnit(withItem(saved, now, 1), 1);
+  expect(put).toMatchObject({ pack: 144, qty: '2', price: '600' });
+  expect(settledPack(put, [{ pack: 160, newest: true }])).toBeUndefined();
+  // Typed under the own size: that one, by number.
+  const own = askItemAgain(card({ qty: '2' }));
+  expect(own.read!.text).toBe('Parle G, 2 CTN of 120 PC');
+  expect(withItem(own, now, 1).pack).toBe(120);
+  // The size was never shown, or the item has no such unit: nothing to keep.
+  expect(withItem(askItemAgain(card({ packOpen: true })), now, 1)).toMatchObject({
+    packOpen: true,
+  });
+  expect(withItem(again, { ...now, unit2: 'Box' } as Item, 1).pack).toBeUndefined();
+  expect(askItemAgain(card({ unitLevel: 2, pack: 144 })).read!.text).toBe('Parle G, 1 PC');
+});
+test('a draft with a carton size of its own is one an older app refuses', () => {
+  expect(draftVersion([card(), card({ pack: 120 }), card({ pack: 144, unitLevel: 2 })])).toBe(2);
+  expect(draftVersion([card(), card({ pack: 144 })])).toBe(3);
+  expect(draftVersion([askItemAgain(card({ pack: 144 }))])).toBe(3);
 });
 test('a rate suggested for one size does not stay on another; a typed one does', () => {
   const s = card({ pack: 144, price: '720', suggested: { date: '2026-12-01', price: '720' } });

@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { InventoryScreen } from './InventoryScreen';
 import { shopContext } from '../lib/shopContext';
 import { resetCatalogDirtyForTests } from '../lib/catalogRead';
+import { scanPurchaseDrafts } from '../lib/purchaseDraft';
 
 // Fast bill entry: a typical credit bill is typed with the keyboard (name, Enter, qty, Enter, rate,
 // Enter …) and posted with one tap; optional parts stay closed but keep and show their values; the
@@ -631,6 +632,11 @@ test('a size typed in the box counts at once, with no tap on Use', async () => {
   await riceLine();
   await tap(field('Item 1 other bag size'));
   await setField(label('Item 1 pack in one bag'), '12');
+  // Saved as a draft that this app reopens and an app from before carton sizes refuses.
+  await vi.waitFor(() => {
+    const kept = scanPurchaseDrafts('dsb-purchase-draft:').drafts;
+    expect(kept.map((d) => [d.draft.version, d.draft.cards?.[0]?.pack])).toEqual([[3, 12]]);
+  });
   api.postPurchaseV2Outcome.mockResolvedValue(committed(62000));
   await tap(postButton());
   await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
@@ -650,6 +656,19 @@ test('Escape, or an empty box, puts the size before it back', async () => {
     );
   });
   expect(pressed()).toEqual(['10 pack']);
+});
+test('while another size is typed the size on the line is still shown', async () => {
+  await mountEditor();
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '15');
+  await tap(button('Use', sizeGroup()));
+  await tap(field('Item 1 other bag size'));
+  expect(pressed()).toEqual(['15 pack']);
+  await setField(label('Item 1 pack in one bag'), '0');
+  expect(pressed()).toEqual(['15 pack']);
+  await setField(label('Item 1 pack in one bag'), '16');
+  expect(pressed()).toEqual([]); // the box says it
 });
 test('figures typed before the sizes are known keep the size that was on the screen', async () => {
   let arrive!: (m: Map<string, unknown>) => void;

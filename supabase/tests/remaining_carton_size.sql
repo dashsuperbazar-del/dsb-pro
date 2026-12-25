@@ -1,7 +1,7 @@
 -- 0108 cartonsize: one item bought in cartons of 120 and of 144.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(79);
+select plan(96);
 insert into auth.users(id) values ('ca510000-0000-0000-0000-000000000001'),('ca510000-0000-0000-0000-000000000002'),('ca510000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','ca510000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
@@ -18,7 +18,7 @@ create function pg_temp.tick() returns void language plpgsql security definer as
  update public.purchase_bill_items set created_at=created_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
  update public.sale_invoice_items set created_at=created_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
  update public.carton_counts set counted_at=counted_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
- update public.purchase_bills set voided_at=voided_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
+ update public.purchase_bills set created_at=created_at-interval '1 hour',voided_at=voided_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
  update public.sale_invoices set voided_at=voided_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
  update public.purchase_returns set created_at=created_at-interval '1 hour',voided_at=voided_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
  update public.sale_returns set created_at=created_at-interval '1 hour',voided_at=voided_at-interval '1 hour' where tenant_id=current_setting('cs.tenant')::uuid;
@@ -207,10 +207,68 @@ select post_return('SALE',pg_temp.id('ts3'),current_date,'cs-ret-ts3',jsonb_buil
 select is(pg_temp.split('tiger'),'144:308 120:100','a damaged return is not stock');
 select is(pg_temp.stock('tiger'),408::numeric,'and the sizes add up to the stock');
 
+-- A bill edited later, with nothing else changed on it, moves no carton: its goods came the day it was first entered.
+insert into items(tenant_id,name,unit1,unit2,conv1,client_id) select current_tenant_id(),n,'CTN','PC',120,'cs-'||n from unnest(array['puma','lion','bear','wolf','deer','goat']) n;
+select set_config('cs.'||n,(select id::text from items where client_id='cs-'||n),false) from unnest(array['puma','lion','bear','wolf','deer','goat']) n;
+select set_item_price(pg_temp.id(n),pg_temp.id('shop'),'retail',2::smallint,500,'cs-price-'||n) from unnest(array['puma','lion','bear','wolf','deer','goat']) n;
+create function pg_temp.edit(p_key text,p_item text,p_qty numeric,p_price bigint,p_ago int,p_pack text) returns void language plpgsql as $$
+declare v jsonb; begin perform pg_temp.tick();
+ v:=edit_purchase_bill(pg_temp.id(p_key),gen_random_uuid()::text,pg_temp.bill(p_item,1,p_qty,p_price,p_ago,p_pack));
+ perform set_config('cs.'||p_key,(select id::text from purchase_bills where edited_from_id=pg_temp.id(p_key)),false); end $$;
+select pg_temp.buy('p1','puma',1,2,48000,5); select pg_temp.buy('p2','puma',1,2,60000,4,'144');
+select pg_temp.sell('ps1','puma',2,144);
+select pg_temp.edit('p2','puma',2,61000,4,'144');
+select is(pg_temp.split('puma'),'120:240 144:144','the price of a bill is corrected after a sale: the sale still came out of the 144s');
+select pg_temp.sell('ps2','puma',2,144);
+select pg_temp.edit('p2','puma',2,62000,4,'144');
+select is(pg_temp.split('puma'),'120:240 144:0','corrected twice, with every 144 sold: none comes back');
+select pg_temp.edit('p2','puma',3,62000,4,'144');
+select is(pg_temp.split('puma'),'120:240 144:144','it was 3 cartons, not 2');
+-- Entered after a count, then edited.
+select pg_temp.buy('l1','lion',1,1,48000,5); select pg_temp.buy('l2','lion',1,1,60000,4,'144');
+select pg_temp.tick(); select pg_temp.count_it('lion','[{"pack":"144","pieces":"144"},{"pack":"120","pieces":"120"}]','cs-count-l1');
+select is(pg_temp.split('lion'),'144:144 120:120','the owner uses the 144s first');
+select pg_temp.edit('l2','lion',1,61000,4,'144');
+select is(pg_temp.split('lion'),'144:144 120:120','and still does after the price of that bill is corrected');
+select pg_temp.buy('l3','lion',1,2,60000,3,'144'); select pg_temp.sell('ls1','lion',2,288);
+select is(pg_temp.split('lion'),'120:120 144:144','288 pieces are two cartons of 144, the counted one first');
+select pg_temp.edit('l3','lion',2,61000,3,'144');
+select is(pg_temp.split('lion'),'120:120 144:144','a bill entered after the count and corrected later moves nothing');
+select pg_temp.edit('l2','lion',2,61000,4,'144');
+select is(pg_temp.split('lion'),'120:120 144:288','a counted bill that was one carton short adds that carton');
+select pg_temp.edit('l2','lion',1,61000,4,'144');
+select is(pg_temp.split('lion'),'120:120 144:144','and loses it again');
+select pg_temp.edit('l1','lion',1,48000,5,'144');
+select is(pg_temp.split('lion'),'144:288 120:0','the counted carton of 120 was one of 144');
+-- A return posted before the count and cancelled after it.
+select pg_temp.buy('e1','bear',1,2,48000,5); select pg_temp.buy('e2','bear',1,2,60000,4,'144');
+select pg_temp.tick();
+select set_config('cs.er',post_return('PURCHASE',pg_temp.id('e2'),current_date,'cs-ret-e2',jsonb_build_array(jsonb_build_object('purchase_bill_item_id',pg_temp.line('purchase_bill','e2'),'qty',1,'disposition','SUPPLIER_RETURN')),null)::text,false);
+select is(pg_temp.split('bear'),'120:240 144:144','one 144 went back to the supplier');
+select pg_temp.tick(); select pg_temp.count_it('bear','[{"pack":"120","pieces":"240"},{"pack":"144","pieces":"144"}]','cs-count-e1');
+select pg_temp.tick(); select void_return('PURCHASE',(select id from purchase_returns where client_id='cs-ret-e2'),'cs-void-e2');
+select is(pg_temp.split('bear'),'120:240 144:288','cancelled after the count: the carton of 144 is back');
+select pg_temp.buy('w1','wolf',1,2,48000,5); select pg_temp.buy('w2','wolf',1,2,60000,4,'144');
+select pg_temp.sell('ws1','wolf',2,144); select pg_temp.tick();
+select post_return('SALE',pg_temp.id('ws1'),current_date,'cs-ret-w1',jsonb_build_array(jsonb_build_object('sale_invoice_item_id',pg_temp.line('sale_invoice','ws1'),'qty',144,'disposition','RETURN_TO_SELLABLE')),null);
+select is(pg_temp.split('wolf'),'120:240 144:288','a customer brought the carton back');
+select pg_temp.tick(); select pg_temp.count_it('wolf','[{"pack":"120","pieces":"240"},{"pack":"144","pieces":"288"}]','cs-count-w1');
+select pg_temp.tick(); select void_return('SALE',(select id from sale_returns where client_id='cs-ret-w1'),'cs-void-w1');
+select is(pg_temp.split('wolf'),'120:240 144:144','cancelled after the count: it is sold again');
+-- Damaged goods the supplier is told about but that stay in the shop: the stock does not move, so neither do the sizes.
+select pg_temp.buy('d1','deer',1,2,48000,5); select pg_temp.buy('d2','deer',1,2,60000,4,'144'); select pg_temp.tick();
+select post_return('PURCHASE',pg_temp.id('d2'),current_date,'cs-ret-d2',jsonb_build_array(jsonb_build_object('purchase_bill_item_id',pg_temp.line('purchase_bill','d2'),'qty',1,'disposition','RETURN_TO_SELLABLE')),null);
+select is(pg_temp.stock('deer'),528::numeric,'a supplier return kept as sellable stock moves no stock');
+select is(pg_temp.split('deer'),'120:240 144:288','and no carton');
+select pg_temp.buy('g1','goat',1,2,48000,5); select pg_temp.buy('g2','goat',1,2,60000,4,'144'); select pg_temp.tick();
+select pg_temp.count_it('goat','[{"pack":"120","pieces":"240"},{"pack":"144","pieces":"288"}]','cs-count-goat'); select pg_temp.tick();
+select post_return('PURCHASE',pg_temp.id('g2'),current_date,'cs-ret-g2',jsonb_build_array(jsonb_build_object('purchase_bill_item_id',pg_temp.line('purchase_bill','g2'),'qty',1,'disposition','RETURN_TO_SELLABLE')),null);
+select is(pg_temp.split('goat'),'120:240 144:288','nor after a count');
+
 -- The pieces of all sizes are always the stock.
 select is((select count(*)::int from (select c.item_id,sum(c.pieces) p from list_carton_stock(pg_temp.id('shop')) c group by 1) x
  join stock_current sc on sc.item_id=x.item_id and sc.shop_id=pg_temp.id('shop') where sc.on_hand<>x.p),0,'for every item the sizes add up to the stock');
-select is((select count(distinct item_id)::int from list_carton_stock(pg_temp.id('shop'))),6,'without a list: every item with more than one size, and no other');
+select is((select count(distinct item_id)::int from list_carton_stock(pg_temp.id('shop'))),12,'without a list: every item with more than one size, and no other');
 select is((select count(*)::int from list_carton_stock(pg_temp.id('shop'),array[pg_temp.id('loose')])),0,'an item with one unit is never listed');
 
 -- Who may read it.
@@ -219,7 +277,7 @@ insert into tenant_users(tenant_id,user_id,role,shop_ids,status,client_id) value
  (pg_temp.id('tenant'),'ca510000-0000-0000-0000-000000000002','cashier',array[pg_temp.id('shop')],'active','cs-staff');
 set role authenticated;
 select pg_temp.act('2');
-select is((select count(distinct item_id)::int from list_carton_stock(pg_temp.id('shop'))),6,'staff may read it: it is stock, with no cost, supplier or date');
+select is((select count(distinct item_id)::int from list_carton_stock(pg_temp.id('shop'))),12,'staff may read it: it is stock, with no cost, supplier or date');
 select throws_like($q$select pg_temp.count_it('glucose','[{"pack":"10","pieces":"20"},{"pack":"11","pieces":"10"}]','cs-count-s')$q$,'%not permitted%','a cashier cannot correct the cartons');
 -- The AI that reads bills: a last rate for another size says its size; one for the own size is as it was.
 select pg_temp.act('1');
