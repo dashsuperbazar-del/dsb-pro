@@ -166,6 +166,12 @@ function checked(value: unknown): PurchaseDraft {
               typeof c.suggested.date === 'string' &&
               typeof c.suggested.price === 'string')) &&
           validRead(c.read) &&
+          (c.left === undefined ||
+            (!!c.left &&
+              Number.isFinite(c.left.at) &&
+              (c.left.all === undefined || c.left.all === true) &&
+              Array.isArray(c.left.boxes) &&
+              c.left.boxes.every((b) => b && b.per > 0 && typeof b.text === 'string'))) &&
           (c.proposed === undefined ||
             (!!c.proposed &&
               [1, 2, 3].includes(c.proposed.level) &&

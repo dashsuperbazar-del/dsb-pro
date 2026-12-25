@@ -30,10 +30,12 @@ import { appRoute } from '../lib/paths';
 import { levelsOf } from '../lib/priceDesk';
 import { profitAt } from '../lib/priceDeskCard';
 import { useBackClose } from '../lib/backClose';
+import { aboutStock, groupOf, isGroup, membersOf } from '../lib/itemGroups';
 import { CartonStock, useItemCartons } from './CartonStock';
 import { CartonPriceForm, useCartonPrices } from './CartonPrices';
 import { pricedPacks } from '../lib/cartonSizes';
 import { DemandChart } from './DemandChart';
+import { GroupItems } from './ItemGroupBox';
 import { ItemThumb } from './ItemThumb';
 import { Sheet, StatGrid } from './Kit';
 import { PriceHistoryView } from './PriceHistory';
@@ -95,14 +97,20 @@ export function ItemSheet(props: {
   /** The item's edit forms (Items page). Without them, Edit opens the Items page on this item. */
   edit?: ComponentChildren;
   startEditing?: boolean;
+  /** The shop's items, to name a billing group and the items in it (0110). */
+  items?: readonly Item[];
+  /** After an item was put in the group or taken out. */
+  onGroupChanged?: (note: string) => void | Promise<void>;
 }) {
   const { item, stock, shopId, role, prices } = props;
+  const group = isGroup(item);
   useBackClose(props.onClose);
   const [bought, setBought] = useState<ItemPurchasePrice[] | null>(null);
   const [boughtError, setBoughtError] = useState(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [editing, setEditing] = useState(Boolean(props.startEditing));
-  const costs = canSeeCosts(role);
+  // A group is never bought: its cost is that of whichever item was sold.
+  const costs = canSeeCosts(role) && !group;
   useEffect(() => {
     if (!costs || !shopId) return;
     let live = true;
@@ -161,7 +169,16 @@ export function ItemSheet(props: {
         {props.notices}
         <div class="item-sheet-actions">
           {canEdit(role) && link(`${appRoute.itemPrice}?id=${id}`, '₹ Change prices')}
-          {canEdit(role) && link(`${appRoute.stockAdjust}?item=${id}`, '⚖ Adjust stock')}
+          {canEdit(role) &&
+            (group || item.group_id
+              ? link(
+                  `${appRoute.stockManager}?group=${encodeURIComponent(item.group_id ?? item.id)}`,
+                  '⚖ Count the shelf',
+                )
+              : link(`${appRoute.stockAdjust}?item=${id}`, '⚖ Adjust stock'))}
+          {canEdit(role) &&
+            item.group_id &&
+            link(`${appRoute.stockAdjust}?item=${id}`, 'Damaged or expired')}
           {props.edit ? (
             <button
               type="button"
@@ -194,10 +211,10 @@ export function ItemSheet(props: {
               <div class="kit-stat-value num" data-testid="item-stock">
                 {/* A number stays with its unit when the stock takes two lines. */}
                 {shown
-                  ? (cartons.split.length ? (shown.total ?? shown.main) : shown.main).replace(
-                      /(\d) /g,
-                      '$1\u00a0',
-                    )
+                  ? aboutStock(
+                      item,
+                      cartons.split.length ? (shown.total ?? shown.main) : shown.main,
+                    ).replace(/(\d) /g, '$1\u00a0')
                   : '…'}
               </div>
               {shown?.total && !cartons.split.length && (
@@ -215,6 +232,12 @@ export function ItemSheet(props: {
                 />
               )}
               {low && <span class="chip warning">Low stock</span>}
+              {item.group_id && (
+                <small class="muted">
+                  Billed as {(props.items && groupOf(props.items, item)?.name) ?? 'part of a group'}
+                  : exact once the shelf is counted.
+                </small>
+              )}
             </div>
             {costs && (
               <div class="kit-stat item-rate-tile">
@@ -329,6 +352,18 @@ export function ItemSheet(props: {
               )}
           </section>
         </div>
+        {group && props.items && (
+          <section class="item-block" aria-label="Items in this group">
+            <h3>Items in this group</h3>
+            <GroupItems
+              group={item}
+              items={props.items}
+              shopId={shopId}
+              canEdit={(role === 'owner' || role === 'manager') && !!props.onGroupChanged}
+              onChanged={props.onGroupChanged ?? (() => undefined)}
+            />
+          </section>
+        )}
         {supplierNames.length > 0 && (
           <p class="item-facts">
             Suppliers: <strong>{supplierNames.join(', ')}</strong>
@@ -358,7 +393,7 @@ export function ItemSheet(props: {
             canReadReturns={canSeeCosts(role) || role === 'cashier'}
           />
         )}
-        <StockTimeline shopId={shopId} itemId={item.id} baseUnit={unit} />
+        {!group && <StockTimeline shopId={shopId} itemId={item.id} baseUnit={unit} />}
       </div>
     </Sheet>
   );
@@ -374,16 +409,19 @@ export function ItemPopup(props: {
   shopId: string;
   role: string;
   onClose: () => void;
+  items?: readonly Item[];
 }) {
   const { item, shopId } = props;
+  // A group's stock is that of its items together.
+  const parts = isGroup(item) && props.items ? membersOf(props.items, item.id) : null;
   const [live, setLive] = useState<number | 'failed' | null>(null);
   const [prices, setPrices] = useState<PriceState>({ rows: [], state: 'loading' });
   const [today, setToday] = useState('');
   useEffect(() => {
     let on = true;
     if (navigator.onLine)
-      listStockOf(shopId, [item.id]).then(
-        (rows) => on && setLive(rows.length ? Number(rows[0].qty_base) : 0),
+      listStockOf(shopId, parts ? parts.map((i) => i.id) : [item.id]).then(
+        (rows) => on && setLive(rows.reduce((s, r) => s + Number(r.qty_base), 0)),
         () => on && setLive('failed'),
       );
     else setLive('failed');

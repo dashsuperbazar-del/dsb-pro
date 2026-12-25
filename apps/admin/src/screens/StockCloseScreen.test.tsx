@@ -308,9 +308,29 @@ test('review: a count of an item corrected since is said and blocks posting, nev
     list.map((i: { id: string }) => (i.id === 'tea' ? { ...i, id: 'tea2' } : i)),
   );
   await open();
-  expect(host.textContent).toContain('Changed or archived after you counted: Tea 250g (4).');
+  expect(host.textContent).toContain(
+    'Changed, archived or put in a billing group after you counted: Tea 250g (4).',
+  );
   expect(postButton().disabled).toBe(true);
   await act(async () => button('Remove').click());
   expect(host.textContent).not.toContain('Changed or archived');
   expect(input('Counted Prime Salt 1kg').value).toBe('20');
+});
+
+test('items of a billing group are not counted here: their bills would be sold twice', async () => {
+  const [salt, tea] = await api.listItems();
+  api.listItems.mockResolvedValue([
+    { ...salt, id: 'g', name: 'Tea group', is_group: true },
+    salt,
+    { ...tea, group_id: 'g' },
+    { ...tea, id: 'left', name: 'Green tea', group_id: null, left_group_id: 'g' },
+  ]);
+  await act(async () => render(<StockCloseScreen />, host));
+  await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
+  expect(input('Counted Tea 250g')).toBeNull();
+  expect(input('Counted Tea group')).toBeNull();
+  expect(input('Counted Green tea')).toBeNull();
+  expect(host.textContent).toContain(
+    '2 items are billed in a group, or left one, and counted in Stock Manager',
+  );
 });

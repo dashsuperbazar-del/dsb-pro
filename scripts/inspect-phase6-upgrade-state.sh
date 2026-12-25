@@ -602,9 +602,9 @@ select (select present from _profit_receipt),
    (case when to_regprocedure('public.get_profit_report(uuid,date,date)') is null then false
      else has_function_privilege('authenticated','public.get_profit_report(uuid,date,date)','execute')
       and not has_function_privilege('anon','public.get_profit_report(uuid,date,date)','execute') end),
-   (case when to_regprocedure('public.profit_line_costs(uuid,uuid,date,date)') is null then false
-     else not has_function_privilege('authenticated','public.profit_line_costs(uuid,uuid,date,date)','execute')
-      and not has_function_privilege('anon','public.profit_line_costs(uuid,uuid,date,date)','execute') end)
+   -- 0110 gave it more arguments: whatever they are, nobody may call it from the app.
+   (coalesce((select bool_and(not has_function_privilege('authenticated',p.oid,'execute') and not has_function_privilege('anon',p.oid,'execute'))
+      from pg_proc p where p.proname='profit_line_costs' and p.pronamespace='public'::regnamespace),false))
  ) p(ok) where ok);
 SQL
 )
@@ -2126,7 +2126,7 @@ do $$ begin
 end $$;
 select (select present from _repackfifo_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_proc where oid=to_regprocedure('public.fifo_events(uuid,uuid,date,date,uuid)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.fifo_events(uuid,uuid,date,date,uuid)'),'execute'),false)),
+   (coalesce((select bool_and(not has_function_privilege('anon',p.oid,'execute')) from pg_proc p where p.proname='fifo_events' and p.pronamespace='public'::regnamespace),false)),  -- its arguments changed in 0110
    (exists(select 1 from pg_proc where oid=to_regprocedure('public.fifo_take_cost(uuid,uuid,uuid,numeric)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.fifo_take_cost(uuid,uuid,uuid,numeric)'),'execute'),false)),
    (exists(select 1 from pg_proc where proname='post_repack' and prosrc like '%fifo_take_cost%') and exists(select 1 from pg_proc where proname='profit_line_costs' and prosrc like '%fifo_events%'))
  ) p(ok) where ok);
@@ -2387,11 +2387,41 @@ if [[ "$cartonprice" != '0' && "$cartonsize" != '2' && ! ( "$cartonprice" == '1'
  echo 'Carton prices (0109) appears ahead of completed cartonsize. Refusing migration.' >&2; exit 1
 fi
 
+billinggroup_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _billinggroup_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _billinggroup_receipt select exists(select 1 from public.app_migration_receipts where version='0110');
+ else insert into _billinggroup_receipt values(false); end if;
+end $$;
+select (select present from _billinggroup_receipt),
+ (select count(*) from (values
+   (to_regclass('public.group_counts') is not null and coalesce((select relrowsecurity from pg_class where oid=to_regclass('public.group_counts')),false) and exists(select 1 from information_schema.columns where table_schema='public' and table_name='items' and column_name='is_group') and exists(select 1 from pg_trigger where tgrelid=to_regclass('public.stock_movements') and tgname='group_movement_guard') and exists(select 1 from pg_proc where proname='phase4_post_sale_unlocked' and pronamespace='public'::regnamespace and position('group_take' in prosrc)>0) and exists(select 1 from pg_proc where oid=to_regprocedure('public.get_profit_report(uuid,date,date)') and position('stock_loss_net' in prosrc)>0) and exists(select 1 from information_schema.columns where table_schema='public' and table_name='stock_movements' and column_name='shift_item_id') and exists(select 1 from pg_trigger where tgrelid=to_regclass('public.items') and tgname='items_group_left')),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.get_group_stock(uuid)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.get_group_stock(uuid)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.set_item_group(uuid,uuid,uuid,boolean)'),'execute'),true) and coalesce(has_function_privilege('authenticated',to_regprocedure('public.sp_sync_post_sale_at(bigint,text,integer,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint)'),'execute'),false) and not coalesce(has_function_privilege('anon',to_regprocedure('public.sp_sync_post_sale_at(bigint,text,integer,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint)'),'execute'),true))
+ ) p(ok) where ok);
+SQL
+)
+read -r billinggroup_receipt billinggroup_anchors <<<"$(tail -n 1 <<<"$billinggroup_probe")"
+case "$billinggroup_receipt:$billinggroup_anchors" in
+ f:0) billinggroup=0; needs_billinggroup=true ;;
+ f:2) billinggroup=1; needs_billinggroup=true ;;
+ t:2) billinggroup=2; needs_billinggroup=false ;;
+ *) echo "Billing groups (0110) partial/drift state ($billinggroup_receipt/$billinggroup_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$billinggroup" == '2' ]]; then
+ billinggroup_expected=$(sha256sum "$repo_root/supabase/migrations/0110_billing_group.sql" | cut -d' ' -f1)
+ billinggroup_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0110'")
+ [[ "$billinggroup_expected" == "$billinggroup_recorded" ]] || { echo '0110 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$billinggroup" != '0' && "$cartonprice" != '2' && ! ( "$billinggroup" == '1' && "$cartonprice" == '1' ) ]]; then
+ echo 'Billing groups (0110) appears ahead of completed cartonprice. Refusing migration.' >&2; exit 1
+fi
+
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" && "$needs_billnames" == "false" && "$needs_itemedit" == "false" && "$needs_stockvalue" == "false" && "$needs_cartonsize" == "false" && "$needs_cartonprice" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" && "$needs_billnames" == "false" && "$needs_itemedit" == "false" && "$needs_stockvalue" == "false" && "$needs_cartonsize" == "false" && "$needs_cartonprice" == "false" && "$needs_billinggroup" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -2518,6 +2548,8 @@ emit_state() {
   printf 'needs_cartonsize=%s\n' "$needs_cartonsize"
   printf 'cartonprice_state=%s\n' "$cartonprice"
   printf 'needs_cartonprice=%s\n' "$needs_cartonprice"
+  printf 'billinggroup_state=%s\n' "$billinggroup"
+  printf 'needs_billinggroup=%s\n' "$needs_billinggroup"
 }
 
 # Legacy (0030-0043) classification is unchanged from before Packet P1: the

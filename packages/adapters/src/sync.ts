@@ -224,6 +224,8 @@ export async function pushSyncedSale(input: {
     creditOverride: boolean;
     expectedTotalPaise: number;
   };
+  /** When the bill was made on this phone, in ms: it may arrive after a shelf count that did not see its pieces (0110). */
+  madeAt?: number;
 }): Promise<SyncSaleResultWire> {
   const lines = input.lines.map((l) => ({
     // backlog (0070): a free-text line sends its name and GST % and no item (sale v2 only; the server refuses
@@ -262,13 +264,19 @@ export async function pushSyncedSale(input: {
     })),
     p_notes: input.notes ?? null,
   };
-  const { data, error } = input.saleV2
-    ? await getSupabaseClient().rpc('sp_sync_post_sale', {
-        ...common,
-        p_invoice_type: input.saleV2.invoiceType,
-        p_credit_override: input.saleV2.creditOverride,
-        p_expected_total_paise: input.saleV2.expectedTotalPaise,
-      })
+  const v2 = input.saleV2 && {
+    ...common,
+    p_invoice_type: input.saleV2.invoiceType,
+    p_credit_override: input.saleV2.creditOverride,
+    p_expected_total_paise: input.saleV2.expectedTotalPaise,
+  };
+  const { data, error } = v2
+    ? input.madeAt && input.madeAt > 0
+      ? await getSupabaseClient().rpc('sp_sync_post_sale_at', {
+          p_made_at: Math.floor(input.madeAt),
+          ...v2,
+        })
+      : await getSupabaseClient().rpc('sp_sync_post_sale', v2)
     : await getSupabaseClient().rpc(
         input.roundTotal ? 'r0_sync_post_sale' : 'phase5_sync_post_sale',
         common,

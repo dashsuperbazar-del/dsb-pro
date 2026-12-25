@@ -14,6 +14,12 @@ export type Item = {
   tax_rate_bp: number;
   min_stock: number;
   image_path: string | null;
+  /** A billing group (0110): billed like an item, has no stock of its own. */
+  is_group?: boolean;
+  /** The billing group this item is in. */
+  group_id?: string | null;
+  /** The group it left and is not counted since. */
+  left_group_id?: string | null;
 };
 export type Party = {
   id: string;
@@ -71,7 +77,9 @@ export async function listItems(): Promise<Item[]> {
   return collectPaginatedRows<Item>(async (from, to) => {
     const { data, error } = await client
       .from('items')
-      .select('id,name,sku,unit1,unit2,unit3,conv1,conv2,tax_rate_bp,min_stock,image_path')
+      .select(
+        'id,name,sku,unit1,unit2,unit3,conv1,conv2,tax_rate_bp,min_stock,image_path,is_group,group_id,left_group_id',
+      )
       // Owners/managers also match the write policy, which does not hide archived rows.
       .is('deleted_at', null)
       .order('name')

@@ -16,6 +16,7 @@ import {
   type StorefrontSettings,
 } from '@dsb-pro/adapters';
 import { errorText } from '../lib/friendlyError';
+import { realItems } from '../lib/itemGroups';
 import { paiseToRupeesText, rupeesTextToPaise } from '../lib/supplierPayForm';
 import { PageHead } from '../components/Kit';
 
@@ -98,7 +99,8 @@ export function OnlineShopScreen() {
       setMinDel(ex.minDeliveryPaise === null ? '' : money(ex.minDeliveryPaise));
     }
     setUpiName(v.upiName ?? '');
-    setItems(list);
+    // A billing group is a way to bill at the counter; online each item is sold by its own name (0110).
+    setItems(realItems(list));
     setPublished(new Map(pub.map((p) => [p.itemId, p.published])));
     setLoaded(true);
   }, []);

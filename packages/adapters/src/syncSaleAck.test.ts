@@ -106,6 +106,22 @@ describe('synced-sale authoritative acknowledgement', () => {
     expect(sent).not.toHaveProperty('item_id');
   });
 
+  it('says when the bill was made, for one that waited on the phone past a shelf count (0110)', async () => {
+    rpc.mockResolvedValue({ data: acknowledgement, error: null });
+    const saleV2 = {
+      invoiceType: 'gst_included' as const,
+      creditOverride: false,
+      expectedTotalPaise: 15,
+    };
+    await pushSyncedSale({ ...input, saleV2, madeAt: 1766650000123.4 });
+    expect(rpc).toHaveBeenLastCalledWith(
+      'sp_sync_post_sale_at',
+      expect.objectContaining({ p_made_at: 1766650000123, p_expected_total_paise: 15 }),
+    );
+    await pushSyncedSale({ ...input, saleV2, madeAt: 0 });
+    expect(rpc.mock.calls[1]![0]).toBe('sp_sync_post_sale');
+  });
+
   it('refuses a shallow or malformed acknowledgement before local reconciliation', async () => {
     rpc.mockResolvedValue({
       data: { ...acknowledgement, lines: [{ itemId: 'item', lineTotalPaise: 15 }] },

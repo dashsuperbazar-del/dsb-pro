@@ -8,6 +8,8 @@ export type SearchItem = Named & {
   unit2?: string | null;
   unit3?: string | null;
   min_stock?: number | null;
+  is_group?: boolean;
+  group_id?: string | null;
 };
 export type SearchParty = Named & { phone?: string | null };
 export type SearchData = {

@@ -7,7 +7,7 @@ import {
 } from '@dsb-pro/core';
 import { normalizeUnitWord } from '@dsb-pro/core';
 import type { Item } from '@dsb-pro/adapters';
-import { hasSizes, packOf, sentPack, validPack } from './packs';
+import { hasSizes, packOf, sentPack, sizedItem, validPack } from './packs';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import { describeItemUnits, sameUnits } from './newItem';
@@ -58,7 +58,11 @@ export type BillCardDraft = {
   proposed?: ProposedUnits;
   /** 0105: a line whose name or unit could not be read: what the paper says, until it is answered. */
   read?: BillRead;
+  /** 0110: the shelf count of an item of a billing group, typed with the delivery. */
+  left?: ShelfCount;
 };
+/** Typed per unit, with the pieces that unit holds. all: this delivery was already on the shelf when it was counted. */
+export type ShelfCount = { boxes: { per: number; text: string }[]; all?: true; at: number };
 export type ProposedUnits = {
   unit1: string;
   unit2?: string;
@@ -111,6 +115,9 @@ export type BillLine = PurchaseDraftLine & {
   /** Only when no whole-paise rate makes the typed total: what this line must come to on the bill (after
    * discount and GST). billTotals makes the saved bill come to exactly these amounts. Never sent. */
   wantPaise?: number;
+  /** 0110: on the shelf before this delivery, in the smallest unit, and when it was counted. */
+  leftBefore?: string;
+  leftAt?: number;
 };
 
 let seq = 0;
@@ -370,6 +377,8 @@ function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3
     unitHint: undefined,
     // A rate suggested for the old item or unit no longer applies.
     suggested: undefined,
+    // The shelf was counted for the old item.
+    left: same ? c.left : undefined,
   });
 }
 
@@ -416,6 +425,7 @@ export function withCorrectedItem<T extends BillCardDraft>(c: T, item: Item): T 
     // Typed sale prices belong to these units: any change in them, and they are typed again.
     sale: describeItemUnits(old) === describeItemUnits(item) ? c.sale : undefined,
     suggested: undefined,
+    left: sameCount(old, item) ? c.left : undefined,
   });
 }
 
@@ -445,6 +455,7 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
     unitHint: undefined,
     sale: undefined,
     suggested: undefined,
+    left: undefined,
     read: typed
       ? {
           text: `${name}, ${c.qty.trim() || '?'} ${unitNameAt(c.item, c.unitLevel)}${
@@ -662,6 +673,27 @@ function withAdjustments(
   return { kind: 'ok', line, amountPaise, grossPaise };
 }
 
+/** Pieces a line brings, in the smallest unit. */
+export function linePieces(l: Pick<BillLine, 'item' | 'unitLevel' | 'qty' | 'pack'>): number {
+  const i = sizedItem(l.item, l.pack);
+  const c2 = i.unit3 ? Number(i.conv2 ?? 1) : 1;
+  const per =
+    l.unitLevel === 1 ? (i.unit2 ? Number(i.conv1 ?? 1) : 1) * c2 : l.unitLevel === 2 ? c2 : 1;
+  return Math.round(Number(l.qty) * per * 1e6) / 1e6;
+}
+
+/** What was on the shelf before the delivery. null: nothing typed. A text: what is wrong with it. */
+export function shelfCount(left: ShelfCount, delivered: number): number | null | string {
+  const typed = left.boxes.filter((b) => b.text.trim());
+  if (!typed.length) return null;
+  if (!typed.every((b) => /^\d{1,7}(\.\d{1,3})?$/.test(b.text.trim())))
+    return 'The shelf count needs plain numbers, like 3 or 0. Or clear it.';
+  const sum = typed.reduce((s, b) => s + Number(b.text) * b.per, 0) - (left.all ? delivered : 0);
+  return sum < -1e-6
+    ? 'The shelf count is less than this delivery. Untick “with this delivery”, or clear the count.'
+    : Math.max(0, Math.round(sum * 1e6) / 1e6);
+}
+
 export type BillFromCards = {
   /** Request lines in card order; blank cards are skipped. */
   lines: BillLine[];
@@ -674,9 +706,29 @@ export function billFromCards(cards: BillCardDraft[]): BillFromCards {
   const lines: BillLine[] = [];
   const problems: { index: number; message: string }[] = [];
   let itemsTotalPaise = 0;
-  cards.forEach((c, index) => {
-    const r = evaluateCard(c);
+  const results = cards.map(evaluateCard);
+  // What the bill brings of each item: a count that includes the delivery includes all its lines.
+  const brings = new Map<string, number>();
+  for (const r of results)
+    if (r.kind === 'ok')
+      brings.set(r.line.item.id, (brings.get(r.line.item.id) ?? 0) + linePieces(r.line));
+  const counted = new Set<string>();
+  results.forEach((r, index) => {
     if (r.kind === 'ok') {
+      const { item } = r.line;
+      const left = cards[index]!.left;
+      // One count per item, and only while it is billed as part of a group.
+      if (left && item.group_id && !counted.has(item.id)) {
+        const n = shelfCount(left, brings.get(item.id)!);
+        if (typeof n === 'string') {
+          problems.push({ index, message: n });
+          return;
+        }
+        if (n !== null) {
+          counted.add(item.id);
+          Object.assign(r.line, { leftBefore: String(n), leftAt: left.at });
+        }
+      }
       lines.push(r.line);
       itemsTotalPaise += r.amountPaise;
     } else if (r.kind === 'problem') problems.push({ index, message: r.message });
@@ -800,6 +852,7 @@ export function cardDrafts(cards: BillCard[]): BillCardDraft[] {
     ...(c.suggested ? { suggested: c.suggested } : {}),
     ...(c.proposed ? { proposed: c.proposed } : {}),
     ...(c.read ? { read: c.read } : {}),
+    ...(c.left ? { left: c.left } : {}),
   }));
 }
 

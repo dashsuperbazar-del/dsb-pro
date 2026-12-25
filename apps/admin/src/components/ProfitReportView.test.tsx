@@ -24,6 +24,9 @@ const base: ProfitReport = {
     itemCount: 2,
     unknownCostItemCount: 1,
     estimatedCostItemCount: 1,
+    stockLossPaise: '0',
+    stockLossUnknownQty: '0.000000',
+    profitAfterLossPaise: '1880000',
   },
   items: [
     {
@@ -54,6 +57,7 @@ const base: ProfitReport = {
     },
   ],
   itemsTruncated: false,
+  losses: [],
 };
 const text = () => host.textContent ?? '';
 
@@ -172,4 +176,49 @@ test('a loss is shown as a negative amount, and truncation is announced', async 
   expect(text()).toContain('−₹500.00');
   expect(text()).toContain('-1.19%');
   expect(text()).toMatch(/top 500/i);
+});
+
+test('pieces lost are taken off the profit, and what was found again is said as found', async () => {
+  const lost: ProfitReport = {
+    ...base,
+    summary: { ...base.summary, stockLossPaise: '900', profitAfterLossPaise: '1879100' },
+    losses: [
+      {
+        itemId: 'a',
+        name: 'Butter',
+        qty: '3.000000',
+        costPaise: '1200',
+        unknownCostQty: '0.000000',
+        notLostQty: '0',
+      },
+      {
+        itemId: 'b',
+        name: 'Cream',
+        qty: '-1.000000',
+        costPaise: '-300',
+        unknownCostQty: '0.000000',
+        notLostQty: '0',
+      },
+      {
+        itemId: 'c',
+        name: 'Marie',
+        qty: '0',
+        costPaise: '0',
+        unknownCostQty: '0',
+        notLostQty: '46',
+      },
+    ],
+  };
+  await act(async () => render(<ProfitReportView report={lost} />, host));
+  const box = host.querySelector('[data-testid="stock-loss"]')!.textContent!;
+  expect(box).toContain('Stock loss ₹9.00');
+  expect(box).toContain('Profit after loss ₹18,791.00');
+  expect(box).toContain('Butter: 3 lost, ₹12.00');
+  expect(box).toContain('Cream: 1 found, ₹3.00');
+  expect(box).toContain('Marie: 46 short but not lost: an earlier count had found them.');
+  // A month with a loss and no sale still shows it.
+  await act(async () => render(<ProfitReportView report={{ ...lost, items: [] }} />, host));
+  expect(text()).toContain('Stock loss');
+  await act(async () => render(<ProfitReportView report={base} />, host));
+  expect(host.querySelector('[data-testid="stock-loss"]')).toBeNull();
 });

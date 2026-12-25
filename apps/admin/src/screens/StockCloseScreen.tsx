@@ -11,6 +11,7 @@ import {
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
 import { useAsk, useNewDay } from '../lib/businessDay';
+import { countedWith } from '../lib/itemGroups';
 import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
@@ -23,6 +24,7 @@ import {
   type RetailPrice,
 } from '../lib/stockClose';
 import { PageHead } from '../components/Kit';
+import { appRoute } from '../lib/paths';
 
 // MIG 0102 (owner, 19 Dec): until sales billing goes live, a shelf count closes the period. Sold stock is
 // posted as one summary sale at the amounts below (out of cash, day book and GST; in profit). Plan:
@@ -77,6 +79,7 @@ export function StockCloseScreen() {
   const [date, setDate] = useState('');
   useNewDay(shop, date, setDate);
   const [items, setItems] = useState<Item[]>([]);
+  const [grouped, setGrouped] = useState(0);
   const [stock, setStock] = useState<Record<string, Stock>>({});
   const [prices, setPrices] = useState<RetailPrice[]>([]);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
@@ -101,7 +104,9 @@ export function StockCloseScreen() {
       readStock(shopId),
       listAllCurrentPrices(shopId),
     ]);
-    setItems(i);
+    // A billing group and its items are counted together, in Stock Manager: here their bills would be sold twice (0110).
+    setItems(i.filter((x) => !x.is_group && !countedWith(x)));
+    setGrouped(i.filter((x) => countedWith(x)).length);
     setStock(s);
     setPrices(p as RetailPrice[]);
   }
@@ -332,6 +337,12 @@ export function StockCloseScreen() {
         unless you type one). Cash, day book and GST are not touched; profit uses it. Only counted
         items change.
       </p>
+      {grouped > 0 && (
+        <p class="hint">
+          {grouped} item{grouped === 1 ? ' is' : 's are'} billed in a group, or left one, and
+          counted in <a href={appRoute.stockManager}>Stock Manager</a>.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {msg && <p role="status">{msg}</p>}
       {frozen ? (
@@ -494,7 +505,7 @@ export function StockCloseScreen() {
             )}
             {gone.length > 0 && (
               <p role="alert">
-                Changed or archived after you counted:{' '}
+                Changed, archived or put in a billing group after you counted:{' '}
                 {gone.map(([, e]) => `${e.name ?? 'an item'} (${e.counted || '–'})`).join(', ')}.
                 Remove {gone.length === 1 ? 'this count' : 'these counts'}, then count the item as
                 it is now.{' '}

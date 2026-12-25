@@ -19,7 +19,20 @@ const good = {
     itemCount: 2,
     unknownCostItemCount: 1,
     estimatedCostItemCount: 1,
+    stockLossPaise: '1200',
+    stockLossUnknownQty: '0',
+    profitAfterLossPaise: '17600',
   },
+  losses: [
+    {
+      itemId: 'a',
+      name: 'Item A',
+      qty: '3',
+      costPaise: '1200',
+      unknownCostQty: '0',
+      notLostQty: '0',
+    },
+  ],
   items: [
     {
       itemId: 'a',

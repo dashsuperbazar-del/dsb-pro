@@ -94,6 +94,9 @@ test('Profit shows the net margin of costed sales, expenses by category and the 
       costedRevenuePaise: '400000',
       costOfGoodsPaise: '300000',
       grossProfitPaise: '100000',
+      stockLossPaise: '0',
+      stockLossUnknownQty: '0',
+      profitAfterLossPaise: '100000',
       unknownCostItemCount: 1,
     },
     items: Array.from({ length: 12 }, (_, i) => ({
@@ -113,4 +116,24 @@ test('Profit shows the net margin of costed sales, expenses by category and the 
   expect(host.textContent).toContain('₹90.00Net margin: 2.3% of the sales whose cost is known');
   expect(section('Expenses breakdown').textContent).toContain('Electricity₹850.00');
   expect(section('Top selling items').querySelectorAll('p')).toHaveLength(10);
+});
+
+test('Profit: what was lost from the shelf is taken off the net profit', async () => {
+  api.getProfitReport.mockResolvedValue({
+    summary: {
+      netRevenuePaise: '500000',
+      costedRevenuePaise: '500000',
+      costOfGoodsPaise: '400000',
+      grossProfitPaise: '100000',
+      stockLossPaise: '1200',
+      stockLossUnknownQty: '0.000000',
+      profitAfterLossPaise: '98800',
+      unknownCostItemCount: 0,
+    },
+    items: [],
+  });
+  api.getExpensesByCategory.mockResolvedValue([['Tea', '8800']]);
+  await show(<ProfitScreen />);
+  expect(host.textContent).toContain('Stock loss₹12.00');
+  expect(host.textContent).toContain('Net Profit₹900.00');
 });

@@ -15,6 +15,7 @@ import {
   dropItem,
   emptyCard,
   evaluateCard,
+  linePieces,
   hasSizes,
   isBlankCard,
   isUntouchedCard,
@@ -76,6 +77,8 @@ import { CameraScanner } from './CameraScanner';
 import { learnedPresets } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
 import { ItemFixForm } from './ItemFixForm';
+import { ItemGroupBox } from './ItemGroupBox';
+import { ShelfCountBox } from './ShelfCountBox';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
@@ -150,6 +153,12 @@ const NEW_ITEM_FIELDS: {
 export function PurchaseBillCards(props: {
   cards: BillCard[];
   items: Item[];
+  /** The shop's billing groups (0110); none of them can be bought. */
+  groups?: readonly Item[];
+  /** An item was put in a group or taken out: the list is read again. Absent = not offered. */
+  onGroupChanged?: (note: string) => Promise<void>;
+  /** Offer "left on the shelf" on items of a group (a new bill, not a correction). */
+  countShelf?: boolean;
   onChange: (next: BillCard[]) => void;
   disabled?: boolean;
   shopId: string;
@@ -803,6 +812,9 @@ export function PurchaseBillCards(props: {
         const conv = item
           ? conversionLines(sizedItem(item, card.pack)).slice(sizeAsked ? 1 : 0)
           : [];
+        const group = item?.group_id
+          ? props.groups?.find((g) => g.id === item.group_id)
+          : undefined;
         const editItem = item && props.onEditItem && (
           <button
             type="button"
@@ -1324,6 +1336,16 @@ export function PurchaseBillCards(props: {
                 </button>
               )}
             </div>
+            {item && fixing === card.key && props.onGroupChanged && (
+              <ItemGroupBox
+                item={item}
+                items={[...items, ...(props.groups ?? [])]}
+                shopId={props.shopId}
+                aria={`Item ${n} `}
+                disabled={disabled}
+                onChanged={props.onGroupChanged}
+              />
+            )}
             {item && fixing === card.key && props.onEditItem && (
               <ItemFixForm
                 key={item.id}
@@ -1418,6 +1440,23 @@ export function PurchaseBillCards(props: {
                 >
                   Total mode: the total typed is before discount and GST. If the paper bill's total
                   already includes GST, leave GST blank, or the GST is added twice.
+                </small>
+              )}
+              {item?.group_id && props.countShelf && (
+                <ShelfCountBox
+                  n={n}
+                  item={item}
+                  group={group}
+                  left={card.left}
+                  brings={result.kind === 'ok' ? linePieces(result.line) : null}
+                  disabled={disabled}
+                  onChange={(left) => patch(card.key, (c) => ({ ...c, left }))}
+                />
+              )}
+              {item?.group_id && props.saleLoads && (
+                <small class="muted">
+                  Billed as {group?.name ?? 'part of a group'}. Another sale price here takes it out
+                  of the group; to change all of them, change the group&apos;s price.
                 </small>
               )}
               {item && props.saleLoads && (

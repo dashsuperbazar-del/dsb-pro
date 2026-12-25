@@ -16,6 +16,7 @@ const LABEL: Record<string, string> = {
   RETURN: 'Return',
   RETURN_TO_SELLABLE: 'Return back to stock',
   ADJUSTMENT: 'Stock adjust',
+  GROUP_SHIFT: 'Moved between items of the group',
   COUNT_STOCK: 'Stock count',
   OPENING: 'Opening stock',
 };

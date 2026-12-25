@@ -269,7 +269,7 @@ export function ProfitScreen() {
     x === undefined || x === null ? '…' : rupees(String(x));
   // The tile and the breakdown under it are the same rows, so they always agree.
   const expenses = byCategory && byCategory.reduce((n, [, paise]) => n + Number(paise), 0);
-  const net = s && expenses !== null ? Number(s.grossProfitPaise) - expenses : null;
+  const net = s && expenses !== null ? Number(s.profitAfterLossPaise) - expenses : null;
   // Of the sales whose cost is known, as the server's own margin: the others are left out of the profit too.
   const costed = Number(s?.costedRevenuePaise ?? 0);
   return (
@@ -293,6 +293,9 @@ export function ProfitScreen() {
         <StatTile label="COGS (FIFO)" value={m(s?.costOfGoodsPaise)} tone="danger" />
         <StatTile label="Gross Profit" value={m(s?.grossProfitPaise)} tone="success" />
         <StatTile label="Expenses" value={m(expenses)} />
+        {s && (s.stockLossPaise !== '0' || Number(s.stockLossUnknownQty) !== 0) && (
+          <StatTile label="Stock loss" value={m(s.stockLossPaise)} tone="danger" />
+        )}
       </div>
       <div class="kit-stat db-net">
         <div class="kit-stat-label">Net Profit</div>

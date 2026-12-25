@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { postRepack, type Item } from '@dsb-pro/adapters';
+import { realItems } from '../lib/itemGroups';
 
 const baseUnit = (i: Item) => i.unit3 ?? i.unit2 ?? i.unit1;
 
@@ -14,7 +15,7 @@ export function RepackForm({ bulk, items, shopId }: { bulk: Item; items: Item[];
   const [msg, setMsg] = useState('');
   const clientId = useRef(crypto.randomUUID());
   const packed = items.find((i) => i.id === packedId);
-  const others = items.filter((i) => i.id !== bulk.id);
+  const others = realItems(items).filter((i) => i.id !== bulk.id);
 
   async function submit(e: Event) {
     e.preventDefault();

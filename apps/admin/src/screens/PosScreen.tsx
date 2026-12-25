@@ -23,9 +23,9 @@ import {
   pickPrice,
   pushRecent,
   readRecent,
-  stockState,
   writeRecent,
 } from '../lib/posPicker';
+import { aboutStock, groupedState, withGroupStock } from '../lib/itemGroups';
 import { BelowCostNote } from '../components/BelowCostNote';
 import { SellUnits } from '../components/SellUnits';
 import {
@@ -334,6 +334,8 @@ export function PosScreen() {
   const billKindSeq = useRef(0);
   const [rowPrices, setRowPrices] = useState<Map<string, PriceLite[]>>(new Map());
   const [stockMap, setStockMap] = useState<Map<string, number> | null>(null);
+  // A billing group has the stock of its items together (0110).
+  const groupStock = useMemo(() => stockMap && withGroupStock(items, stockMap), [items, stockMap]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [lastAdded, setLastAdded] = useState<{ id: string; name: string } | null>(null);
   const pricesAsked = useRef(new Set<string>());
@@ -1910,8 +1912,8 @@ export function PosScreen() {
               const unit = unitName(i, level, pack);
               const prices = rowPrices.get(i.id);
               const price = prices ? pickPrice(prices, shopId, pickKind, level, pack) : undefined;
-              const stock = stockMap ? (stockMap.get(i.id) ?? 0) : null;
-              const state = stockState(stock, i.min_stock ?? 0);
+              const stock = groupStock ? (groupStock.get(i.id) ?? 0) : null;
+              const state = groupedState(i, groupStock);
               const count = inBill.get(i.id) ?? 0;
               return (
                 <li
@@ -1937,7 +1939,7 @@ export function PosScreen() {
                           `per ${unit}`,
                           stock === null
                             ? ''
-                            : `${stockWords(i, stock, sizes?.get(i.id))} in stock`,
+                            : `${aboutStock(i, stockWords(i, stock, sizes?.get(i.id)))} in stock`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

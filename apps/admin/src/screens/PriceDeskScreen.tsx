@@ -24,6 +24,7 @@ import {
 } from '../lib/priceDesk';
 import { stockWords, useCartonSizes } from '../lib/cartonSizes';
 import { profitAt } from '../lib/priceDeskCard';
+import { withGroupStock } from '../lib/itemGroups';
 
 type Filter = 'all' | 'missing' | 'below';
 
@@ -51,7 +52,9 @@ export function PriceDeskScreen() {
       setPrices(withPurchaseCosts(pr, buys));
       // Stock is extra detail: a failed read leaves the prices usable.
       listStock(shop)
-        .then((rows) => setStock(new Map(rows.map((r) => [r.item_id, Number(r.qty_base)]))))
+        .then((rows) =>
+          setStock(withGroupStock(it, new Map(rows.map((r) => [r.item_id, Number(r.qty_base)])))),
+        )
         .catch(() => setStock(null));
     } catch (e) {
       setErr(

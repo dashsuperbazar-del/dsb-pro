@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   newItems: [] as unknown[],
   prices: (async () => []) as () => Promise<unknown[]>,
   slow: null as Promise<void> | null, // every table but the items waits for this
+  ahead: 0 as number | null, // how far the server's clock is ahead of this device's; null: no internet
 }));
 const fakeDb = { outbox: { orderBy: () => ({ toArray: async () => [] }) } };
 vi.mock('@dsb-pro/sync', async (orig) => ({
@@ -52,7 +53,9 @@ vi.mock('@dsb-pro/adapters', async (orig) => ({
     h.pulls.push({ table: a.table, shopId: a.shopId });
     if (a.table !== 'items') await h.slow;
     const items = a.table === 'items' ? h.newItems.splice(0) : [];
-    return { items, barcodes: [], prices: [], customers: [], stock: [] };
+    if (h.ahead === null) throw new Error('no internet');
+    const serverNowMs = Date.now() + h.ahead;
+    return { serverNowMs, items, barcodes: [], prices: [], customers: [], stock: [] };
   },
   pullReturnSources: async () => [],
   listCartonPrices: () => h.prices(),
@@ -71,6 +74,7 @@ import {
   queueSupplierPaymentOffline,
   renameAndCreateItem,
   runSyncNow,
+  serverTime,
   startOfflineSync,
   stopOfflineSync,
   useExistingItem,
@@ -87,6 +91,7 @@ beforeEach(() => {
   h.pulls.length = 0;
   h.meta.length = 0;
   h.disk.clear();
+  h.ahead = 0;
 });
 
 test('a shop change pulls with the new shop and resets every table cursor once', async () => {
@@ -105,6 +110,21 @@ test('a shop change pulls with the new shop and resets every table cursor once',
   h.meta.length = 0;
   await runSyncNow();
   expect(resets()).toEqual([]);
+});
+
+test('a phone whose clock is set wrong sends the time the server had', async () => {
+  expect(serverTime(5_000)).toBe(5_000); // nothing known yet
+  h.ahead = 7 * 60_000;
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  expect(Math.abs(serverTime(5_000) - 425_000)).toBeLessThan(2_000);
+  h.ahead = 20_000; // the network's seconds are left alone
+  await runSyncNow();
+  expect(serverTime(5_000)).toBe(5_000);
+  stopOfflineSync();
+  h.disk.set('clockOffsetMs', -600_000); // kept on the device for a start without internet
+  h.ahead = null;
+  await startOfflineSync({ userId: 'u1', membership: membership('shop-a') });
+  expect(serverTime(1_000_000)).toBe(400_000);
 });
 
 test('moved to another shop while the app was closed: every table starts again there', async () => {

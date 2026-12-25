@@ -78,6 +78,7 @@
     { "key": "repacks", "table": "repacks", "scope": "shop", "optional": true },
     { "key": "cartonPrices", "table": "carton_prices", "scope": "shop", "optional": true },
     { "key": "cartonCounts", "table": "carton_counts", "scope": "shop", "optional": true },
+    { "key": "groupCounts", "table": "group_counts", "scope": "shop", "optional": true },
     { "key": "itemAliases", "table": "item_aliases", "scope": "tenant", "optional": true },
     { "key": "purchaseDrafts", "table": "purchase_drafts", "scope": "shop", "optional": true },
     {

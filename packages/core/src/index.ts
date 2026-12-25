@@ -1,6 +1,7 @@
 export { toRupeeString } from './paise';
 export {
   canonicalQuantity,
+  parseNonNegativeDecimalMicros,
   divideHalfUp,
   multiplyPaiseByRatio,
   parseQuantityMicros,

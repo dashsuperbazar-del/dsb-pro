@@ -7,6 +7,8 @@ import { ItemSheet } from '../components/ItemSheet';
 import { loadItemLookup } from '../lib/itemLookup';
 import { UnitFields } from '../components/UnitFields';
 import { ItemFixForm } from '../components/ItemFixForm';
+import { ItemGroupBox } from '../components/ItemGroupBox';
+import { isGroup, realItems, withGroupStock } from '../lib/itemGroups';
 import { learnedUnits } from '../lib/unitLearning';
 import { learnedPresets } from '../lib/unitExample';
 import {
@@ -140,6 +142,7 @@ import {
   queueBillChangeOffline,
   queuePurchaseOffline,
   runSyncNow,
+  serverTime,
   type OfflineItemRecord,
   waitForOfflineRuntime,
   countUnsentWork,
@@ -1757,9 +1760,15 @@ export function InventoryScreen({
     };
   }, [tenantId, saleUser, purchaseOnly]);
   const stockMap = useMemo(
-    () => (stockKnown ? new Map(stock.map((row) => [row.item_id, Number(row.qty_base)])) : null),
-    [stock, stockKnown],
+    () =>
+      stockKnown
+        ? withGroupStock(items, new Map(stock.map((row) => [row.item_id, Number(row.qty_base)])))
+        : null,
+    [items, stock, stockKnown],
   );
+  // A billing group is a way to bill (0110): it is never bought.
+  const buyable = useMemo(() => realItems(items), [items]);
+  const billingGroups = useMemo(() => items.filter(isGroup), [items]);
   const selectedStock = stockMap?.get(selected) ?? 0;
   const chargesResult = useMemo(() => evaluateCharges(purchaseCharges), [purchaseCharges]);
   // Exactly the server's totals (core purchaseBillTotals): items after discount and GST, bill discount,
@@ -1929,6 +1938,13 @@ export function InventoryScreen({
     clientId: string,
   ): Promise<Item & { mapped?: boolean }> {
     if (!tenantId) throw new Error('Shop data is still loading.');
+    const same = billingGroups.find(
+      (g) => g.name.trim().toLowerCase() === fields.name.trim().toLowerCase(),
+    );
+    if (same)
+      throw new Error(
+        `“${same.name}” is a billing group and cannot be bought. Choose the item itself, or give this one another name.`,
+      );
     // Offline (owner/manager): the item is saved on this device under a device id and synced BEFORE any
     // bill that uses it (same ordered outbox). It is never added to the synced catalog or stock.
     if (!online) {
@@ -1994,6 +2010,22 @@ export function InventoryScreen({
       // Also when the answer was lost: the list then shows what the server has.
       void refresh(true).catch(() => {});
     }
+  }
+  /** An item went in or out of a billing group: the list as the server has it, on the open bill's lines too. */
+  async function groupChanged(note: string) {
+    setMessage(note);
+    const all = await listItems().catch(() => null);
+    if (!all) return void refresh(true).catch(() => {});
+    serverAuthoritative.current = true;
+    setItems(all);
+    const now = new Map(all.map((i) => [i.id, i.group_id ?? null]));
+    setPurchaseCards((cards) =>
+      cards.map((c) =>
+        c.item && now.has(c.item.id) && (c.item.group_id ?? null) !== now.get(c.item.id)
+          ? { ...c, item: { ...c.item, group_id: now.get(c.item.id) } }
+          : c,
+      ),
+    );
   }
   async function addBarcode(ev: Event) {
     ev.preventDefault();
@@ -2421,6 +2453,9 @@ export function InventoryScreen({
         // Blank GST is null (price already includes GST), never 0 ("0% added").
         gstBp: l.gstBp,
         ...(l.pack === undefined ? {} : { pack: l.pack }),
+        ...(l.leftBefore === undefined
+          ? {}
+          : { leftBefore: l.leftBefore, leftAt: l.leftAt && serverTime(l.leftAt) }),
       })),
       charges: chargesResult.charges,
       images: purchaseEditOf ? [] : billDocuments.map((d) => d.path),
@@ -3056,7 +3091,8 @@ export function InventoryScreen({
   }
   async function archiveSelectedItem() {
     if (!selectedItem) return;
-    if (Number(selectedStock) !== 0) {
+    const group = isGroup(selectedItem);
+    if (Number(selectedStock) !== 0 && !group) {
       setError(
         `${selectedItem.name} still has ${selectedStock} in stock. Sell, return or count it to 0 first, then archive.`,
       );
@@ -3064,14 +3100,20 @@ export function InventoryScreen({
     }
     if (
       !window.confirm(
-        `Archive ${selectedItem.name}? It disappears from search, billing and the online shop. Old bills and reports keep it.`,
+        group
+          ? `Archive the group ${selectedItem.name}? Its items stay, with their stock and prices, and are billed by their own names.`
+          : `Archive ${selectedItem.name}? It disappears from search, billing and the online shop. Old bills and reports keep it.`,
       )
     )
       return;
     try {
       await archiveMaster('items', selectedItem.id);
       const gone = selectedItem.id;
-      setItems((v) => v.filter((i) => i.id !== gone));
+      setItems((v) =>
+        v
+          .filter((i) => i.id !== gone)
+          .map((i) => (i.group_id === gone ? { ...i, group_id: null } : i)),
+      );
       setSelected('');
       setMessage(`Archived ${selectedItem.name}.`);
     } catch (e) {
@@ -3336,6 +3378,8 @@ export function InventoryScreen({
           }}
           startEditing={startEditing}
           onClose={() => setSelected('')}
+          items={items}
+          onGroupChanged={groupChanged}
           notices={notices}
           edit={
             <div id="stock-item-details">
@@ -3361,6 +3405,16 @@ export function InventoryScreen({
                   }}
                 />
               </details>
+              {canSetSalePrices && !isGroup(selectedItem) && (
+                <ItemGroupBox
+                  key={`group:${selectedItem.id}`}
+                  item={selectedItem}
+                  items={items}
+                  shopId={shopId}
+                  disabled={!tenantId}
+                  onChanged={groupChanged}
+                />
+              )}
               <label>
                 Photo <input type="file" accept="image/*" onChange={changeImage} />
               </label>
@@ -3600,7 +3654,7 @@ export function InventoryScreen({
         {purchaseOnly && purchaseContextActive && shopToday && purchaseBatch && (
           <BatchPurchaseEntry
             open={purchaseBatch}
-            items={items}
+            items={buyable}
             parties={parties}
             today={shopToday}
             draftPrefix={draftPrefix}
@@ -3618,7 +3672,7 @@ export function InventoryScreen({
           <AiDraftsPanel
             shopId={shopId}
             suppliers={rankedPurchaseParties(parties, recentBills, shopToday)}
-            items={items}
+            items={buyable}
             parties={parties}
             today={shopToday}
             draftPrefix={draftPrefix}
@@ -3974,7 +4028,10 @@ export function InventoryScreen({
           <fieldset disabled={editLocked} class="plain">
             <PurchaseBillCards
               cards={purchaseCards}
-              items={items}
+              items={buyable}
+              groups={billingGroups}
+              onGroupChanged={canSetSalePrices && online ? groupChanged : undefined}
+              countShelf={!purchaseEditOf}
               onChange={(next) => {
                 setPurchaseCards(next);
                 setDraftTouched(true);
