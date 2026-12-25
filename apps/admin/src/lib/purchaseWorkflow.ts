@@ -6,11 +6,14 @@ import type {
   PurchaseBalance,
 } from '@dsb-pro/adapters';
 import { canonicalQuantity } from '@dsb-pro/core';
+import { hasSizes } from './billCards';
 export type PurchaseDraftLine = {
   item: Item;
   unitLevel: 1 | 2 | 3;
   qty: string;
   unitPricePaise: number;
+  /** 0108: the size of the big unit on this line, when it is not the item's own. */
+  pack?: number;
 };
 export function repeatPurchase(
   bill: PurchaseRecord,
@@ -29,7 +32,10 @@ export function repeatPurchase(
       line.unit_level === 1 ? item.unit1 : line.unit_level === 2 ? item.unit2 : item.unit3;
     if (
       unit !== line.unit_name_snapshot ||
-      Number(item.conv1 ?? 1) !== Number(line.conv1_snapshot ?? 1) ||
+      // Another carton size is kept on the line; a measure (1 kg = 1000 g) or a single unit has no size to keep.
+      (line.unit_level === 1 &&
+        !hasSizes(item) &&
+        Number(item.conv1 ?? 1) !== Number(line.conv1_snapshot ?? 1)) ||
       Number(item.conv2 ?? 1) !== Number(line.conv2_snapshot ?? 1)
     )
       throw new Error(`${item.name}: units changed since that bill. Review a new item manually.`);
@@ -41,6 +47,10 @@ export function repeatPurchase(
       unitLevel: line.unit_level,
       qty: canonicalQuantity(line.qty),
       unitPricePaise: price,
+      // Always named, also the item's own: an old bill stays in the size it was bought in.
+      ...(line.unit_level === 1 && hasSizes(item) && line.conv1_snapshot
+        ? { pack: Number(line.conv1_snapshot) }
+        : {}),
     };
   });
 }

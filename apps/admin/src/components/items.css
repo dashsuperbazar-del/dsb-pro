@@ -418,3 +418,41 @@
   align-content: center;
   font-weight: 650;
 }
+.carton-stock {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+/* Two sizes need the width of a phone: the stock and the cost take a row each. */
+.item-sheet .item-stock-split,
+.item-stock-split + .item-rate-tile {
+  grid-column: 1 / -1;
+}
+.carton-count p {
+  text-align: left;
+}
+.carton-row strong {
+  font-size: var(--text-md);
+}
+.carton-count {
+  display: grid;
+  gap: 8px;
+}
+.carton-count label {
+  display: grid;
+  grid-template-columns: 7rem 6rem;
+  align-items: center;
+  gap: 8px;
+}
+.carton-count input {
+  width: 6rem;
+  min-height: var(--touch);
+}
+.carton-count p {
+  margin: 0;
+}
+.carton-count-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

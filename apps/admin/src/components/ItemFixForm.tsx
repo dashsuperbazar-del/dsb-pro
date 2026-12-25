@@ -9,6 +9,7 @@ import {
   renamedUnits,
   type NewItemFields,
 } from '../lib/newItem';
+import { hasSizes } from '../lib/billCards';
 import type { UnitPreset } from '../lib/unitExample';
 import { UnitFields } from './UnitFields';
 
@@ -110,7 +111,11 @@ export function ItemFixForm(props: {
       <small class="muted">
         {ask === 'new'
           ? 'The corrected item is saved as a new one.'
-          : 'Corrects this item everywhere in the app. Posted bills stay as they are.'}
+          : `Corrects this item everywhere in the app. Posted bills stay as they are.${
+              hasSizes(item)
+                ? ` ${item.unit1} in a new size? Leave this and tap “+ other” on the bill line: old and new stay one item.`
+                : ''
+            }`}
       </small>
       <label class="bill-card-new-name">
         {ITEM_FIELD_LABELS.name}

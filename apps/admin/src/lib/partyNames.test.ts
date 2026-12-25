@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findSimilarParty, oldestUnpaidDays, partyNamed, partyOffer } from './partyNames';
+import { findSimilarParty, unpaidDays, partyNamed, partyOffer } from './partyNames';
 
 const parties = [{ name: 'M.b lal Hindustan' }, { name: 'Tinku H.pada' }, { name: 'Shyam' }];
 
@@ -44,15 +44,15 @@ describe('partyOffer', () => {
   });
 });
 
-describe('oldestUnpaidDays', () => {
-  it('takes the oldest bill with money still due', () => {
+describe('unpaidDays', () => {
+  it('takes the oldest and the newest bill with money still due', () => {
     expect(
-      oldestUnpaidDays([
+      unpaidDays([
         { ageDays: 150, clampedDuePaise: '0' },
         { ageDays: 96, clampedDuePaise: '500' },
         { ageDays: 10, clampedDuePaise: '100' },
       ]),
-    ).toBe(96);
-    expect(oldestUnpaidDays([])).toBeNull();
+    ).toEqual({ oldest: 96, newest: 10 });
+    expect(unpaidDays([])).toBeNull();
   });
 });

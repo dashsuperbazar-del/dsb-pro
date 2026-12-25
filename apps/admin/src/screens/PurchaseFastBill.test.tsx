@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { InventoryScreen } from './InventoryScreen';
 import { shopContext } from '../lib/shopContext';
 import { resetCatalogDirtyForTests } from '../lib/catalogRead';
+import { scanPurchaseDrafts } from '../lib/purchaseDraft';
 
 // Fast bill entry: a typical credit bill is typed with the keyboard (name, Enter, qty, Enter, rate,
 // Enter …) and posted with one tap; optional parts stay closed but keep and show their values; the
@@ -38,6 +39,7 @@ const api = vi.hoisted(() => ({
   postPurchaseOutcome: vi.fn(),
   postPurchaseV2Outcome: vi.fn(),
   listItemPurchasePrices: vi.fn().mockResolvedValue([]),
+  listCartonStock: vi.fn().mockResolvedValue(new Map()),
   listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
@@ -87,6 +89,7 @@ beforeEach(() => {
     { id: 'p2', name: 'Beta' },
   ]);
   api.listSupplierPurchaseLines.mockResolvedValue([]);
+  api.listCartonStock.mockResolvedValue(new Map());
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => true);
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   document.body.append(host);
@@ -478,9 +481,9 @@ test('Enter picks an item only when its name is unambiguous: two items with one 
   expect(document.activeElement).toBe(field('Item 1 quantity'));
 });
 
-test('usual items: a unit renamed or recounted since the last bill gets neither the old unit nor the old rate', async () => {
-  // The rice bag's pack was 10 per bag on the last bill; it is 12 now.
-  api.listItems.mockResolvedValue(ITEMS.map((i) => (i.id === 'c' ? { ...i, conv1: 12 } : i)));
+test('usual items: a unit renamed since the last bill gets neither the old unit nor the old rate', async () => {
+  // The rice bag's pack was a "pack" on the last bill; it is a "pkt" now.
+  api.listItems.mockResolvedValue(ITEMS.map((i) => (i.id === 'c' ? { ...i, unit2: 'pkt' } : i)));
   api.listSupplierPurchaseLines.mockResolvedValue([
     {
       ...line('b1', '2026-10-01', 'c', 3200, { unit: 2, unitName: 'pack', disc: 100 }),
@@ -563,4 +566,132 @@ test('usual items: the message counts exactly the rows added; payment type is no
   const add = button('+ Add item', host.querySelector('.bill-bar')!);
   expect(pay.contains(add)).toBe(false);
   expect(add.closest('fieldset')).toBeNull();
+});
+
+// Two carton sizes on one item (0108; owner, 25 Dec 2026). The rice bag holds 10 packs; the new bags hold 12.
+const sizeGroup = (n = 1) => field<HTMLElement>(`Item ${n} bag size`);
+const pressed = (n = 1) =>
+  [...sizeGroup(n).querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+async function riceLine() {
+  await tap(field('Item 1 name'));
+  await typeText('rice');
+  await enter();
+  await typeText('2');
+  await enter();
+  await typeText('310');
+}
+const sentLine = () => api.postPurchaseV2Outcome.mock.calls[0]![0].lines[0];
+
+test('a new carton size is one tap and a number, and only this line has it', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await riceLine();
+  expect(pressed()).toEqual(['10 pack']);
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '0');
+  expect(button('Use', sizeGroup()).disabled).toBe(true);
+  await setField(label('Item 1 pack in one bag'), '12');
+  await act(async () => field('Item 1 pack in one bag').focus());
+  await enter();
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  expect(pressed()).toEqual(['12 pack']);
+  // The figures typed before stay, and the pieces they come to are said.
+  expect([field('Item 1 quantity').value, field('Item 1 rate ₹').value]).toEqual(['2', '310']);
+  expect(text('item-1-pieces')).toBe('= 24 pack');
+  api.postPurchaseV2Outcome.mockResolvedValue(committed(62000));
+  await tap(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sentLine()).toMatchObject({ itemId: 'c', unitLevel: 1, qty: '2', pack: 12 });
+});
+test('an item in two sizes starts in the one bought last; the old one is one tap away', async () => {
+  api.listCartonStock.mockResolvedValue(
+    new Map([
+      [
+        'c',
+        [
+          { pack: 10, pieces: 20, newest: false },
+          { pack: 12, pieces: 12, newest: true },
+        ],
+      ],
+    ]),
+  );
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await riceLine();
+  await vi.waitFor(() => expect(pressed()).toEqual(['12 pack']));
+  await tap(button('10 pack', sizeGroup()));
+  expect(pressed()).toEqual(['10 pack']);
+  api.postPurchaseV2Outcome.mockResolvedValue(committed(62000));
+  await tap(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sentLine()).not.toHaveProperty('pack'); // the item's own size: the bill is as it always was
+});
+test('a size typed in the box counts at once, with no tap on Use', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '12');
+  // Saved as a draft that this app reopens and an app from before carton sizes refuses.
+  await vi.waitFor(() => {
+    const kept = scanPurchaseDrafts('dsb-purchase-draft:').drafts;
+    expect(kept.map((d) => [d.draft.version, d.draft.cards?.[0]?.pack])).toEqual([[3, 12]]);
+  });
+  api.postPurchaseV2Outcome.mockResolvedValue(committed(62000));
+  await tap(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sentLine()).toMatchObject({ qty: '2', pack: 12 });
+});
+test('Escape, or an empty box, puts the size before it back', async () => {
+  await mountEditor();
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '12');
+  await setField(label('Item 1 pack in one bag'), '');
+  expect(pressed()).toEqual(['10 pack']);
+  await setField(label('Item 1 pack in one bag'), '15');
+  await act(async () => {
+    field('Item 1 pack in one bag').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+  expect(pressed()).toEqual(['10 pack']);
+});
+test('while another size is typed the size on the line is still shown', async () => {
+  await mountEditor();
+  await riceLine();
+  await tap(field('Item 1 other bag size'));
+  await setField(label('Item 1 pack in one bag'), '15');
+  await tap(button('Use', sizeGroup()));
+  await tap(field('Item 1 other bag size'));
+  expect(pressed()).toEqual(['15 pack']);
+  await setField(label('Item 1 pack in one bag'), '0');
+  expect(pressed()).toEqual(['15 pack']);
+  await setField(label('Item 1 pack in one bag'), '16');
+  expect(pressed()).toEqual([]); // the box says it
+});
+test('figures typed before the sizes are known keep the size that was on the screen', async () => {
+  let arrive!: (m: Map<string, unknown>) => void;
+  api.listCartonStock.mockReturnValue(new Promise((r) => (arrive = r)));
+  await mountEditor();
+  await riceLine();
+  await act(async () => {
+    arrive(new Map([['c', [{ pack: 12, pieces: 32, newest: true }]]]));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(pressed()).toEqual(['10 pack']);
+  expect(sizeGroup().textContent).toContain('Bought last: 12 pack');
+});
+test('a size chosen by hand is not changed by the list of sizes arriving late', async () => {
+  let arrive!: (m: Map<string, unknown>) => void;
+  api.listCartonStock.mockReturnValue(new Promise((r) => (arrive = r)));
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await riceLine();
+  await tap(button('10 pack', sizeGroup())); // the only size known so far, chosen on purpose
+  await act(async () => {
+    arrive(new Map([['c', [{ pack: 12, pieces: 32, newest: true }]]]));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(pressed()).toEqual(['10 pack']);
 });

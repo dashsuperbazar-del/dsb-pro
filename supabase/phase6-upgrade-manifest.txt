@@ -77,3 +77,4 @@
 0105 billnames supabase/migrations/0105_bill_names.sql
 0106 itemedit supabase/migrations/0106_item_edit.sql
 0107 stockvalue supabase/migrations/0107_stock_value.sql
+0108 cartonsize supabase/migrations/0108_carton_size.sql

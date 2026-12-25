@@ -32,13 +32,15 @@ export function useBackClose(onClose: () => void): void {
       if (!pushed || popped || (history.state as { dsbSheet?: number } | null)?.dsbSheet !== id)
         return;
       backing = new Promise((done) => {
+        const page = window;
         const end = () => {
-          window.removeEventListener('popstate', end);
+          clearTimeout(late);
+          page.removeEventListener('popstate', end);
           backing = null;
           done();
         };
-        window.addEventListener('popstate', end);
-        setTimeout(end, 500);
+        page.addEventListener('popstate', end);
+        const late = setTimeout(end, 500);
       });
       history.back();
     };

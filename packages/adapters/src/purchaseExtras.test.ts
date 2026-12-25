@@ -56,6 +56,13 @@ beforeEach(() => {
 });
 
 describe('post_purchase_v2 payload', () => {
+  it('sends a carton size only on the line that has one', () => {
+    const [first, second] = request().lines;
+    const { bill } = buildPurchaseV2Payload(request({ lines: [{ ...first, pack: 144 }, second] }));
+    expect(bill.lines[0]).toMatchObject({ pack: '144' });
+    // Left out, not null: a bill without sizes is byte for byte what it was before.
+    expect(bill.lines[1]).not.toHaveProperty('pack');
+  });
   it('carries exact line and bill totals the server recomputes', () => {
     const { bill, totals } = buildPurchaseV2Payload(request());
     expect([totals.totalPaise, totals.roundOffPaise]).toEqual([74600, -48]);

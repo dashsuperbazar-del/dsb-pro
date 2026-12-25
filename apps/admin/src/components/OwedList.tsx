@@ -9,11 +9,20 @@ export type OwedRow = {
   balance: string;
   /** Days the oldest unpaid bill is waiting. */
   age?: number;
+  /** Days since the newest unpaid bill. */
+  newest?: number;
   meta?: string;
   /** Searched as well as the name. */
   phone?: string | null;
   /** A warning on the row. A row that has one is never folded away. */
   extra?: ComponentChildren;
+};
+
+const SORTS = {
+  high: '₹ Highest first',
+  oldest: '🕒 Oldest bill first',
+  newest: '🆕 Newest bill first',
+  name: '🔤 Name A–Z',
 };
 
 /** Old-DSB Outstanding Summary: who is owed most first, then advances and warnings; nothing due is folded below. */
@@ -42,14 +51,22 @@ export function OwedList({
   currentId: string;
 }) {
   const [query, setQuery] = useState('');
-  const [oldest, setOldest] = useState(false);
+  const [sort, setSort] = useState<keyof typeof SORTS>('high');
   const q = query.trim().toLowerCase();
   const amount = (r: OwedRow) => BigInt(r.balance);
   const sorted = [...rows].sort((a, b) => {
-    const byAge = oldest ? (b.age ?? -1) - (a.age ?? -1) : 0;
+    // Someone without an unpaid bill comes after those with one.
+    const first =
+      sort === 'oldest'
+        ? (b.age ?? -1) - (a.age ?? -1)
+        : sort === 'newest'
+          ? (a.newest ?? 1e9) - (b.newest ?? 1e9)
+          : sort === 'name'
+            ? a.name.localeCompare(b.name)
+            : 0;
     const x = amount(a);
     const y = amount(b);
-    return byAge || (y > x ? 1 : y < x ? -1 : a.name.localeCompare(b.name));
+    return first || (y > x ? 1 : y < x ? -1 : a.name.localeCompare(b.name));
   });
   const digits = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, '') : '';
   const found = q
@@ -70,6 +87,11 @@ export function OwedList({
           <strong>{r.name}</strong>
           <small>
             {r.meta}
+            {sort === 'newest' && net > 0n && r.newest !== undefined && r.newest !== r.age && (
+              <span class="kit-badge void">
+                New bill {r.newest > 0 ? `${r.newest}d ago` : 'today'}
+              </span>
+            )}
             {net > 0n && r.age !== undefined && r.age > 0 && (
               <span
                 class={`kit-badge ${r.age > 120 ? 'credit' : r.age > 60 ? 'partial' : 'void'}`}
@@ -104,11 +126,20 @@ export function OwedList({
     <section class="owed-list" aria-label={title}>
       <div class="owed-head">
         <h2>{title}</h2>
-        {rows.some((r) => r.age !== undefined) && (
-          <button type="button" aria-pressed={oldest} onClick={() => setOldest((v) => !v)}>
-            {oldest ? '🕒 Oldest first' : '₹ Highest first'}
-          </button>
-        )}
+        <select
+          aria-label="Sort by"
+          value={sort}
+          onChange={(e) => setSort(e.currentTarget.value as keyof typeof SORTS)}
+        >
+          {(Object.keys(SORTS) as (keyof typeof SORTS)[])
+            // Bill dates are known for suppliers only.
+            .filter((k) => k === 'high' || k === 'name' || rows.some((r) => r.age !== undefined))
+            .map((k) => (
+              <option key={k} value={k}>
+                {SORTS[k]}
+              </option>
+            ))}
+        </select>
       </div>
       <div class="items-search owed-search">
         <input

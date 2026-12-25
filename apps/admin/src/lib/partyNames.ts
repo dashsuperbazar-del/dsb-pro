@@ -78,12 +78,10 @@ export function confirmNewPartyName(name: string, parties: readonly { name: stri
   );
 }
 
-/** Age in days of the oldest bill a supplier still owes, from the supplier aging report details. */
-export function oldestUnpaidDays(
+/** Age in days of the oldest and the newest bill still owed to a supplier, from the supplier aging report details. */
+export function unpaidDays(
   details: readonly { ageDays: number; clampedDuePaise: string }[],
-): number | null {
-  let max: number | null = null;
-  for (const d of details)
-    if (BigInt(d.clampedDuePaise) > 0n && (max === null || d.ageDays > max)) max = d.ageDays;
-  return max;
+): { oldest: number; newest: number } | null {
+  const days = details.filter((d) => BigInt(d.clampedDuePaise) > 0n).map((d) => d.ageDays);
+  return days.length ? { oldest: Math.max(...days), newest: Math.min(...days) } : null;
 }

@@ -120,6 +120,7 @@ describe('listLastPurchases', () => {
     line_no: 1,
     unit_level: 1,
     qty,
+    base_qty: String(Number(qty) * 144),
     line_total_paise: total,
     created_at: '2026-12-01',
     bill: { status: 'POSTED', business_date, party: { id: 'p', name } },
@@ -131,6 +132,8 @@ describe('listLastPurchases', () => {
     const out = await listLastPurchases('shop', ['a', 'b']);
     expect(out.get('a')).toMatchObject({
       costPaise: 5250,
+      // A carton of 144 on that bill, whatever the item's own size is.
+      per: 144,
       businessDate: '2026-12-09',
       partyName: 'Gupta',
     });
@@ -161,6 +164,7 @@ describe('listLastPurchaseCosts', () => {
       purchase_bill_id: bill,
       unit_level: 1,
       qty,
+      base_qty: String(Number(qty) * 144),
       line_total_paise: total,
       created_at: '2026-12-01',
       line_no: 1,
@@ -192,7 +196,7 @@ describe('listLastPurchaseCosts', () => {
       },
     } as unknown as DsbSupabaseClient);
     expect(await listLastPurchaseCosts('shop')).toEqual([
-      { itemId: 'a', unitLevel: 1, costPaise: 5250, createdAt: '2026-12-01' },
+      { itemId: 'a', unitLevel: 1, costPaise: 5250, per: 144, createdAt: '2026-12-01' },
     ]);
     expect(filters).toContainEqual(['gt', 'line_total_paise', 0]);
   });

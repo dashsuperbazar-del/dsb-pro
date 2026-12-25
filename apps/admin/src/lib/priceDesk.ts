@@ -30,6 +30,8 @@ export type DeskPrice = {
   unit_level: number;
   price_paise: number;
   effective_from?: string;
+  /** A purchase cost: smallest units in the unit it was bought in. */
+  per?: number;
 };
 export type DeskCell = {
   level: Level;
@@ -67,11 +69,14 @@ export function costInUnit(
   paise: number,
   from: number,
   to: number,
+  /** Smallest units in the unit it was bought in, when known: a carton of 144 of an item kept in 120s. */
+  per?: number,
 ): number | null {
-  if (from === to) return Math.round(paise);
+  const small = (level: number) => smallestUnitsPerTier(units(i), String(level) as UnitTier);
+  if (from === to && !per) return Math.round(paise);
   try {
-    const small = (level: number) => smallestUnitsPerTier(units(i), String(level) as UnitTier);
-    const out = Math.round((paise * small(to)) / small(from));
+    if (from === to && Math.abs(per! - small(from)) < 1e-6) return Math.round(paise);
+    const out = Math.round((paise * small(to)) / (per || small(from)));
     return Number.isSafeInteger(out) ? out : null;
   } catch {
     return null; // unit factors missing: show no cost rather than a wrong one
@@ -84,7 +89,7 @@ export function costAt(item: DeskItem, prices: readonly DeskPrice[], level: Leve
     .filter((p) => p.item_id === item.id && p.kind === 'cost_last')
     .sort((a, b) => a.unit_level - b.unit_level);
   const row = rows.find((r) => r.unit_level === level) ?? rows[0];
-  return row ? costInUnit(item, row.price_paise, row.unit_level, level) : null;
+  return row ? costInUnit(item, row.price_paise, row.unit_level, level, row.per) : null;
 }
 
 export function deskRows(items: readonly DeskItem[], prices: readonly DeskPrice[]): DeskRow[] {
@@ -188,7 +193,7 @@ export function priceSeries(
  */
 export function withPurchaseCosts(
   prices: readonly DeskPrice[],
-  lastBuys: ReadonlyArray<{ itemId: string; unitLevel: number; costPaise: number }>,
+  lastBuys: ReadonlyArray<{ itemId: string; unitLevel: number; costPaise: number; per?: number }>,
 ): DeskPrice[] {
   const bought = new Map(lastBuys.map((b) => [b.itemId, b]));
   return [
@@ -198,6 +203,7 @@ export function withPurchaseCosts(
       kind: 'cost_last',
       unit_level: b.unitLevel,
       price_paise: b.costPaise,
+      ...(b.per ? { per: b.per } : {}),
     })),
   ];
 }

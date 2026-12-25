@@ -1,5 +1,5 @@
 import type { Item, SupplierPurchaseLine } from '@dsb-pro/adapters';
-import { cardFromLine, unitChoices, type BillCard } from './billCards';
+import { cardFromLine, hasSizes, unitChoices, type BillCard } from './billCards';
 
 // "Usual items from <supplier>": the distinct items bought from one supplier on its posted bills, most
 // often bought first, then most recently bought. Each row carries the LAST line of that item from this
@@ -26,15 +26,15 @@ const numOrNull = (v: unknown) => (v === null || v === undefined || v === '' ? n
 
 /**
  * The item is still bought in the unit of its last line from this supplier: the same level exists,
- * with the same name, and the item's conversions are the ones that line was posted with. A unit
- * redefined since (renamed, or a different count per unit) makes the old rate and unit stale.
+ * with the same name, and it holds what it held on that line. Another carton size (0108) is not a new
+ * unit: the card is made in the size of that line, which the rate belongs to.
  */
 export function sameUnitAsLast(item: Item, u: UsualItem): boolean {
   const unit = unitChoices(item).find((c) => c.level === u.unitLevel);
   return (
     !!unit &&
     unit.name === u.unitName &&
-    numOrNull(item.conv1) === u.conv1 &&
+    (hasSizes(item) ? !!u.conv1 : numOrNull(item.conv1) === u.conv1) &&
     numOrNull(item.conv2) === u.conv2
   );
 }
@@ -106,6 +106,7 @@ export function cardsFromUsual(
     const card = cardFromLine({
       item,
       unitLevel: sameUnit ? u.unitLevel : 1,
+      ...(sameUnit && u.unitLevel === 1 && hasSizes(item) ? { pack: u.conv1! } : {}),
       qty: '',
       unitPricePaise: u.unitPricePaise,
       discountBp: u.discountBp,

@@ -399,6 +399,70 @@ export type Database = {
         }
         Relationships: []
       }
+      carton_counts: {
+        Row: {
+          client_id: string
+          counted_at: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          id: string
+          item_id: string
+          shop_id: string
+          sizes: Json
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          counted_at?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id: string
+          shop_id: string
+          sizes: Json
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          counted_at?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id?: string
+          shop_id?: string
+          sizes?: Json
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "carton_counts_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "carton_counts_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "carton_counts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           client_id: string | null
@@ -5750,6 +5814,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      list_carton_stock: {
+        Args: { p_item_ids?: string[]; p_shop_id: string }
+        Returns: {
+          item_id: string
+          newest: boolean
+          pack: number
+          pieces: number
+          seq: number
+        }[]
+      }
       list_document_remarks: {
         Args: { p_doc_id: string; p_doc_kind: string }
         Returns: {
@@ -6325,6 +6399,15 @@ export type Database = {
       set_bill_scan_about: {
         Args: { p_about: Json; p_draft_id: string }
         Returns: undefined
+      }
+      set_carton_stock: {
+        Args: {
+          p_client_id: string
+          p_item_id: string
+          p_shop_id: string
+          p_sizes: Json
+        }
+        Returns: string
       }
       set_device_label: {
         Args: { p_id: string; p_label: string }

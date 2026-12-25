@@ -141,9 +141,11 @@ main > section.owed-list:not(.receipt-print) {
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
-.owed-head > button {
-  min-height: 32px;
-  padding: 4px 10px;
+.owed-head > select {
+  width: auto;
+  min-height: 40px;
+  margin: 0;
+  padding: 4px 30px 4px 10px;
   border: 1.5px solid var(--brand);
   border-radius: var(--radius-md);
   background: var(--surface);

@@ -56,7 +56,8 @@ test('each valid row becomes its own unposted draft with its own posting identit
 test('line-total rows keep the typed total, also when it does not divide; only a far-off one is refused', () => {
   const ok = build([row({ costMode: 'total', cost: '100', qty: '4' })]);
   expect(ok.drafts[0].cart[0].unitPricePaise).toBe(2500);
-  expect(ok.drafts[0].cards).toBeUndefined();
+  // An even split opens as a rate, and its carton size is still open: the batch never asked for one.
+  expect(ok.drafts[0].cards).toMatchObject([{ price: '25.00', costMode: 'unit', packOpen: true }]);
   const kept = build([row({ costMode: 'total', cost: '100', qty: '3' })]);
   expect(kept.errors).toEqual([]);
   expect(kept.drafts[0].cart[0].unitPricePaise).toBe(3333);

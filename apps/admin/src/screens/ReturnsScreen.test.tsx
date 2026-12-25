@@ -118,3 +118,27 @@ test('a Returns page left open overnight posts today; a typed date stays', async
   await vi.waitFor(() => expect(offline.postReturnResilient).toHaveBeenCalledTimes(2));
   expect(offline.postReturnResilient.mock.calls[1]![0].businessDate).toBe('2026-12-01');
 });
+
+test('two lines of one item say how many pieces each carton holds', async () => {
+  offline.getOfflineReturnSources.mockResolvedValue([
+    { id: 'b1', doc_no: 'P-1', business_date: '2026-12-22', total_paise: 1000, status: 'POSTED' },
+  ] as never);
+  const line = { item_name_snapshot: 'Parle G', unit_name_snapshot: 'CTN', returned_qty: 0 };
+  offline.getOfflineReturnLines.mockResolvedValue([
+    { ...line, id: 'l1', qty: 2, base_qty: 240, remaining_qty: 2 },
+    { ...line, id: 'l2', qty: 1, base_qty: 144, remaining_qty: 1 },
+    { ...line, id: 'l3', qty: 7, base_qty: 7, remaining_qty: 7, unit_name_snapshot: 'PC' },
+  ] as never);
+  await act(async () => render(<ReturnsScreen />, host));
+  await vi.waitFor(() => expect(host.querySelector('option[value="b1"]')).not.toBeNull());
+  const source = host.querySelector('option[value="b1"]')!.closest('select')!;
+  await act(async () => {
+    source.value = 'b1';
+    source.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(
+      [...host.querySelectorAll('[data-label="Sold/bought"]')].map((c) => c.textContent),
+    ).toEqual(['2 CTN × 120', '1 CTN × 144', '7 PC']),
+  );
+});

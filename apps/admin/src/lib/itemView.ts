@@ -33,7 +33,7 @@ export type CostLevel = { level: Level; unit: string; paise: number };
 /** The last purchase cost at every unit of the item (same conversion as Items Price Desk). */
 export function lastCosts(
   i: DeskItem,
-  last: Pick<LastPurchase, 'unitLevel' | 'costPaise'> | null | undefined,
+  last: (Pick<LastPurchase, 'unitLevel' | 'costPaise'> & { per?: number }) | null | undefined,
 ): CostLevel[] {
   if (!last) return [];
   const rows = [
@@ -42,6 +42,7 @@ export function lastCosts(
       kind: 'cost_last',
       unit_level: last.unitLevel,
       price_paise: last.costPaise,
+      per: last.per,
     },
   ];
   return levelsOf(i).flatMap(([level, unit]) => {

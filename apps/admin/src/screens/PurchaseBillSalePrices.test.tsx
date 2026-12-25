@@ -169,14 +169,18 @@ const post = () => click(button('Post purchase'));
 test('the item master conversion shows under the purchased-in chips', async () => {
   await mountEditor();
   await pickItem(1, 'Biscuit');
-  expect(host.querySelector('[data-testid="item-1-conversion"]')!.textContent).toBe(
-    '1 ctn = 12 pkt · 1 pkt = 10 pcs',
-  );
+  const conv = (n: number) => host.querySelector(`[data-testid="item-${n}-conversion"]`);
+  // The size button says what one ctn holds; the line below only adds the rest.
+  const size = (n: number) =>
+    host.querySelector(`${label(`Item ${n} ctn size`)} button[aria-pressed="true"]`)!.textContent;
+  expect(size(1)).toBe('12 pkt');
+  expect(conv(1)!.textContent).toBe('1 pkt = 10 pcs');
   await click(button('+ Add item'));
   await pickItem(2, 'Soap');
-  expect(host.querySelector('[data-testid="item-2-conversion"]')!.textContent).toBe(
-    '1 ctn = 12 pcs',
-  );
+  expect(size(2)).toBe('12 pcs');
+  expect(conv(2)).toBeNull();
+  await click(button('pcs', host.querySelector(label('Item 2 purchased in'))!));
+  expect(conv(2)!.textContent).toBe('1 ctn = 12 pcs');
   // Read only: no input edits the conversion.
   expect(host.querySelector(label('Item 1 purchased in'))!.querySelector('input')).toBeNull();
 });

@@ -146,6 +146,7 @@ export function aiDraftToPurchaseDraft(
     const level = (known ? l.unit_level : 1) as 1 | 2 | 3;
     return {
       item: unitOk ? item : null,
+      ...(unitOk ? { packOpen: true as const } : {}),
       search: name,
       unitLevel: level,
       // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).

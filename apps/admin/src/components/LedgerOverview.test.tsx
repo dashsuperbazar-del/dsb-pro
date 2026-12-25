@@ -192,8 +192,8 @@ const owed = (over: object = {}, rows?: OwedRow[]) => (
     currentId=""
     rows={
       rows ?? [
-        { id: 'a', name: 'Small old', balance: '100', age: 90 },
-        { id: 'b', name: 'Big new', balance: '9007199254740993', age: 2 },
+        { id: 'a', name: 'Small old', balance: '100', age: 90, newest: 1 },
+        { id: 'b', name: 'Big new', balance: '9007199254740993', age: 2, newest: 2 },
         { id: 'c', name: 'Credit', balance: '-500' },
         { id: 'd', name: 'Clear', balance: '0' },
       ]
@@ -204,6 +204,13 @@ const owed = (over: object = {}, rows?: OwedRow[]) => (
 const names = (within: ParentNode = host) =>
   [...within.querySelectorAll('.owed-main > strong')].map((n) => n.textContent);
 
+const sortBy = (value: string) =>
+  act(async () => {
+    const box = host.querySelector('select')!;
+    box.value = value;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
 test('biggest first, or oldest first; advances stay in sight, nothing due is folded below', async () => {
   const onAction = vi.fn();
   await show(owed({ onAction }));
@@ -213,10 +220,26 @@ test('biggest first, or oldest first; advances stay in sight, nothing due is fol
   const credit = host.querySelectorAll('[data-testid="owed-row"]')[2]!;
   expect(credit.textContent).toContain('₹5.00with them');
   expect(credit.textContent).not.toContain('Pay Now');
-  await act(async () => button('Highest first').click());
+  await sortBy('oldest');
   expect(names()).toEqual(['Small old', 'Big new', 'Credit', 'Clear']);
   await act(async () => button('Pay Now').click());
   expect(onAction).toHaveBeenCalledWith('a');
+});
+
+test('the list can start with the newest bill, or go by name', async () => {
+  await show(owed());
+  await sortBy('newest');
+  // 'Small old' has the oldest bill of all, and also the newest one.
+  expect(names()).toEqual(['Small old', 'Big new', 'Credit', 'Clear']);
+  expect(host.querySelector('[data-testid="owed-row"]')!.textContent).toContain('New bill 1d ago');
+  await sortBy('name');
+  expect(names()).toEqual(['Big new', 'Credit', 'Small old', 'Clear']);
+  expect(host.textContent).not.toContain('New bill');
+});
+
+test('customers have no bill dates here: only the amount and the name are offered', async () => {
+  await show(owed({}, [{ id: 'a', name: 'Asha', balance: '100' }]));
+  expect([...host.querySelectorAll('option')].map((o) => o.value)).toEqual(['high', 'name']);
 });
 
 test('a warning is never folded away, and does not hide that nothing is owed', async () => {

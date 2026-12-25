@@ -2147,6 +2147,46 @@ p.bill-card-new-name {
   border-radius: 22px;
   font-size: var(--text-md);
 }
+/* Edit item sits at the right end of the unit buttons (owner, 25 Dec 2026). */
+.bill-card-unit-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.bill-row .bill-card-unit-row > .bill-card-units {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.bill-card-unit-row > .bill-row-edit {
+  flex: none;
+}
+.bill-card-packs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.bill-card-packs button {
+  min-height: var(--touch);
+  padding: 6px 12px;
+  border-radius: 22px;
+}
+.bill-card-packs button[aria-pressed='true'] {
+  border-color: var(--accent);
+  font-weight: 650;
+}
+.bill-card-pack-new {
+  display: inline-flex;
+  gap: 6px;
+}
+.bill-card-pack-new input {
+  width: 5.5rem;
+  min-height: var(--touch);
+}
 .bill-row-figs {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.1fr);

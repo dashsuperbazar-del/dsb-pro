@@ -1137,8 +1137,8 @@ export function PurchasesScreen({ url }: { url?: string }) {
                     <span>
                       <strong>{l.item_name_snapshot}</strong>
                       <small>
-                        {formatQuantity(l.qty)} {l.unit_name_snapshot} ×{' '}
-                        {rupees(l.unit_price_paise)}
+                        {formatQuantity(l.qty)} {l.unit_name_snapshot}
+                        {otherPack(l, smallUnitOf(l.item_id))} × {rupees(l.unit_price_paise)}
                         {smallUnitPrice(
                           l,
                           smallUnitOf(l.item_id),
@@ -1276,6 +1276,17 @@ export function PurchasesScreen({ url }: { url?: string }) {
       </div>
     </main>
   );
+}
+
+/** " of 144 PC": the carton of this line, when it is not the item's own size (0108). */
+function otherPack(
+  l: { conv1_snapshot: number | null; unit_level: number },
+  item: Item | null,
+): string {
+  const pack = Number(l.conv1_snapshot);
+  return item?.unit2 && l.unit_level === 1 && pack > 0 && pack !== Number(item.conv1)
+    ? ` of ${pack} ${item.unit2}`
+    : '';
 }
 
 // #5: "10 Box × ₹87.00 · ₹8.70 per pcs" — cost per smallest unit from the posted line (display only).

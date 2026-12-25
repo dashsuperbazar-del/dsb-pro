@@ -205,7 +205,11 @@ test('a bill card shows the unit conversion and sets a retail price that POS the
   // Old-DSB rows: conversion and sale prices are open from the start.
   await expect(purchase.getByTestId('item-1-more')).toBeVisible();
   await openItemMore(purchase, 1);
-  await expect(purchase.getByTestId('item-1-conversion')).toHaveText('1 ctn = 12 pcs');
+  await expect(
+    purchase
+      .getByRole('group', { name: 'Item 1 ctn size', exact: true })
+      .getByRole('button', { name: '12 pcs', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await purchase.getByLabel('Item 1 quantity', { exact: true }).fill('2');
   await purchase.getByLabel('Item 1 rate ₹', { exact: true }).fill('96');
 

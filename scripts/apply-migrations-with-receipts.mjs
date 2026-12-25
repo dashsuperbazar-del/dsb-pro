@@ -99,6 +99,7 @@ const GROUP_ORDER = [
   'billnames',
   'itemedit',
   'stockvalue',
+  'cartonsize',
 ];
 
 /**

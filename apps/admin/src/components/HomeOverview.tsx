@@ -20,7 +20,7 @@ import { dayText } from '../lib/dayText';
 import { billMark, topParties } from '../lib/docStatus';
 import { appRoute } from '../lib/paths';
 import { rupees } from '../lib/money';
-import { oldestUnpaidDays } from '../lib/partyNames';
+import { unpaidDays } from '../lib/partyNames';
 import { HomeSearch } from './HomeSearch';
 import { DocCard, SectionTitle, StatGrid, StatTile } from './Kit';
 
@@ -121,7 +121,7 @@ export function HomeOverview(props: {
         getAgingReportV2('supplier', shop, today).then((r) => {
           const age = new Map<string, number>();
           for (const a of r.accounts) {
-            const x = oldestUnpaidDays(a.details ?? []);
+            const x = unpaidDays(a.details ?? [])?.oldest ?? null;
             if (x !== null) age.set(a.accountId, x);
           }
           put({ age });

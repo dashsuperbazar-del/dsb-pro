@@ -22,7 +22,8 @@ import {
   type DeskItem,
   type DeskPrice,
 } from '../lib/priceDesk';
-import { profitAt, stockText } from '../lib/priceDeskCard';
+import { stockWords, useCartonSizes } from '../lib/cartonSizes';
+import { profitAt } from '../lib/priceDeskCard';
 
 type Filter = 'all' | 'missing' | 'below';
 
@@ -33,6 +34,7 @@ export function PriceDeskScreen() {
   const [items, setItems] = useState<DeskItem[] | null>(null);
   const [prices, setPrices] = useState<DeskPrice[]>([]);
   const [stock, setStock] = useState<Map<string, number> | null>(null);
+  const cartons = useCartonSizes(stock ? shopId : '', stock);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('missing');
@@ -156,7 +158,7 @@ export function PriceDeskScreen() {
                   <>
                     {' · '}
                     <span class="pd-stock">
-                      Stock {stockText(r.item, stock.get(r.item.id) ?? 0)}
+                      Stock {stockWords(r.item, stock.get(r.item.id) ?? 0, cartons?.get(r.item.id))}
                     </span>
                   </>
                 )}

@@ -92,13 +92,17 @@ export async function listItemPurchasePrices(
  */
 export async function listLastPurchaseCosts(
   shopId: string,
-): Promise<Array<{ itemId: string; unitLevel: number; costPaise: number; createdAt: string }>> {
+): Promise<
+  Array<{ itemId: string; unitLevel: number; costPaise: number; per: number; createdAt: string }>
+> {
   const client = getSupabaseClient();
   const lines: Array<Record<string, unknown>> = [];
   for (let from = 0; ; from += 1000) {
     const r = await client
       .from('purchase_bill_items')
-      .select('item_id,purchase_bill_id,unit_level,qty,line_total_paise,created_at,line_no')
+      .select(
+        'item_id,purchase_bill_id,unit_level,qty,base_qty,line_total_paise,created_at,line_no',
+      )
       .eq('shop_id', shopId)
       .is('deleted_at', null)
       .gt('line_total_paise', 0) // free (bonus) lines are not a cost
@@ -125,7 +129,7 @@ export async function listLastPurchaseCosts(
   }
   const out = new Map<
     string,
-    { itemId: string; unitLevel: number; costPaise: number; createdAt: string }
+    { itemId: string; unitLevel: number; costPaise: number; per: number; createdAt: string }
   >();
   // Same order as the server's cost: bill date, then line time, then line number (newest first).
   const date = (l: Record<string, unknown>) => posted.get(l.purchase_bill_id as string) ?? '';
@@ -142,6 +146,7 @@ export async function listLastPurchaseCosts(
       itemId,
       unitLevel: num(l.unit_level),
       costPaise: unitCost(num(l.line_total_paise), num(l.qty)),
+      per: num(l.base_qty) / num(l.qty),
       createdAt: String(l.created_at),
     });
   }
@@ -156,6 +161,8 @@ export type LastPurchase = {
   unitLevel: number;
   /** What one bought unit cost: line total ÷ quantity, so the line's discount and GST count (paise, not rounded). */
   costPaise: number;
+  /** Smallest units in one bought unit on that bill (a carton of 144 when the item's own is 120). */
+  per: number;
 };
 /**
  * The newest posted purchase of each given item (the rows on screen), in few small reads. Voided bills and free
@@ -172,7 +179,7 @@ export async function listLastPurchases(
     const r = await getSupabaseClient()
       .from('purchase_bill_items')
       .select(
-        'item_id,line_no,unit_level,qty,line_total_paise,created_at,bill:purchase_bills!purchase_items_bill_same_tenant_fk!inner(status,business_date,party:parties!purchase_bills_party_id_fkey(id,name))',
+        'item_id,line_no,unit_level,qty,base_qty,line_total_paise,created_at,bill:purchase_bills!purchase_items_bill_same_tenant_fk!inner(status,business_date,party:parties!purchase_bills_party_id_fkey(id,name))',
       )
       .eq('shop_id', shopId)
       .in('item_id', ask)
@@ -201,6 +208,7 @@ export async function listLastPurchases(
         businessDate: bill.business_date,
         unitLevel: num(l.unit_level),
         costPaise: unitCost(num(l.line_total_paise), num(l.qty)),
+        per: num(l.base_qty) / num(l.qty),
         sort,
       });
     }

@@ -37,6 +37,9 @@ const dispositions: { value: ReturnDisposition; label: string }[] = [
 ];
 type DraftLine = { sourceLineId: string; qty: string; disposition: ReturnDisposition };
 
+/** Smallest units in one of the units sold or bought. */
+const perUnit = (base: number, qty: number) => Math.round((base / qty) * 1000) / 1000;
+
 export function ReturnsScreen() {
   const [shopId, setShopId] = useState('');
   const [businessDate, setBusinessDate] = useState('');
@@ -341,6 +344,13 @@ export function ReturnsScreen() {
                         </td>
                         <td class="num" data-label="Sold/bought">
                           {formatQuantity(line.qty)} {line.unit_name_snapshot}
+                          {/* Two lines of one item may be cartons of 120 and of 144. */}
+                          {line.base_qty > 0 && Number(line.base_qty) !== Number(line.qty) && (
+                            <small class="muted">
+                              {' '}
+                              × {formatQuantity(String(perUnit(line.base_qty, line.qty)))}
+                            </small>
+                          )}
                         </td>
                         <td class="num" data-label="Already returned">
                           {formatQuantity(line.returned_qty)}

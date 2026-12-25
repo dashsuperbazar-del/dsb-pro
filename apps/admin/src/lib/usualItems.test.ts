@@ -70,7 +70,7 @@ test('cards: empty quantity (cannot post), last rate as a suggestion; a missing 
   expect(cardsFromUsual(rows, items, itemsOnBill(cards)).cards).toEqual([]);
 });
 
-test('a unit renamed or redefined since the last bill drops the remembered unit and rate', () => {
+test('a unit renamed since the last bill drops the remembered unit and rate', () => {
   const lines = [
     l('b1', '2026-10-01', 'y', '1200', {
       unit_level: 2,
@@ -82,7 +82,8 @@ test('a unit renamed or redefined since the last bill drops the remembered unit 
   const [row] = usualItems(lines);
   const same = { id: 'y', name: 'Y', unit1: 'box', unit2: 'pack', conv1: 12 } as unknown as Item;
   const renamed = { ...same, unit2: 'pkt' } as Item;
-  const recounted = { ...same, conv1: 10 } as Item;
+  // The pack was counted again (pieces per pack): the rate per pack is for another pack.
+  const recounted = { ...same, unit3: 'pc', conv2: 6 } as Item;
   expect(sameUnitAsLast(same, row!)).toBe(true);
   expect(sameUnitAsLast(renamed, row!)).toBe(false);
   expect(sameUnitAsLast(recounted, row!)).toBe(false);
@@ -101,4 +102,21 @@ test('a unit renamed or redefined since the last bill drops the remembered unit 
   // A user who may not see purchase prices gets no rate either.
   const hidden = cardsFromUsual([row!], [same], new Set(), false).cards[0]!;
   expect([hidden.unitLevel, hidden.price, hidden.suggested]).toEqual([2, '', undefined]);
+});
+
+test('the last carton keeps its size and rate when the item is in another size (0108)', () => {
+  const row = usualItems([
+    l('b1', '2026-12-20', 'y', '90000', {
+      unit_level: 1,
+      unit_name_snapshot: 'CTN',
+      conv1_snapshot: 144,
+    }),
+  ])[0]!;
+  const item = { id: 'y', name: 'Y', unit1: 'CTN', unit2: 'PC', conv1: 120 } as unknown as Item;
+  expect(sameUnitAsLast(item, row)).toBe(true);
+  const card = cardsFromUsual([row], [item], new Set()).cards[0]!;
+  expect([card.unitLevel, card.pack, card.price]).toEqual([1, 144, '900.00']);
+  // 1 kg = 1000 g has no sizes: a line that says otherwise was a wrong unit, not a carton.
+  const kg = { ...item, unit1: 'Kg', unit2: 'g', conv1: 1000 } as Item;
+  expect(sameUnitAsLast(kg, { ...row, unitName: 'Kg', conv1: 100 })).toBe(false);
 });

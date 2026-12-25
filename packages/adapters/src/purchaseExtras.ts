@@ -25,6 +25,9 @@ export type PurchaseV2Line = {
    * discounted amount; 0 means "0% added". The UI must send null for a blank field, never 0 or ''.
    */
   gstBp: number | null;
+  /** How many of the next unit one big unit holds on THIS line (0108: a carton of 144 of an item kept in 120s).
+   * Left out when it is the item's own size: the server then uses that one. */
+  pack?: number;
 };
 export type PurchaseV2Request = {
   shopId: string;
@@ -89,6 +92,7 @@ export function buildPurchaseV2Payload(input: PurchaseV2Request) {
         discount_bp: l.discountBp ?? 0,
         gst_bp: l.gstBp,
         line_total_paise: totals.lineTotalsPaise[i],
+        ...(l.pack === undefined ? {} : { pack: canonicalQuantity(String(l.pack)) }),
       })),
       charges: charges.map((c) => ({ label: c.label, amount_paise: c.amountPaise })),
       images: input.images ?? [],

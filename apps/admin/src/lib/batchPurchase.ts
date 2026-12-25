@@ -1,5 +1,6 @@
 import type { Item, Party } from '@dsb-pro/adapters';
 import { canonicalQuantity, parseRupeesToPaise } from '@dsb-pro/core';
+import { paiseToDecimal } from './money';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import type { PurchaseDraft } from './purchaseDraft';
 import { validStatementDates } from './supplierStatement';
@@ -110,21 +111,19 @@ export function buildBatchDrafts(
       qty: '',
       price: '',
       editingLine: null,
-      // The typed total stands: its card carries it, so the draft opens (and posts) with that total.
-      ...(typedTotal
-        ? {
-            cards: [
-              {
-                item,
-                search: item.name,
-                unitLevel: r.unitLevel,
-                qty,
-                price: r.cost.trim(),
-                costMode: 'total' as const,
-              },
-            ],
-          }
-        : {}),
+      // A typed total stands: its card carries it, so the draft opens (and posts) with that total. The batch asks for
+      // no carton size, so the line starts in the one bought last, shown when the draft is opened.
+      cards: [
+        {
+          item,
+          search: item.name,
+          unitLevel: r.unitLevel,
+          packOpen: true,
+          qty,
+          price: typedTotal ? r.cost.trim() : paiseToDecimal(unitPricePaise),
+          costMode: typedTotal ? 'total' : 'unit',
+        },
+      ],
     });
   });
   return errors.length ? { drafts: [], errors } : { drafts, errors: [] };

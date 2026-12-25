@@ -44,8 +44,21 @@ test('repeat preserves historical cost/quantity but refuses missing items, chang
     { item, unitLevel: 2, qty: '2.5', unitPricePaise: 5000 },
   ]);
   expect(() => repeatPurchase(bill, [line], [])).toThrow(/unavailable/);
-  expect(() => repeatPurchase(bill, [line], [{ ...item, conv1: 50 }])).toThrow(/changed/);
+  // Bought by the kg: how many kg a bag holds now changes nothing on this line.
+  expect(repeatPurchase(bill, [line], [{ ...item, conv1: 50 }])[0]).not.toHaveProperty('pack');
+  expect(() => repeatPurchase(bill, [line], [{ ...item, unit2: 'g' }])).toThrow(/changed/);
   expect(() => repeatPurchase({ ...bill, status: 'VOID' }, [line], [item])).toThrow(/void/i);
+});
+test('repeating or correcting a bill keeps the carton size it was bought in (0108)', () => {
+  const bag = { ...line, unit_level: 1 as const, unit_name_snapshot: 'bag', qty: '2' };
+  // Also when it is the item's own size: a line without one would take the size bought last.
+  expect(repeatPurchase(bill, [bag], [item])[0]!.pack).toBe(25);
+  expect(repeatPurchase(bill, [bag], [{ ...item, conv1: 50 }])[0]!.pack).toBe(25);
+  // A measure has one size: a line that says otherwise is refused, as before.
+  const kg = { ...item, unit1: 'Kg', unit2: 'g', conv1: 1000 };
+  expect(() =>
+    repeatPurchase(bill, [{ ...bag, unit_name_snapshot: 'Kg', conv1_snapshot: 100 }], [kg]),
+  ).toThrow(/changed/);
 });
 test('outstanding status distinguishes returns/settlement from a payment-mode label', () => {
   expect(purchaseStatus(bill, undefined)).toBe('Unavailable');
