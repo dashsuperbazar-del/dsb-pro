@@ -7,6 +7,10 @@ export default defineConfig({
   // retry would convert an intermittent financial-path defect into a green
   // run and hide it. Diagnose failures from the trace instead of re-running.
   retries: 0,
+  // These specs check what the app does; speed has its own test (phase6-performance). On GitHub a page heading once
+  // needed more than Playwright's usual 5 s (design-d3, 24 Dec): 15 s tells a slow page from a stuck one.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   use: {
     baseURL: 'http://localhost:4173',
     // Specs were written for per-unit cost entry; the app now starts new bill rows on Total (owner, 13 Nov).

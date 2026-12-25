@@ -11,7 +11,7 @@ import {
 // V002 verifier findings VF-005/006/007: a write whose outcome is unknown is stored on the device
 // before it is sent, survives reload, is retried with the same request id, and is never replaced by
 // a new id. Each case commits on the real local database and then loses or withholds the answer.
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from './test';
 
 const PASSWORD = 'TestOnly-2026!pw';
 const email = () => `recovery-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -45,6 +45,17 @@ function commitThenCrash(page: Page, pattern: string) {
   });
   return { state, release: () => release() };
 }
+
+/** The server has taken the first request. When it has not, the failure shows whether it was sent and what the page said. */
+const committed = (page: Page, net: ReturnType<typeof commitThenCrash>) =>
+  expect
+    .poll(
+      async () =>
+        net.state.committed ||
+        `${net.state.calls} sent; page: ${(await page.locator('main [role="status"], main [role="alert"], main input:invalid').evaluateAll((all) => all.map((e) => e.textContent || (e as HTMLInputElement).name))).join(' / ')}`,
+      { timeout: 20_000 },
+    )
+    .toBe(true);
 
 /** The page knows its shop. When it does not, the failure shows what the page said instead. */
 const readyToPost = (page: Page, name: string) =>
@@ -145,7 +156,7 @@ test('expense: a crash after commit keeps the request; the retry posts it exactl
   await page.getByLabel('Amount ₹').fill('1000');
   await readyToPost(page, 'Post expense');
   await page.getByRole('button', { name: 'Post expense' }).click();
-  await expect.poll(() => net.state.committed).toBe(true);
+  await committed(page, net);
   await page.reload(); // the answer never arrived
   net.release();
   await expect(page.getByRole('button', { name: 'Retry same expense' })).toBeVisible();
@@ -225,7 +236,7 @@ test('stock count: answer lost after posting; the retry after reload never appli
   await page.getByLabel('Item').selectOption({ label: 'Count Item' });
   await page.getByLabel('Counted (smallest unit)').fill('7');
   await page.getByRole('button', { name: 'Post stock count' }).click();
-  await expect.poll(() => net.state.committed).toBe(true);
+  await committed(page, net);
   await page.reload();
   net.release();
   await expect(page.getByRole('button', { name: 'Retry posting this count' })).toBeVisible();
@@ -259,7 +270,7 @@ test('purchase: a crash after commit keeps the bill locked; the retry posts it o
   await fillBillItem(purchase, 1, 'Rice bag', '10', '5');
   await purchase.locator('input[name="billNo"]').fill('REC-1');
   await purchase.getByRole('button', { name: 'Post purchase' }).click();
-  await expect.poll(() => net.state.committed).toBe(true);
+  await committed(page, net);
   await page.reload();
   net.release();
   const again = page

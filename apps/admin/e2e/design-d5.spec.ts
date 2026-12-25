@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import { fillBillItem, stockTask, openParty } from './design-helpers';
 import { setupPosShop } from './pos-shop-setup';
 // D5 design evidence: Purchases + Suppliers at phone and desktop size, light and dark. Screenshots only;

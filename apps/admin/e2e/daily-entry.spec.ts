@@ -1,5 +1,5 @@
 import { addItemForm, openAllScreens } from './design-helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 
 const PASSWORD = 'TestOnly-2026!pw';
 function uniqueEmail() {

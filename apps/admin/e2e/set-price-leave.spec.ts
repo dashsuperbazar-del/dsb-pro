@@ -1,5 +1,5 @@
 import { stockTask, addItemForm, openItem } from './design-helpers';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 
 // A confirmed "Set price" tap must not be lost when the user leaves the page before the answer arrives.
 const PASSWORD = 'TestOnly-2026!pw';

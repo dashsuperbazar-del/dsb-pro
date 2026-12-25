@@ -1,6 +1,6 @@
 import { stockTask, openAllScreens, openParty } from './design-helpers';
 // O1: opening balances at cutover feed the account balances; a wrong one is voided and re-entered.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import { recordSupplierPayment } from './record-payment';
 
 const PASSWORD = 'TestOnly-2026!pw';

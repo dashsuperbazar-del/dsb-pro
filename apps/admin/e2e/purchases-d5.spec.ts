@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import { fillBillItem } from './design-helpers';
 import { setupPosShop } from './pos-shop-setup';
 import { swReady } from './sw-ready';

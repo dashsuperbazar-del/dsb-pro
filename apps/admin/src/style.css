@@ -1782,6 +1782,7 @@ body {
 .bill-card-new-name,
 .bill-card-new-error,
 .bill-card-new-actions,
+.bill-card-new > .unit-fields,
 .bill-card-like {
   grid-column: 1 / -1;
 }
@@ -2211,6 +2212,14 @@ p.bill-card-new-name {
 }
 .bill-fold-all {
   justify-self: end;
+}
+.bill-row-edit {
+  min-height: var(--touch);
+  padding: 6px 10px;
+  font-weight: 650;
+}
+.item-fix {
+  border-color: var(--accent);
 }
 .app-update {
   display: flex;

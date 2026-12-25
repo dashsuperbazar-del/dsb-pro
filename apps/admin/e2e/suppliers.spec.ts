@@ -1,5 +1,5 @@
 import { stockTask, addItemForm, fillBillItem, openAllScreens, openParty } from './design-helpers';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import { readFile } from 'node:fs/promises';
 import { recordSupplierPayment } from './record-payment';
 

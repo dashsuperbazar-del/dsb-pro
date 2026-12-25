@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 
 // Regression test for a review finding on Task 9: SignupScreen's own
 // onSubmit unconditionally called route('/') the instant signUp() resolved

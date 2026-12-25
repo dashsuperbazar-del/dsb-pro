@@ -8,6 +8,10 @@ import {
   newItemInput,
   newItemProblem,
   sameUnits,
+  itemChanges,
+  itemFields,
+  packName,
+  renamedUnits,
 } from './newItem';
 
 test('maps typed fields exactly as the Add item form does: blanks are omitted, conversions are numbers', () => {
@@ -116,4 +120,14 @@ test('an exact name match ignores case and outer spaces; a partial name is not a
   expect(exactItemMatch(items, '  sugar 1KG ')?.id).toBe('a');
   expect(exactItemMatch(items, 'Sugar')).toBeUndefined();
   expect(exactItemMatch(items, '   ')).toBeUndefined();
+});
+
+test('an edit sends only what differs: 24.0 is 24, and an emptied box is a cleared field', () => {
+  const item = { name: 'A', unit1: 'ctn', unit2: 'pcs', unit3: null, conv1: 24, conv2: null };
+  const f = itemFields(item);
+  expect(itemChanges(item, f)).toEqual({});
+  expect(itemChanges(item, { ...f, conv1: '24.0', name: ' A ' })).toEqual({});
+  expect(itemChanges(item, { ...f, unit2: '', conv1: '' })).toEqual({ unit2: null, conv1: null });
+  expect(renamedUnits(item, { ...f, unit2: 'pkt' })).toBe('5 pcs will read 5 pkt');
+  expect(packName({ ...f, unit3: 'g', conv2: '10' })).toBe('A · ctn 24×10');
 });

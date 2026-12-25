@@ -3,11 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
-import type { Item } from '@dsb-pro/adapters';
+import type { Item, ItemChanges, ItemEdit } from '@dsb-pro/adapters';
 import { PurchaseBillCards } from './PurchaseBillCards';
 import {
   billFromCards,
   cardDrafts,
+  askItemAgain,
   emptyCard,
   type BillCard,
   type BillCardDraft,
@@ -37,6 +38,12 @@ function Harness(props: {
   onMessage?: (m: string) => void;
   findBarcode?: (code: string) => Promise<{ item: Item; unitLevel: 1 | 2 | 3 } | null>;
   onCreateItem?: (fields: NewItemFields, clientId: string) => Promise<Item>;
+  onEditItem?: (
+    item: Item,
+    changes: ItemChanges,
+    newId: string,
+    relabel: boolean,
+  ) => Promise<ItemEdit>;
   disabled?: boolean;
 }) {
   const [cards, setCards] = useState(props.start);
@@ -62,6 +69,7 @@ function Harness(props: {
       canSeePrices
       onMessage={props.onMessage ?? (() => {})}
       findBarcode={props.findBarcode}
+      onEditItem={props.onEditItem}
       disabled={props.disabled}
     />
   );
@@ -978,4 +986,83 @@ test('speaking another item on an AI row drops the units and price read for the 
   expect(current[0]!.proposed).toBeUndefined();
   expect(current[0]!.sale).toBeUndefined();
   expect(host.textContent).not.toContain('Bag; 10 Pkt per Bag');
+});
+
+test('✎ Edit item corrects the item on every line that has it and keeps what was typed', async () => {
+  const a = items[0]!;
+  const fixed = { ...a, id: 'a2', unit1: 'ctn', unit2: 'piece', conv1: 24 } as Item;
+  const edit = vi.fn(async () => ({ item: fixed, replaced: true, pricesLeft: 1 }));
+  const line = (qty: string) => ({ ...emptyCard(), item: a, search: a.name, qty, price: '5' });
+  const said: string[] = [];
+  await act(async () =>
+    render(
+      <Harness
+        start={[line('2'), line('3'), { ...emptyCard(), item: items[1]!, search: 'Item C' }]}
+        onEditItem={edit}
+        onMessage={(m) => said.push(m)}
+      />,
+      host,
+    ),
+  );
+  await click(byLabel('Edit the item on item 1'));
+  await type('Item 1 correct big unit', 'ctn');
+  await type('Item 1 correct small unit', 'piece');
+  await type('Item 1 correct small units per big', '24');
+  await click(button('Save changes'));
+  expect(edit).toHaveBeenCalledWith(
+    a,
+    { unit1: 'ctn', unit2: 'piece', conv1: '24' },
+    expect.any(String),
+    false,
+  );
+  // 2 pieces stay 2 pieces, on both lines; the other item is untouched.
+  expect(current.map((c) => [c.item!.id, c.unitLevel, c.qty, c.price])).toEqual([
+    ['a2', 2, '2', '5'],
+    ['a2', 2, '3', '5'],
+    ['c', 1, '', ''],
+  ]);
+  expect(byLabel('Item 1 correct name')).toBeNull();
+  expect(said.at(-1)).toContain('Check the quantity and rate');
+  expect(said.at(-1)).toContain('sale prices were for the old units');
+});
+
+test('when the unit typed in is gone the figures are cleared and named once', async () => {
+  const a = items[0]!;
+  const box = { ...a, id: 'a2', unit1: 'box' } as Item;
+  const said: string[] = [];
+  await act(async () =>
+    render(
+      <Harness
+        start={[{ ...emptyCard(), item: a, search: a.name, qty: '288', price: '4' }]}
+        onEditItem={async () => ({ item: box, replaced: true, pricesLeft: 0 })}
+        onMessage={(m) => said.push(m)}
+      />,
+      host,
+    ),
+  );
+  await click(byLabel('Edit the item on item 1'));
+  await type('Item 1 correct big unit', 'box');
+  await click(button('Save changes'));
+  expect(current.map((c) => [c.item!.id, c.qty, c.price])).toEqual([['a2', '', '']]);
+  expect(said.at(-1)).toContain('Enter the quantity and rate again (was 288 piece)');
+});
+
+test('a saved line whose item was archived since shows what was typed and asks which item it is now', async () => {
+  const gone = { ...items[0]!, id: 'gone', name: 'Item A' } as Item;
+  await mount([
+    { ...askItemAgain({ ...emptyCard(), item: gone, qty: '2', price: '5' }), key: 'k' },
+  ]);
+  expect(host.textContent).toContain('You had typed: “Item A, 2 piece”');
+  expect(host.textContent).toContain('Which item is it now?');
+  const pick = [...host.querySelectorAll('.bill-card-matches button')].find(
+    (b) => b.textContent === 'Item A',
+  ) as HTMLElement;
+  expect(pick).toBeDefined();
+  await click(pick);
+  expect(current[0]).toMatchObject({ qty: '2', price: '5', unitLevel: 1 });
+});
+
+test('without the right to change items there is no Edit item button', async () => {
+  await mount([{ ...emptyCard(), item: items[0]!, search: 'Item A' }]);
+  expect(byLabel('Edit the item on item 1')).toBeNull();
 });

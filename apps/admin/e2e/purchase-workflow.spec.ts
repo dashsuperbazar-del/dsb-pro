@@ -1,6 +1,6 @@
 import { closeBillSheet } from './design-helpers';
 import { readFile } from 'node:fs/promises';
-import { test, expect, type Request, type Response } from '@playwright/test';
+import { test, expect, type Request, type Response } from './test';
 import { addItemForm, fillBillItem, openBillDetails } from './design-helpers';
 test('DSB purchase detail, repeat and contextual payment use the same financial records', async ({
   page,

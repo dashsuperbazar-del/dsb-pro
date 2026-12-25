@@ -7,7 +7,7 @@ import {
   acceptNoSupplier,
   openItem,
 } from './design-helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import { addByTap } from './pos-shop-setup';
 
 const PASSWORD = 'TestOnly-2026!pw';

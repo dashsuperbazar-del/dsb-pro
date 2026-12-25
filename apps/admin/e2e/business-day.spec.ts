@@ -1,5 +1,5 @@
 import { dayText } from '../src/lib/dayText';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import { swReady } from './sw-ready';
 import { setupPosShop, addToCart, toPayment } from './pos-shop-setup';
 import { addCustomerForm } from './design-helpers';

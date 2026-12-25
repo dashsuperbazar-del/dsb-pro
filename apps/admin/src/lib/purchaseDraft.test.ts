@@ -7,6 +7,7 @@ import {
   savePurchaseDraft,
   clearPurchaseDrafts,
   scanPurchaseDrafts,
+  reopenPurchaseDraft,
   restorePurchaseDraft,
   staleDrafts,
   removePurchaseDrafts,
@@ -195,6 +196,19 @@ test('bill entry cards (complete or half-typed) survive a save and restore again
   const fresh = { ...item, name: 'Oil (renamed)' };
   expect(restorePurchaseDraft(d, [fresh], []).cards?.[0]?.item?.name).toBe('Oil (renamed)');
   expect(() => restorePurchaseDraft(d, [{ ...item, unit2: 'tin' }], [])).toThrow(/units changed/);
+  // Opening the draft again keeps every other line; only the changed item is asked for.
+  const other = { ...item, id: 'other', name: 'Soap' };
+  const line = { ...cards[0]!, item: other, search: 'Soap' };
+  const two = { ...d, cards: [...cards, line] };
+  const again = reopenPurchaseDraft(two, [{ ...item, unit2: 'tin' }, other], []);
+  expect(again.lost).toEqual([item.name]);
+  expect(again.draft.cards!.map((c) => c.item?.id ?? c.search)).toEqual([
+    item.name,
+    'ric',
+    'other',
+  ]);
+  expect(again.draft.cards![2]).toEqual(line);
+  expect(reopenPurchaseDraft(two, [item, other], [])).toEqual({ draft: two, lost: [] });
   localStorage.setItem(
     `${prefix}x:y`,
     JSON.stringify({ ...d, cards: [{ ...cards[0], costMode: 'x' }] }),

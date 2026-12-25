@@ -10,7 +10,7 @@ import {
   openItem,
   itemRow,
 } from './design-helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 
 const PASSWORD = 'TestOnly-2026!pw';
 function uniqueEmail() {
@@ -342,6 +342,113 @@ test('an item cost can be entered as its total, also one that does not divide ev
   await expect(detail).toContainText('₹1,454.00 Credit bill');
   await expect(detail).toContainText('Total Cost Item C');
   await page.screenshot({ path: test.info().outputPath('typed-total.png'), fullPage: true });
+});
+
+test('an item added wrongly is corrected from the bill line; once it has stock, the right pack is a new item', async ({
+  page,
+}) => {
+  await createOwnerShop(page);
+  await page.goto('/inventory');
+  await createItem(page, 'Vim Bar');
+  await page.setViewportSize({ width: 390, height: 844 }); // the owner's phone
+  await stockTask(page, 'Purchases');
+  const purchase = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Post purchase' }) });
+  const row = (n: number) => purchase.getByRole('region', { name: `Item ${n}`, exact: true });
+  const field = (n: number, name: string) =>
+    purchase.getByLabel(`Item ${n} correct ${name}`, { exact: true });
+
+  // Added as "piece" only; it comes in cartons of 144. 288 pieces stay 288 pieces.
+  await fillBillItem(purchase, 1, 'Vim Bar', '288', '5');
+  await purchase.getByRole('button', { name: 'Edit the item on item 1' }).click();
+  await field(1, 'big unit').fill('ctn');
+  await field(1, 'small unit').fill('piece');
+  await field(1, 'small units per big').fill('144');
+  await purchase.getByRole('button', { name: 'Save changes' }).click();
+  const units = purchase.getByRole('group', { name: 'Item 1 purchased in', exact: true });
+  await expect(units.getByRole('button', { name: 'piece' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(purchase.getByLabel('Item 1 quantity', { exact: true })).toHaveValue('288');
+  await units.getByRole('button', { name: 'ctn' }).click();
+  await purchase.getByLabel('Item 1 quantity', { exact: true }).fill('2');
+  await purchase.getByLabel('Item 1 rate ₹', { exact: true }).fill('720');
+  acceptNoSupplier(page);
+  await purchase.getByRole('button', { name: 'Post purchase' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (1 item)' }).first(),
+  ).toBeVisible();
+  await stockTask(page, 'Items');
+  await openItem(page, 'Vim Bar');
+  await expect(page.getByLabel('item peek')).toContainText('2 ctn');
+
+  // It has stock now: another pack size would turn the 288 pieces into something else.
+  await stockTask(page, 'Purchases');
+  await fillBillItem(purchase, 1, 'Vim Bar', '1', '700');
+  await purchase.getByRole('button', { name: 'Edit the item on item 1' }).click();
+  await field(1, 'small units per big').fill('100');
+  await purchase.getByRole('button', { name: 'Save changes' }).click();
+  await expect(row(1).getByRole('alert')).toContainText('already has stock or bills');
+  await expect(field(1, 'name')).toHaveValue('Vim Bar · ctn 100');
+  await purchase.getByRole('button', { name: 'Save as a new item' }).click();
+  await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue(
+    'Vim Bar · ctn 100',
+  );
+  await stockTask(page, 'Items');
+  await openItem(page, 'Vim Bar');
+  await expect(page.getByLabel('item peek')).toContainText('2 ctn');
+});
+
+test('a saved draft with an item corrected since still opens, and asks only for that item', async ({
+  page,
+}) => {
+  await createOwnerShop(page);
+  await page.goto('/inventory');
+  await createItem(page, 'Vim Bar');
+  await createItem(page, 'Soap');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stockTask(page, 'Purchases');
+  const purchase = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Post purchase' }) });
+  await fillBillItem(purchase, 1, 'Vim Bar', '288', '5');
+  await fillBillItem(purchase, 2, 'Soap', '3', '10');
+  await expect(page.getByText('Draft saved on this device').first()).toBeVisible();
+
+  // Corrected on the Items page: the wrong item is archived with nothing in it.
+  await page.goto('/inventory');
+  await stockTask(page, 'Items');
+  await openItem(page, 'Vim Bar');
+  await page.getByText('Name, units and pack size', { exact: true }).click();
+  await page.getByLabel('correct big unit', { exact: true }).fill('ctn');
+  await page.getByLabel('correct small unit', { exact: true }).fill('piece');
+  await page.getByLabel('correct small units per big', { exact: true }).fill('144');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved Vim Bar.' })).toBeVisible();
+  // The popup now shows the corrected item.
+  await expect(page.getByLabel('correct small units per big', { exact: true })).toHaveValue('144');
+
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /^Draft bills \(\d+\)$/ }).click();
+  await page.getByRole('button', { name: 'Resume draft', exact: true }).click();
+  const first = purchase.getByRole('region', { name: 'Item 1', exact: true });
+  await expect(first).toContainText('You had typed: “Vim Bar, 288 piece”');
+  await expect(purchase.getByLabel('Item 2 name', { exact: true })).toHaveValue('Soap');
+  await expect(purchase.getByLabel('Item 2 quantity', { exact: true })).toHaveValue('3');
+  await first.getByRole('button', { name: 'Vim Bar', exact: true }).click();
+  await expect(first).toContainText('288 of what?');
+  await purchase
+    .getByRole('group', { name: 'Item 1 purchased in', exact: true })
+    .getByRole('button', { name: 'piece' })
+    .click();
+  await expect(purchase.getByLabel('Item 1 quantity', { exact: true })).toHaveValue('288');
+  acceptNoSupplier(page);
+  await purchase.getByRole('button', { name: 'Post purchase' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (2 items)' }).first(),
+  ).toBeVisible();
 });
 
 test('batch entry saves several single-line bills as drafts; nothing posts until a draft is resumed and posted', async ({
