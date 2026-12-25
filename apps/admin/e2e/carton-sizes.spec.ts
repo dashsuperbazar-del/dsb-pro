@@ -65,7 +65,9 @@ test('one item in cartons of 120 and 144: billed, shown, corrected, repeated, an
   await size.getByLabel('Item 1 PC in one CTN').fill('144');
   await size.getByLabel('Item 1 PC in one CTN').press('Enter');
   await expect(chip(144)).toHaveAttribute('aria-pressed', 'true');
-  await expect(purchase.getByTestId('item-1-pieces')).toHaveText('= 144 PC');
+  await purchase.getByLabel('Item 1 quantity', { exact: true }).fill('2');
+  await expect(purchase.getByTestId('item-1-pieces')).toHaveText('= 288 PC');
+  await purchase.getByLabel('Item 1 quantity', { exact: true }).fill('1');
   await post();
 
   // The next bill starts in the size bought last.
@@ -82,8 +84,8 @@ test('one item in cartons of 120 and 144: billed, shown, corrected, repeated, an
   await openItem(page, 'Parle G');
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByTestId('item-stock')).toHaveText(/^384\sPC$/);
-  await expect(sheet.getByTestId('cartons-120')).toHaveText(/^2\sCTN CTN of 120 · use first$/);
-  await expect(sheet.getByTestId('cartons-144')).toHaveText(/^1\sCTN CTN of 144$/);
+  await expect(sheet.getByTestId('cartons-120')).toHaveText('2 CTN of 120 · use first');
+  await expect(sheet.getByTestId('cartons-144')).toHaveText('1 CTN of 144');
   await expect(sheet).toContainText('per CTN of 144 PC');
   await expect(sheet).toContainText('₹504.00 per CTN of 120 PC');
   // One old carton was opened onto the shelf: the split changes, the stock does not.
@@ -94,8 +96,8 @@ test('one item in cartons of 120 and 144: billed, shown, corrected, repeated, an
   await sheet.getByLabel('Full CTN of 144').fill('2');
   await expect(sheet.getByTestId('carton-loose')).toHaveText('Loose: 96 PC');
   await sheet.getByRole('button', { name: 'Save cartons' }).click();
-  await expect(sheet.getByTestId('cartons-144')).toHaveText(/^2\sCTN CTN of 144$/);
-  await expect(sheet.getByTestId('cartons-120')).toHaveText(/^96\sPC CTN of 120 · use first$/);
+  await expect(sheet.getByTestId('cartons-144')).toHaveText('2 CTN of 144');
+  await expect(sheet.getByTestId('cartons-120')).toHaveText('96 PC from a CTN of 120 · use first');
   await expect(sheet.getByTestId('item-stock')).toHaveText(/^384\sPC$/);
   await sheet.getByRole('button', { name: 'Close' }).first().click();
 

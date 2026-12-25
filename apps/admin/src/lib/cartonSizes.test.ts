@@ -15,7 +15,7 @@ import {
   cardDrafts,
   type BillCard,
 } from './billCards';
-import { cartonCount, sizeStock } from './cartonSizes';
+import { cartonCount, sizeStock, stockWords } from './cartonSizes';
 import { lastCosts } from './itemView';
 
 // Owner, 25 Dec 2026: Parle G came in cartons of 120; the new ones hold 144. Both are one item.
@@ -93,8 +93,8 @@ test('figures are shown for the carton of the line, and its unit says so', () =>
 
 test('the stock is shown per size, never when the split and the stock disagree', () => {
   expect(sizeStock(parle, 384, sizes).map((s) => [s.pack, s.text])).toEqual([
-    [120, '2 CTN'],
-    [144, '1 CTN'],
+    [120, '2 CTN of 120'],
+    [144, '1 CTN of 144'],
   ]);
   expect(sizeStock(parle, 383, sizes)).toEqual([]);
   expect(sizeStock(parle, null, sizes)).toEqual([]);
@@ -104,7 +104,12 @@ test('the stock is shown per size, never when the split and the stock disagree',
     { pack: 144, pieces: 150, newest: true },
     { pack: 120, pieces: 0, newest: false },
   ];
-  expect(sizeStock(parle, 150, left).map((s) => s.text)).toEqual(['1 CTN 6 PC']);
+  expect(sizeStock(parle, 150, left).map((s) => s.text)).toEqual(['1 CTN of 144 + 6 PC']);
+  const opened = [
+    { pack: 120, pieces: 96, newest: false },
+    { pack: 144, pieces: 288, newest: true },
+  ];
+  expect(stockWords(parle, 384, opened)).toBe('96 PC from a CTN of 120 · 2 CTN of 144');
   // The new size ran out: one own size again.
   const own = [
     { pack: 120, pieces: 130, newest: false },

@@ -69,12 +69,9 @@ export function CartonStock(props: {
   return (
     <div class="carton-stock" role="group" aria-label="Stock by carton size">
       {split.map((s, k) => (
-        <div key={s.pack} class="carton-row num" data-testid={`cartons-${s.pack}`}>
-          <strong>{s.text.replace(/(\d) /g, '$1\u00a0')}</strong>{' '}
-          <small class="muted">
-            {item.unit1} of {s.pack}
-            {k === 0 && split.length > 1 ? ' · use first' : ''}
-          </small>
+        <div key={s.pack} class="carton-row" data-testid={`cartons-${s.pack}`}>
+          <strong>{s.text}</strong>
+          {k === 0 && split.length > 1 && <small class="muted"> · use first</small>}
         </div>
       ))}
       {props.canCorrect &&

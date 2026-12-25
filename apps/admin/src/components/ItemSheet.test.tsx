@@ -178,8 +178,8 @@ test('stock in two carton sizes is shown per size, and the split can be correcte
   await show();
   const row = (pack: number) =>
     host.querySelector(`[data-testid="cartons-${pack}"]`)!.textContent!.replace(/\u00a0/g, ' ');
-  await vi.waitFor(() => expect(row(5)).toBe('9 Bag 3 Pkt Bag of 5 · use first'));
-  expect(row(6)).toBe('2 Bag Bag of 6');
+  await vi.waitFor(() => expect(row(5)).toBe('9 Bag of 5 + 3 Pkt · use first'));
+  expect(row(6)).toBe('2 Bag of 6');
   expect(host.querySelector('[data-testid="item-stock"]')!.textContent).toBe('60\u00a0Pkt');
   const text = host.textContent!;
   expect(text).toContain('per Bag of 6 Pkt');
@@ -220,7 +220,7 @@ test('stock in two carton sizes is shown per size, and the split can be correcte
     ],
   ]);
   expect(second![3]).toBe(first![3]);
-  await vi.waitFor(() => expect(row(6)).toBe('4 Bag Bag of 6'));
+  await vi.waitFor(() => expect(row(6)).toBe('4 Bag of 6'));
 });
 test('a cashier sees the sizes but cannot correct them', async () => {
   api.listCartonStock.mockResolvedValue(new Map([['i', [{ pack: 6, pieces: 60, newest: true }]]]));

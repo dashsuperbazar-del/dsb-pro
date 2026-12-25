@@ -90,7 +90,7 @@ export function CartonSizeChips(props: {
           </button>
         </span>
       )}
-      {packs.length > 1 && qty > 0 && (
+      {packs.length > 1 && qty > 0 && qty !== 1 && (
         <small class="muted num" data-testid={`item-${n}-pieces`}>
           = {formatQuantity(String(Math.round(qty * now * c2 * 1000) / 1000))} {item.unit3 || small}
         </small>

@@ -221,11 +221,7 @@ export function ItemsBrowser(props: {
                   {s ? (split.length ? (s.total ?? s.main) : s.main) : '…'}
                 </strong>
                 {split.length
-                  ? split.map((x) => (
-                      <small key={x.pack}>
-                        {x.text} of {x.pack}
-                      </small>
-                    ))
+                  ? split.map((x) => <small key={x.pack}>{x.text}</small>)
                   : s?.total && <small>{s.total}</small>}
                 {s && isLow(i, qty) && <span class="chip warning">Low stock</span>}
               </span>

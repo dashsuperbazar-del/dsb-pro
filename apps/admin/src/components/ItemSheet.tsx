@@ -181,7 +181,9 @@ export function ItemSheet(props: {
           </span>
           <StatGrid>
             <div
-              class={`kit-stat item-stock-tile${low || (stock ?? 1) <= 0 ? ' item-stock-low' : ''}`}
+              class={`kit-stat item-stock-tile${low || (stock ?? 1) <= 0 ? ' item-stock-low' : ''}${
+                cartons.split.length ? ' item-stock-split' : ''
+              }`}
             >
               <div class="kit-stat-label">Current stock</div>
               <div class="kit-stat-value num" data-testid="item-stock">

@@ -40,7 +40,7 @@ export function useCartonSizes(shopId: string, changed: unknown): CartonSizes | 
 
 export type SizeStock = { pack: number; pieces: number; text: string };
 /**
- * The stock per carton size ("2 CTN" of 120, "1 CTN" of 144), the one to use up first in front. Empty when the item
+ * The stock per carton size ("2 CTN of 120", "1 CTN of 144 + 6 PC"), the one to use up first in front. Empty when the item
  * has one size, or when the sizes were read at another stock figure than the one shown: two counts that disagree
  * help nobody.
  */
@@ -54,19 +54,22 @@ export function sizeStock(
   if (Math.abs(total - stock) > 1e-6) return [];
   const held = sizes.filter((s) => s.pieces > 0);
   if (!held.length || (held.length === 1 && held[0]!.pack === Number(i.conv1))) return [];
-  return held.map((s) => ({
-    pack: s.pack,
-    pieces: s.pieces,
-    text: stockText(sizedItem(i as never, s.pack) as never, s.pieces),
-  }));
+  const c2 = i.unit3 ? Number(i.conv2 ?? 1) : 1;
+  return held.map((s) => {
+    const full = Math.floor(s.pieces / (s.pack * c2) + 1e-9);
+    const rest = Math.round((s.pieces - full * s.pack * c2) * 1e6) / 1e6;
+    const loose = rest > 0 ? stockText(sizedItem(i as never, s.pack) as never, rest) : '';
+    const text = full
+      ? `${full} ${i.unit1} of ${s.pack}${loose && ` + ${loose}`}`
+      : `${loose} from a ${i.unit1} of ${s.pack}`;
+    return { pack: s.pack, pieces: s.pieces, text };
+  });
 }
 
-/** "2 CTN of 120 + 1 CTN of 144", or the stock in the item's own units when it has one size. */
+/** "2 CTN of 120 · 1 CTN of 144", or the stock in the item's own units when it has one size. */
 export function stockWords(i: UnitItem, stock: number, sizes: CartonSize[] | undefined): string {
   const split = sizeStock(i, stock, sizes);
-  return split.length
-    ? split.map((s) => `${s.text} of ${s.pack}`).join(' + ')
-    : stockText(i, stock);
+  return split.length ? split.map((s) => s.text).join(' · ') : stockText(i, stock);
 }
 
 /** Full cartons typed per size → what is saved: the loose pieces left over belong to the carton in use. */

@@ -783,7 +783,24 @@ export function PurchaseBillCards(props: {
           figuresOpen.includes(card.key) ||
           !!card.gst?.trim() ||
           !!(card.discount?.trim() && Number(card.discount) !== 0);
-        const conv = item ? conversionLines(sizedItem(item, card.pack)) : [];
+        // The size buttons already say what one big unit holds.
+        const sizeAsked =
+          !!item && card.unitLevel === 1 && !asksUnit(card) && hasSizes(item) && units.length > 1;
+        const conv = item
+          ? conversionLines(sizedItem(item, card.pack)).slice(sizeAsked ? 1 : 0)
+          : [];
+        const editItem = item && props.onEditItem && (
+          <button
+            type="button"
+            class="bill-row-edit"
+            aria-expanded={fixing === card.key}
+            aria-label={`Edit the item on item ${n}`}
+            disabled={disabled}
+            onClick={() => setFixing(fixing === card.key ? '' : card.key)}
+          >
+            ✎ {units.length > 2 ? 'Edit' : 'Edit item'}
+          </button>
+        );
         const hasMore = !!item || badges.length > 0;
         const offer =
           item && !card.price.trim() && !asksUnit(card)
@@ -1108,21 +1125,24 @@ export function PurchaseBillCards(props: {
               </div>
             )}
             {item && units.length > 1 && (
-              <div class="bill-card-units" role="group" aria-label={`Item ${n} purchased in`}>
-                {units.map((u) => (
-                  <button
-                    type="button"
-                    key={u.level}
-                    aria-pressed={card.unitLevel === u.level && !asksUnit(card)}
-                    disabled={disabled}
-                    onClick={() => patch(card.key, (c) => pickUnit(c, u.level))}
-                  >
-                    {u.name}
-                  </button>
-                ))}
+              <div class="bill-card-unit-row">
+                <div class="bill-card-units" role="group" aria-label={`Item ${n} purchased in`}>
+                  {units.map((u) => (
+                    <button
+                      type="button"
+                      key={u.level}
+                      aria-pressed={card.unitLevel === u.level && !asksUnit(card)}
+                      disabled={disabled}
+                      onClick={() => patch(card.key, (c) => pickUnit(c, u.level))}
+                    >
+                      {u.name}
+                    </button>
+                  ))}
+                </div>
+                {editItem}
               </div>
             )}
-            {item && card.unitLevel === 1 && !asksUnit(card) && (
+            {item && sizeAsked && (
               <CartonSizeChips
                 key={item.id}
                 n={n}
@@ -1266,18 +1286,7 @@ export function PurchaseBillCards(props: {
                   </small>
                 </button>
               )}
-              {item && props.onEditItem && (
-                <button
-                  type="button"
-                  class="bill-row-edit"
-                  aria-expanded={fixing === card.key}
-                  aria-label={`Edit the item on item ${n}`}
-                  disabled={disabled}
-                  onClick={() => setFixing(fixing === card.key ? '' : card.key)}
-                >
-                  ✎ Edit item
-                </button>
-              )}
+              {units.length < 2 && editItem}
               {hasMore && (
                 <button
                   type="button"

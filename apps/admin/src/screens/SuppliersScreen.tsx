@@ -5,7 +5,7 @@ import { SupplierBillCards } from '../components/SupplierBillCards';
 import { BackClose } from '../lib/backClose';
 import { dayText } from '../lib/dayText';
 import { useNewDay } from '../lib/businessDay';
-import { confirmNewPartyName, oldestUnpaidDays } from '../lib/partyNames';
+import { confirmNewPartyName, unpaidDays } from '../lib/partyNames';
 import { errorText } from '../lib/friendlyError';
 import { useLoad } from '../lib/useLoad';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -108,13 +108,13 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
     ReturnType<typeof listLastSupplierPayments>
   > | null>(null);
   const [overdue, setOverdue] = useState<Map<string, number>>(new Map());
-  // Age of the oldest bill still owed per supplier (owner: bills are usually paid in 2–4 months).
+  // Age of the oldest and newest bill still owed per supplier (owner: bills are usually paid in 2–4 months).
   // Old-DSB ledger: '+ Payment' and 'Bulk Pay' open as sheets; ?pay=1 (Home 'Pay supplier') opens the first.
   const [payOpen, setPayOpen] = useState(
     () => new URLSearchParams(window.location.search).get('pay') === '1',
   );
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [unpaidAge, setUnpaidAge] = useState<Map<string, number>>(new Map());
+  const [unpaidAge, setUnpaidAge] = useState(new Map<string, { oldest: number; newest: number }>());
   // Goes up each time the balances were read, so the payments above them are read again too.
   const [rev, setRev] = useState(0);
   // Payments saved on this phone that the server does not have yet: no figure here includes them.
@@ -220,10 +220,10 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
       Promise.resolve()
         .then(() => getAgingReportV2('supplier', shop, date))
         .then((r) => {
-          const next = new Map<string, number>();
+          const next: typeof unpaidAge = new Map();
           for (const a of r.accounts) {
-            const d = oldestUnpaidDays(a.details ?? []);
-            if (d !== null) next.set(a.accountId, d);
+            const d = unpaidDays(a.details ?? []);
+            if (d) next.set(a.accountId, d);
           }
           setUnpaidAge(next);
         }),
@@ -528,7 +528,8 @@ export function SuppliersScreen({ url }: { url?: string } = {}) {
         id: s.partyId,
         name: s.partyName,
         balance: s.netLedgerBalance,
-        age: unpaidAge.get(s.partyId),
+        age: unpaidAge.get(s.partyId)?.oldest,
+        newest: unpaidAge.get(s.partyId)?.newest,
         meta: paidText(s.partyId),
         phone: allParties.find((p) => p.id === s.partyId)?.phone,
         extra: (late !== undefined || s.strandedAllocationsOnVoidBills > 0) && (
