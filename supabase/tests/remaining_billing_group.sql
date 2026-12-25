@@ -12,7 +12,7 @@ create function pg_temp.day() returns date language sql as $$ select (now() at t
 create function pg_temp.tick() returns void language plpgsql security definer as $$
 declare t text; begin
  set local session_replication_role=replica;
- foreach t in array array['stock_movements','purchase_bill_items','purchase_bills','sale_invoice_items','stock_counts','stock_count_lines','group_counts'] loop
+ foreach t in array array['stock_movements','purchase_bill_items','purchase_bills','sale_invoice_items','stock_counts','stock_count_lines','group_counts','sale_invoices','sale_returns','purchase_returns','purchase_return_items','repacks'] loop
   execute format('update public.%I set created_at=created_at-interval ''1 second'' where tenant_id=$1',t) using current_setting('bg.tenant')::uuid;
  end loop;
  update public.group_counts set counted_at=counted_at-interval '1 second' where tenant_id=current_setting('bg.tenant')::uuid;
@@ -193,7 +193,7 @@ select throws_like($$select create_stock_count(pg_temp.id('shop'),pg_temp.day(),
 select throws_like($$select create_stock_count(pg_temp.id('shop'),pg_temp.day(),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('group'),'counted_qty',10,'reason','physical count')),null,'bg-sc2')$$,
  '%DSB_GROUP_STOCK%','nor the group');
 select set_config('bg.loss0',round(pg_temp.sum('stockLossPaise')+pg_temp.worth('butter',2))::bigint::text,false);
-select lives_ok($$select post_stock_count(create_stock_count(pg_temp.id('shop'),pg_temp.day(),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('butter'),'counted_qty',28,'reason','damaged')),null,'bg-sc3'))$$,'2 torn butter packets are taken out');
+select lives_ok($$select post_stock_count(create_stock_count(pg_temp.id('shop'),pg_temp.day(),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('butter'),'taken_off',2,'reason','damaged')),null,'bg-sc3'))$$,'2 torn butter packets are taken out');
 select is(pg_temp.sum('stockLossPaise'),current_setting('bg.loss0')::bigint,'and cost what they cost');
 select lives_ok($$select post_stock_count(create_stock_count(pg_temp.id('shop'),pg_temp.day(),jsonb_build_array(jsonb_build_object('item_id',pg_temp.id('plain'),'counted_qty',8,'reason','entry mistake')),null,'bg-sc4'))$$,'a typing mistake put right');
 select is(pg_temp.sum('stockLossPaise'),current_setting('bg.loss0')::bigint,'is no loss');

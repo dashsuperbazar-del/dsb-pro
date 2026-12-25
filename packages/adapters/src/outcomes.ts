@@ -158,7 +158,10 @@ export async function postPurchaseOutcome(
 export type StockCountRequest = {
   shopId: string;
   businessDate: string;
-  lines: { item_id: string; counted_qty: number; reason?: string }[];
+  /** Either what is left, or (an item of a billing group, whose stock is a guess) how many go. */
+  lines: ({ item_id: string; reason?: string } & (
+    { counted_qty: number } | { taken_off: number }
+  ))[];
   notes: string;
   clientId: string;
 };

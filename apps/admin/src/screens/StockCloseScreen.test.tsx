@@ -323,10 +323,14 @@ test('items of a billing group are not counted here: their bills would be sold t
     { ...salt, id: 'g', name: 'Tea group', is_group: true },
     salt,
     { ...tea, group_id: 'g' },
+    { ...tea, id: 'left', name: 'Green tea', group_id: null, left_group_id: 'g' },
   ]);
   await act(async () => render(<StockCloseScreen />, host));
   await vi.waitFor(() => expect(input('Counted Prime Salt 1kg')).toBeTruthy());
   expect(input('Counted Tea 250g')).toBeNull();
   expect(input('Counted Tea group')).toBeNull();
-  expect(host.textContent).toContain('1 item is billed in a group and counted in Stock Manager');
+  expect(input('Counted Green tea')).toBeNull();
+  expect(host.textContent).toContain(
+    '2 items are billed in a group, or left one, and counted in Stock Manager',
+  );
 });

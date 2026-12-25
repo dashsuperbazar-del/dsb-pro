@@ -1548,11 +1548,13 @@ export type Database = {
           created_by: string
           deleted_at: number | null
           group_id: string | null
+          group_since: string | null
           hsn: string | null
           id: string
           image_path: string | null
           is_active: boolean
           is_group: boolean
+          left_group_id: string | null
           min_stock: number
           name: string
           sku: string | null
@@ -1572,11 +1574,13 @@ export type Database = {
           created_by?: string
           deleted_at?: number | null
           group_id?: string | null
+          group_since?: string | null
           hsn?: string | null
           id?: string
           image_path?: string | null
           is_active?: boolean
           is_group?: boolean
+          left_group_id?: string | null
           min_stock?: number
           name: string
           sku?: string | null
@@ -1596,11 +1600,13 @@ export type Database = {
           created_by?: string
           deleted_at?: number | null
           group_id?: string | null
+          group_since?: string | null
           hsn?: string | null
           id?: string
           image_path?: string | null
           is_active?: boolean
           is_group?: boolean
+          left_group_id?: string | null
           min_stock?: number
           name?: string
           sku?: string | null
@@ -1629,6 +1635,13 @@ export type Database = {
           {
             foreignKeyName: "items_group_same_tenant_fk"
             columns: ["tenant_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["tenant_id", "id"]
+          },
+          {
+            foreignKeyName: "items_left_group_same_tenant_fk"
+            columns: ["tenant_id", "left_group_id"]
             isOneToOne: false
             referencedRelation: "items"
             referencedColumns: ["tenant_id", "id"]
@@ -3684,6 +3697,7 @@ export type Database = {
           finalized_at: string | null
           id: string
           invoice_type: string
+          made_at: string | null
           notes: string | null
           round_off_paise: number
           shop_id: string
@@ -3714,6 +3728,7 @@ export type Database = {
           finalized_at?: string | null
           id?: string
           invoice_type?: string
+          made_at?: string | null
           notes?: string | null
           round_off_paise?: number
           shop_id: string
@@ -3744,6 +3759,7 @@ export type Database = {
           finalized_at?: string | null
           id?: string
           invoice_type?: string
+          made_at?: string | null
           notes?: string | null
           round_off_paise?: number
           shop_id?: string
@@ -4285,6 +4301,7 @@ export type Database = {
           damaged_qty: number
           deleted_at: number | null
           expected_qty: number
+          from_bill: boolean
           group_item_id: string | null
           id: string
           item_id: string
@@ -4306,6 +4323,7 @@ export type Database = {
           damaged_qty?: number
           deleted_at?: number | null
           expected_qty: number
+          from_bill?: boolean
           group_item_id?: string | null
           id?: string
           item_id: string
@@ -4327,6 +4345,7 @@ export type Database = {
           damaged_qty?: number
           deleted_at?: number | null
           expected_qty?: number
+          from_bill?: boolean
           group_item_id?: string | null
           id?: string
           item_id?: string
@@ -4513,7 +4532,8 @@ export type Database = {
           item_id: string
           qty_base: number
           sale_line_id: string | null
-          shift_unit_cost: number | null
+          shift_date: string | null
+          shift_item_id: string | null
           shop_id: string
           source_id: string
           source_type: string
@@ -4529,7 +4549,8 @@ export type Database = {
           item_id: string
           qty_base: number
           sale_line_id?: string | null
-          shift_unit_cost?: number | null
+          shift_date?: string | null
+          shift_item_id?: string | null
           shop_id: string
           source_id: string
           source_type: string
@@ -4545,7 +4566,8 @@ export type Database = {
           item_id?: string
           qty_base?: number
           sale_line_id?: string | null
-          shift_unit_cost?: number | null
+          shift_date?: string | null
+          shift_item_id?: string | null
           shop_id?: string
           source_id?: string
           source_type?: string
@@ -5742,13 +5764,14 @@ export type Database = {
       fifo_events: {
         Args: {
           p_from: string
-          p_item: string
+          p_items: string[]
           p_shop_id: string
           p_tenant: string
           p_to: string
         }
         Returns: {
           adj: string
+          comp: string
           d: string
           first_unit: number
           item_id: string
@@ -5757,6 +5780,7 @@ export type Database = {
           ko: number
           line_no: number
           oid: string
+          other: string
           pool: string
           qty: number
           ts: string
@@ -6047,6 +6071,7 @@ export type Database = {
       }
       group_cover: {
         Args: {
+          p_date?: string
           p_items: string[]
           p_qty: number[]
           p_sale: boolean
@@ -6059,6 +6084,10 @@ export type Database = {
         Args: { p_items: string[]; p_tenant: string }
         Returns: string[]
       }
+      group_lock: {
+        Args: { p_items: string[]; p_shop: string; p_tenant: string }
+        Returns: undefined
+      }
       group_prices_to: {
         Args: {
           p_check: boolean
@@ -6068,8 +6097,13 @@ export type Database = {
         }
         Returns: number
       }
+      group_reopen: {
+        Args: { p_lines: string[]; p_tenant: string }
+        Returns: undefined
+      }
       group_shift: {
         Args: {
+          p_date?: string
           p_from: string
           p_qty: number
           p_shop: string
@@ -6088,6 +6122,10 @@ export type Database = {
           p_tenant: string
         }
         Returns: number
+      }
+      group_split_open: {
+        Args: { p_group: string; p_item: string; p_tenant: string }
+        Returns: boolean
       }
       group_take: {
         Args: {
@@ -6571,7 +6609,9 @@ export type Database = {
       profit_line_costs: {
         Args: {
           p_from: string
+          p_items?: string[]
           p_shop_id: string
+          p_take?: number
           p_tenant: string
           p_to: string
         }
@@ -6579,9 +6619,11 @@ export type Database = {
           d: string
           est_cost: number
           est_qty: number
+          est_unit: number
           item_id: string
           kind: string
           known_cost: number
+          known_raw: number
           line_id: string
           pool: string
           qty: number
@@ -6619,6 +6661,7 @@ export type Database = {
         Args: { p_draft_id: string; p_photo_ids: string[] }
         Returns: undefined
       }
+      purchase_first_at: { Args: { p_bill: string }; Returns: string }
       purge_ai_draft_photos: { Args: never; Returns: Json }
       purge_due_resets: { Args: never; Returns: Json }
       r0_round_off: { Args: { p_total: number }; Returns: number }
@@ -6897,6 +6940,26 @@ export type Database = {
           p_extra_charges_paise: number
           p_invoice_type: string
           p_lines: Json
+          p_notes: string
+          p_payments: Json
+          p_schema_version: number
+          p_shop_id: string
+        }
+        Returns: Json
+      }
+      sp_sync_post_sale_at: {
+        Args: {
+          p_business_date: string
+          p_client_id: string
+          p_credit_override: boolean
+          p_customer_id: string
+          p_device_id: string
+          p_discount_paise: number
+          p_expected_total_paise: number
+          p_extra_charges_paise: number
+          p_invoice_type: string
+          p_lines: Json
+          p_made_at: number
           p_notes: string
           p_payments: Json
           p_schema_version: number

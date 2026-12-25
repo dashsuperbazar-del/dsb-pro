@@ -3,8 +3,12 @@ import { stockState, type StockState } from './posPicker';
 
 // Billing groups (0110): several items of one price billed as one ("Biscuits 5"). The group keeps no stock: it has that
 // of its items together. Between them it is only split by a guess until they are counted.
-type Grouped = Pick<Item, 'id' | 'name'> & Partial<Pick<Item, 'is_group' | 'group_id'>>;
+type Grouped = Pick<Item, 'id' | 'name'> &
+  Partial<Pick<Item, 'is_group' | 'group_id' | 'left_group_id'>>;
 
+/** The group an item is counted with: its own, or the one it left and was not counted since. */
+export const countedWith = (i: Partial<Pick<Item, 'group_id' | 'left_group_id'>>): string | null =>
+  i.group_id ?? i.left_group_id ?? null;
 export const isGroup = (i: Pick<Item, 'is_group'>): boolean => i.is_group === true;
 /** The items that can be bought, counted, repacked or put in the online shop: a group is only a way to bill. */
 export const realItems = <T extends { is_group?: boolean }>(items: readonly T[]): T[] =>
@@ -38,13 +42,16 @@ export function groupedState(
 ): StockState {
   if (!stock) return null;
   const own = stock.get(item.id) ?? 0;
-  if (item.group_id && own <= 0 && (stock.get(item.group_id) ?? own) > 0) return null;
+  const group = countedWith(item);
+  if (group && own <= 0 && (stock.get(group) ?? own) > 0) return null;
   return stockState(own, item.min_stock ?? 0);
 }
 
 /** "about 12 PC" for an item of a group, else as it is. */
-export const aboutStock = (item: Pick<Item, 'group_id'>, words: string): string =>
-  item.group_id ? `about ${words}` : words;
+export const aboutStock = (
+  item: Partial<Pick<Item, 'group_id' | 'left_group_id'>>,
+  words: string,
+): string => (countedWith(item) ? `about ${words}` : words);
 
 // ---- counting ----
 export type CountUnit = { unit: string; per: number };
@@ -89,17 +96,26 @@ export function countedPieces(
 export type CountRow = {
   onHand: number;
   counted: number;
+  /** Of the item, kept for online orders. */
+  reserved: number;
+  /** Taken by the group's bills since the last count, as split. */
+  groupSold: number;
   /** Set when the figure is carried over from a bill: pieces the group sold since then. */
   soldSince?: number;
 };
 /** What a count of every item says, as the server works it out: pieces missing or found, all items together. */
 export function countResult(rows: readonly CountRow[]): { missing: number; found: number } {
   const round = (n: number) => Math.round(n * 1e6) / 1e6;
-  const over = rows.reduce((s, r) => s + r.counted - r.onHand, 0);
-  if (over <= 0) return { missing: round(Math.abs(over)), found: 0 };
-  // Some counts are older than sales of the group: what is too much was sold from those items.
-  const since = rows.filter((r) => r.soldSince !== undefined);
-  const most = Math.max(0, ...since.map((r) => r.soldSince!));
-  const room = since.reduce((s, r) => s + Math.min(r.soldSince!, r.counted), 0);
-  return { missing: 0, found: round(over - Math.min(over, most, room)) };
+  const over = round(rows.reduce((s, r) => s + r.counted - r.onHand, 0));
+  if (over <= 0) return { missing: Math.abs(over), found: 0 };
+  // A count from a bill was taken at another moment: what is too much was sold from that item, never found.
+  const sold = rows.reduce((s, r) => s + r.groupSold, 0);
+  const room = rows
+    .filter((r) => r.soldSince !== undefined)
+    .reduce(
+      (s, r) =>
+        s + Math.min(r.counted - r.reserved, Math.max(r.soldSince!, r.counted - r.onHand, sold)),
+      0,
+    );
+  return { missing: 0, found: round(over - Math.min(over, room)) };
 }

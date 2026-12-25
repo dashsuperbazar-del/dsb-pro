@@ -19,12 +19,23 @@ it('reads the groups with exact figures, and refuses an answer it cannot read', 
           unit2: 'PC',
           conv1: 12,
           lastCountAt: null,
+          closed: true,
           items: [
-            { id: 'a', name: 'Butter', onHandBase: '20.000000', groupSoldBase: '30', count: null },
+            {
+              id: 'a',
+              name: 'Butter',
+              left: false,
+              onHandBase: '20.000000',
+              reservedBase: '0',
+              groupSoldBase: '30',
+              count: null,
+            },
             {
               id: 'b',
               name: 'Cream',
+              left: true,
               onHandBase: '-2',
+              reservedBase: '3',
               groupSoldBase: '0',
               count: { countedBase: '5', at: 't', forwardBase: '29.5', soldSinceBase: '4' },
             },
@@ -35,11 +46,14 @@ it('reads the groups with exact figures, and refuses an answer it cannot read', 
   });
   const [g] = await getGroupStock('s');
   expect(g!.items[0]).toMatchObject({ onHand: 20, groupSold: 30, count: null });
+  expect(g).toMatchObject({ closed: true, items: [{ left: false }, { left: true, reserved: 3 }] });
   expect(g!.items[1]!.count).toEqual({ counted: 5, at: 't', forward: 29.5, soldSince: 4 });
   // A figure that is not there is never shown as 0 in stock.
   rpc.mockResolvedValueOnce({
     error: null,
-    data: { groups: [{ id: 'g', conv1: null, items: [{ id: 'a', groupSoldBase: '0', count: null }] }] },
+    data: {
+      groups: [{ id: 'g', conv1: null, items: [{ id: 'a', groupSoldBase: '0', count: null }] }],
+    },
   });
   await expect(getGroupStock('s')).rejects.toThrow('could not be read');
   rpc.mockResolvedValueOnce({ error: null, data: null });
@@ -73,7 +87,15 @@ it('a price refusal is told apart from the others, without its code', async () =
   });
 });
 
-const count = { shopId: 's', groupId: 'g', lines: [], soldBase: 0, soldPaise: 0, notes: '', clientId: 'c' };
+const count = {
+  shopId: 's',
+  groupId: 'g',
+  lines: [],
+  soldBase: 0,
+  soldPaise: 0,
+  notes: '',
+  clientId: 'c',
+};
 it('a count is only done when the server says which one it saved', async () => {
   rpc.mockResolvedValueOnce({
     error: null,

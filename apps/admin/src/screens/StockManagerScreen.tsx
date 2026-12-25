@@ -53,6 +53,7 @@ function readDraft(shop: string, group: string): Entries {
   }
 }
 const qty = (n: number, unit: string) => `${formatQuantity(n)} ${unit}`;
+const units = (g: ItemGroup) => ({ ...g, sku: null, unit3: null, conv2: null });
 
 export function StockManagerScreen() {
   const [shop, setShop] = useState('');
@@ -180,6 +181,7 @@ export function StockManagerScreen() {
             </p>
           )}
           {groups.map((g) => {
+            // A closed group is not among the items any more: its units are all the count needs.
             const item = items.find((i) => i.id === g.id);
             const total = g.items.reduce((s, i) => s + i.onHand, 0);
             const onBill = g.items.filter((i) => i.count).length;
@@ -197,11 +199,12 @@ export function StockManagerScreen() {
                       {g.items.length} item{g.items.length === 1 ? '' : 's'} ·{' '}
                       {g.lastCountAt ? `counted ${whenText(g.lastCountAt)}` : 'never counted'}
                       {onBill > 0 && ` · ${onBill} counted on a bill since`}
+                      {g.closed && ' · closed: count it once more'}
                     </small>
                   </span>
-                  <strong class="num">{item ? stockLines(item, total).main : total}</strong>
+                  <strong class="num">{stockLines(units(g), total).main}</strong>
                 </button>
-                {open === g.id && item && (
+                {open === g.id && (
                   <>
                     {g.items.length > 0 && (
                       <GroupCount
@@ -209,23 +212,25 @@ export function StockManagerScreen() {
                         shop={shop}
                         group={g}
                         items={items}
-                        each={retailPerSmallest(item, prices, shop)}
+                        each={item ? retailPerSmallest(item, prices, shop) : null}
                         disabled={busy || frozen !== null}
                         reload={async () => (await load()).find((x) => x.id === g.id)}
                         onError={setError}
                         onSave={(req) => void send(req)}
                       />
                     )}
-                    <details class="group-in" open={g.items.length === 0}>
-                      <summary>Items in this group</summary>
-                      <GroupItems
-                        group={item}
-                        items={items}
-                        shopId={shop}
-                        canEdit
-                        onChanged={changed}
-                      />
-                    </details>
+                    {item && (
+                      <details class="group-in" open={g.items.length === 0}>
+                        <summary>Items in this group</summary>
+                        <GroupItems
+                          group={item}
+                          items={items}
+                          shopId={shop}
+                          canEdit
+                          onChanged={changed}
+                        />
+                      </details>
+                    )}
                   </>
                 )}
               </section>
@@ -287,17 +292,21 @@ function GroupCount(props: {
   const old = rows.filter(
     (r) => r.typed !== null && (r.e!.was !== r.m.onHand || r.e!.sold !== soldNow),
   );
-  const ready = !bad.length && !left.length;
+  const ready = !bad.length && !left.length && rows.every((r) => r.counted! >= r.m.reserved);
   const result = ready
     ? countResult(
         rows.map((r) => ({
           onHand: r.m.onHand,
           counted: r.counted!,
+          reserved: r.m.reserved,
+          groupSold: r.m.groupSold,
           ...(r.kept ? { soldSince: r.kept.soldSince } : {}),
         })),
       )
     : null;
   const missing = result?.missing ?? 0;
+  // The amount was for that many pieces.
+  useEffect(() => setAmount(''), [missing]);
   const soldBase =
     !missing || why === 'lost' || !why ? 0 : why === 'sold' ? missing : Number(soldText);
   const soldBad = why === 'both' && !(soldBase > 0 && soldBase < missing);
@@ -400,6 +409,17 @@ function GroupCount(props: {
               </label>
             ))}
           </div>
+          {r.m.left && (
+            <small class="muted">
+              Left the group. Count it here once more, then it is on its own.
+            </small>
+          )}
+          {r.counted !== null && r.counted < r.m.reserved && (
+            <small role="alert">
+              {qty(r.m.reserved, unit)} are kept for online orders. Hand over or cancel an order
+              first.
+            </small>
+          )}
           {r.kept && (
             <small class="count-note" data-testid="kept-count">
               ✓ {qty(r.kept.counted, unit)} on the bill of {whenText(r.kept.at)}

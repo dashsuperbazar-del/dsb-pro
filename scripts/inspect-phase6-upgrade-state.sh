@@ -602,9 +602,9 @@ select (select present from _profit_receipt),
    (case when to_regprocedure('public.get_profit_report(uuid,date,date)') is null then false
      else has_function_privilege('authenticated','public.get_profit_report(uuid,date,date)','execute')
       and not has_function_privilege('anon','public.get_profit_report(uuid,date,date)','execute') end),
-   (case when to_regprocedure('public.profit_line_costs(uuid,uuid,date,date)') is null then false
-     else not has_function_privilege('authenticated','public.profit_line_costs(uuid,uuid,date,date)','execute')
-      and not has_function_privilege('anon','public.profit_line_costs(uuid,uuid,date,date)','execute') end)
+   -- 0110 gave it more arguments: whatever they are, nobody may call it from the app.
+   (coalesce((select bool_and(not has_function_privilege('authenticated',p.oid,'execute') and not has_function_privilege('anon',p.oid,'execute'))
+      from pg_proc p where p.proname='profit_line_costs' and p.pronamespace='public'::regnamespace),false))
  ) p(ok) where ok);
 SQL
 )
@@ -2126,7 +2126,7 @@ do $$ begin
 end $$;
 select (select present from _repackfifo_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_proc where oid=to_regprocedure('public.fifo_events(uuid,uuid,date,date,uuid)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.fifo_events(uuid,uuid,date,date,uuid)'),'execute'),false)),
+   (coalesce((select bool_and(not has_function_privilege('anon',p.oid,'execute')) from pg_proc p where p.proname='fifo_events' and p.pronamespace='public'::regnamespace),false)),  -- its arguments changed in 0110
    (exists(select 1 from pg_proc where oid=to_regprocedure('public.fifo_take_cost(uuid,uuid,uuid,numeric)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.fifo_take_cost(uuid,uuid,uuid,numeric)'),'execute'),false)),
    (exists(select 1 from pg_proc where proname='post_repack' and prosrc like '%fifo_take_cost%') and exists(select 1 from pg_proc where proname='profit_line_costs' and prosrc like '%fifo_events%'))
  ) p(ok) where ok);
@@ -2396,8 +2396,8 @@ do $$ begin
 end $$;
 select (select present from _billinggroup_receipt),
  (select count(*) from (values
-   (to_regclass('public.group_counts') is not null and coalesce((select relrowsecurity from pg_class where oid=to_regclass('public.group_counts')),false) and exists(select 1 from information_schema.columns where table_schema='public' and table_name='items' and column_name='is_group') and exists(select 1 from pg_trigger where tgrelid=to_regclass('public.stock_movements') and tgname='group_movement_guard') and exists(select 1 from pg_proc where proname='phase4_post_sale_unlocked' and pronamespace='public'::regnamespace and position('group_take' in prosrc)>0) and exists(select 1 from pg_proc where oid=to_regprocedure('public.get_profit_report(uuid,date,date)') and position('stock_loss_net' in prosrc)>0)),
-   (exists(select 1 from pg_proc where oid=to_regprocedure('public.get_group_stock(uuid)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.get_group_stock(uuid)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.set_item_group(uuid,uuid,uuid,boolean)'),'execute'),true))
+   (to_regclass('public.group_counts') is not null and coalesce((select relrowsecurity from pg_class where oid=to_regclass('public.group_counts')),false) and exists(select 1 from information_schema.columns where table_schema='public' and table_name='items' and column_name='is_group') and exists(select 1 from pg_trigger where tgrelid=to_regclass('public.stock_movements') and tgname='group_movement_guard') and exists(select 1 from pg_proc where proname='phase4_post_sale_unlocked' and pronamespace='public'::regnamespace and position('group_take' in prosrc)>0) and exists(select 1 from pg_proc where oid=to_regprocedure('public.get_profit_report(uuid,date,date)') and position('stock_loss_net' in prosrc)>0) and exists(select 1 from information_schema.columns where table_schema='public' and table_name='stock_movements' and column_name='shift_item_id') and exists(select 1 from pg_trigger where tgrelid=to_regclass('public.items') and tgname='items_group_left')),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.get_group_stock(uuid)')) and not coalesce(has_function_privilege('anon',to_regprocedure('public.get_group_stock(uuid)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text)'),'execute'),true) and not coalesce(has_function_privilege('anon',to_regprocedure('public.set_item_group(uuid,uuid,uuid,boolean)'),'execute'),true) and coalesce(has_function_privilege('authenticated',to_regprocedure('public.sp_sync_post_sale_at(bigint,text,integer,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint)'),'execute'),false) and not coalesce(has_function_privilege('anon',to_regprocedure('public.sp_sync_post_sale_at(bigint,text,integer,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint)'),'execute'),true))
  ) p(ok) where ok);
 SQL
 )

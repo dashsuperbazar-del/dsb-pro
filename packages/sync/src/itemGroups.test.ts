@@ -128,6 +128,15 @@ describe('billinggroup (0110): Biscuits 5 billed without internet', () => {
     expect(await poolAvailable(db, 'shop', 'biscuits')).toBe(0);
   });
 
+  it('an item that left it is still in it until it is counted: the split is a guess', async () => {
+    const db = await shopDb();
+    await db.items.update('butter', { group_id: null, left_group_id: 'biscuits' });
+    expect(stockPool((await db.items.get('butter'))!)).toBe('biscuits');
+    expect(await poolAvailable(db, 'shop', 'biscuits')).toBe(30);
+    await sell(db, 'l1', [['butter', 4]]);
+    expect(await poolAvailable(db, 'shop', 'biscuits')).toBe(26);
+  });
+
   it('leaves other items as they were', async () => {
     const db = await shopDb();
     await expect(sell(db, 's1', [['soap', 6]])).rejects.toThrow('Insufficient cached stock');

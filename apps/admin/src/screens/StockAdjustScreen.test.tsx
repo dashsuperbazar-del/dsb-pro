@@ -65,11 +65,14 @@ test('a count posted when the date cannot be asked is never dated before the pho
   expect(dates()[0]! > '2026-01-01').toBe(true);
 });
 
-test('an item of a billing group is never counted alone: only what was seen lost, or a mistake', async () => {
+test.each([
+  ['in a billing group', { group_id: 'g' }],
+  ['that left one and was not counted since', { group_id: null, left_group_id: 'g' }],
+])('of an item %s only what was seen lost is taken off, never what is left', async (_, link) => {
   api.getShopBusinessDate.mockResolvedValue('2026-12-22');
   api.listItems.mockResolvedValue([
     { id: 'g', name: 'Biscuits 5', is_group: true },
-    { id: 'i1', name: 'Butter', group_id: 'g' },
+    { id: 'i1', name: 'Butter', ...link },
   ] as never);
   api.postStockCountOutcome.mockResolvedValue({ kind: 'unknown', message: 'no answer' });
   const counted = await openAndCount();
@@ -78,9 +81,23 @@ test('an item of a billing group is never counted alone: only what was seen lost
   expect(reasons).not.toContain('physical count');
   expect(reasons).not.toContain('found extra');
   expect(host.textContent).toContain('Billed as Biscuits 5');
+  expect(host.textContent).toContain('How many to take off');
+  await act(async () => {
+    counted.value = '0';
+    counted.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => counted.form!.requestSubmit());
+  expect(host.textContent).toContain('Enter how many to take off.');
+  expect(api.postStockCountOutcome).not.toHaveBeenCalled();
+  await act(async () => {
+    counted.value = '4';
+    counted.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   await act(async () => counted.form!.requestSubmit());
   await vi.waitFor(() => expect(api.postStockCountOutcome).toHaveBeenCalled());
-  expect(JSON.stringify(api.postStockCountOutcome.mock.calls[0]![0])).toContain('damaged');
+  expect(api.postStockCountOutcome.mock.calls[0]![0].lines).toEqual([
+    { item_id: 'i1', taken_off: 4, reason: 'damaged' },
+  ]);
   // The retry shows and sends the reason it was first sent with.
   await vi.waitFor(() => expect(host.textContent).toContain('Not confirmed'));
   await act(async () => counted.form!.requestSubmit());

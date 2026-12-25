@@ -91,7 +91,7 @@ afterEach(async () => {
 
 test('left on the shelf: optional, per packet and piece, and it goes with the line', async () => {
   await show([line(butter)]);
-  expect(host.textContent).toContain('Left on the shelf before this delivery');
+  expect(host.textContent).toContain('On the shelf now, without this delivery');
   // Not typed: the bill is what it always was.
   expect(billFromCards(cards).problems).toEqual([]);
   expect(billFromCards(cards).lines[0]).not.toHaveProperty('leftBefore');

@@ -11,6 +11,7 @@ import {
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
 import { useAsk, useNewDay } from '../lib/businessDay';
+import { countedWith } from '../lib/itemGroups';
 import { savedTime } from '../lib/itemView';
 import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
@@ -104,8 +105,8 @@ export function StockCloseScreen() {
       listAllCurrentPrices(shopId),
     ]);
     // A billing group and its items are counted together, in Stock Manager: here their bills would be sold twice (0110).
-    setItems(i.filter((x) => !x.is_group && !x.group_id));
-    setGrouped(i.filter((x) => x.group_id).length);
+    setItems(i.filter((x) => !x.is_group && !countedWith(x)));
+    setGrouped(i.filter((x) => countedWith(x)).length);
     setStock(s);
     setPrices(p as RetailPrice[]);
   }
@@ -338,8 +339,8 @@ export function StockCloseScreen() {
       </p>
       {grouped > 0 && (
         <p class="hint">
-          {grouped} item{grouped === 1 ? ' is' : 's are'} billed in a group and counted in{' '}
-          <a href={appRoute.stockManager}>Stock Manager</a>.
+          {grouped} item{grouped === 1 ? ' is' : 's are'} billed in a group, or left one, and
+          counted in <a href={appRoute.stockManager}>Stock Manager</a>.
         </p>
       )}
       {error && <p role="alert">{error}</p>}

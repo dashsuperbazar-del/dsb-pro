@@ -41,6 +41,8 @@ const part = (id: string, name: string, onHand: number, extra: object = {}) => (
   id,
   name,
   onHand,
+  reserved: 0,
+  left: false,
   groupSold: 30,
   count: null,
   ...extra,
@@ -52,6 +54,7 @@ const group = (parts: ReturnType<typeof part>[]): ItemGroup => ({
   unit2: 'PC',
   conv1: 12,
   lastCountAt: null,
+  closed: false,
   items: parts,
 });
 
@@ -159,6 +162,33 @@ describe('Stock Manager: the shelf count of a billing group', () => {
     await tap(button('Save this count'));
     await vi.waitFor(() => expect(api.postGroupCount).toHaveBeenCalled());
     expect(api.postGroupCount.mock.calls[0]![0]).toMatchObject({ soldBase: 6, soldPaise: 3000 });
+  });
+
+  it('a corrected count asks for the money again: the amount was for other pieces', async () => {
+    await show();
+    await type(box('Butter: PC on the shelf'), '10');
+    await type(box('Cream: PC on the shelf'), '40');
+    await tap(why('Sold without a bill'));
+    await type(why('₹ you got for them'), '45');
+    await type(box('Butter: PC on the shelf'), '18');
+    expect(why('₹ you got for them').value).toBe('');
+    expect(why('₹ you got for them').placeholder).toBe('10.00');
+  });
+
+  it('an item that left the group, or a closed group, is counted once more', async () => {
+    api.listItems.mockResolvedValue(items.filter((i) => i.id !== 'g'));
+    api.getGroupStock.mockResolvedValue([
+      { ...group([part('butter', 'Butter', 20, { left: true, reserved: 6 })]), closed: true },
+    ]);
+    await show();
+    expect(host.textContent).toContain('closed: count it once more');
+    expect(host.textContent).toContain('Left the group. Count it here once more');
+    expect(host.textContent).not.toContain('Items in this group');
+    await type(box('Butter: PC on the shelf'), '5');
+    expect(host.textContent).toContain('6 PC are kept for online orders');
+    expect(button('Save this count').disabled).toBe(true);
+    await type(box('Butter: PC on the shelf'), '20');
+    expect(button('Save this count').disabled).toBe(false);
   });
 
   it("a count from a supplier's bill needs no second count; a new one replaces it", async () => {

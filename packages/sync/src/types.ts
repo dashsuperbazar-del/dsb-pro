@@ -65,6 +65,8 @@ export type SyncedItem = ServerSyncRow & {
   /** A billing group: its stock is that of the items in it (0110). Missing on rows kept from before. */
   is_group?: boolean;
   group_id?: string | null;
+  /** The group it left and is not counted since: which of them the group's bills took is not known. */
+  left_group_id?: string | null;
 };
 export type SyncedBarcode = ServerSyncRow & {
   tenant_id: string;

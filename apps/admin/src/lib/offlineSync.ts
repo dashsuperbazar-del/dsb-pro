@@ -592,6 +592,7 @@ async function processOutbox(rt: Runtime) {
                 expectedTotalPaise: payload.expectedTotalPaise ?? -1,
               }
             : undefined,
+        madeAt: sending.createdAt,
         lines: payload.lines as Array<SaleLineInput & SaleLineExtras>,
         payments: payload.payments as SalePaymentInput[],
         notes: payload.notes,

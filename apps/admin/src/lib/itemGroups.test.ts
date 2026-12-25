@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '@dsb-pro/adapters';
 import {
+  countedWith,
   aboutStock,
   countedPieces,
   countResult,
@@ -96,29 +97,47 @@ describe('billing groups', () => {
     expect(countedPieces(units, ['1e3', ''])).toBeNaN();
   });
 
+  const row = (onHand: number, counted: number, extra: object = {}) => ({
+    onHand,
+    counted,
+    reserved: 0,
+    groupSold: 0,
+    ...extra,
+  });
   it('says what is missing or found, all items together', () => {
     // 120 pieces, 60 billed as Biscuits, 57 on the shelf.
-    const rows = [
-      { onHand: 10, counted: 22 },
-      { onHand: 20, counted: 18 },
-      { onHand: 30, counted: 17 },
-    ];
-    expect(countResult(rows)).toEqual({ missing: 3, found: 0 });
-    expect(countResult([{ onHand: 5, counted: 8 }])).toEqual({ missing: 0, found: 3 });
+    expect(countResult([row(10, 22), row(20, 18), row(30, 17)])).toEqual({ missing: 3, found: 0 });
+    expect(countResult([row(5, 8)])).toEqual({ missing: 0, found: 3 });
     expect(countResult([])).toEqual({ missing: 0, found: 0 });
   });
 
-  it('a count kept from a bill is not found stock when the group sold since', () => {
+  it('a count kept from a bill never makes stock; one made now does', () => {
     // Butter counted 30 on a bill, then 8 billed as Biscuits; marie counted now.
-    const rows = [
-      { onHand: 26, counted: 30, soldSince: 8 },
-      { onHand: 20, counted: 24 },
-    ];
-    expect(countResult(rows)).toEqual({ missing: 0, found: 0 });
-    // More than those sales can explain is found.
-    expect(countResult([{ onHand: 20, counted: 30, soldSince: 8 }])).toEqual({
+    expect(countResult([row(26, 30, { soldSince: 8 }), row(20, 24)])).toEqual({
+      missing: 0,
+      found: 0,
+    });
+    // More than those sales can explain: the bill was typed late, or wrong. Still no stock.
+    expect(countResult([row(20, 30, { soldSince: 8 })])).toEqual({ missing: 0, found: 0 });
+    // What marie has too many now is found, once butter has given all its bills can explain.
+    expect(countResult([row(20, 20, { soldSince: 0 }), row(20, 24)])).toEqual({
+      missing: 0,
+      found: 4,
+    });
+    // The pieces kept for online orders are there: they were not sold.
+    expect(countResult([row(6, 10, { soldSince: 8, reserved: 8 }), row(20, 20)])).toEqual({
       missing: 0,
       found: 2,
     });
+  });
+
+  it('an item that left its group is counted with it, and not out while that has stock', () => {
+    expect(countedWith({ group_id: 'g', left_group_id: null })).toBe('g');
+    expect(countedWith({ group_id: null, left_group_id: 'g' })).toBe('g');
+    expect(countedWith({})).toBeNull();
+    const left = { id: 'x', name: 'X', group_id: null, left_group_id: 'g' };
+    expect(aboutStock(left, '0 PC')).toBe('about 0 PC');
+    expect(groupedState(left, new Map([['g', 9]]))).toBeNull();
+    expect(groupedState({ id: 'x', name: 'X' }, new Map([['g', 9]]))).toBe('out');
   });
 });

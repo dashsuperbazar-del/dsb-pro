@@ -9,6 +9,10 @@ export type GroupItem = {
   name: string;
   /** What the split says is left, in the smallest unit. A guess until it is counted; all items together are right. */
   onHand: number;
+  /** Of these, kept for online orders. */
+  reserved: number;
+  /** It left the group and is counted with it once more. */
+  left: boolean;
   /** Taken by the group's bills since the last count, as split. */
   groupSold: number;
   /** The newest count written on a supplier's bill since the last count of the group. */
@@ -28,6 +32,8 @@ export type ItemGroup = {
   unit2: string | null;
   conv1: number | null;
   lastCountAt: string | null;
+  /** Archived, but an item that left it still has to be counted. */
+  closed: boolean;
   items: GroupItem[];
 };
 export type GroupCountLine = {
@@ -64,10 +70,13 @@ export async function getGroupStock(shopId: string): Promise<ItemGroup[]> {
     unit2: string | null;
     conv1: number | null;
     lastCountAt: string | null;
+    closed: boolean;
     items: {
       id: string;
       name: string;
+      left: boolean;
       onHandBase: string;
+      reservedBase: string;
       groupSoldBase: string;
       count: {
         countedBase: string;
@@ -86,10 +95,13 @@ export async function getGroupStock(shopId: string): Promise<ItemGroup[]> {
     unit2: g.unit2,
     conv1: g.conv1 === null ? null : num(g.conv1),
     lastCountAt: g.lastCountAt,
+    closed: g.closed,
     items: g.items.map((i) => ({
       id: i.id,
       name: i.name,
+      left: i.left,
       onHand: num(i.onHandBase),
+      reserved: num(i.reservedBase),
       groupSold: num(i.groupSoldBase),
       count: i.count && {
         counted: num(i.count.countedBase),
@@ -151,7 +163,9 @@ export async function setItemGroup(
       e.name = 'GroupPriceError';
     throw e;
   }
-  return { pricesChanged: Number((data as { pricesChanged?: unknown } | null)?.pricesChanged ?? 0) };
+  return {
+    pricesChanged: Number((data as { pricesChanged?: unknown } | null)?.pricesChanged ?? 0),
+  };
 }
 
 /** Idempotent on clientId: a retry returns the first count, never a second one. */

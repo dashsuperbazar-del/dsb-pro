@@ -33,7 +33,7 @@ export function ShelfCountBox(props: {
   return (
     <div class="shelf-count" role="group" aria-label={`Item ${n} shelf count`}>
       <small>
-        Left on the shelf before this delivery <span class="muted">(optional)</span>
+        On the shelf now, without this delivery <span class="muted">(optional)</span>
       </small>
       <div class="count-boxes">
         {units.map((u) => (

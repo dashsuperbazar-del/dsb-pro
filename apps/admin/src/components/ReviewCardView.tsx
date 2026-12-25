@@ -44,9 +44,11 @@ export function ReviewCardView(props: {
   const [panel, setPanel] = useState<'' | 'use' | 'rename'>('');
   const [same, setSame] = useState(false);
   const item = card.item;
-  const existing = item
+  const named = item
     ? (props.catalog.find((c) => c.is_active && sameName(c.name, item.fields.name)) ?? null)
     : null;
+  // The name of a billing group (0110): nothing can be bought into that, so the item needs another name.
+  const existing = named?.is_group ? null : named;
   const diffs = item && existing ? unitDifferences(item.fields, existing) : [];
   const missing = panel === 'use' && Boolean(item) && !existing;
   useEffect(() => {
@@ -101,15 +103,17 @@ export function ReviewCardView(props: {
       <div class="review-actions">
         {card.fix === 'item-name' && item && (
           <>
-            <button
-              type="button"
-              class={panel === 'use' ? 'primary' : ''}
-              aria-expanded={panel === 'use'}
-              disabled={busy}
-              onClick={() => setPanel(panel === 'use' ? '' : 'use')}
-            >
-              Use the existing item
-            </button>
+            {!named?.is_group && (
+              <button
+                type="button"
+                class={panel === 'use' ? 'primary' : ''}
+                aria-expanded={panel === 'use'}
+                disabled={busy}
+                onClick={() => setPanel(panel === 'use' ? '' : 'use')}
+              >
+                Use the existing item
+              </button>
+            )}
             <button
               type="button"
               aria-expanded={panel === 'rename'}

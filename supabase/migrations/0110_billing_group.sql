@@ -10,34 +10,57 @@
 --    has 40 must not be refused: pieces move over from the other items (GROUP_SHIFT, two rows, sum zero, with their real cost).
 --  * A loss that looks like profit. Counted short, damaged or stolen stock left the shelf without a cost anywhere. It is now a
 --    cost in the profit report, at FIFO cost, in the period of the count. Found again, it only takes back an earlier loss.
+--  * An item that leaves its group with a guessed stock. Counted on its own it would be sold once more. It is counted once more
+--    with its old group (left_group_id), and Stock close refuses it until then.
+--  * A count written on a bill read as the truth days later. Only purchases and sales may have come after it; anything else (a bill
+--    cancelled, damage booked, the group counted since) and it is not used. It can never add stock.
+--  * A cost copied when pieces move, wrong for ever once the supplier's bill is corrected. No cost is stored: the report moves the very
+--    pieces, at whatever they cost by then.
 --  * A count taken before group sales (written on a supplier's bill) is older than they are. What those sales may have taken
 --    from the item is unknown, so it never makes a loss or a gain: the surplus is taken off that item.
 --  * Prices drifting apart inside a group: the group's price is written to every item; an item given another price leaves it.
 --  * An app that knows nothing of groups: it sees an item without stock, bills it like any other, and cannot buy or count it.
 -- New table group_counts: tenant and shop RLS, read only for the app, written by post_purchase_v2, audited, exported.
 
-alter table items add column is_group boolean not null default false, add column group_id uuid;
+-- group_since: in its group (the one it is in, or left) since then.
+-- left_group_id: it left that group after bills of the group, and was not counted since: its stock is still partly the others' (and theirs its).
+alter table items add column is_group boolean not null default false, add column group_id uuid, add column left_group_id uuid, add column group_since timestamptz;
 alter table items add constraint items_group_same_tenant_fk foreign key (tenant_id,group_id) references items(tenant_id,id);
 alter table items add constraint items_group_one_level check(not (is_group and group_id is not null));
+alter table items add constraint items_left_group_same_tenant_fk foreign key (tenant_id,left_group_id) references items(tenant_id,id);
+alter table items add constraint items_left_group_check check(left_group_id is null or (group_id is null and not is_group));
 create index items_group_idx on items(tenant_id,group_id) where group_id is not null;
+create index items_left_group_idx on items(tenant_id,left_group_id) where left_group_id is not null;
 
--- sale_line_id: the group line of a bill this movement belongs to (null on every other movement). shift_unit_cost: what one
--- piece cost where it came from, for the item a GROUP_SHIFT brings it to (null: not known). No foreign key: like source_id.
-alter table stock_movements add column sale_line_id uuid, add column shift_unit_cost numeric;
+-- sale_line_id: the group line of a bill this movement belongs to (null on every other movement). A GROUP_SHIFT is two rows that name each
+-- other's item; shift_date is the day of the bill it was made for (null: the day it was written). No foreign keys: like source_id.
+alter table stock_movements add column sale_line_id uuid, add column shift_item_id uuid, add column shift_date date;
 alter table stock_movements drop constraint stock_movements_source_type_check;
 alter table stock_movements add constraint stock_movements_source_type_check check(source_type in ('PURCHASE','PURCHASE_VOID','SALE','SALE_VOID','RETURN',
  'ADJUSTMENT','SALE_RETURN','SALE_RETURN_VOID','PURCHASE_RETURN','PURCHASE_RETURN_VOID','REPACK_OUT','REPACK_IN','GROUP_SHIFT'));
 create index stock_movements_sale_line_idx on stock_movements(tenant_id,sale_line_id) where sale_line_id is not null;
+create index stock_movements_shift_idx on stock_movements(tenant_id,shop_id,item_id) where source_type='GROUP_SHIFT';
+
+-- When a sale was really made: a bill typed without a connection arrives later. Told by the app, never in the future; null: when it arrived.
+alter table sale_invoices add column made_at timestamptz;
+create function sale_made_at() returns trigger language plpgsql set search_path=public as $$
+begin
+ if coalesce(current_setting('dsb.sale_made_at',true),'')<>'' then new.made_at:=least(to_timestamp(current_setting('dsb.sale_made_at')::numeric/1000),now()); end if;
+ return new;
+end $$;
+create trigger sale_invoices_made_at before insert on sale_invoices for each row execute function sale_made_at();
 
 -- Which group a count was of: the group of the whole count (kind 'group'), and on every line the item's group that day.
 alter table stock_counts add column group_item_id uuid;
 alter table stock_counts drop constraint stock_counts_kind_check;
 alter table stock_counts add constraint stock_counts_kind_check check(kind in ('count','close','group') and (kind='group')=(group_item_id is not null));
 create index stock_counts_group_idx on stock_counts(tenant_id,shop_id,group_item_id,created_at desc) where group_item_id is not null;
-alter table stock_count_lines add column group_item_id uuid;
+-- from_bill: not counted then, but taken over from a bill.
+alter table stock_count_lines add column group_item_id uuid, add column from_bill boolean not null default false;
+create index stock_count_lines_group_idx on stock_count_lines(tenant_id,group_item_id) where group_item_id is not null;
 create function stock_count_line_group() returns trigger language plpgsql security definer set search_path=public as $$
 begin
- new.group_item_id:=(select i.group_id from items i where i.id=new.item_id and i.tenant_id=new.tenant_id);
+ new.group_item_id:=(select coalesce(i.group_id,i.left_group_id) from items i where i.id=new.item_id and i.tenant_id=new.tenant_id);
  return new;
 end $$;
 create trigger stock_count_lines_group before insert on stock_count_lines for each row execute function stock_count_line_group();
@@ -76,74 +99,94 @@ create function item_unit_factor(p_item items,p_level int) returns numeric langu
 create function item_level_of(p_item items,p_factor numeric) returns int language sql immutable set search_path=public as $$
  select l from unnest(array[3,2,1]) with ordinality x(l,o) where item_unit_factor(p_item,l)=p_factor order by o limit 1 $$;
 
--- These items and every item of the groups they are, or are in.
+-- These items and every item of the groups they are, are in, or left without a count since.
 create function group_family(p_tenant uuid,p_items uuid[]) returns setof uuid language sql stable security definer set search_path=public as $$
  select unnest(p_items)
  union
- select m.id from items i join items m on m.tenant_id=i.tenant_id and m.group_id=case when i.is_group then i.id else i.group_id end
+ select m.id from items i join items m on m.tenant_id=i.tenant_id and case when i.is_group then i.id else coalesce(i.group_id,i.left_group_id) end in (m.group_id,m.left_group_id)
  where i.tenant_id=p_tenant and i.id=any(p_items) $$;
-
--- Pieces move from one item of a group to another, at what they cost there.
-create function group_shift(p_tenant uuid,p_shop uuid,p_from uuid,p_to uuid,p_qty numeric,p_source uuid) returns void
-language plpgsql security definer set search_path=public as $$
-declare v_id uuid:=gen_random_uuid(); v_unit numeric;
+-- The stock rows of all of them, always in the same order, before any of them is changed.
+create function group_lock(p_tenant uuid,p_shop uuid,p_items uuid[]) returns void language plpgsql security definer set search_path=public as $$
+declare v_ids uuid[]:=array(select f from group_family(p_tenant,p_items) f join items i on i.id=f and not i.is_group order by f);
 begin
- select case when t.unknown_qty=0 then t.known_raw when t.est_unit is not null then t.known_raw+t.unknown_qty*t.est_unit end/p_qty
-  into v_unit from fifo_take_cost(p_tenant,p_shop,p_from,p_qty) t;
- insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
- values(p_tenant,p_shop,p_from,'GROUP_SHIFT',p_source,-p_qty,'group-shift:'||v_id::text||':out');
- insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id,shift_unit_cost)
- values(p_tenant,p_shop,p_to,'GROUP_SHIFT',p_source,p_qty,'group-shift:'||v_id::text||':in',v_unit);
+ insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved) select p_tenant,p_shop,x,0,0 from unnest(v_ids) x on conflict do nothing;
+ perform 1 from stock_current where tenant_id=p_tenant and shop_id=p_shop and item_id=any(v_ids) order by item_id for update;
+end $$;
+
+-- A bill of a group is cancelled or comes back: which of its items the pieces belong to was a guess. Every item that was in the group then, left and
+-- was settled since (counted with the group after that bill) may be the one, so it is counted with the group once more. Before the stock rows are
+-- locked, as everywhere.
+create function group_reopen(p_tenant uuid,p_lines uuid[]) returns void language sql security definer set search_path=public as $$
+ update items i set left_group_id=q.g from (
+   select distinct on (x.item_id) x.item_id,x.g from (
+    select m.item_id,l.item_id g,l.created_at from sale_invoice_items l join stock_movements m on m.tenant_id=l.tenant_id and m.sale_line_id=l.id where l.tenant_id=p_tenant and l.id=any(p_lines)
+    union all
+    select c.item_id,l.item_id,l.created_at from sale_invoice_items l join stock_count_lines c on c.tenant_id=l.tenant_id and c.group_item_id=l.item_id and c.created_at>=l.created_at
+     where l.tenant_id=p_tenant and l.id=any(p_lines)) x order by x.item_id,x.created_at desc) q
+  where i.tenant_id=p_tenant and i.id=q.item_id and i.group_id is null and i.left_group_id is null and not i.is_group $$;
+
+-- Pieces move from one item of a group to another. What they cost is not kept here: the report takes it from the pieces themselves.
+create function group_shift(p_tenant uuid,p_shop uuid,p_from uuid,p_to uuid,p_qty numeric,p_source uuid,p_date date default null) returns void
+language plpgsql security definer set search_path=public as $$
+declare v_id uuid:=gen_random_uuid();
+begin
+ insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id,shift_item_id,shift_date)
+ values(p_tenant,p_shop,p_from,'GROUP_SHIFT',p_source,-p_qty,'group-shift:'||v_id::text||':out',p_to,p_date),
+  (p_tenant,p_shop,p_to,'GROUP_SHIFT',p_source,p_qty,'group-shift:'||v_id::text||':in',p_from,p_date);
 end $$;
 
 -- These quantities are about to leave these items. Is one in a group and does the split say it has less, the others give what is missing,
 -- as far as they have it beyond their own part of this. Afterwards the usual rules decide. A sale may use stock held for an online order,
--- as always. All of a bill's items at once and before its lines, so that a piece's cost is read in the order it is replayed later.
-create function group_cover(p_tenant uuid,p_shop uuid,p_items uuid[],p_qty numeric[],p_sale boolean) returns void
+-- as always. All of a bill's items at once and before its lines. p_date: the day of that bill.
+create function group_cover(p_tenant uuid,p_shop uuid,p_items uuid[],p_qty numeric[],p_sale boolean,p_date date default null) returns void
 language plpgsql security definer set search_path=public as $$
 declare v_groups uuid[]; v_need numeric; v_take numeric; v_source uuid; d record; r record;
 begin
- select array_agg(distinct group_id) into v_groups from items where tenant_id=p_tenant and id=any(p_items) and group_id is not null;
+ select array_agg(distinct coalesce(group_id,left_group_id)) into v_groups from items where tenant_id=p_tenant and id=any(p_items) and coalesce(group_id,left_group_id) is not null;
  if v_groups is null then return; end if;
- perform 1 from stock_current where tenant_id=p_tenant and shop_id=p_shop
-  and item_id in (select id from items where tenant_id=p_tenant and group_id=any(v_groups)) order by item_id for update;
- for d in select i.id,i.group_id,n.need-coalesce(sc.on_hand-case when p_sale then 0 else sc.reserved end,0) short
-   from (select x.id,sum(x.qty) need from unnest(p_items,p_qty) x(id,qty) group by x.id) n join items i on i.id=n.id and i.tenant_id=p_tenant and i.group_id is not null
+ perform group_lock(p_tenant,p_shop,v_groups);
+ for d in select i.id,coalesce(i.group_id,i.left_group_id) group_id,n.need-coalesce(sc.on_hand-case when p_sale then 0 else sc.reserved end,0) short
+   from (select x.id,sum(x.qty) need from unnest(p_items,p_qty) x(id,qty) group by x.id) n join items i on i.id=n.id and i.tenant_id=p_tenant and coalesce(i.group_id,i.left_group_id) is not null
    left join stock_current sc on sc.tenant_id=p_tenant and sc.shop_id=p_shop and sc.item_id=n.id order by n.id loop
   v_need:=d.short;
   continue when v_need<=0;
   for r in select i.id,sc.on_hand-sc.reserved-coalesce((select sum(x.qty) from unnest(p_items,p_qty) x(id,qty) where x.id=i.id),0) free
     from items i join stock_current sc on sc.tenant_id=i.tenant_id and sc.shop_id=p_shop and sc.item_id=i.id
-    where i.tenant_id=p_tenant and i.group_id=d.group_id and i.id<>d.id order by 2 desc,i.name,i.id loop
+    where i.tenant_id=p_tenant and d.group_id in (i.group_id,i.left_group_id) and i.id<>d.id order by 2 desc,i.name,i.id loop
     exit when v_need<=0 or r.free<=0;
     v_take:=least(v_need,r.free); v_source:=coalesce(v_source,gen_random_uuid());
-    perform group_shift(p_tenant,p_shop,r.id,d.id,v_take,v_source);
+    perform group_shift(p_tenant,p_shop,r.id,d.id,v_take,v_source,p_date);
     v_need:=v_need-v_take;
   end loop;
  end loop;
 end $$;
 
 -- From which items p_qty of a group is taken: from the one with the most, a third at a time (at least a packet), so that the split
--- stays likely and a bill writes few rows. Stock held for online orders last; below zero only on the item with the most.
+-- stays likely and a bill writes few rows. Then from an item that left and still holds stock of the others by the old guess, then stock held for
+-- online orders; below zero only on the item with the most.
 create function group_take(p_tenant uuid,p_shop uuid,p_group uuid,p_qty numeric) returns table(item_id uuid,qty numeric)
 language plpgsql stable security definer set search_path=public as $$
 #variable_conflict use_column
-declare v_ids uuid[]; v_free numeric[]; v_held numeric[]; v_out numeric[]; v_left numeric:=p_qty; v_step numeric; v_best int; v_n int; i int;
+declare v_ids uuid[]; v_free numeric[]; v_held numeric[]; v_gone numeric[]; v_out numeric[]; v_left numeric:=p_qty; v_step numeric; v_best int; v_n int; i int;
 begin
- select array_agg(o.id order by o.name,o.id),array_agg(greatest(coalesce(sc.on_hand-sc.reserved,0),0) order by o.name,o.id),
-   array_agg(greatest(least(coalesce(sc.reserved,0),coalesce(sc.on_hand,0)),0) order by o.name,o.id)
-  into v_ids,v_free,v_held
+ select array_agg(o.id order by o.group_id,o.name,o.id),array_agg(case when o.group_id is null then 0 else greatest(coalesce(sc.on_hand-sc.reserved,0),0) end order by o.group_id,o.name,o.id),
+   array_agg(case when o.group_id is null then 0 else greatest(least(coalesce(sc.reserved,0),coalesce(sc.on_hand,0)),0) end order by o.group_id,o.name,o.id),
+   array_agg(case when o.group_id is null then greatest(coalesce(sc.on_hand-sc.reserved,0),0) else 0 end order by o.group_id,o.name,o.id),count(o.group_id)
+  into v_ids,v_free,v_held,v_gone,v_n
   from items o left join stock_current sc on sc.tenant_id=o.tenant_id and sc.shop_id=p_shop and sc.item_id=o.id
-  where o.tenant_id=p_tenant and o.group_id=p_group;
- v_n:=coalesce(array_length(v_ids,1),0);
+  where o.tenant_id=p_tenant and p_group in (o.group_id,o.left_group_id);
  if v_n=0 then raise exception 'DSB_GROUP_EMPTY: this group has no items; put its items in it first'; end if;
  select greatest(ceil(p_qty/3),coalesce(g.conv1,1)*coalesce(g.conv2,1)) into v_step from items g where g.id=p_group;
- v_out:=array_fill(0::numeric,array[v_n]);
+ v_out:=array_fill(0::numeric,array[array_length(v_ids,1)]);  -- the first v_n are in the group, the others left it
  while v_left>0 loop
   v_best:=1; for i in 2..v_n loop if v_free[i]>v_free[v_best] then v_best:=i; end if; end loop;
   exit when v_free[v_best]<=0;
   v_out[v_best]:=v_out[v_best]+least(v_left,v_step,v_free[v_best]);
   v_left:=v_left-least(v_left,v_step,v_free[v_best]); v_free[v_best]:=v_free[v_best]-(least(v_step,v_free[v_best]));
+ end loop;
+ for i in v_n+1..array_length(v_ids,1) loop
+  exit when v_left<=0;
+  if v_gone[i]>0 then v_out[i]:=least(v_left,v_gone[i]); v_left:=v_left-v_out[i]; end if;
  end loop;
  for i in 1..v_n loop
   exit when v_left<=0;
@@ -153,7 +196,7 @@ begin
   v_best:=1; for i in 2..v_n loop if v_out[i]>v_out[v_best] then v_best:=i; end if; end loop;
   v_out[v_best]:=v_out[v_best]+v_left;
  end if;
- for i in 1..v_n loop if v_out[i]>0 then item_id:=v_ids[i]; qty:=v_out[i]; return next; end if; end loop;
+ for i in 1..array_length(v_ids,1) loop if v_out[i]>0 then item_id:=v_ids[i]; qty:=v_out[i]; return next; end if; end loop;
 end $$;
 
 -- Every movement: none on a group, and an item of a group is helped out by the others first.
@@ -161,12 +204,13 @@ create function group_movement_guard() returns trigger language plpgsql security
 declare v_item record;
 begin
  if new.source_type='GROUP_SHIFT' then return new; end if;
- select is_group,group_id,name into v_item from items where id=new.item_id;
+ select is_group,coalesce(group_id,left_group_id) group_id,name into v_item from items where id=new.item_id;
  if v_item.is_group then
    raise exception 'DSB_GROUP_STOCK: % is a billing group; buy, count and pack the items in it',v_item.name;
  end if;
  if v_item.group_id is not null and new.qty_base<0 then
-   perform group_cover(new.tenant_id,new.shop_id,array[new.item_id],array[-new.qty_base],new.source_type='SALE');
+   perform group_cover(new.tenant_id,new.shop_id,array[new.item_id],array[-new.qty_base],new.source_type='SALE',case new.source_type
+     when 'SALE' then (select s.business_date from sale_invoices s where s.id=new.source_id) when 'RETURN' then (select p.business_date from purchase_returns p where p.id=new.source_id) end);
  end if;
  return new;
 end $$;
@@ -175,11 +219,19 @@ create trigger group_movement_guard before insert on stock_movements for each ro
 -- The group of an item is changed by the functions below only, and does not survive a change that breaks its rules.
 create function items_group_guard() returns trigger language plpgsql set search_path=public as $$
 begin
- if current_user='authenticated' and ((tg_op='INSERT' and (new.is_group or new.group_id is not null))
-    or (tg_op='UPDATE' and (new.is_group,new.group_id) is distinct from (old.is_group,old.group_id))) then
+ if current_user='authenticated' and ((tg_op='INSERT' and (new.is_group or new.group_id is not null or new.left_group_id is not null))
+    or (tg_op='UPDATE' and (new.is_group,new.group_id,new.left_group_id) is distinct from (old.is_group,old.group_id,old.left_group_id))) then
    raise exception 'DSB_ITEM_EDIT: put an item in a group with set_item_group';
  end if;
- if tg_op='INSERT' then return new; end if;
+ if tg_op='INSERT' then
+   if new.group_id is not null then new.group_since:=now(); end if;
+   return new;
+ end if;
+ if new.group_id=new.left_group_id then new.left_group_id:=null;  -- back in: the group's next count is its count too
+ elsif new.group_id is distinct from old.group_id and new.group_id is not null then new.group_since:=now(); end if;
+ if new.group_id is not null and new.left_group_id is not null then
+   raise exception 'DSB_GROUP_UNSETTLED: % left another group and was not counted since; count that group in Stock Manager first',old.name;
+ end if;
  if old.is_group and new.deleted_at is null and new.is_active and (new.tax_rate_bp is distinct from old.tax_rate_bp
     or (new.unit1,new.unit2,new.unit3,new.conv1,new.conv2) is distinct from (old.unit1,old.unit2,old.unit3,old.conv1,old.conv2))
     and exists(select 1 from items where tenant_id=old.tenant_id and group_id=old.id) then
@@ -199,14 +251,34 @@ begin
 end $$;
 create trigger items_group_release after update on items for each row
  when (new.is_group and (old.deleted_at is null and old.is_active) and (new.deleted_at is not null or not new.is_active)) execute function items_group_release();
--- A count written on a bill is of the group the item was in.
-create function items_group_counts() returns trigger language plpgsql security definer set search_path=public as $$
+-- Did bills of the group take pieces since this item was last counted in it? Then how many it has is a guess. (A count taken over from a bill does
+-- not settle that.)
+create function group_split_open(p_tenant uuid,p_group uuid,p_item uuid) returns boolean language sql stable security definer set search_path=public as $$
+ select exists(select 1 from shops s join items me on me.id=p_item and me.tenant_id=p_tenant
+   cross join lateral (select greatest(coalesce(me.group_since,'-infinity'),coalesce(max(c.created_at),'-infinity')) at from stock_count_lines l join stock_counts c on c.id=l.stock_count_id
+    where l.tenant_id=p_tenant and l.group_item_id=p_group and l.item_id=p_item and not l.from_bill and c.shop_id=s.id and c.group_item_id=p_group and c.status='POSTED') k
+  where s.tenant_id=p_tenant and (
+   exists(select 1 from sale_invoice_items l join stock_movements m on m.tenant_id=l.tenant_id and m.sale_line_id=l.id
+     where l.tenant_id=p_tenant and l.shop_id=s.id and l.item_id=p_group and m.created_at>k.at)
+   or exists(select 1 from stock_movements m join items i on i.id=m.item_id and p_group in (i.group_id,i.left_group_id)
+     where m.tenant_id=p_tenant and m.shop_id=s.id and m.source_type='GROUP_SHIFT' and m.created_at>k.at))) $$;
+-- An item leaves its group: with a guess for its stock it stays to be counted with it once more. A count written on a bill is of that group.
+create function items_group_left() returns trigger language plpgsql security definer set search_path=public as $$
+declare v_open boolean:=false;
 begin
+ if old.group_id is not null then
+   v_open:=group_split_open(new.tenant_id,old.group_id,new.id) and exists(select 1 from stock_movements where tenant_id=new.tenant_id and item_id=new.id);
+   if v_open and new.group_id is not null then
+     raise exception 'DSB_GROUP_UNSETTLED: % was billed in another group since that was counted; count that group in Stock Manager first',new.name;
+   end if;
+   if v_open then update items set left_group_id=old.group_id where id=new.id; end if;
+ end if;
  update group_counts set deleted_at=(extract(epoch from clock_timestamp())*1000)::bigint
-  where tenant_id=new.tenant_id and item_id=new.id and stock_count_id is null and deleted_at is null and group_item_id is distinct from new.group_id;
+  where tenant_id=new.tenant_id and item_id=new.id and stock_count_id is null and deleted_at is null
+   and group_item_id is distinct from case when v_open then old.group_id else new.group_id end;
  return null;
 end $$;
-create trigger items_group_counts after update on items for each row when (new.group_id is distinct from old.group_id) execute function items_group_counts();
+create trigger items_group_left after update on items for each row when (new.group_id is distinct from old.group_id) execute function items_group_left();
 
 -- One price for the group and every item in it. An item given another price for the same number of pieces leaves the group.
 create function item_prices_group() returns trigger language plpgsql security definer set search_path=public as $$
@@ -344,19 +416,38 @@ begin
  return jsonb_build_object('groupId',v_group.id,'created',true);
 end $$;
 
--- The newest count of this item that no group count has used: what was on the shelf, what came and went by name since (so what is
--- there now, but for what the group sold), and how much the group sold since.
+-- When the goods of a bill came: a corrected bill is a new bill for the same goods.
+create function purchase_first_at(p_bill uuid) returns timestamptz language sql stable security definer set search_path=public as $$
+ with recursive b(prev,at,n) as (select edited_from_id,created_at,1 from purchase_bills where id=p_bill
+  union all select p.edited_from_id,p.created_at,b.n+1 from b join purchase_bills p on p.id=b.prev where b.n<500)
+ select min(at) from b $$;
+
+-- The newest count of this item written on a bill: what was on the shelf, what came and went by name since (so what is there now, but for what
+-- the group sold), and how much the group sold since. What was done before it and only arrived or was corrected after it was on the shelf already.
+-- No row when it says nothing any more: the group was counted after it, it came more than a week late, or something happened to the item that
+-- may or may not have been on the shelf (damage booked, a bill of the group from before the count cancelled or returned).
 create function group_count_now(p_tenant uuid,p_shop uuid,p_item uuid,p_group uuid) returns table(counted numeric,at timestamptz,forward numeric,sold numeric,bill_id uuid)
 language sql stable security definer set search_path=public as $$
+ with c as (select x.* from group_counts x where x.tenant_id=p_tenant and x.shop_id=p_shop and x.item_id=p_item and x.group_item_id=p_group
+   and x.stock_count_id is null and x.deleted_at is null order by x.counted_at desc,x.created_at desc,x.id desc limit 1),
+ own as (select m.qty_base,m.source_type,cl.reason,case m.source_type
+    when 'SALE' then (select coalesce(s.made_at,s.created_at) from sale_invoices s where s.id=m.source_id)
+    when 'PURCHASE' then purchase_first_at(m.source_id) when 'PURCHASE_VOID' then purchase_first_at(m.source_id)
+    when 'SALE_RETURN_VOID' then (select s.created_at from sale_returns s where s.id=m.source_id)
+    else m.created_at end at
+   from c join stock_movements m on m.tenant_id=p_tenant and m.shop_id=p_shop and m.item_id=p_item and m.created_at>=c.counted_at
+   left join stock_count_lines cl on m.source_type='ADJUSTMENT' and cl.stock_count_id=m.source_id and cl.item_id=m.item_id
+   where m.sale_line_id is null and m.source_type<>'GROUP_SHIFT'),
+ grp as (select m.qty_base,m.source_type,coalesce(s.made_at,s.created_at) at
+   from c join stock_movements m on m.tenant_id=p_tenant and m.shop_id=p_shop and m.sale_line_id is not null and m.created_at>=c.counted_at
+   join sale_invoice_items l on l.tenant_id=m.tenant_id and l.id=m.sale_line_id and l.item_id=p_group join sale_invoices s on s.id=l.sale_invoice_id)
  select c.counted_qty,c.counted_at,
-  greatest(c.counted_qty+coalesce((select sum(m.qty_base) from stock_movements m where m.tenant_id=p_tenant and m.shop_id=p_shop and m.item_id=p_item
-    and m.created_at>=c.counted_at and m.sale_line_id is null and m.source_type<>'GROUP_SHIFT'),0),0),
-  greatest(-coalesce((select sum(m.qty_base) from stock_movements m join sale_invoice_items l on l.tenant_id=m.tenant_id and l.id=m.sale_line_id
-    where m.tenant_id=p_tenant and m.shop_id=p_shop and m.sale_line_id is not null and l.item_id=p_group and m.created_at>=c.counted_at),0),0),
-  c.purchase_bill_id
- from group_counts c where c.tenant_id=p_tenant and c.shop_id=p_shop and c.item_id=p_item and c.group_item_id=p_group
-  and c.stock_count_id is null and c.deleted_at is null
- order by c.counted_at desc,c.created_at desc,c.id desc limit 1 $$;
+  greatest(c.counted_qty+coalesce((select sum(o.qty_base) from own o where o.at>=c.counted_at and o.source_type<>'ADJUSTMENT'),0),0),
+  greatest(-coalesce((select sum(g.qty_base) from grp g where g.at>=c.counted_at),0),0),c.purchase_bill_id
+ from c where c.counted_at>=c.created_at-interval '7 days'
+  and c.counted_at>coalesce((select max(k.created_at) from stock_counts k where k.tenant_id=p_tenant and k.shop_id=p_shop and k.group_item_id=p_group and k.status='POSTED'),'-infinity')
+  and not exists(select 1 from own o where o.source_type='ADJUSTMENT' and coalesce(o.reason,'')<>'entry mistake')
+  and not exists(select 1 from grp g where g.source_type<>'SALE' and g.at<c.counted_at) $$;
 
 -- What the group's bills took from this item since then, as far as the split knows: pieces that came over from another item were that
 -- one's, so they count there.
@@ -372,25 +463,25 @@ begin
  if not has_perm('COUNT_STOCK') then raise exception 'not permitted'; end if;
  v_tenant:=phase3_assert_shop(p_shop_id);
  return jsonb_build_object('groups',coalesce((select jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'unit1',g.unit1,'unit2',g.unit2,'conv1',g.conv1,
-   'lastCountAt',lc.created_at,'items',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'name',i.name,'onHandBase',trim_scale(coalesce(sc.on_hand,0))::text,
-      'groupSoldBase',trim_scale(group_sold_since(v_tenant,p_shop_id,i.id,g.id,lc.created_at))::text,
+   'closed',g.deleted_at is not null or not g.is_active,'lastCountAt',lc.created_at,'items',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'name',i.name,'left',i.group_id is null,'onHandBase',trim_scale(coalesce(sc.on_hand,0))::text,
+      'groupSoldBase',trim_scale(group_sold_since(v_tenant,p_shop_id,i.id,g.id,lc.created_at))::text,'reservedBase',trim_scale(coalesce(sc.reserved,0))::text,
       'count',(select jsonb_build_object('countedBase',trim_scale(n.counted)::text,'at',n.at,'forwardBase',trim_scale(n.forward)::text,'soldSinceBase',trim_scale(n.sold)::text,'billId',n.bill_id)
-         from group_count_now(v_tenant,p_shop_id,i.id,g.id) n)) order by i.name,i.id)
+         from group_count_now(v_tenant,p_shop_id,i.id,g.id) n)) order by i.group_id nulls last,i.name,i.id)
      from items i left join stock_current sc on sc.tenant_id=v_tenant and sc.shop_id=p_shop_id and sc.item_id=i.id
-     where i.tenant_id=v_tenant and i.group_id=g.id),'[]'::jsonb)) order by g.name,g.id)
+     where i.tenant_id=v_tenant and g.id in (i.group_id,i.left_group_id)),'[]'::jsonb)) order by g.name,g.id)
   from items g left join lateral (select c.created_at from stock_counts c where c.tenant_id=v_tenant and c.shop_id=p_shop_id and c.group_item_id=g.id
     and c.status='POSTED' order by c.created_at desc limit 1) lc on true
-  where g.tenant_id=v_tenant and g.is_group and g.deleted_at is null and g.is_active),'[]'::jsonb));
+  where g.tenant_id=v_tenant and g.is_group and ((g.deleted_at is null and g.is_active) or exists(select 1 from items x where x.tenant_id=v_tenant and x.left_group_id=g.id))),'[]'::jsonb));
 end $$;
 
 -- The shelf count of a whole group. Pieces the split had on the wrong item move over (GROUP_SHIFT); what is then missing was lost, or
--- (p_sold_base of it, for p_sold_paise) sold without a bill; what is too much is found.
+-- (p_sold_base of it, for p_sold_paise) sold without a bill; what is too much is found. An item that left the group is counted with it once more.
 create function post_group_count(p_shop_id uuid,p_group_id uuid,p_lines jsonb,p_sold_base numeric,p_sold_paise bigint,p_notes text,p_client_id text) returns jsonb
 language plpgsql security definer set search_path=public as $$
 declare
  v_tenant uuid; v_group items%rowtype; v_req jsonb; v_prev jsonb; v_out jsonb; v_e jsonb; v_ids uuid[]; v_names text[]; v_now numeric[]; v_cnt numeric[]; v_old boolean[];
  v_since numeric[]; v_in numeric[]; v_sold numeric[]; v_lost numeric[]; v_found numeric[]; v_sellout numeric[]; n int; i int; j int; v_q numeric; v_r numeric; v_spare numeric;
- v_most numeric:=0; v_missing numeric:=0; v_foundsum numeric:=0; v_left numeric; v_line uuid; v_count uuid; v_last timestamptz; v_c record; v_close jsonb; v_sale uuid; v_lines jsonb:='[]'::jsonb;
+ v_missing numeric:=0; v_foundsum numeric:=0; v_left numeric; v_res numeric; v_max numeric[]:='{}'; v_line uuid; v_count uuid; v_last timestamptz; v_c record; v_close jsonb; v_sale uuid; v_lines jsonb:='[]'::jsonb;
  v_paid bigint:=0; v_share bigint; v_id uuid; v_note text:=nullif(btrim(coalesce(p_notes,'')),'');
 begin
  if not has_perm('COUNT_STOCK') then raise exception 'not permitted'; end if;
@@ -413,9 +504,10 @@ begin
  v_prev:=dsb_request_result(v_tenant,p_shop_id,'group.count.v1',p_client_id,v_req);
  if v_prev is not null then return v_prev; end if;
 
- select * into v_group from items where id=p_group_id and tenant_id=v_tenant and is_group and deleted_at is null and is_active for share;
+ select * into v_group from items where id=p_group_id and tenant_id=v_tenant and is_group
+  and ((deleted_at is null and is_active) or exists(select 1 from items x where x.tenant_id=v_tenant and x.left_group_id=p_group_id)) for share;
  if not found then raise exception 'DSB_GROUP_NOT_FOUND: this group is not there any more'; end if;
- select array_agg(id order by id) into v_ids from (select id from items where tenant_id=v_tenant and group_id=p_group_id order by id for share) q;
+ select array_agg(id order by id) into v_ids from (select id from items where tenant_id=v_tenant and p_group_id in (group_id,left_group_id) order by id for share) q;
  n:=coalesce(array_length(v_ids,1),0);
  if n=0 or v_ids is distinct from (select array_agg((x->>'item_id')::uuid order by (x->>'item_id')::uuid) from jsonb_array_elements(p_lines) x) then
    raise exception 'DSB_GROUP_MEMBERS: count every item of % once; its items changed, open it again',v_group.name;
@@ -427,6 +519,7 @@ begin
  for i in 1..n loop
    select value into v_e from jsonb_array_elements(p_lines) where (value->>'item_id')::uuid=v_ids[i];
    v_now[i]:=(select on_hand from stock_current where tenant_id=v_tenant and shop_id=p_shop_id and item_id=v_ids[i]);
+   v_res:=(select reserved from stock_current where tenant_id=v_tenant and shop_id=p_shop_id and item_id=v_ids[i]);
    if v_now[i]<>(v_e->>'expected_base')::numeric then
      raise exception 'DSB_STOCK_CHANGED: stock changed since it was shown (now %, shown %); check the count again',trim_scale(v_now[i]),v_e->>'expected_base';
    end if;
@@ -434,18 +527,24 @@ begin
    if coalesce((v_e->>'remembered')::boolean,false) then
      select * into v_c from group_count_now(v_tenant,p_shop_id,v_ids[i],p_group_id);
      if not found or v_c.forward<>v_cnt[i] then raise exception 'DSB_STOCK_CHANGED: the count from the bill changed; check it again'; end if;
-     v_old[i]:=true; v_since[i]:=v_c.sold; v_most:=greatest(v_most,v_c.sold);
+     v_old[i]:=true; v_since[i]:=v_c.sold;
    end if;
+   if v_cnt[i]<v_res then
+     raise exception 'DSB_COUNT_RESERVED: % of % are kept for online orders, and % were counted; hand over or cancel an order first',trim_scale(v_res),(select name from items where id=v_ids[i]),trim_scale(v_cnt[i]);
+   end if;
+   v_max[i]:=v_cnt[i]-v_res;
    v_sold[i]:=group_sold_since(v_tenant,p_shop_id,v_ids[i],p_group_id,v_last);
  end loop;
 
- -- More counted than there should be, and some counts are older than sales of the group: those sales came from these items.
- v_left:=least((select sum(x) from unnest(v_cnt) x)-(select sum(x) from unnest(v_now) x),v_most);
+ -- More counted than there should be, and some counts are from a bill: they were taken at another moment, so any piece the group sold may have come
+ -- from these items after all, and they are no proof of pieces nobody bought. Only what was counted now can be found.
+ for i in 1..n loop if v_old[i] then v_since[i]:=least(v_max[i],greatest(v_since[i],v_cnt[i]-v_now[i],(select sum(x) from unnest(v_sold) x))); end if; end loop;
+ v_left:=(select sum(x) from unnest(v_cnt) x)-(select sum(x) from unnest(v_now) x);
  while v_left>0 loop
    j:=null;
-   for i in 1..n loop if v_old[i] and least(v_since[i],v_cnt[i])>0 and (j is null or v_cnt[i]-v_now[i]>v_cnt[j]-v_now[j]) then j:=i; end if; end loop;
+   for i in 1..n loop if v_old[i] and v_since[i]>0 and (j is null or v_cnt[i]-v_now[i]>v_cnt[j]-v_now[j]) then j:=i; end if; end loop;
    exit when j is null;
-   v_q:=least(v_left,v_since[j],v_cnt[j]); v_cnt[j]:=v_cnt[j]-v_q; v_since[j]:=v_since[j]-v_q; v_left:=v_left-v_q;
+   v_q:=least(v_left,v_since[j]); v_cnt[j]:=v_cnt[j]-v_q; v_since[j]:=v_since[j]-v_q; v_left:=v_left-v_q;
  end loop;
 
  insert into stock_counts(tenant_id,shop_id,business_date,status,notes,posted_at,client_id,kind,group_item_id)
@@ -472,8 +571,8 @@ begin
  for i in 1..n loop v_q:=least(v_left,v_lost[i]); v_sellout[i]:=v_q; v_lost[i]:=v_lost[i]-v_q; v_left:=v_left-v_q; end loop;
 
  for i in 1..n loop
-   insert into stock_count_lines(tenant_id,shop_id,stock_count_id,item_id,expected_qty,counted_qty,reason,client_id,damaged_qty)
-   values(v_tenant,p_shop_id,v_count,v_ids[i],v_now[i],v_cnt[i],case when v_lost[i]>0 then 'missing' when v_found[i]>0 then 'found' end,p_client_id||':line:'||i::text,v_lost[i])
+   insert into stock_count_lines(tenant_id,shop_id,stock_count_id,item_id,expected_qty,counted_qty,reason,client_id,damaged_qty,from_bill)
+   values(v_tenant,p_shop_id,v_count,v_ids[i],v_now[i],v_cnt[i],case when v_lost[i]>0 then 'missing' when v_found[i]>0 then 'found' end,p_client_id||':line:'||i::text,v_lost[i],v_old[i])
    returning id into v_line;
    if v_lost[i]>0 or v_found[i]>0 then
      insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
@@ -502,6 +601,8 @@ begin
      raise exception 'DSB_COUNT_NOT_REACHED: the count could not be reached; nothing was changed';
    end if;
  end loop;
+
+ update items set left_group_id=null where tenant_id=v_tenant and left_group_id=p_group_id and id in (select v_ids[k] from generate_series(1,n) k where not v_old[k]);  -- counted now: what it has is its own again
 
  select jsonb_build_object('stockCountId',v_count,'saleInvoiceId',v_sale,'lostBase',trim_scale((select sum(x) from unnest(v_lost) x))::text,
    'foundBase',trim_scale(v_foundsum)::text,'soldBase',trim_scale(coalesce(p_sold_base,0))::text,
@@ -724,13 +825,13 @@ begin
 
  -- 0110: a group has no stock. Its items are locked with it, and checked together with any of them sold by name on this bill.
  select coalesce(array_agg(distinct q.g) filter (where q.g is not null),'{}') into v_groups
-  from (select case when i.is_group then i.id else i.group_id end g from items i where i.tenant_id=v_tenant and i.id=any(v_item_ids)) q;
+  from (select case when i.is_group then i.id else coalesce(i.group_id,i.left_group_id) end g from items i where i.tenant_id=v_tenant and i.id=any(v_item_ids)) q;
  v_lock:=v_item_ids;
  if v_groups<>'{}' then
-   perform 1 from items where tenant_id=v_tenant and group_id=any(v_groups) order by id for share;
+   perform 1 from items where tenant_id=v_tenant and (group_id=any(v_groups) or left_group_id=any(v_groups)) order by id for share;
    select coalesce(array_agg(q.id),'{}') into v_lock from (
      select x id from unnest(v_item_ids) x where x<>all(v_groups)
-     union select i.id from items i where i.tenant_id=v_tenant and i.group_id=any(v_groups)) q;
+     union select i.id from items i where i.tenant_id=v_tenant and (i.group_id=any(v_groups) or i.left_group_id=any(v_groups))) q;
  end if;
  -- Ensure every projection row exists, then lock all items in deterministic order (item lines only).
  for v_i in 1..coalesce(array_length(v_lock,1),0) loop
@@ -741,20 +842,20 @@ begin
  select allow_negative_stock into v_allow_negative from shops where id=p_shop_id and tenant_id=v_tenant;
  if not coalesce(v_allow_negative,false) then
    for v_i in 1..coalesce(array_length(v_item_ids,1),0) loop
-     continue when exists(select 1 from items i where i.id=v_item_ids[v_i] and (i.is_group or i.group_id is not null));
+     continue when exists(select 1 from items i where i.id=v_item_ids[v_i] and (i.is_group or coalesce(i.group_id,i.left_group_id) is not null));
      if not exists(select 1 from stock_current where tenant_id=v_tenant and shop_id=p_shop_id and item_id=v_item_ids[v_i] and on_hand>=v_required[v_i]) then
        raise exception 'insufficient stock';
      end if;
    end loop;
    if exists(select 1 from unnest(v_groups) g
       where coalesce((select sum(sc.on_hand) from items i join stock_current sc on sc.tenant_id=i.tenant_id and sc.shop_id=p_shop_id and sc.item_id=i.id
-              where i.tenant_id=v_tenant and i.group_id=g),0)
-           <(select sum(r.need) from unnest(v_item_ids,v_required) r(id,need) join items i on i.id=r.id where i.id=g or i.group_id=g)) then
+              where i.tenant_id=v_tenant and g in (i.group_id,i.left_group_id)),0)
+           <(select sum(r.need) from unnest(v_item_ids,v_required) r(id,need) join items i on i.id=r.id where g in (i.id,i.group_id,i.left_group_id))) then
      raise exception 'insufficient stock';
    end if;
  end if;
  -- 0110: what is sold by name is made up first; the lines of a group come after and take what is left.
- if v_groups<>'{}' then perform group_cover(v_tenant,p_shop_id,v_item_ids,v_required,true); end if;
+ if v_groups<>'{}' then perform group_cover(v_tenant,p_shop_id,v_item_ids,v_required,true,coalesce(p_business_date,shop_business_date(p_shop_id))); end if;
 
  v_seq:=next_doc_no(p_shop_id,'SALE');
  select coalesce(nullif(invoice_prefix,''),'INV') into v_prefix from shops where id=p_shop_id and tenant_id=v_tenant;
@@ -830,6 +931,46 @@ exception when unique_violation then
  raise;
 end $function$;
 
+-- sp_sync_post_sale (0065, unchanged) for a phone that says when the sale was made. The time is no part of the request a retry is compared with.
+create function sp_sync_post_sale_at(p_made_at bigint,p_device_id text,p_schema_version integer,p_shop_id uuid,p_customer_id uuid,p_business_date date,
+ p_discount_paise bigint,p_extra_charges_paise bigint,p_client_id text,p_lines jsonb,p_payments jsonb,p_notes text,p_invoice_type text,p_credit_override boolean,
+ p_expected_total_paise bigint) returns jsonb language plpgsql security definer set search_path=public as $$
+declare v_result jsonb;
+begin
+ if p_made_at is not null and p_made_at<=0 then raise exception 'invalid sale time'; end if;
+ perform set_config('dsb.sale_made_at',coalesce(p_made_at::text,''),true);
+ v_result:=sp_sync_post_sale(p_device_id,p_schema_version,p_shop_id,p_customer_id,p_business_date,p_discount_paise,p_extra_charges_paise,p_client_id,p_lines,p_payments,
+   p_notes,p_invoice_type,p_credit_override,p_expected_total_paise);
+ perform set_config('dsb.sale_made_at','',true);
+ return v_result;
+end $$;
+revoke all on function sp_sync_post_sale_at(bigint,text,int,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint) from public,anon;
+grant execute on function sp_sync_post_sale_at(bigint,text,int,uuid,uuid,date,bigint,bigint,text,jsonb,jsonb,text,text,boolean,bigint) to authenticated;
+
+-- Unchanged except the line marked 0110.
+CREATE OR REPLACE FUNCTION public.c0_void_purchase_body(p_purchase_id uuid, p_client_id text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_bill purchase_bills%rowtype; v_line purchase_bill_items%rowtype;
+begin
+ if not has_perm('POST_PURCHASES') then raise exception 'not permitted'; end if;
+ if p_client_id is null or btrim(p_client_id)='' then raise exception 'client_id required'; end if;
+ select * into v_bill from purchase_bills where id=p_purchase_id and tenant_id=current_tenant_id() for update;
+ if not found then raise exception 'purchase not found'; end if;
+ if v_bill.status='VOID' then return v_bill.id; end if;
+ perform phase3_assert_shop(v_bill.shop_id);
+ perform group_lock(v_bill.tenant_id,v_bill.shop_id,array(select item_id from purchase_bill_items where purchase_bill_id=v_bill.id));  -- 0110
+ for v_line in select * from purchase_bill_items where purchase_bill_id=v_bill.id and deleted_at is null loop
+  insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
+  values(v_bill.tenant_id,v_bill.shop_id,v_line.item_id,'PURCHASE_VOID',v_bill.id,-v_line.base_qty,p_client_id||':stock:'||v_line.line_no::text);
+ end loop;
+ update purchase_bills set status='VOID',voided_at=now() where id=v_bill.id;
+ return v_bill.id;
+end $function$;
+
 -- From the body of void_sale, unchanged except for group lines.
 CREATE OR REPLACE FUNCTION public.c0_void_sale_body(p_sale_id uuid, p_client_id text)
  RETURNS uuid
@@ -846,6 +987,8 @@ begin
  if v_sale.status='VOID' then return v_sale.id; end if;
  perform phase3_assert_shop(v_sale.shop_id);
  -- 0110: a group line goes back to the items it was taken from.
+ perform group_reopen(v_tenant,array(select id from sale_invoice_items where sale_invoice_id=v_sale.id));
+ perform group_lock(v_tenant,v_sale.shop_id,array(select item_id from sale_invoice_items where sale_invoice_id=v_sale.id and item_id is not null));
  for v_part in select m.sale_line_id,m.item_id,-sum(m.qty_base) qty from stock_movements m join sale_invoice_items l on l.tenant_id=m.tenant_id and l.id=m.sale_line_id
    where m.tenant_id=v_tenant and l.sale_invoice_id=v_sale.id and m.source_type='SALE' group by 1,2 order by 2,1 loop
    insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id,sale_line_id)
@@ -862,7 +1005,7 @@ begin
  return v_sale.id;
 end $function$;
 
--- Unchanged except the two places marked 0110.
+-- Unchanged except the places marked 0110.
 CREATE OR REPLACE FUNCTION public.phase65_post_return_unlocked(p_return_type text, p_source_id uuid, p_business_date date, p_client_id text, p_lines jsonb, p_notes text DEFAULT NULL::text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -925,6 +1068,9 @@ begin
  perform pg_advisory_xact_lock(hashtextextended(v_tenant::text||':'||v_type||'-return:'||p_source_id::text,0));
 
  if v_type='SALE' then
+   -- 0110: the stock rows of a group are locked together, in order, before the first of them changes.
+   perform group_reopen(v_tenant,array(select (value->>'sale_invoice_item_id')::uuid from jsonb_array_elements(p_lines)));
+   perform group_lock(v_tenant,v_sale.shop_id,array(select item_id from sale_invoice_items where sale_invoice_id=v_sale.id and item_id is not null));
    v_seq:=next_doc_no(v_sale.shop_id,'SALE_RETURN'); v_doc:='SR-'||lpad(v_seq::text,6,'0');
    insert into sale_returns(tenant_id,shop_id,sale_invoice_id,customer_id,doc_no,doc_seq,business_date,notes,request_fingerprint,client_id)
    values(v_tenant,v_sale.shop_id,v_sale.id,v_sale.customer_id,v_doc,v_seq,v_date,p_notes,v_fingerprint,p_client_id)
@@ -1018,6 +1164,7 @@ begin
    return v_sale_return;
  end if;
 
+ perform group_lock(v_tenant,v_purchase.shop_id,array(select item_id from purchase_bill_items where purchase_bill_id=v_purchase.id));  -- 0110
  v_seq:=next_doc_no(v_purchase.shop_id,'PURCHASE_RETURN'); v_doc:='PR-'||lpad(v_seq::text,6,'0');
  insert into purchase_returns(tenant_id,shop_id,purchase_bill_id,party_id,doc_no,doc_seq,business_date,notes,request_fingerprint,client_id)
  values(v_tenant,v_purchase.shop_id,v_purchase.id,v_purchase.party_id,v_doc,v_seq,v_date,p_notes,v_fingerprint,p_client_id)
@@ -1052,7 +1199,7 @@ begin
      insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
        values(v_tenant,v_purchase.shop_id,v_purchase_line.item_id,0,0) on conflict do nothing;
      perform 1 from stock_current where tenant_id=v_tenant and shop_id=v_purchase.shop_id and item_id=v_purchase_line.item_id for update;
-     perform group_cover(v_tenant,v_purchase.shop_id,array[v_purchase_line.item_id],array[v_base],false);  -- 0110
+     perform group_cover(v_tenant,v_purchase.shop_id,array[v_purchase_line.item_id],array[v_base],false,v_date);  -- 0110
      if not exists(select 1 from stock_current where tenant_id=v_tenant and shop_id=v_purchase.shop_id
        and item_id=v_purchase_line.item_id and available>=v_base) then raise exception 'insufficient stock for purchase return'; end if;
      insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
@@ -1103,6 +1250,8 @@ begin
    select * into v_sr from sale_returns where id=p_return_id and tenant_id=v_tenant for update;
    if not found then raise exception 'sale return not found'; end if;
    if v_sr.status='VOID' then return v_sr.id; end if;
+   perform group_reopen(v_tenant,array(select sale_line_id from stock_movements where tenant_id=v_tenant and source_id=v_sr.id and source_type='SALE_RETURN'));  -- 0110
+   perform group_lock(v_tenant,v_sr.shop_id,array(select item_id from stock_movements where tenant_id=v_tenant and source_id=v_sr.id and source_type='SALE_RETURN'));
    for v_move in select item_id,sale_line_id,sum(qty_base) qty from stock_movements  -- 0110: per bill line of a group
      where tenant_id=v_tenant and source_id=v_sr.id and source_type='SALE_RETURN' group by item_id,sale_line_id order by item_id,sale_line_id loop
      insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
@@ -1123,6 +1272,7 @@ begin
    select * into v_pr from purchase_returns where id=p_return_id and tenant_id=v_tenant for update;
    if not found then raise exception 'purchase return not found'; end if;
    if v_pr.status='VOID' then return v_pr.id; end if;
+   perform group_lock(v_tenant,v_pr.shop_id,array(select item_id from stock_movements where tenant_id=v_tenant and source_id=v_pr.id and source_type='PURCHASE_RETURN'));  -- 0110
    for v_move in select item_id,sum(qty_base) qty from stock_movements
      where tenant_id=v_tenant and source_id=v_pr.id and source_type='PURCHASE_RETURN' group by item_id order by item_id loop
      insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
@@ -1135,7 +1285,7 @@ begin
 end
 $function$;
 
--- Unchanged except the line marked 0110.
+-- Unchanged except the lock on the stock rows and the line marked 0110.
 CREATE OR REPLACE FUNCTION public.post_repack(p_shop_id uuid, p_bulk_item_id uuid, p_bulk_qty_base numeric, p_packed_item_id uuid, p_packed_qty_base numeric, p_note text, p_client_id text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -1168,9 +1318,8 @@ begin
  -- before the FIFO read, so the snapshot never costs layers that sale already used (and no oversell).
  insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
   select v_tenant,p_shop_id,x,0,0 from unnest(array[p_bulk_item_id,p_packed_item_id]) x on conflict do nothing;
- perform 1 from stock_current where tenant_id=v_tenant and shop_id=p_shop_id
-  and item_id in (p_bulk_item_id,p_packed_item_id) order by item_id for update;
- perform group_cover(v_tenant,p_shop_id,array[p_bulk_item_id],array[p_bulk_qty_base],false);  -- 0110
+ perform group_lock(v_tenant,p_shop_id,array[p_bulk_item_id,p_packed_item_id]);
+ perform group_cover(v_tenant,p_shop_id,array[p_bulk_item_id],array[p_bulk_qty_base],false);  -- 0110: after the rows of its group were locked
  select coalesce(sum(qty_base),0) into v_on_hand from stock_movements
   where tenant_id=v_tenant and shop_id=p_shop_id and item_id=p_bulk_item_id and deleted_at is null;
  if v_on_hand<p_bulk_qty_base then
@@ -1523,10 +1672,10 @@ begin
    values(v_tenant,p_shop_id,v_bill,v_o-1,v_e#>>'{}',v_client||':image:'||v_o::text);
  end loop;
 
- -- 0110: the counts. One per item; the time is the phone's, never later than now nor older than a week.
+ -- 0110: the counts. One per item; the time is the phone's, never later than now.
  insert into group_counts(tenant_id,shop_id,item_id,group_item_id,purchase_bill_id,counted_qty,counted_at,client_id)
- select v_tenant,p_shop_id,i.id,i.group_id,v_bill,(c.value->>1)::numeric,
-   greatest(least(coalesce(to_timestamp((c.value->>2)::numeric/1000),now()),now()),now()-interval '7 days'),v_client||':left:'||i.id::text
+ select v_tenant,p_shop_id,i.id,coalesce(i.group_id,i.left_group_id),v_bill,(c.value->>1)::numeric,
+   least(coalesce(to_timestamp((c.value->>2)::numeric/1000),now()),now()),v_client||':left:'||i.id::text
  from (select distinct on (value->>0) value from jsonb_array_elements(v_left) with ordinality order by value->>0,ordinality) c
  join items i on i.id=(c.value->>0)::uuid and i.tenant_id=v_tenant;
 
@@ -1546,14 +1695,14 @@ begin
  return v_result;
 end $function$;
 
--- Unchanged except the block marked 0110.
+-- Unchanged except the blocks marked 0110; a line may say how many to take off instead of how many are left.
 CREATE OR REPLACE FUNCTION public.create_stock_count(p_shop_id uuid, p_business_date date, p_lines jsonb, p_notes text, p_client_id text)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_tenant uuid; v_id uuid; v_existing uuid; v_line jsonb; v_item uuid; v_counted numeric; v_expected numeric;
+declare v_tenant uuid; v_id uuid; v_existing uuid; v_line jsonb; v_item uuid; v_counted numeric; v_expected numeric; v_off numeric;
 begin
  if not has_perm('COUNT_STOCK') then raise exception 'not permitted'; end if;
  v_tenant:=phase3_assert_shop(p_shop_id);
@@ -1566,21 +1715,146 @@ begin
    if exists(select 1 from items where tenant_id=v_tenant and id=(v_line->>'item_id')::uuid and is_group) then
      raise exception 'DSB_GROUP_STOCK: a billing group has no stock; count its items in Stock Manager';
    end if;
-   if coalesce(v_line->>'reason','') in ('','physical count','found extra')
-      and exists(select 1 from items where tenant_id=v_tenant and id=(v_line->>'item_id')::uuid and group_id is not null) then
-     raise exception 'DSB_GROUP_MEMBER: this item is billed in a group; count the whole group in Stock Manager';
+   if (coalesce(v_line->>'reason','') in ('','physical count','found extra') or v_line->>'taken_off' is null)
+      and exists(select 1 from items where tenant_id=v_tenant and id=(v_line->>'item_id')::uuid and coalesce(group_id,left_group_id) is not null) then
+     raise exception 'DSB_GROUP_MEMBER: this item is billed in a group; count the whole group in Stock Manager, or say how many to take off';
    end if;
  end loop;
  insert into stock_counts(tenant_id,shop_id,business_date,notes,client_id)
  values(v_tenant,p_shop_id,coalesce(p_business_date,current_date),p_notes,p_client_id) returning id into v_id;
  for v_line in select value from jsonb_array_elements(p_lines) loop
-   v_item:=(v_line->>'item_id')::uuid; v_counted:=(v_line->>'counted_qty')::numeric;
-   if v_counted<0 or not exists(select 1 from items where tenant_id=v_tenant and id=v_item and deleted_at is null) then raise exception 'invalid stock count line'; end if;
+   v_item:=(v_line->>'item_id')::uuid; v_counted:=(v_line->>'counted_qty')::numeric; v_off:=(v_line->>'taken_off')::numeric;
+   if (v_off is null)=(v_counted is null) or coalesce(v_off,1)<=0 or v_counted<0 or not exists(select 1 from items where tenant_id=v_tenant and id=v_item and deleted_at is null) then raise exception 'invalid stock count line'; end if;
    select coalesce(qty_base,0) into v_expected from stock_current where tenant_id=v_tenant and shop_id=p_shop_id and item_id=v_item;
+   -- 0110: '3 damaged' of an item whose own stock is a guess. The others give what it does not have.
+   if v_off is not null then
+     perform group_lock(v_tenant,p_shop_id,array[v_item]);
+     perform group_cover(v_tenant,p_shop_id,array[v_item],array[v_off],false);
+     select on_hand-reserved,on_hand into v_counted,v_expected from stock_current where tenant_id=v_tenant and shop_id=p_shop_id and item_id=v_item;
+     if v_counted<v_off then
+       raise exception 'DSB_INVALID_COUNT: only % are in stock, not %',trim_scale(v_counted),trim_scale(v_off);
+     end if;
+     v_counted:=v_expected-v_off;
+   end if;
    insert into stock_count_lines(tenant_id,shop_id,stock_count_id,item_id,expected_qty,counted_qty,reason,client_id)
    values(v_tenant,p_shop_id,v_id,v_item,coalesce(v_expected,0),v_counted,nullif(v_line->>'reason',''),p_client_id||':'||v_item::text);
  end loop;
  return v_id;
+end $function$;
+
+-- Unchanged except the line marked 0110.
+CREATE OR REPLACE FUNCTION public.post_stock_count(p_stock_count_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_tenant uuid:=current_tenant_id(); v_count stock_counts%rowtype; v_line stock_count_lines%rowtype; v_now numeric;
+begin
+ if not has_perm('COUNT_STOCK') then raise exception 'not permitted'; end if;
+ select * into v_count from stock_counts where id=p_stock_count_id and tenant_id=v_tenant for update;
+ if not found or v_count.status<>'DRAFT' then raise exception 'stock count unavailable'; end if;
+ perform group_lock(v_tenant,v_count.shop_id,array(select item_id from stock_count_lines where stock_count_id=v_count.id));  -- 0110
+ for v_line in select * from stock_count_lines where stock_count_id=v_count.id order by item_id loop
+   -- Sales use the same projection row lock. Creating a missing zero row first
+   -- closes the no-row race and makes count-vs-sale serialization deterministic.
+   insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved)
+   values(v_tenant,v_count.shop_id,v_line.item_id,0,0) on conflict do nothing;
+   select qty_base into v_now from stock_current
+   where tenant_id=v_tenant and shop_id=v_count.shop_id and item_id=v_line.item_id for update;
+   if v_now<>v_line.expected_qty then raise exception 'stock changed since count was captured; recount required'; end if;
+   if v_line.variance_qty<>0 then
+     insert into stock_movements(tenant_id,shop_id,item_id,source_type,source_id,qty_base,client_id)
+     values(v_tenant,v_count.shop_id,v_line.item_id,'ADJUSTMENT',v_count.id,v_line.variance_qty,'stock-count:'||v_line.id::text);
+   end if;
+ end loop;
+ update stock_counts set status='POSTED',posted_at=clock_timestamp() where id=v_count.id;
+end $function$;
+
+-- Unchanged except the check marked 0110.
+CREATE OR REPLACE FUNCTION public.create_item_v2(p_item_id uuid, p_client_id text, p_item jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+ v_tenant uuid:=current_tenant_id(); v_req uuid; v_name text; v_sku text; v_u1 text; v_u2 text; v_u3 text;
+ v_c1 numeric; v_c2 numeric; v_tax integer; v_row items%rowtype; v_n int;
+begin
+ if v_tenant is null then raise exception 'not authenticated'; end if;
+ if coalesce("current_role"(),'') not in ('owner','manager') or not has_perm('MANAGE_MASTER_DATA') then
+   raise exception 'not permitted';
+ end if;
+ v_req:=c1_assert_request_uuid(p_client_id);
+ if p_client_id<>v_req::text then raise exception 'DSB_INVALID_REQUEST_ID: client_id must be a lower-case request UUID'; end if;
+ if p_item_id is null then raise exception 'DSB_INVALID_ITEM: item id required'; end if;
+ if p_item is null or jsonb_typeof(p_item)<>'object' then raise exception 'DSB_INVALID_ITEM: item required'; end if;
+ v_name:=btrim(coalesce(p_item->>'name',''));
+ v_sku:=nullif(btrim(coalesce(p_item->>'sku','')),'');
+ v_u1:=btrim(coalesce(p_item->>'unit1',''));
+ v_u2:=nullif(btrim(coalesce(p_item->>'unit2','')),'');
+ v_u3:=nullif(btrim(coalesce(p_item->>'unit3','')),'');
+ begin
+   v_c1:=nullif(p_item->>'conv1','')::numeric;
+   v_c2:=nullif(p_item->>'conv2','')::numeric;
+   v_tax:=coalesce(nullif(p_item->>'tax_rate_bp','')::integer,0);
+ exception when others then
+   raise exception 'DSB_INVALID_ITEM: conversions and GST must be numbers';
+ end;
+ if char_length(v_name) not between 1 and 120 then raise exception 'DSB_INVALID_ITEM: item name required (1-120 characters)'; end if;
+ if char_length(v_u1) not between 1 and 30 or char_length(coalesce(v_u2,'')) >30 or char_length(coalesce(v_u3,''))>30 then
+   raise exception 'DSB_INVALID_ITEM: big unit required (units up to 30 characters)';
+ end if;
+ if v_sku is not null and char_length(v_sku)>64 then raise exception 'DSB_INVALID_ITEM: SKU up to 64 characters'; end if;
+ if (v_u2 is null)<>(v_c1 is null) or (v_c1 is not null and v_c1<=0) then
+   raise exception 'DSB_INVALID_ITEM: small unit and small units per big go together (more than zero)';
+ end if;
+ if (v_u3 is null)<>(v_c2 is null) or (v_c2 is not null and v_c2<=0) or (v_u3 is not null and v_u2 is null) then
+   raise exception 'DSB_INVALID_ITEM: piece unit needs the small unit and pieces per small (more than zero)';
+ end if;
+ if v_tax<0 or v_tax>10000 then raise exception 'DSB_INVALID_ITEM: GST from 0 to 100%%'; end if;
+
+ perform pg_advisory_xact_lock(hashtextextended('dsb:item-create:'||v_tenant::text||':'||p_client_id,0));
+ perform pg_advisory_xact_lock(hashtextextended('dsb:item-name:'||v_tenant::text||':'||lower(v_name),0));
+
+ -- Replay of this client id: the same item, or a mismatch (never a second item).
+ select * into v_row from items where tenant_id=v_tenant and client_id=p_client_id;
+ if found then
+   -- Keyed by id only: the item may have been edited since (rename, GST); it is still this request's item.
+   if v_row.id=p_item_id then
+     return jsonb_build_object('itemId',v_row.id,'requestedItemId',p_item_id,'created',false,'mapped',false);
+   end if;
+   raise exception 'DSB_PAYLOAD_MISMATCH: client_id already used for a different item';
+ end if;
+ if exists(select 1 from items where id=p_item_id) then
+   raise exception 'DSB_PAYLOAD_MISMATCH: item id already used';
+ end if;
+
+ -- Same name: map only to exactly one item with the same units (and SKU when given); else refuse visibly.
+ select count(*) into v_n from items where tenant_id=v_tenant and deleted_at is null and is_active
+   and lower(btrim(name))=lower(v_name);
+ if v_n>0 then
+   select * into v_row from items where tenant_id=v_tenant and deleted_at is null and is_active
+     and lower(btrim(name))=lower(v_name) order by created_at,id limit 1;
+   if v_row.is_group then  -- 0110: a group cannot be bought or counted, so it never stands in for an item
+     raise exception 'DSB_ITEM_NAME_TAKEN: an item called % already exists as a billing group; use another name',v_row.name;
+   end if;
+   if v_n=1 and v_row.unit1=v_u1 and v_row.unit2 is not distinct from v_u2 and v_row.unit3 is not distinct from v_u3
+      and v_row.conv1 is not distinct from v_c1 and v_row.conv2 is not distinct from v_c2
+      and (v_sku is null or v_row.sku is not distinct from v_sku) then
+     return jsonb_build_object('itemId',v_row.id,'requestedItemId',p_item_id,'created',false,'mapped',true,
+       'name',v_row.name);
+   end if;
+   raise exception 'DSB_ITEM_NAME_TAKEN: an item called % already exists with different units; pick that item or use another name',v_row.name;
+ end if;
+ if v_sku is not null and exists(select 1 from items where tenant_id=v_tenant and sku=v_sku) then
+   raise exception 'DSB_ITEM_SKU_TAKEN: SKU % is already used by another item',v_sku;
+ end if;
+
+ insert into items(id,tenant_id,name,sku,unit1,unit2,unit3,conv1,conv2,tax_rate_bp,client_id)
+ values(p_item_id,v_tenant,v_name,v_sku,v_u1,v_u2,v_u3,v_c1,v_c2,v_tax,p_client_id);
+ return jsonb_build_object('itemId',p_item_id,'requestedItemId',p_item_id,'created',true,'mapped',false);
 end $function$;
 
 -- Unchanged except the block marked 0110.
@@ -1628,8 +1902,8 @@ begin
    end if;
    -- 0110: what a group's bills took would be sold here once more.
    if coalesce(current_setting('dsb.group_count',true),'')<>'on'
-      and exists(select 1 from items where id=(v_line->>'item_id')::uuid and tenant_id=v_tenant and (is_group or group_id is not null)) then
-     raise exception 'DSB_GROUP_MEMBER: an item of a billing group is counted in Stock Manager';
+      and exists(select 1 from items where id=(v_line->>'item_id')::uuid and tenant_id=v_tenant and (is_group or coalesce(group_id,left_group_id) is not null)) then
+     raise exception 'DSB_GROUP_MEMBER: an item of a billing group, or one that left it and was not counted since, is counted in Stock Manager';
    end if;
    v_ids:=array_append(v_ids,(v_line->>'item_id')::uuid);
  end loop;
@@ -1715,12 +1989,13 @@ exception when unique_violation then
  raise;
 end $function$;
 
--- What an item was bought, sold, moved and lost for, in FIFO order. From 0101, with the bills of a group read from the movements on its
--- items, the shifts between them, and (new columns) which count corrections are a loss or a find, pooled per group.
+-- What an item was bought, sold, moved and lost for, in FIFO order. From 0101, with the bills of a group read from the movements on its items, the
+-- pieces that moved between them ('X', to other, on the day of the bill they moved for), and which count corrections are a loss or a find (adj, pool:
+-- the group counted). Items that ever swapped pieces are one comp: their events come in one order, so that a piece can take its cost along.
 drop function fifo_events(uuid,uuid,date,date,uuid);
 
-CREATE OR REPLACE FUNCTION public.fifo_events(p_tenant uuid, p_shop_id uuid, p_from date, p_to date, p_item uuid)
- RETURNS TABLE(item_id uuid, d date, ko integer, ts timestamp with time zone, line_no integer, oid uuid, kind text, qty numeric, unit numeric, known boolean, wanted boolean, first_unit numeric, adj text, pool uuid)
+CREATE OR REPLACE FUNCTION public.fifo_events(p_tenant uuid, p_shop_id uuid, p_from date, p_to date, p_items uuid[])
+ RETURNS TABLE(item_id uuid, d date, ko integer, ts timestamp with time zone, line_no integer, oid uuid, kind text, qty numeric, unit numeric, known boolean, wanted boolean, first_unit numeric, adj text, pool uuid, other uuid, comp uuid)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
@@ -1756,148 +2031,204 @@ begin
           r.packed_unit_cost unit,r.cost_known known
    from repacks r join stock_movements sm on sm.tenant_id=r.tenant_id and sm.source_type='REPACK_IN' and sm.source_id=r.id
    where r.tenant_id=p_tenant and r.shop_id=p_shop_id and r.business_date<=p_to
-  ), shift_layers as (  -- 0110: pieces that came over from another item of the group, at what they cost there
-   select sm.item_id,(sm.created_at at time zone v_tz)::date d,sm.created_at ts,0 line_no,sm.id oid,sm.qty_base qty,
-          coalesce(sm.shift_unit_cost,0) unit,sm.shift_unit_cost is not null known
-   from stock_movements sm where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='GROUP_SHIFT' and sm.qty_base>0
-     and (sm.created_at at time zone v_tz)::date<=p_to
+  ), linked as (  -- 0110
+   select distinct sm.item_id from stock_movements sm where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='GROUP_SHIFT'
  ), first_unit as (
    select distinct on (item_id) item_id,unit from (select item_id,d,ts,line_no,oid,unit from purchase_layers
-     union all select item_id,d,ts,line_no,oid,unit from repack_layers where known
-     union all select item_id,d,ts,line_no,oid,unit from shift_layers where known) fl order by item_id,d,ts,line_no,oid
+     union all select item_id,d,ts,line_no,oid,unit from repack_layers where known) fl order by item_id,d,ts,line_no,oid
   ), returned_lines as (
    select sri.sale_invoice_item_id line_id
    from sale_return_items sri join sale_returns sr on sr.tenant_id=sri.tenant_id and sr.id=sri.sale_return_id
    where sri.tenant_id=p_tenant and sri.shop_id=p_shop_id and sr.status='POSTED' and sr.business_date between p_from and p_to
   ), ev as (
-   select item_id,d,0 ko,ts,line_no,oid,'L' kind,qty,unit,known,false wanted,null::text adj,null::uuid pool from purchase_layers
+   select item_id,d,0 ko,ts,line_no,oid,'L' kind,qty,unit,known,false wanted,null::text adj,null::uuid pool,null::uuid other from purchase_layers
    union all
-   select item_id,d,0,ts,line_no,oid,'L',qty,unit,known,false,null,null from repack_layers
+   select item_id,d,0,ts,line_no,oid,'L',qty,unit,known,false,null,null,null from repack_layers
    union all
-   select item_id,d,0,ts,line_no,oid,'L',qty,unit,known,false,null,null from shift_layers
-   union all
-   select sm.item_id,(sm.created_at at time zone v_tz)::date,1,sm.created_at,0,sm.id,'O',-sm.qty_base,0::numeric,true,false,null,null
+   select sm.item_id,coalesce(sm.shift_date,(sm.created_at at time zone v_tz)::date),1,sm.created_at,-1,sm.id,'X',-sm.qty_base,0::numeric,true,false,null,null,sm.shift_item_id
    from stock_movements sm where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='GROUP_SHIFT' and sm.qty_base<0
-     and (sm.created_at at time zone v_tz)::date<=p_to
+     and coalesce(sm.shift_date,(sm.created_at at time zone v_tz)::date)<=p_to
    union all
-   select r.bulk_item_id,r.business_date,1,sm.created_at,0,sm.id,'O',-sm.qty_base,0::numeric,true,false,null,null
+   select r.bulk_item_id,r.business_date,1,sm.created_at,0,sm.id,'O',-sm.qty_base,0::numeric,true,false,null,null,null
    from repacks r join stock_movements sm on sm.tenant_id=r.tenant_id and sm.source_type='REPACK_OUT' and sm.source_id=r.id
    where r.tenant_id=p_tenant and r.shop_id=p_shop_id and r.business_date<=p_to
    union all
    select sm.item_id,(sm.created_at at time zone v_tz)::date,0,sm.created_at,0,sm.id,'L',sm.qty_base,0::numeric,false,false,
-     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'found' end,coalesce(cl.group_item_id,sm.item_id)
+     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'found' end,coalesce(cl.group_item_id,sm.item_id),null
    from stock_movements sm left join stock_count_lines cl on cl.stock_count_id=sm.source_id and cl.item_id=sm.item_id
    where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='ADJUSTMENT' and sm.qty_base>0
      and (sm.created_at at time zone v_tz)::date<=p_to
    union all
    select sii.item_id,si.business_date,1,sii.created_at,sii.line_no,sii.id,'S',sii.base_qty,0::numeric,true,
-          (si.business_date between p_from and p_to or sii.id in (select line_id from returned_lines)),null,null
+          (si.business_date between p_from and p_to or sii.id in (select line_id from returned_lines)),null,null,null
    from sale_invoice_items sii join sale_invoices si on si.tenant_id=sii.tenant_id and si.id=sii.sale_invoice_id
    left join items gi on gi.id=sii.item_id
    where sii.tenant_id=p_tenant and sii.shop_id=p_shop_id and si.status='FINALIZED' and si.business_date<=p_to and sii.base_qty>0
      and not coalesce(gi.is_group,false)
    union all  -- 0110: a group line, from the items it was taken from
    select sm.item_id,si.business_date,1,sii.created_at,sii.line_no,sii.id,'S',-sm.qty_base,0::numeric,true,
-          (si.business_date between p_from and p_to or sii.id in (select line_id from returned_lines)),null,null
+          (si.business_date between p_from and p_to or sii.id in (select line_id from returned_lines)),null,sii.item_id,null
    from stock_movements sm join sale_invoice_items sii on sii.tenant_id=sm.tenant_id and sii.id=sm.sale_line_id
    join sale_invoices si on si.tenant_id=sii.tenant_id and si.id=sii.sale_invoice_id
    where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.sale_line_id is not null and sm.source_type='SALE' and si.status='FINALIZED' and si.business_date<=p_to
    union all
-   select pri.item_id,pr.business_date,1,pri.created_at,0,pri.id,'O',pri.base_qty,0::numeric,true,false,null,null
+   select pri.item_id,pr.business_date,1,pri.created_at,0,pri.id,'O',pri.base_qty,0::numeric,true,false,null,null,null
    from purchase_return_items pri join purchase_returns pr on pr.tenant_id=pri.tenant_id and pr.id=pri.purchase_return_id
    where pri.tenant_id=p_tenant and pri.shop_id=p_shop_id and pr.status='POSTED' and pr.business_date<=p_to and pri.base_qty>0
    union all
-   select sm.item_id,(sm.created_at at time zone v_tz)::date,1,sm.created_at,1,sm.id,'O',-sm.qty_base,0::numeric,true,false,  -- after the shifts of the same count
-     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'loss' end,coalesce(cl.group_item_id,sm.item_id)
+   select sm.item_id,(sm.created_at at time zone v_tz)::date,1,sm.created_at,0,sm.id,'O',-sm.qty_base,0::numeric,true,false,
+     case when cl.id is not null and coalesce(cl.reason,'')<>'entry mistake' then 'loss' end,coalesce(cl.group_item_id,sm.item_id),null
    from stock_movements sm left join stock_count_lines cl on cl.stock_count_id=sm.source_id and cl.item_id=sm.item_id
    where sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.source_type='ADJUSTMENT' and sm.qty_base<0
      and (sm.created_at at time zone v_tz)::date<=p_to
   )
   select ev.item_id,ev.d,ev.ko::int,ev.ts,ev.line_no::int,ev.oid,ev.kind::text,ev.qty::numeric,ev.unit::numeric,
-         ev.known,ev.wanted,fu.unit::numeric first_unit,ev.adj,ev.pool
-  from ev left join first_unit fu on fu.item_id=ev.item_id
-  where p_item is null or ev.item_id=p_item
-  order by ev.item_id,ev.d,ev.ko,ev.ts,ev.line_no,ev.oid;
+         ev.known,ev.wanted,fu.unit::numeric first_unit,ev.adj,ev.pool,ev.other,case when k.item_id is null then ev.item_id else '00000000-0000-0000-0000-000000000000' end comp
+  from ev left join first_unit fu on fu.item_id=ev.item_id left join linked k on k.item_id=ev.item_id
+  where p_items is null or ev.item_id=any(p_items)
+  order by comp,ev.d,ev.ko,ev.ts,ev.line_no,ev.oid,ev.item_id;
 end $function$;
 
--- The FIFO cost of every sold line in the period (a group line: one row per item it was taken from). New: rows of kind 'loss' and 'found', all
--- of them up to the end of the period, for stock_loss_net.
+-- What every sold line of the period cost, from the pieces really taken (a group line: one row per item it was taken from). 0110: linked items are
+-- replayed together, and a moved piece goes on with what it cost where it came from; so every rupee bought is in a sale, a loss or the stock left,
+-- also after an old bill is corrected. pool: the group of such a line. New rows: kind 'loss' and 'found', all of them up to the end of the period, for stock_loss_net; and with
+-- p_take one of kind 'take': what the next p_take pieces of p_items[1] cost (est_unit: per piece without a known cost, null if there is no guess).
 drop function profit_line_costs(uuid,uuid,date,date);
-
-CREATE OR REPLACE FUNCTION public.profit_line_costs(p_tenant uuid, p_shop_id uuid, p_from date, p_to date)
- RETURNS TABLE(line_id uuid, item_id uuid, d date, qty numeric, known_cost bigint, est_qty numeric, est_cost bigint, unknown_qty numeric, kind text, ts timestamp with time zone, pool uuid)
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+create function profit_line_costs(p_tenant uuid,p_shop_id uuid,p_from date,p_to date,p_items uuid[] default null,p_take numeric default null)
+returns table(line_id uuid,item_id uuid,d date,qty numeric,known_cost bigint,est_qty numeric,est_cost bigint,unknown_qty numeric,kind text,ts timestamptz,pool uuid,
+ known_raw numeric,est_unit numeric)
+language plpgsql stable security definer set search_path=public as $$
 #variable_conflict use_column
 declare
- e record; v_item uuid:=null;
- q_qty numeric[]:='{}'; q_unit numeric[]:='{}'; q_known boolean[]:='{}'; v_head int:=1;
- v_cum numeric:=0; v_booked bigint:=0; v_line_known bigint; v_last_unit numeric; v_need numeric; v_take numeric; v_known_raw numeric; v_unk_q numeric; v_est_unit numeric; v_est_q numeric;
+ e record; v_comp uuid; v_i int; v_t int; v_h int; n int:=0; ids uuid[]:='{}';
+ l_qty numeric[]:='{}'; l_unit numeric[]:='{}'; l_known boolean[]:='{}'; l_next int[]:='{}';  -- the pieces, in queues; unit of a piece of unknown cost: a guess it brought along
+ -- per item; the item at hand (ids[v_i]) is kept in the c_ variables, which is what most of the time goes into
+ i_head int[]:='{}'; i_tail int[]:='{}'; i_last numeric[]:='{}'; i_first numeric[]:='{}'; i_cum numeric[]:='{}'; i_booked bigint[]:='{}';
+ c_item uuid; c_head int; c_tail int; c_last numeric; c_first numeric; c_cum numeric; c_booked bigint;
+ v_line_known bigint; v_need numeric; v_took numeric; v_known_raw numeric; v_unk_q numeric; v_carry_q numeric; v_carry numeric; v_unit numeric; v_rest numeric;
 begin
  for e in
-  select f.* from fifo_events(p_tenant,p_shop_id,p_from,p_to,null) f
-  order by f.item_id,f.d,f.ko,f.ts,f.line_no,f.oid
+  select f.item_id,f.d,f.ts,f.oid,f.kind,f.qty,f.unit,f.known,f.wanted,f.first_unit,f.adj,f.pool,f.other,f.comp
+   from fifo_events(p_tenant,p_shop_id,p_from,p_to,p_items) f
+  union all select p_items[1],null,null,null,'T',p_take,0,true,true,null,null,null,null,null where p_take is not null
  loop
-  if e.item_id is distinct from v_item then
-   v_item:=e.item_id; q_qty:='{}'; q_unit:='{}'; q_known:='{}'; v_head:=1; v_last_unit:=null; v_cum:=0; v_booked:=0;
+  if e.kind<>'T' and e.comp is distinct from v_comp then
+   v_comp:=e.comp; v_i:=null; c_item:=null; n:=0; ids:='{}'; l_qty:='{}'; l_unit:='{}'; l_known:='{}'; l_next:='{}';
   end if;
-  if e.adj='found' then
-   line_id:=e.oid; item_id:=e.item_id; d:=e.d; qty:=e.qty; known_cost:=0; est_qty:=0; est_cost:=0; unknown_qty:=0; kind:='found'; ts:=e.ts; pool:=e.pool;
-   return next;
+  if v_i is null or c_item is distinct from e.item_id then  -- a typed line has no item
+   if v_i is not null then i_head[v_i]:=c_head; i_tail[v_i]:=c_tail; i_last[v_i]:=c_last; i_first[v_i]:=c_first; i_cum[v_i]:=c_cum; i_booked[v_i]:=c_booked; end if;
+   v_i:=array_position(ids,e.item_id); c_item:=e.item_id;
+   if v_i is null then v_i:=coalesce(array_length(ids,1),0)+1; ids[v_i]:=c_item; c_head:=0; c_tail:=0; c_last:=null; c_first:=null; c_cum:=0; c_booked:=0;
+   else c_head:=i_head[v_i]; c_tail:=i_tail[v_i]; c_last:=i_last[v_i]; c_first:=i_first[v_i]; c_cum:=i_cum[v_i]; c_booked:=i_booked[v_i]; end if;
+   c_first:=coalesce(c_first,e.first_unit);
   end if;
+
   if e.kind='L' then
-   q_qty:=q_qty||e.qty; q_unit:=q_unit||e.unit; q_known:=q_known||e.known;
-   if e.known then v_last_unit:=e.unit; end if;
-  else
-   v_need:=e.qty; v_known_raw:=0; v_unk_q:=0;
-   while v_need>0 and v_head<=coalesce(array_length(q_qty,1),0) loop
-    v_take:=least(v_need,q_qty[v_head]);
-    if q_known[v_head] then v_known_raw:=v_known_raw+v_take*q_unit[v_head]; else v_unk_q:=v_unk_q+v_take; end if;
-    q_qty[v_head]:=q_qty[v_head]-v_take;
-    if q_qty[v_head]=0 then v_head:=v_head+1; end if;
-    v_need:=v_need-v_take;
-   end loop;
-   if e.kind='S' then
-    -- Round the RUNNING exact cost, not each line: lines then add up to the exact cost within half a paisa
-    -- instead of losing up to half a paisa on every line (3 pieces costing 10.03 sold one by one: 3.34+3.34+3.35).
-    v_cum:=v_cum+v_known_raw; v_line_known:=round(v_cum)::bigint-v_booked; v_booked:=v_booked+v_line_known;
-   end if;
-   if (e.kind='S' and e.wanted) or e.adj='loss' then
-    kind:=case when e.kind='S' then 'sale' else 'loss' end; ts:=e.ts; pool:=e.pool;
-    if e.kind<>'S' then v_line_known:=round(v_known_raw)::bigint; end if;
-    v_est_q:=v_unk_q+v_need;
-    v_est_unit:=coalesce(v_last_unit,e.first_unit);
-    line_id:=e.oid; item_id:=e.item_id; d:=e.d; qty:=e.qty; known_cost:=v_line_known;
-    if v_est_unit is null then est_qty:=0; est_cost:=0; unknown_qty:=v_est_q;
-    else est_qty:=v_est_q; est_cost:=round(v_est_q*v_est_unit)::bigint; unknown_qty:=0; end if;
+   n:=n+1; l_qty[n]:=e.qty; l_unit[n]:=case when e.known then e.unit end; l_known[n]:=e.known; l_next[n]:=0;
+   if c_head=0 then c_head:=n; else l_next[c_tail]:=n; end if;
+   c_tail:=n;
+   if e.known then c_last:=e.unit; end if;
+   if e.adj='found' then
+    line_id:=e.oid; item_id:=e.item_id; d:=e.d; qty:=e.qty; known_cost:=0; est_qty:=0; est_cost:=0; unknown_qty:=0; kind:='found'; ts:=e.ts; pool:=e.pool; known_raw:=0; est_unit:=null;
     return next;
    end if;
+   continue;
+  end if;
+
+  if e.kind='X' then
+   v_t:=array_position(ids,e.other);
+   if v_t is null then
+    v_t:=array_length(ids,1)+1; ids[v_t]:=e.other; i_head[v_t]:=0; i_tail[v_t]:=0; i_last[v_t]:=null; i_first[v_t]:=null; i_cum[v_t]:=0; i_booked[v_t]:=0;
+   end if;
+  end if;
+  v_need:=e.qty; v_known_raw:=0; v_unk_q:=0; v_carry_q:=0; v_carry:=0;
+  while v_need>0 and (c_head>0 or e.kind='X') loop
+   v_h:=c_head;
+   if v_h=0 then v_took:=v_need;  -- not there by the books: it goes over without a cost
+   else v_took:=least(v_need,l_qty[v_h]); end if;
+   if e.kind='X' then
+    n:=n+1; l_qty[n]:=v_took; l_known[n]:=v_h>0 and l_known[v_h]; l_next[n]:=0;
+    l_unit[n]:=coalesce(case when v_h>0 then l_unit[v_h] end,c_last,c_first);
+    if i_head[v_t]=0 then i_head[v_t]:=n; else l_next[i_tail[v_t]]:=n; end if;
+    i_tail[v_t]:=n;
+    if i_last[v_t] is null and l_known[n] then i_last[v_t]:=l_unit[n]; end if;
+   elsif l_known[v_h] then v_known_raw:=v_known_raw+v_took*l_unit[v_h];
+   elsif l_unit[v_h] is null then v_unk_q:=v_unk_q+v_took;
+   else v_carry_q:=v_carry_q+v_took; v_carry:=v_carry+v_took*l_unit[v_h]; end if;
+   v_need:=v_need-v_took;
+   if v_h>0 then
+    l_qty[v_h]:=l_qty[v_h]-v_took;
+    if l_qty[v_h]=0 then c_head:=l_next[v_h]; end if;
+   end if;
+  end loop;
+
+  if e.kind='S' then
+   -- Round the RUNNING exact cost, not each line: lines then add up to the exact cost within half a paisa
+   -- instead of losing up to half a paisa on every line (3 pieces costing 10.03 sold one by one: 3.34+3.34+3.35).
+   c_cum:=c_cum+v_known_raw; v_line_known:=round(c_cum)::bigint-c_booked; c_booked:=c_booked+v_line_known;
+  else v_line_known:=round(v_known_raw)::bigint; end if;
+  if (e.kind='S' and e.wanted) or e.adj='loss' or e.kind='T' then
+   v_rest:=v_unk_q+v_need; v_unit:=coalesce(c_last,c_first);
+   line_id:=e.oid; item_id:=e.item_id; d:=e.d; qty:=e.qty; known_cost:=v_line_known; known_raw:=v_known_raw; ts:=e.ts; pool:=e.pool;
+   kind:=case e.kind when 'S' then 'sale' when 'T' then 'take' else 'loss' end;
+   est_qty:=v_carry_q+case when v_unit is null then 0 else v_rest end;
+   est_cost:=round(v_carry+case when v_unit is null then 0 else v_rest*v_unit end)::bigint;
+   unknown_qty:=case when v_unit is null then v_rest else 0 end;
+   est_unit:=case when v_carry_q=0 then v_unit when unknown_qty=0 then (v_carry+case when v_unit is null then 0 else v_rest*v_unit end)/(v_carry_q+v_rest) end;
+   return next;
   end if;
  end loop;
-end $function$;
+end $$;
 
--- Losses and finds in time order, per item or per group: a find takes back earlier losses, at what they cost on average, and no more. So
--- counting short one month and finding it the next adds up to nothing, and stock that was never booked is no profit.
+-- What the next p_qty pieces of an item cost, for a repack. From 0101; now the same replay as the report's, with the items it swapped pieces with.
+create or replace function fifo_take_cost(p_tenant uuid,p_shop_id uuid,p_item uuid,p_qty numeric)
+returns table(known_raw numeric,unknown_qty numeric,est_unit numeric)
+language plpgsql stable security definer set search_path=public as $$
+declare
+ v_today date:=(clock_timestamp() at time zone coalesce((select s.timezone from shops s where s.id=p_shop_id and s.tenant_id=p_tenant),'Asia/Kolkata'))::date;
+ v_items uuid[];
+begin
+ with recursive near(id) as (select p_item
+  union select sm.shift_item_id from near join stock_movements sm on sm.tenant_id=p_tenant and sm.shop_id=p_shop_id and sm.item_id=near.id and sm.source_type='GROUP_SHIFT')
+ select array_agg(id order by id<>p_item) into v_items from near;
+ return query select c.known_raw,c.est_qty+c.unknown_qty,c.est_unit
+  from profit_line_costs(p_tenant,p_shop_id,v_today,v_today,v_items,p_qty) c where c.kind='take';
+end $$;
+
+-- Losses and finds in time order. A find takes back the newest open losses of the same item first, wherever it was counted, then those of the other
+-- items of its group, at what each cost, and no more: counting short one month and finding it the next adds up to nothing, and stock that was
+-- never booked is no profit. It is told under the item whose loss is taken back.
 create function stock_loss_net(p_rows jsonb,p_from date,p_to date) returns table(item_id uuid,qty numeric,paise bigint,unknown_qty numeric)
 language plpgsql immutable set search_path=public as $$
 #variable_conflict use_column
-declare r record; v_pool uuid; v_qty numeric:=0; v_paise numeric:=0; v_unk numeric:=0; v_take numeric; v_back numeric; v_unkback numeric;
+declare
+ r record; v_comp uuid; n int:=0; j int; v_left numeric; v_take numeric; v_back bigint; v_unk numeric;
+ o_item uuid[]:='{}'; o_pool uuid[]:='{}'; o_qty numeric[]:='{}'; o_paise bigint[]:='{}'; o_unk numeric[]:='{}';
 begin
- for r in select x.* from jsonb_to_recordset(p_rows) x(item_id uuid,d date,qty numeric,paise bigint,unknown_qty numeric,kind text,ts timestamptz,pool uuid,line_id uuid)
-   order by x.pool,x.d,x.ts,case x.kind when 'loss' then 0 else 1 end,x.line_id loop
-   if r.pool is distinct from v_pool then v_pool:=r.pool; v_qty:=0; v_paise:=0; v_unk:=0; end if;
-   if r.kind='loss' then
-     v_qty:=v_qty+r.qty; v_paise:=v_paise+r.paise; v_unk:=v_unk+r.unknown_qty;
-     item_id:=r.item_id; qty:=r.qty; paise:=r.paise; unknown_qty:=r.unknown_qty;
-   else
-     continue when v_qty<=0;
-     v_take:=least(r.qty,v_qty); v_back:=round(v_paise*v_take/v_qty); v_unkback:=v_unk*v_take/v_qty;
-     v_qty:=v_qty-v_take; v_paise:=v_paise-v_back; v_unk:=v_unk-v_unkback;
-     item_id:=r.item_id; qty:=-v_take; paise:=-v_back::bigint; unknown_qty:=-v_unkback;
-   end if;
-   if r.d between p_from and p_to then return next; end if;
+ for r in with x as (select x.* from jsonb_to_recordset(p_rows) x(item_id uuid,d date,qty numeric,paise bigint,unknown_qty numeric,kind text,ts timestamptz,pool uuid,line_id uuid)),
+   grouped as (select distinct x.item_id from x where x.pool<>x.item_id)
+  select x.*,case when x.item_id in (select g.item_id from grouped g) then '00000000-0000-0000-0000-000000000000'::uuid else x.item_id end comp
+   from x order by comp,x.d,x.ts,case x.kind when 'loss' then 0 else 1 end,x.line_id loop
+  if r.comp is distinct from v_comp then v_comp:=r.comp; n:=0; o_item:='{}'; o_pool:='{}'; o_qty:='{}'; o_paise:='{}'; o_unk:='{}'; end if;
+  if r.kind='loss' then
+   n:=n+1; o_item[n]:=r.item_id; o_pool[n]:=r.pool; o_qty[n]:=r.qty; o_paise[n]:=r.paise; o_unk[n]:=r.unknown_qty;
+   if r.d between p_from and p_to then item_id:=r.item_id; qty:=r.qty; paise:=r.paise; unknown_qty:=r.unknown_qty; return next; end if;
+   continue;
+  end if;
+  v_left:=r.qty;
+  for v_pass in 1..2 loop
+   j:=n;
+   while j>0 and v_left>0 loop
+    if o_qty[j]>0 and (case v_pass when 1 then o_item[j]=r.item_id else r.pool<>r.item_id and o_pool[j]=r.pool end) then
+     v_take:=least(v_left,o_qty[j]); v_back:=round(o_paise[j]*v_take/o_qty[j])::bigint; v_unk:=o_unk[j]*v_take/o_qty[j];
+     o_qty[j]:=o_qty[j]-v_take; o_paise[j]:=o_paise[j]-v_back; o_unk[j]:=o_unk[j]-v_unk; v_left:=v_left-v_take;
+     if r.d between p_from and p_to then item_id:=o_item[j]; qty:=-v_take; paise:=-v_back; unknown_qty:=-v_unk; return next; end if;
+    end if;
+    j:=j-1;
+   end loop;
+   exit when v_left<=0;
+  end loop;
+  while n>0 and o_qty[n]=0 loop n:=n-1; end loop;
  end loop;
 end $$;
 
@@ -1917,9 +2248,9 @@ begin
  with raw_cost as materialized (
   select * from profit_line_costs(v_tenant,p_shop_id,p_from,p_to)
  ), line_cost as (  -- 0110: a group line costs what its items cost, together; it is reported under the group
-  select c.line_id,case when count(*)>1 or bool_or(i.is_group) then (array_agg(sii.item_id))[1] else (array_agg(c.item_id))[1] end item_id,min(c.d) d,sum(c.qty) qty,
-    sum(c.known_cost)::bigint known_cost,sum(c.est_qty) est_qty,sum(c.est_cost)::bigint est_cost,sum(c.unknown_qty) unknown_qty
-  from raw_cost c left join sale_invoice_items sii on sii.id=c.line_id left join items i on i.id=sii.item_id where c.kind='sale' group by c.line_id
+  select line_id,item_id,d,qty,known_cost,est_qty,est_cost,unknown_qty from raw_cost where kind='sale' and pool is null
+  union all
+  select line_id,pool,min(d),sum(qty),sum(known_cost)::bigint,sum(est_qty),sum(est_cost)::bigint,sum(unknown_qty) from raw_cost where kind='sale' and pool is not null group by line_id,pool
  ), loss as (
   select l.item_id,sum(l.qty) qty,sum(l.paise)::bigint paise,sum(l.unknown_qty) unknown_qty
   from stock_loss_net((select coalesce(jsonb_agg(jsonb_build_object('item_id',c.item_id,'d',c.d,'qty',c.qty,'paise',c.known_cost+c.est_cost,'unknown_qty',c.unknown_qty,
@@ -2242,7 +2573,7 @@ begin
   from (
     select i.id,i.tenant_id,i.name,i.sku,i.unit1,i.unit2,i.unit3,
       i.conv1::double precision conv1,i.conv2::double precision conv2,i.tax_rate_bp,
-      i.min_stock::double precision min_stock,i.image_path,i.is_active,i.updated_at,i.deleted_at,i.is_group,i.group_id
+      i.min_stock::double precision min_stock,i.image_path,i.is_active,i.updated_at,i.deleted_at,i.is_group,i.group_id,i.left_group_id
     from items i
     where i.tenant_id=v_tenant and i.updated_at<=v_cutoff
       and (i.updated_at>iu or (i.updated_at=iu and i.id::text>ii))
@@ -2672,10 +3003,11 @@ begin
  );
 end $function$;
 
-revoke all on function item_unit_factor(items,int),item_level_of(items,numeric),group_family(uuid,uuid[]),group_shift(uuid,uuid,uuid,uuid,numeric,uuid),
- group_cover(uuid,uuid,uuid[],numeric[],boolean),group_take(uuid,uuid,uuid,numeric),group_movement_guard(),items_group_guard(),items_group_release(),items_group_counts(),
+revoke all on function item_unit_factor(items,int),item_level_of(items,numeric),group_family(uuid,uuid[]),group_shift(uuid,uuid,uuid,uuid,numeric,uuid,date),
+ group_cover(uuid,uuid,uuid[],numeric[],boolean,date),group_take(uuid,uuid,uuid,numeric),group_movement_guard(),items_group_guard(),items_group_release(),
  item_prices_group(),stock_count_line_group(),group_prices_to(uuid,items,items,boolean),group_count_now(uuid,uuid,uuid,uuid),group_sold_since(uuid,uuid,uuid,uuid,timestamptz),stock_loss_net(jsonb,date,date),
- fifo_events(uuid,uuid,date,date,uuid),profit_line_costs(uuid,uuid,date,date) from public,anon,authenticated;
+ fifo_events(uuid,uuid,date,date,uuid[]),profit_line_costs(uuid,uuid,date,date,uuid[],numeric),fifo_take_cost(uuid,uuid,uuid,numeric),
+ group_lock(uuid,uuid,uuid[]),group_reopen(uuid,uuid[]),group_split_open(uuid,uuid,uuid),items_group_left(),sale_made_at(),purchase_first_at(uuid) from public,anon,authenticated;
 revoke all on function set_item_group(uuid,uuid,uuid,boolean),create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text),
  post_group_count(uuid,uuid,jsonb,numeric,bigint,text,text),get_group_stock(uuid) from public,anon;
 grant execute on function set_item_group(uuid,uuid,uuid,boolean),create_billing_group(uuid,uuid,text,text,numeric,jsonb,uuid,text),
