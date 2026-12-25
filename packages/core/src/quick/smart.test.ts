@@ -403,3 +403,66 @@ describe("saved names (0096): the owner's own word for an item", () => {
     expect(show(parseSmartEntry('biscuit 2', bis))).toBe('?');
   });
 });
+
+describe('a price in the name ("Biscuits ₹5": several items billed as one)', () => {
+  const list: SmartItem[] = [
+    { id: 'g', name: 'Biscuits ₹5', unit: 'pc' },
+    { id: 't', name: 'Biscuits Rs. 10', unit: 'pc' },
+    { id: 's', name: 'Soap 10', unit: 'pc', is_group: true },
+    { id: 'k', name: 'Kurkure 12', unit: 'pc' },
+    { id: 'r', name: 'Rice', unit: 'kg' },
+  ];
+  const read = (t: string) => show(parseSmartEntry(t, list));
+  const ask = (t: string) => {
+    const r = parseSmartEntry(t, list);
+    return r.kind === 'choose' ? r.options.map((o) => `${o.label} => ${read(o.text)}`) : show(r);
+  };
+  it("the price said or typed as in the name is the name, never rupees' worth", () => {
+    expect(read('biscuits ₹5 5 pkt')).toBe('Biscuits ₹5|5|pkt');
+    expect(read('Biscuits ₹5 2')).toBe('Biscuits ₹5|2|pc');
+    expect(read('biscuit rs 5 3 pkt, rice 2kg')).toBe('Biscuits ₹5|3|pkt;Rice|2|kg');
+    expect(read('5 pkt biscuits ₹5')).toBe('Biscuits ₹5|5|pkt');
+    expect(read('biscuits 5 5 pkt')).toBe('Biscuits ₹5|5|pkt');
+    expect(read('biscuits ₹5')).toBe('Biscuits ₹5|1|pc');
+    expect(read('biscuits ₹5 total 48')).toBe('x'); // no quantity: as for every item
+    // one word of a longer name is still asked, sign or not
+    const longer = [{ id: 'b', name: 'Butter Biscuits ₹5', unit: 'pc' }, list[4]!];
+    expect(show(parseSmartEntry('biscuits ₹5 2', longer))).toBe('?');
+    expect(show(parseSmartEntry('rice 2, biscuits ₹5', longer))).toBe('?');
+  });
+  it("rupees' worth of an item without a price in its name stays that", () => {
+    expect(read('kurkure 12 ₹24')).toBe('Kurkure 12|₹24');
+    expect(read('rice ₹50')).toBe('Rice|₹50');
+  });
+  it('"biscuits 5 pkt" is asked, never billed as 1 packet', () => {
+    expect(ask('biscuits 5 pkt')).toEqual([
+      '5 pkt × Biscuits ₹5 => Biscuits ₹5|5|pkt',
+      '1 pkt × Biscuits ₹5 => Biscuits ₹5|1|pkt',
+    ]);
+    expect(ask('soap 10 pkt')).toEqual([
+      '10 pkt × Soap 10 => Soap 10|10|pkt',
+      '1 pkt × Soap 10 => Soap 10|1|pkt',
+    ]);
+    expect(ask('kurkure 12 box')).toEqual([
+      '12 box × Kurkure 12 => Kurkure 12|12|box',
+      '1 box × Kurkure 12 => Kurkure 12|1|box',
+    ]);
+  });
+  it('"biscuits 5" is asked for a price in the name and for a group; a plain name with a number is one piece', () => {
+    expect(ask('biscuits 5')).toEqual([
+      '5 × Biscuits ₹5 => Biscuits ₹5|5|pc',
+      '1 × Biscuits ₹5 => Biscuits ₹5|1|pc',
+    ]);
+    expect(ask('rice 2kg, soap 10')).toEqual([
+      '10 × Soap 10 => Rice|2|kg;Soap 10|10|pc',
+      '1 × Soap 10 => Rice|2|kg;Soap 10|1|pc',
+    ]);
+    expect(read('kurkure 12')).toBe('Kurkure 12|1|pc');
+  });
+  it('the other pieces of the entry stay as typed', () => {
+    expect(ask('biscuits 5 pkt -10, rice 2kg')).toEqual([
+      '5 pkt × Biscuits ₹5 => Biscuits ₹5|5|pkt|-10;Rice|2|kg',
+      '1 pkt × Biscuits ₹5 => Biscuits ₹5|1|pkt|-10;Rice|2|kg',
+    ]);
+  });
+});

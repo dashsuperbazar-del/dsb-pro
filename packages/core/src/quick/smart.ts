@@ -13,6 +13,8 @@ export type SmartItem = {
   /** canonical unit it is sold in */ unit: string;
   /** 0096: the owner's saved spoken names for this item ("cheeni"), matched only as a whole phrase */
   aliases?: readonly string[];
+  /** 0110: several items of one price billed as one ("Soap 10"): the number in its name is a price */
+  is_group?: boolean;
 };
 export type SmartDisc = { kind: 'pct'; value: string } | { kind: 'amt'; paise: number };
 export type SmartEntry<T extends SmartItem> = {
@@ -316,25 +318,36 @@ export function skeleton(w: string): string {
   return s.slice(0, 1) + s.slice(1).replace(/[aeiou]/g, '');
 }
 
-type Indexed<T> = { item: T; toks: string[]; alpha: number; saved?: string };
+/** money: which of toks is a price in the name ("Biscuits ₹5"); the sign itself is not kept. */
+type Indexed<T> = {
+  item: T;
+  toks: string[];
+  alpha: number;
+  money: ReadonlySet<number>;
+  saved?: string;
+};
 type Index<T> = { idx: Indexed<T>[]; byTok: Map<string, Indexed<T>[]> };
 const indexCache = new WeakMap<readonly SmartItem[], Index<SmartItem>>();
 
 function indexFor<T extends SmartItem>(items: readonly T[]): Index<T> {
   const c = indexCache.get(items);
   if (c) return c as unknown as Index<T>;
-  const toksOf = (name: string) =>
-    tokenize(name)
-      .filter((t) => !['/-', '/', '-', ',', ';', '+', '&', '@', '%', '₹', '='].includes(t.t))
-      .map((t) => (t.num !== undefined ? String(t.num) : singular(t.t)));
+  const toksOf = (name: string) => {
+    const toks: string[] = [];
+    const money = new Set<number>();
+    tokenize(name).forEach((t, i, all) => {
+      if (MONEY.has(t.t) && all[i + 1]?.num !== undefined) money.add(toks.length);
+      else if (!['/-', '/', '-', ',', ';', '+', '&', '@', '%', '₹', '='].includes(t.t))
+        toks.push(t.num !== undefined ? String(t.num) : singular(t.t));
+    });
+    return { toks, money, alpha: toks.filter((x) => !/^\d/.test(x)).length };
+  };
   const idx: Indexed<T>[] = [];
   for (const item of items) {
-    const toks = toksOf(item.name);
-    idx.push({ item, toks, alpha: toks.filter((x) => !/^\d/.test(x)).length });
+    idx.push({ item, ...toksOf(item.name) });
     for (const a of item.aliases ?? []) {
       const at = toksOf(a);
-      if (at.some((x) => !/^\d/.test(x)))
-        idx.push({ item, toks: at, alpha: at.filter((x) => !/^\d/.test(x)).length, saved: a });
+      if (at.alpha > 0) idx.push({ item, ...at, saved: a });
     }
   }
   const byTok = new Map<string, Indexed<T>[]>();
@@ -378,13 +391,19 @@ function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): 
         : [...variants(first.t)];
   const cand = new Set<Indexed<T>>();
   for (const k of keys) for (const it of index.byTok.get(k) ?? []) cand.add(it);
-  let best: Array<{ it: Indexed<T>; k: number }> = [];
+  let best: Array<{ it: Indexed<T>; k: number; end: number }> = [];
   let bestK = 0;
   for (const it of cand) {
     for (let a = 0; a < it.toks.length; a++) {
       let k = 0;
-      while (i + k < toks.length && a + k < it.toks.length && same(toks[i + k]!, it.toks[a + k]!))
+      let end = i;
+      while (a + k < it.toks.length) {
+        // "biscuits ₹5" is the name "Biscuits ₹5", not five rupees' worth; the sign may be left out
+        const at = k > 0 && it.money.has(a + k) && MONEY.has(toks[end]?.t ?? '') ? end + 1 : end;
+        if (at >= toks.length || !same(toks[at]!, it.toks[a + k]!)) break;
         k++;
+        end = at + 1;
+      }
       if (k === 0) continue;
       const span = it.toks.slice(a, a + k);
       const alphaInSpan = span.filter((x) => !/^\d/.test(x)).length;
@@ -399,15 +418,19 @@ function matchAt<T extends SmartItem>(toks: Tok[], i: number, index: Index<T>): 
       const score = k + (full ? 0.5 : 0) - (partialWord ? 0.25 : 0);
       if (score > bestK) {
         bestK = score;
-        best = [{ it, k }];
-      } else if (score === bestK) best.push({ it, k });
+        best = [{ it, k, end }];
+      } else if (score === bestK) best.push({ it, k, end });
     }
   }
   if (best.length === 0) return null;
   const found = [...new Set(best.map((b) => b.it.item))];
   const saved =
     found.length === 1 ? best.find((b) => b.it.saved !== undefined)?.it.saved : undefined;
-  return { end: i + best[0]!.k, items: found, ...(saved !== undefined ? { saved } : {}) };
+  return {
+    end: Math.max(...best.map((b) => b.end)),
+    items: found,
+    ...(saved !== undefined ? { saved } : {}),
+  };
 }
 
 type Qty = {
@@ -832,6 +855,31 @@ export function parseSmartEntry<T extends SmartItem>(
       };
     }
   }
+  // "biscuits 5 pkt" of "Biscuits ₹5": the 5 was read as the name, which leaves one packet. Five were probably meant: ask.
+  // Without a unit ("biscuits 5") only where the number is a price; "kurkure 12" stays one Kurkure 12.
+  for (const s of segs) {
+    const n = toks[s.to - 1]?.num;
+    if (s.item === null || s.pre || n === undefined || n === 1 || s.to - s.from < 2) continue;
+    if (MONEY.has(toks[s.to - 2]!.t)) continue; // "biscuits ₹5": the sign says it is the name
+    const u = SMART_UNITS[toks[s.to]?.t ?? ''];
+    const priced =
+      s.item.is_group === true ||
+      idx.some((x) => x.item === s.item && x.saved === undefined && x.money.has(x.toks.length - 1));
+    const bare = s.q.num === undefined && s.q.amount === undefined;
+    if (!(u !== undefined && !LOOSE.has(u)) && !(priced && bare)) continue;
+    const name = s.item.name;
+    const before = joinRaw(toks.slice(0, s.from));
+    const after = joinRaw(toks.slice(s.to));
+    const said = u !== undefined ? ` ${toks[s.to]!.raw}` : '';
+    return {
+      kind: 'choose',
+      why: `"${joinRaw(toks.slice(s.from, s.to + (u !== undefined ? 1 : 0)))}": how many?`,
+      options: [n, 1].map((x) => ({
+        label: `${x}${said} × ${name}`,
+        text: [before, `${name} ${x}`, after].filter((t) => t !== '').join(' '),
+      })),
+    };
+  }
   // "atta 1kg": the packs named "... Atta 1kg", and the loose item when one is sold too (never a silent pick).
   // "mustard oil 1 litre 250 ml": a pack cannot be sold as 250 ml, so the loose item gets 1.25 l.
   for (const s of segs) {
@@ -986,7 +1034,7 @@ export function parseSmartEntry<T extends SmartItem>(
     if (!it || s.saved !== undefined) continue; // said by its saved name: whole by definition
     const typedAlpha = toks
       .slice(s.from, s.to)
-      .filter((x) => x.num === undefined && x.t !== '/-').length;
+      .filter((x) => x.num === undefined && x.t !== '/-' && !MONEY.has(x.t)).length;
     if (typedAlpha < it.alpha) {
       const before = joinRaw(toks.slice(0, s.from));
       const rest = joinRaw(toks.slice(s.to));
@@ -1002,7 +1050,9 @@ export function parseSmartEntry<T extends SmartItem>(
   // choices before anything else: never guess between items
   for (const s of segs) {
     const it = idx.find((x) => x.item === s.item);
-    const typed = toks.slice(s.from, s.to).filter((x) => x.num === undefined).length;
+    const typed = toks
+      .slice(s.from, s.to)
+      .filter((x) => x.num === undefined && !MONEY.has(x.t)).length;
     const partial =
       s.saved === undefined &&
       s.item !== null &&
