@@ -64,3 +64,27 @@ test('a count posted when the date cannot be asked is never dated before the pho
   await vi.waitFor(() => expect(dates()).toHaveLength(1));
   expect(dates()[0]! > '2026-01-01').toBe(true);
 });
+
+test('an item of a billing group is never counted alone: only what was seen lost, or a mistake', async () => {
+  api.getShopBusinessDate.mockResolvedValue('2026-12-22');
+  api.listItems.mockResolvedValue([
+    { id: 'g', name: 'Biscuits 5', is_group: true },
+    { id: 'i1', name: 'Butter', group_id: 'g' },
+  ] as never);
+  api.postStockCountOutcome.mockResolvedValue({ kind: 'unknown', message: 'no answer' });
+  const counted = await openAndCount();
+  expect(host.querySelector('option[value="g"]')).toBeNull(); // a group has no stock to adjust
+  const reasons = [...host.querySelectorAll('option')].map((o) => o.textContent);
+  expect(reasons).not.toContain('physical count');
+  expect(reasons).not.toContain('found extra');
+  expect(host.textContent).toContain('Billed as Biscuits 5');
+  await act(async () => counted.form!.requestSubmit());
+  await vi.waitFor(() => expect(api.postStockCountOutcome).toHaveBeenCalled());
+  expect(JSON.stringify(api.postStockCountOutcome.mock.calls[0]![0])).toContain('damaged');
+  // The retry shows and sends the reason it was first sent with.
+  await vi.waitFor(() => expect(host.textContent).toContain('Not confirmed'));
+  await act(async () => counted.form!.requestSubmit());
+  await vi.waitFor(() => expect(api.postStockCountOutcome).toHaveBeenCalledTimes(2));
+  const [first, again] = api.postStockCountOutcome.mock.calls.map((c) => c[0]);
+  expect(again).toEqual(first);
+});

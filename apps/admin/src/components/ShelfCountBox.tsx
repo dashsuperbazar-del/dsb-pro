@@ -19,7 +19,7 @@ export function ShelfCountBox(props: {
   onChange: (left: ShelfCount | undefined) => void;
 }) {
   const { n, item, group, left } = props;
-  const units = countUnits(item, group && { ...group, unit1: group.unit1 });
+  const units = countUnits(item, group);
   const at = (per: number) => left?.boxes.find((b) => b.per === per)?.text ?? '';
   const set = (per: number, text: string) => {
     const boxes = units.map((u) => ({ per: u.per, text: u.per === per ? text : at(u.per) }));
@@ -57,11 +57,8 @@ export function ShelfCountBox(props: {
             checked={left.all === true}
             disabled={props.disabled}
             onChange={(e) => {
-              const { all: _, ...rest } = left;
-              props.onChange({
-                ...rest,
-                ...(e.currentTarget.checked ? { all: true as const } : {}),
-              });
+              const all = e.currentTarget.checked ? { all: true as const } : {};
+              props.onChange({ boxes: left.boxes, at: left.at, ...all });
             }}
           />{' '}
           I counted with this delivery

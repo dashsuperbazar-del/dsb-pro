@@ -14,7 +14,14 @@ import { PageHead } from '../components/Kit';
 import { realItems } from '../lib/itemGroups';
 import { appRoute } from '../lib/paths';
 
-const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
+const REASONS = [
+  'physical count',
+  'damaged',
+  'expired',
+  'theft / loss',
+  'found extra',
+  'entry mistake',
+];
 // Which item of a billing group the bills took is not known (0110): one of them alone is never counted here, only what
 // was seen to be lost, or a wrong entry put right.
 const GROUP_REASONS = ['damaged', 'expired', 'theft / loss', 'entry mistake'];

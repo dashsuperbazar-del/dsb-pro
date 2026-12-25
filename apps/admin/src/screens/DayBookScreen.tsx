@@ -293,7 +293,7 @@ export function ProfitScreen() {
         <StatTile label="COGS (FIFO)" value={m(s?.costOfGoodsPaise)} tone="danger" />
         <StatTile label="Gross Profit" value={m(s?.grossProfitPaise)} tone="success" />
         <StatTile label="Expenses" value={m(expenses)} />
-        {s && (s.stockLossPaise !== '0' || s.stockLossUnknownQty !== '0') && (
+        {s && (s.stockLossPaise !== '0' || Number(s.stockLossUnknownQty) !== 0) && (
           <StatTile label="Stock loss" value={m(s.stockLossPaise)} tone="danger" />
         )}
       </div>

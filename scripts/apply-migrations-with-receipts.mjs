@@ -101,6 +101,7 @@ const GROUP_ORDER = [
   'stockvalue',
   'cartonsize',
   'cartonprice',
+  'billinggroup',
 ];
 
 /**
