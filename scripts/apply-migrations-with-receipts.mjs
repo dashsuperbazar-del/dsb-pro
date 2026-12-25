@@ -100,6 +100,7 @@ const GROUP_ORDER = [
   'itemedit',
   'stockvalue',
   'cartonsize',
+  'cartonprice',
 ];
 
 /**

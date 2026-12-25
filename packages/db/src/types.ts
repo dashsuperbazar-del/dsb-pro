@@ -463,6 +463,76 @@ export type Database = {
           },
         ]
       }
+      carton_prices: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string
+          deleted_at: number | null
+          id: string
+          item_id: string
+          kind: string
+          pack: number
+          price_paise: number
+          set_at: string
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id: string
+          kind: string
+          pack: number
+          price_paise: number
+          set_at?: string
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string
+          deleted_at?: number | null
+          id?: string
+          item_id?: string
+          kind?: string
+          pack?: number
+          price_paise?: number
+          set_at?: string
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "carton_prices_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "carton_prices_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "carton_prices_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           client_id: string | null
@@ -5322,6 +5392,27 @@ export type Database = {
         }
         Returns: Json
       }
+      carton_line_price: {
+        Args: { p_line: Json; p_shop: string; p_tenant: string }
+        Returns: number
+      }
+      carton_pack_of: {
+        Args: {
+          p_item: Database["public"]["Tables"]["items"]["Row"]
+          p_line: Json
+        }
+        Returns: number
+      }
+      carton_price_now: {
+        Args: {
+          p_item: string
+          p_kind: string
+          p_pack: number
+          p_shop: string
+          p_tenant: string
+        }
+        Returns: number
+      }
       check_invariants: { Args: never; Returns: Json }
       create_ai_key: { Args: { p_shop_id: string }; Returns: Json }
       create_invite: {
@@ -5813,6 +5904,15 @@ export type Database = {
           p_purchase_bill_id: string
         }
         Returns: undefined
+      }
+      list_carton_prices: {
+        Args: { p_shop_id: string }
+        Returns: {
+          item_id: string
+          kind: string
+          pack: number
+          price_paise: number
+        }[]
       }
       list_carton_stock: {
         Args: { p_item_ids?: string[]; p_shop_id: string }
@@ -6399,6 +6499,17 @@ export type Database = {
       set_bill_scan_about: {
         Args: { p_about: Json; p_draft_id: string }
         Returns: undefined
+      }
+      set_carton_price: {
+        Args: {
+          p_client_id: string
+          p_item_id: string
+          p_kind: string
+          p_pack: number
+          p_price_paise: number
+          p_shop_id: string
+        }
+        Returns: string
       }
       set_carton_stock: {
         Args: {
