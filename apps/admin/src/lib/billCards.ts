@@ -149,9 +149,6 @@ export function withItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1
   const read = c.item && c.item.id !== item.id ? readAgain(c) : c.read;
   const same = c.item?.id === item.id && c.unitLevel === unitLevel;
   const put = putItem(c, item, unitLevel);
-  // Asked for again (a changed item): "2 CTN of 144 PC" is still that, whatever the item's own size is now.
-  const size = same || put.pack !== undefined ? undefined : read?.pack;
-  if (size && hasSizes(item) && sameWord(item.unit2!, size.unit)) put.pack = size.size;
   return settleRead({
     ...put,
     ...(same || put.pack !== undefined || !hasSizes(item) ? {} : { packOpen: true as const }),
@@ -189,7 +186,27 @@ export function asksUnit(c: BillCardDraft): boolean {
 }
 /** Puts the paper's quantity and rate on the line, in the unit the owner named. */
 export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T {
-  return c.read ? { ...c, unitLevel, ...readFigures(c), read: { ...c.read, state: 'placed' } } : c;
+  const { read, item } = c;
+  if (!read) return c;
+  const { pack: was, said } = read;
+  const fits = was && item && hasSizes(item) && sameWord(item.unit2!, was.unit);
+  // Asked for again (a changed item): "2 CTN of 144 PC" is still that, whatever the item's own size is now. Only with
+  // those figures: any others are of the size shown on the line.
+  const size =
+    unitLevel === 1 && fits && !said && !read.sized
+      ? { pack: was.own ? undefined : was.size, packOpen: undefined }
+      : {};
+  return {
+    ...c,
+    unitLevel,
+    ...size,
+    ...readFigures(c),
+    read: {
+      ...read,
+      state: 'placed',
+      ...(was && (unitLevel === 1 || said) ? { sized: true as const } : {}),
+    },
+  };
 }
 const sameNumber = (a: string, b: string) =>
   a.trim() === b.trim() || (!!a.trim() && !!b.trim() && Number(a) === Number(b));
@@ -265,7 +282,9 @@ function readAgain(c: BillCardDraft): BillRead | undefined {
   if (!c.read) return undefined;
   if (c.read.said) return ownFigures(c.read);
   const refused = c.read.state === 'shown' && c.read.otherUnit && !c.qty.trim() && !c.price.trim();
-  return refused || holdsPaper(c) ? { ...c.read, state: undefined } : c.read;
+  if (!refused && !holdsPaper(c)) return c.read;
+  // The size goes with the figures, to the right item.
+  return { ...c.read, state: undefined, ...(c.read.sized ? { sized: undefined } : {}) };
 }
 /** The owner said other figures than the paper's, and the line has no place for them yet. */
 export const ownFigures = (r: BillRead): BillRead => ({ ...r, said: undefined, state: 'own' });
@@ -433,7 +452,15 @@ export function askItemAgain<T extends BillCardDraft>(c: T): T {
           otherUnit: true,
           changed: true,
           typed: true,
-          ...(size === null ? {} : { pack: { size, unit: c.item.unit2! } }),
+          ...(size === null
+            ? {}
+            : {
+                pack: {
+                  size,
+                  unit: c.item.unit2!,
+                  ...(size === packOf(c.item, undefined) ? { own: true } : {}),
+                },
+              }),
           ...(c.read?.strip ? { strip: c.read.strip } : {}),
         }
       : // Not answered yet, or left for the owner to type: what the paper says stays.

@@ -45,6 +45,15 @@ test('a popup opened while the last one is still closing stays open', async () =
   expect(second).toHaveBeenCalledTimes(1);
   expect(location.pathname).toBe('/stock');
 });
+test('once a popup has closed nothing of it is still running', async () => {
+  await act(async () => render(<Popup onClose={vi.fn()} />, host));
+  await act(async () => render(null, host));
+  await wait();
+  const late = vi.spyOn(window, 'removeEventListener');
+  await wait(600);
+  expect(late).not.toHaveBeenCalled();
+  late.mockRestore();
+});
 test('leaving through a link does not travel back from the new page', async () => {
   await act(async () => render(<Popup onClose={vi.fn()} />, host));
   history.replaceState(null, '', '/prices/item');
