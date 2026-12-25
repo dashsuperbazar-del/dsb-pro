@@ -61,7 +61,7 @@ export function ShelfCountBox(props: {
               props.onChange({ boxes: left.boxes, at: left.at, ...all });
             }}
           />{' '}
-          I counted with this delivery
+          This count includes the delivery
         </label>
       )}
       {typeof result === 'string' ? (

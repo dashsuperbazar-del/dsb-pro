@@ -308,7 +308,9 @@ test('review: a count of an item corrected since is said and blocks posting, nev
     list.map((i: { id: string }) => (i.id === 'tea' ? { ...i, id: 'tea2' } : i)),
   );
   await open();
-  expect(host.textContent).toContain('Changed, archived or put in a billing group after you counted: Tea 250g (4).');
+  expect(host.textContent).toContain(
+    'Changed, archived or put in a billing group after you counted: Tea 250g (4).',
+  );
   expect(postButton().disabled).toBe(true);
   await act(async () => button('Remove').click());
   expect(host.textContent).not.toContain('Changed or archived');

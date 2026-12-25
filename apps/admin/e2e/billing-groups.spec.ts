@@ -41,7 +41,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
   page,
   context,
 }) => {
-  test.setTimeout(180000);
+  test.setTimeout(90000);
   acceptNoSupplier(page);
   const shop = `Groups ${Date.now()}`;
   await page.setViewportSize({ width: 390, height: 844 });
@@ -84,7 +84,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
     await expect(purchase.getByLabel('Item 1 name', { exact: true })).toHaveValue('');
   };
   await fillBillItem(purchase, 1, 'Butter', '5', '48', { unit: 'PKT' });
-  await purchase.getByRole('button', { name: /edit item/i }).first().click();
+  await purchase.getByRole('button', { name: 'Edit the item on item 1' }).click();
   await purchase.getByLabel('Item 1 part of').selectOption('new');
   const form = purchase.getByRole('group', { name: 'Item 1 new group' });
   await form.getByLabel('Item 1 group name').fill('Biscuits 5');
@@ -93,7 +93,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
   await form.getByRole('button', { name: 'Make the group' }).click();
   await expect(purchase.getByText('Part of Biscuits 5')).toBeVisible();
   await fillBillItem(purchase, 2, 'Cream', '5', '48', { unit: 'PKT' });
-  await purchase.getByRole('button', { name: /edit item/i }).last().click();
+  await purchase.getByRole('button', { name: 'Edit the item on item 2' }).click();
   await purchase.getByLabel('Item 2 part of').selectOption({ label: 'Biscuits 5' });
   await purchase.getByRole('button', { name: 'Add to this group' }).click();
   await expect(purchase.getByText('Part of Biscuits 5').last()).toBeVisible();
@@ -144,7 +144,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
   expect((await read(shop)).stock.find((s) => s.name === 'Biscuits 5')?.qty ?? 0).toBe(0);
 
   // The next bill of Butter says what was left of it: 40 pieces. The stock changes only by the delivery.
-  await page.goto('/purchases');
+  await page.goto('/purchases?new=1');
   await fillBillItem(purchase, 1, 'Butter', '5', '48', { unit: 'PKT' });
   await purchase.getByLabel('Item 1 left: PC').fill('40');
   await post();
@@ -170,6 +170,7 @@ test('biscuits billed as one: made on the bill, sold in POS and offline, counted
 
   // Two packets sold for ₹120 that cost ₹96, and six pieces lost at ₹4: ₹24 profit, ₹24 loss.
   await page.goto('/reports?tab=profit');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByTestId('stock-loss')).toContainText('Stock loss ₹24.00');
   await expect(page.getByTestId('stock-loss')).toContainText('Profit after loss ₹0.00');
 
