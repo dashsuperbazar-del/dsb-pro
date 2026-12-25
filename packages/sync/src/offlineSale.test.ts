@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import 'fake-indexeddb/auto';
 import { DsbSyncDb } from './db';
 import { completeOfflineSale, queueOfflineSale } from './offlineSale';
-import type { OfflineSaleRecord, OutboxEntry, SyncedSaleResult } from './types';
+import { saveCartonPrices } from './cartonPrices';
+import type {
+  OfflineSaleLineInput,
+  OfflineSaleRecord,
+  OutboxEntry,
+  SyncedSaleResult,
+} from './types';
 
 const open: DsbSyncDb[] = [];
 afterEach(async () => {
@@ -721,5 +727,157 @@ describe('backlog (0070): free-text lines on the device', () => {
       queueOfflineSale(db, input([ftLine({ itemId: 'some-item' })]), ctx('owner')),
     ).rejects.toThrow(/Invalid free-text/);
     expect(await db.outbox.count()).toBe(0);
+  });
+});
+
+describe('cartonprice (0109): a carton of 144 of an item kept as 120', () => {
+  const ctx = {
+    deviceId: 'device',
+    role: 'owner' as const,
+    policy: {
+      allowCashierOfflineFinalization: false,
+      allowNegativeStock: false,
+      canViewCostPrices: true,
+    },
+    onlineInitiated: false,
+  };
+  async function shopDb() {
+    const db = new DsbSyncDb(`sale-pack-${crypto.randomUUID()}`);
+    open.push(db);
+    await db.open();
+    const row = { tenant_id: 'tenant', updated_at: 1, deleted_at: null };
+    await db.items.put({
+      ...row,
+      id: 'parle',
+      name: 'Parle G',
+      sku: null,
+      unit1: 'CTN',
+      unit2: 'PC',
+      unit3: null,
+      conv1: 120,
+      conv2: null,
+      tax_rate_bp: 500,
+      min_stock: 0,
+      image_path: null,
+      is_active: true,
+    });
+    await db.prices.put({
+      ...row,
+      id: 'own',
+      item_id: 'parle',
+      shop_id: 'shop',
+      kind: 'wholesale',
+      unit_level: 1,
+      price_paise: 60000,
+      effective_from: '2026-01-01T00:00:00Z',
+      effective_to: null,
+    });
+    await db.stock.put({
+      ...row,
+      id: 'shop:parle',
+      key: 'shop:parle',
+      shop_id: 'shop',
+      item_id: 'parle',
+      on_hand: 300,
+      reserved: 0,
+      available: 300,
+      qty_base: 300,
+    });
+    await saveCartonPrices(db, 'shop', [
+      {
+        item_id: 'parle',
+        shop_id: 'shop',
+        kind: 'wholesale',
+        unit_level: 1,
+        pack: 144,
+        price_paise: 72000,
+      },
+    ]);
+    return db;
+  }
+  const line = {
+    itemId: 'parle',
+    unitLevel: 1 as const,
+    qty: '1',
+    priceKind: 'wholesale' as const,
+    discountPaise: 0,
+  };
+  const sale = (clientId: string, lines: OfflineSaleLineInput[], paise: number) => ({
+    clientId,
+    shopId: 'shop',
+    businessDate: '2026-12-25',
+    discountPaise: 0,
+    extraChargesPaise: 0,
+    saleV2: true,
+    lines,
+    payments: [{ amountPaise: paise, mode: 'cash' as const }],
+  });
+
+  it('takes its own price, its own pieces and its own name, next to a carton of 120', async () => {
+    const db = await shopDb();
+    const queued = await queueOfflineSale(
+      db,
+      sale('both', [line, { ...line, pack: 144 }], 132000),
+      ctx,
+    );
+    expect(queued.lines.map((l) => [l.unitName, l.unitPricePaise, l.baseQty, l.pack])).toEqual([
+      ['CTN', 60000, 120, undefined],
+      ['CTN of 144', 72000, 144, 144],
+    ]);
+    expect((await db.reservations.get('shop:parle'))?.qty).toBe(264);
+    const sent = (await db.outbox.toArray())[0]!.payload as { lines: unknown[] };
+    expect(sent.lines[0]).not.toHaveProperty('pack'); // an old request stays exactly as it was
+    expect(sent.lines[1]).toMatchObject({ pack: 144, expectedUnitPricePaise: 72000 });
+
+    const answer = (pack?: number): SyncedSaleResult => ({
+      ...result(132000),
+      clientId: 'both',
+      intentFingerprint: queued.intentFingerprint!,
+      lines: queued.lines.map((l, i) => ({
+        itemId: l.itemId,
+        unitLevel: l.unitLevel,
+        qty: String(l.qty),
+        priceKind: l.priceKind,
+        unitPricePaise: l.unitPricePaise,
+        discountPaise: 0,
+        lineTotalPaise: l.lineTotalPaise,
+        ...(i === 1 && pack ? { pack } : {}),
+      })),
+    });
+    // A server that booked something else is not believed: the sale stays queued.
+    await expect(completeOfflineSale(db, 'both', answer())).rejects.toThrow(/identity mismatch/);
+    await completeOfflineSale(db, 'both', answer(144));
+    expect(await db.offlineSales.get('both')).toMatchObject({
+      status: 'SYNCED',
+      reconciliationWarning: null,
+      lines: [{}, { pack: 144, unitName: 'CTN of 144' }],
+    });
+  });
+  it('is never sold at the price of 120, nor from stock that is not there', async () => {
+    const db = await shopDb();
+    await expect(
+      queueOfflineSale(db, sale('no', [{ ...line, pack: 160 }], 60000), ctx),
+    ).rejects.toThrow('No cached wholesale price for Parle G (CTN of 160).');
+    await expect(
+      queueOfflineSale(db, sale('kind', [{ ...line, priceKind: 'retail', pack: 144 }], 1), ctx),
+    ).rejects.toThrow(/No cached retail price/);
+    await expect(
+      queueOfflineSale(db, sale('many', [{ ...line, qty: '3', pack: 144 }], 216000), ctx),
+    ).rejects.toThrow(/Insufficient cached stock/);
+    await expect(
+      queueOfflineSale(db, sale('small', [{ ...line, unitLevel: 2, pack: 144 }], 1), ctx),
+    ).rejects.toThrow('The carton size is no longer available for Parle G.');
+    const typed = await queueOfflineSale(
+      db,
+      sale('typed', [{ ...line, pack: 160, manualUnitPricePaise: 80000 }], 80000),
+      ctx,
+    );
+    expect(typed.lines[0]).toMatchObject({ pack: 160, baseQty: 160, listPricePaise: null });
+  });
+  it("its own size sent as a size is the item's own", async () => {
+    const db = await shopDb();
+    const queued = await queueOfflineSale(db, sale('own', [{ ...line, pack: 120 }], 60000), ctx);
+    expect(queued.lines[0]).toMatchObject({ unitName: 'CTN', unitPricePaise: 60000 });
+    expect(queued.lines[0]).not.toHaveProperty('pack');
   });
 });

@@ -3,17 +3,28 @@
 // in PosScreen / the server.
 import { canonicalQuantity } from '@dsb-pro/core';
 
-type PriceRow = { kind: string; unit_level: number; shop_id: string | null; price_paise: number };
+type PriceRow = {
+  kind: string;
+  unit_level: number;
+  shop_id: string | null;
+  price_paise: number;
+  /** Set on the price of another carton size (0109); an item's own prices have none. */
+  pack?: number;
+};
 type ItemUnits = { unit2: string | null; unit3: string | null };
 
-/** The price the POS uses for an item: this shop's active price first, else the all-shops price. */
+/** The price the POS uses for an item: this shop's active price first, else the all-shops price. A carton size other
+ * than the item's own has only its own price: never the carton of 120's for one of 144. */
 export function pickPrice<T extends PriceRow>(
   prices: readonly T[],
   shopId: string,
   kind: 'retail' | 'wholesale' | 'mrp',
   level: 1 | 2 | 3,
+  pack?: number,
 ): T | undefined {
-  const matching = prices.filter((p) => p.kind === kind && p.unit_level === level);
+  const matching = prices.filter(
+    (p) => p.kind === kind && p.unit_level === level && p.pack === pack,
+  );
   return matching.find((p) => p.shop_id === shopId) ?? matching.find((p) => p.shop_id === null);
 }
 

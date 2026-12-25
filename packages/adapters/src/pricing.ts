@@ -1,3 +1,4 @@
+import { everyPage } from './everyPage';
 import { getSupabaseClient } from './client';
 import { classifyError, errorMessage } from './errors';
 import { collectPaginatedRows } from './masterData';
@@ -94,6 +95,64 @@ export async function setItemPrice(input: {
   }
   if (!data) throw new Error('Price update did not return an id.');
   return data as string;
+}
+
+/** 0109: the price of an item's carton of another size ("CTN of 144"), per shop. Replaces the one before it. */
+export async function setCartonPrice(input: {
+  itemId: string;
+  shopId: string;
+  kind: 'retail' | 'wholesale';
+  pack: number;
+  pricePaise: number;
+  clientId: string;
+}): Promise<string> {
+  const { data, error } = await getSupabaseClient().rpc('set_carton_price', {
+    p_shop_id: input.shopId,
+    p_item_id: input.itemId,
+    p_kind: input.kind,
+    p_pack: input.pack,
+    p_price_paise: input.pricePaise,
+    p_client_id: input.clientId,
+  });
+  if (error) {
+    const m = friendly(error);
+    throw classifyError(error) === 'user' ? new PriceRefusedError(m) : new Error(m);
+  }
+  if (!data) throw new Error('Price update did not return an id.');
+  return data;
+}
+export type CartonPriceRow = {
+  item_id: string;
+  shop_id: string;
+  kind: 'retail' | 'wholesale';
+  unit_level: 1;
+  pack: number;
+  price_paise: number;
+};
+/** Every carton size price of the shop. One that cannot be read is an error, never a price left out silently. */
+export async function listCartonPrices(shopId: string): Promise<CartonPriceRow[]> {
+  const { data, error } = await everyPage((from, to) =>
+    getSupabaseClient()
+      .rpc('list_carton_prices', { p_shop_id: shopId })
+      .order('item_id')
+      .order('kind')
+      .order('pack')
+      .range(from, to),
+  );
+  if (error) throw new Error(friendly(error));
+  return data.map((r) => {
+    const row = {
+      item_id: r.item_id,
+      shop_id: shopId,
+      kind: r.kind as 'retail' | 'wholesale',
+      unit_level: 1 as const,
+      pack: Number(r.pack),
+      price_paise: Number(r.price_paise),
+    };
+    if (!(row.pack > 0) || !Number.isSafeInteger(row.price_paise) || row.price_paise <= 0)
+      throw new Error('The carton prices could not be read.');
+    return row;
+  });
 }
 
 /** 0087: ask the server before a typed price is used. Never returns the cost. */

@@ -103,12 +103,14 @@ export {
   listItemPriceHistory,
   listOpenPriceFlags,
   listRetailPrices,
+  listCartonPrices,
   priceCheck,
   PriceRefusedError,
+  setCartonPrice,
   setItemPrice,
   verifyPriceFlag,
 } from './pricing';
-export type { PriceCheck, PriceFlag } from './pricing';
+export type { CartonPriceRow, PriceCheck, PriceFlag } from './pricing';
 export { getItemImage } from './itemImageStorage';
 export { replaceItemImage } from './itemImages';
 export type {

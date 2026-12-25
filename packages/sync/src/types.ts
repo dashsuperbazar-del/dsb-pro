@@ -139,6 +139,8 @@ export type OfflineSaleLineInput = Readonly<{
    * no stock. Sale v2 only, owner/manager only. itemId is '' for such a line.
    */
   freeText?: FreeTextLine;
+  /** cartonprice (0109): the carton size sold ("CTN of 144"), only when it is not the item's own. Unit level 1. */
+  pack?: number;
 }>;
 export type FreeTextLine = Readonly<{ name: string; taxRateBp: number }>;
 /** The itemId a free-text line carries on the device (the server stores no item). */
@@ -277,6 +279,7 @@ export type SyncedSaleResult = Readonly<{
       lineTotalPaise: number;
       taxPaise?: number;
       priceSource?: 'list' | 'manual';
+      pack?: number;
     }>
   >;
   payments: OfflineSalePaymentInput[];
@@ -302,6 +305,8 @@ export type HeldCartLine = {
   typedPricePaise?: number;
   /** the typed price came from a spoken line total: the quantity is fixed (Quick Bill blocks edits). */
   typedTotal?: boolean;
+  /** cartonprice (0109): the carton size, when it is not the item's own. */
+  pack?: number;
 };
 export type HeldCartRecord = {
   id: string;

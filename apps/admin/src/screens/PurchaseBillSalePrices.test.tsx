@@ -51,6 +51,11 @@ const COMMITTED_CREDIT = {
   businessDate: '2026-10-12',
 };
 const offline = vi.hoisted(() => ({
+  cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
+  cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
+  saveCartonPrice: vi.fn(async () => 'cp'),
+  keptCartonSizes: vi.fn(async () => null),
+  keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),
   runSyncNow: vi.fn(),
   // Offline purchases (docs/OFFLINE_PURCHASES_PLAN.md).
@@ -202,6 +207,25 @@ test('the sale price box is prefilled with the current prices for the chosen uni
   expect(input('Item 1 retail ₹').value).toBe('95.00');
   expect(input('Item 1 wholesale price ₹').value).toBe('');
   expect(host.textContent).toContain('Retail ₹ per pkt');
+});
+
+test('prices typed before the saved ones were read still fill the bigger unit, never over one it has', async () => {
+  const answers: Array<(rows: unknown[]) => void> = [];
+  api.listCurrentPrices.mockImplementation(() => new Promise((r) => answers.push(r)));
+  await mountEditor();
+  await pickItem(1, 'Soap');
+  await setField(label('Item 1 retail ₹'), '10');
+  await setField(label('Item 1 wholesale price ₹'), '9');
+  expect(input('Item 1 retail ₹ per ctn').value).toBe('');
+  await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
+  await act(async () =>
+    answers.forEach((answer) => answer([{ ...price('wholesale', 1, 10000), item_id: 'soap' }])),
+  );
+  await vi.waitFor(() => expect(input('Item 1 retail ₹ per ctn').value).toBe('120.00'));
+  expect(input('Item 1 retail ₹').value).toBe('10');
+  expect(input('Item 1 wholesale price ₹').value).toBe('9');
+  expect(input('Item 1 wholesale ₹ per ctn').value).toBe('');
+  expect(input('Item 1 wholesale ₹ per ctn').placeholder).toBe('100.00');
 });
 
 test('blank or unchanged prices write nothing; the bill still posts', async () => {

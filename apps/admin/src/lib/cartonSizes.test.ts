@@ -1,6 +1,6 @@
 import type { Item } from '@dsb-pro/adapters';
 import { expect, test, vi } from 'vitest';
-vi.mock('./routeSnapshot', () => ({}));
+vi.mock('./offlineSync', () => ({}));
 import {
   evaluateCard,
   hasSizes,
@@ -22,7 +22,19 @@ import {
 } from './billCards';
 import { draftVersion } from './purchaseDraft';
 import { itemsToCsv } from './itemExport';
-import { cartonCount, sizeStock, stockWords } from './cartonSizes';
+import {
+  atOwnSize,
+  cartonCount,
+  firstPack,
+  packAgain,
+  fullCartons,
+  pricedPacks,
+  sellPacks,
+  sizeStock,
+  stockWords,
+  suggestedPrice,
+} from './cartonSizes';
+import { pickPrice } from './posPicker';
 import { lastCosts } from './itemView';
 
 // Owner, 25 Dec 2026: Parle G came in cartons of 120; the new ones hold 144. Both are one item.
@@ -260,4 +272,67 @@ test("the CSV gives the cost of a carton of 144 for the item's own units", () =>
   ).split('\r\n');
   expect(csv[1]).toContain('CTN,660.00,,600.00');
   expect(csv[2]).toContain('PC,6.00,,5.00');
+});
+
+// ---- Selling (0109) ----
+const held = (pack: number, pieces: number, newest = false) => ({ pack, pieces, newest });
+test('POS starts on the oldest size with a full carton, and only offers sizes in stock', () => {
+  const both = [held(120, 240), held(144, 144, true)];
+  expect(sellPacks(parle, both)).toEqual([120, 144]);
+  expect(firstPack(parle, both)).toBeUndefined(); // 120 is the item's own size
+  // 119 loose pieces of the old carton are no carton: the next size is, the old one can still be tapped.
+  expect(firstPack(parle, [held(120, 119), held(144, 144, true)])).toBe(144);
+  expect(sellPacks(parle, [held(120, 119), held(144, 144, true)])).toEqual([120, 144]);
+  expect(sellPacks(parle, [held(120, 0), held(144, 144, true)])).toEqual([144]);
+  // Nothing in stock: the size bought last, as the next carton will be one of those.
+  expect(sellPacks(parle, [held(120, 0), held(144, 0, true)])).toEqual([144]);
+  expect(firstPack(parle, [held(120, 0), held(144, 0, true)])).toBe(144);
+  // One size, the item's own: nothing to choose.
+  expect(sellPacks(parle, [held(120, 240, true)])).toEqual([]);
+  expect(sellPacks(parle, undefined)).toEqual([]);
+  expect(firstPack(parle, undefined)).toBeUndefined();
+  // A line keeps the size it was billed in, also one that ran out since.
+  expect(sellPacks(parle, [held(120, 240, true)], 144)).toEqual([120, 144]);
+  expect(pricedPacks(parle, both)).toEqual([144]);
+});
+test('a bill repeated keeps its carton size while there is any of it', () => {
+  const both = [held(120, 240), held(144, 30, true)];
+  expect(packAgain(parle, 144, both)).toBe(144); // 120 is the one to use up, but 144 was sold
+  expect(packAgain(parle, undefined, both)).toBeUndefined();
+  expect(packAgain(parle, 144, undefined)).toBe(144); // the sizes are not known here
+  // Run out: the size to use up now.
+  expect(packAgain(parle, 144, [held(120, 240), held(144, 0, true)])).toBeUndefined();
+  expect(packAgain(parle, undefined, [held(120, 0), held(144, 144, true)])).toBe(144);
+});
+test('cartons on the shelf per size; unknown is not nought', () => {
+  const both = [held(120, 250), held(144, 143, true)];
+  expect(fullCartons(parle, both, undefined)).toBe(2);
+  expect(fullCartons(parle, both, 144)).toBe(0);
+  expect(fullCartons(parle, both, 150)).toBeNull();
+  expect(fullCartons(parle, undefined, undefined)).toBeNull();
+});
+const row = (kind: string, price_paise: number, pack?: number, unit_level = 1) => ({
+  kind,
+  unit_level,
+  shop_id: 's',
+  price_paise,
+  ...(pack === undefined ? {} : { pack }),
+});
+test('a carton of 144 never takes the price of a carton of 120, nor the other way round', () => {
+  const own = row('wholesale', 60000);
+  expect(pickPrice([own], 's', 'wholesale', 1, 144)).toBeUndefined();
+  expect(pickPrice([row('wholesale', 72000, 144)], 's', 'wholesale', 1)).toBeUndefined();
+  expect(
+    pickPrice([own, row('wholesale', 72000, 144)], 's', 'wholesale', 1, 144)?.price_paise,
+  ).toBe(72000);
+});
+test('the first price offered for a new size is the same rate per piece, in whole rupees', () => {
+  expect(suggestedPrice(parle, [row('wholesale', 60000)], 's', 'wholesale', 144)).toBe(72000);
+  expect(suggestedPrice(parle, [row('wholesale', 60100)], 's', 'wholesale', 144)).toBe(72100);
+  expect(suggestedPrice(parle, [row('retail', 60000)], 's', 'wholesale', 144)).toBeNull();
+  expect(suggestedPrice(parle, [], 's', 'wholesale', 144)).toBeNull();
+});
+test('the below-cost and MRP checks compare a big carton as if it were the own size', () => {
+  expect(atOwnSize(parle, 144, 72000)).toBe(60000);
+  expect(atOwnSize(parle, undefined, 60000)).toBe(60000);
 });

@@ -132,6 +132,26 @@ describe('held-cart all-or-nothing resolution', () => {
       ],
     });
   });
+  it('brings a carton of 144 back as 144, at its own price', async () => {
+    const parle = { ...item, unit2: 'PC', conv1: 120 };
+    const sized = { ...input.lines[0]!, pack: 144 };
+    const at = (lines: HeldCartRecord['lines'], prices: object[]) =>
+      resolveHeldCart(record(lines), {
+        ...context,
+        items: [parle],
+        loadPrices: async () => prices as never,
+      });
+    const both = [price, { ...price, pack: 144, price_paise: 1200 }];
+    expect((await at([sized, input.lines[0]!], both)).lines).toMatchObject([
+      { pack: 144, unitPricePaise: 1200 },
+      { unitPricePaise: 1000 },
+    ]);
+    expect((await at([{ ...sized, pack: 120 }], both)).lines[0]).toMatchObject({
+      unitPricePaise: 1000,
+    });
+    await expect(at([sized], [price])).rejects.toThrow(/No active retail price.*of 144/);
+    await expect(at([{ ...sized, unitLevel: 2 }], both)).rejects.toThrow(/carton size/);
+  });
   it('rejects missing item, missing price, invalid unit and failed lookup', async () => {
     await expect(resolveHeldCart(record(), { ...context, items: [] })).rejects.toThrow(
       /item.*no longer available/i,

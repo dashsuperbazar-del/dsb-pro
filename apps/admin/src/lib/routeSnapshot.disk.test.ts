@@ -188,6 +188,14 @@ describe('SP4 shop scoping', () => {
 });
 
 describe('SP4 slow or interrupted startup', () => {
+  it('two parts of a screen that ask together both wait for the saved copy', async () => {
+    putSnapshot('a', 'u1', 's1', 1);
+    await snapshotDiskIdle();
+    forgetSnapshotsInMemory();
+    setSnapshotTestHooks({ beforeDiskRead: () => new Promise((r) => setTimeout(r, 20)) });
+    const seen = () => snapshotUserId().then((id) => peekSnapshot('a', id)?.value);
+    expect(await Promise.all([seen(), seen()])).toEqual([1, 1]);
+  });
   it('rows that arrive after the startup wait still apply', async () => {
     putSnapshot('a', 'u1', 's1', 1);
     await snapshotDiskIdle();

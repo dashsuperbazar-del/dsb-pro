@@ -1,4 +1,5 @@
 import type { DsbSyncDb } from './db';
+import { soldPack } from './cartonPrices';
 import type { HeldCartLine, HeldCartRecord } from './types';
 import { canonicalQuantity, quantityTimesPaise } from '@dsb-pro/core';
 
@@ -10,12 +11,15 @@ export type HeldCartResolvableItem = {
   unit1: string;
   unit2: string | null;
   unit3: string | null;
+  conv1?: number | null;
 };
 export type HeldCartResolvablePrice = {
   shop_id: string | null;
   kind: string;
   unit_level: number;
   price_paise: number;
+  /** Set on the price of another carton size (0109). */
+  pack?: number;
 };
 export type ResolvedHeldCartLine<T extends HeldCartResolvableItem> = {
   item: T;
@@ -26,6 +30,8 @@ export type ResolvedHeldCartLine<T extends HeldCartResolvableItem> = {
   discountPaise: number;
   /** a typed price (owner/manager): unitPricePaise is the typed one; the list price, if any, for the audit */
   typed?: { listPricePaise: number | null };
+  /** The carton size, when it is not the item's own. */
+  pack?: number;
 };
 export type ResolvedFreeTextLine = {
   freeText: { name: string; taxRateBp: number };
@@ -297,9 +303,11 @@ export async function resolveHeldCart<T extends HeldCartResolvableItem>(
       if (!Number.isSafeInteger(typed) || typed <= 0)
         throw new Error(`Typed price is invalid for ${item.name}.`);
     }
+    const pack = soldPack(item, line.unitLevel, line.pack);
     const prices = await input.loadPrices(item.id);
     const matching = prices.filter(
-      (price) => price.kind === line.priceKind && price.unit_level === line.unitLevel,
+      (price) =>
+        price.kind === line.priceKind && price.unit_level === line.unitLevel && price.pack === pack,
     );
     const chosen =
       matching.find((price) => price.shop_id === input.shopId) ??
@@ -309,7 +317,9 @@ export async function resolveHeldCart<T extends HeldCartResolvableItem>(
         ? chosen.price_paise
         : null;
     if (list === null && typed === undefined)
-      throw new Error(`No active ${line.priceKind} price for ${item.name}.`);
+      throw new Error(
+        `No active ${line.priceKind} price for ${item.name}${pack === undefined ? '' : ` (${item.unit1} of ${pack})`}.`,
+      );
     const unitPricePaise = typed ?? list!;
     if (!(Number(qty) > 0)) throw new Error(`Quantity is invalid for ${item.name}.`);
     if (line.discountPaise > quantityTimesPaise(qty, unitPricePaise))
@@ -322,6 +332,7 @@ export async function resolveHeldCart<T extends HeldCartResolvableItem>(
       unitPricePaise,
       discountPaise: line.discountPaise,
       ...(typed !== undefined ? { typed: { listPricePaise: list } } : {}),
+      ...(pack === undefined ? {} : { pack }),
     });
   }
   return {

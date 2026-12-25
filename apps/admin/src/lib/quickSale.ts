@@ -18,6 +18,8 @@ export type QbItem = {
   unit1: string;
   unit2: string | null;
   unit3: string | null;
+  conv1?: number | null;
+  conv2?: number | null;
   tax_rate_bp?: number | null;
 };
 export type QbPrice = {
@@ -25,6 +27,8 @@ export type QbPrice = {
   unit_level: number;
   shop_id: string | null;
   price_paise: number;
+  /** The price of another carton size than the item's own (0109). */
+  pack?: number;
 };
 export type Level = 1 | 2 | 3;
 export type Kind = 'retail' | 'wholesale';
@@ -96,6 +100,12 @@ export function levelForWord(
 export type QbResolved =
   { ok: true; line: HeldCartLine; note?: string } | { ok: false; reason: string; item?: QbItem };
 
+/** `pack`: the carton size billed for the big unit, when it is not the item's own (0109). */
+type SizeCtx = { shopId: string; kind: Kind; pack?: number };
+const listPrice = (prices: readonly QbPrice[], ctx: SizeCtx, level: Level) =>
+  pickPrice(prices, ctx.shopId, ctx.kind, level, level === 1 ? ctx.pack : undefined);
+const noPrice = (item: QbItem, ctx: SizeCtx, level: Level) =>
+  `${item.name}${level === 1 && ctx.pack ? ` (${item.unit1} of ${ctx.pack})` : ''} has no ${ctx.kind} price.`;
 /**
  * Turns a parsed quick entry into a cart line. Catalog items only (typed prices are a separate, owner/manager
  * action). `defaultLevel` is the plain-add unit (POS: largest unit).
@@ -103,9 +113,7 @@ export type QbResolved =
 export function resolveQuick(
   parsed: QuickParse<QbItem>,
   prices: readonly QbPrice[],
-  ctx: {
-    shopId: string;
-    kind: Kind;
+  ctx: SizeCtx & {
     defaultLevel: (item: QbItem) => Level;
     /** the caller sets a typed price: a list price is not required */
     typed?: boolean;
@@ -113,10 +121,11 @@ export function resolveQuick(
 ): QbResolved {
   const item = parsed.item;
   if (!item) return { ok: false, reason: `"${parsed.name}" is not in your item list.` };
+  const size = (level: Level) => (level === 1 && ctx.pack ? { pack: ctx.pack } : {});
   if (parsed.kind === 'amount') {
     const level = ctx.defaultLevel(item);
-    const price = pickPrice(prices, ctx.shopId, ctx.kind, level);
-    if (!price) return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+    const price = listPrice(prices, ctx, level);
+    if (!price) return { ok: false, reason: noPrice(item, ctx, level), item };
     const unit = levels(item).find((l) => l.level === level)?.name ?? item.unit1;
     const r = qtyForAmount(parsed.amountPaise, price.price_paise, unit);
     if (!r)
@@ -133,6 +142,7 @@ export function resolveQuick(
         qty: r.qty,
         priceKind: ctx.kind,
         discountPaise: 0,
+        ...size(level),
       },
       note: `≈ ₹${(parsed.amountPaise / 100).toFixed(2)} → ${r.qty} ${unit} = ₹${(r.linePaise / 100).toFixed(2)}`,
     };
@@ -151,11 +161,18 @@ export function resolveQuick(
     level = m.level;
     qty = m.qty;
   }
-  if (!ctx.typed && !pickPrice(prices, ctx.shopId, ctx.kind, level))
-    return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+  if (!ctx.typed && !listPrice(prices, ctx, level))
+    return { ok: false, reason: noPrice(item, ctx, level), item };
   return {
     ok: true,
-    line: { itemId: item.id, unitLevel: level, qty, priceKind: ctx.kind, discountPaise: 0 },
+    line: {
+      itemId: item.id,
+      unitLevel: level,
+      qty,
+      priceKind: ctx.kind,
+      discountPaise: 0,
+      ...size(level),
+    },
   };
 }
 
@@ -172,9 +189,7 @@ const COUNTED = new Set(['pc', 'pkt', 'box', 'bag', 'case', 'ctn', 'bdl', 'tray'
 export function resolveSmart(
   e: SmartEntry<QbItem & { unit: string }>,
   prices: readonly QbPrice[],
-  ctx: {
-    shopId: string;
-    kind: Kind;
+  ctx: SizeCtx & {
     defaultLevel: (item: QbItem) => Level;
     /** owner/manager: spoken/typed prices allowed */
     allowTyped?: boolean;
@@ -218,8 +233,8 @@ export function resolveSmart(
   if (!e.disc) return r;
   if (e.amountPaise !== undefined)
     return { ok: false, reason: `${item.name}: rupees and a discount together: keep one.`, item };
-  const price = pickPrice(prices, ctx.shopId, ctx.kind, r.line.unitLevel);
-  if (!price) return { ok: false, reason: `${item.name} has no ${ctx.kind} price.`, item };
+  const price = listPrice(prices, ctx, r.line.unitLevel);
+  if (!price) return { ok: false, reason: noPrice(item, ctx, r.line.unitLevel), item };
   let gross: number;
   try {
     gross = quantityTimesPaise(String(r.line.qty), price.price_paise);
@@ -252,7 +267,7 @@ function typedLine(
   line: HeldCartLine,
   lvlName: string,
   prices: readonly QbPrice[],
-  ctx: { shopId: string; kind: Kind },
+  ctx: SizeCtx,
 ): QbResolved {
   const item = e.item;
   const qty = String(line.qty);
@@ -288,7 +303,7 @@ function typedLine(
   if (e.totalPaise !== undefined) disc = gross - e.totalPaise;
   if (!Number.isSafeInteger(price) || price <= 0 || disc < 0 || gross - disc > MAX_AMOUNT_PAISE)
     return { ok: false, reason: `${item.name}: that amount is too large for one line.`, item };
-  const list = pickPrice(prices, ctx.shopId, ctx.kind, line.unitLevel)?.price_paise ?? null;
+  const list = listPrice(prices, ctx, line.unitLevel)?.price_paise ?? null;
   note += list === null ? ' (no list price)' : ` (list ${rupees(list)})`;
   return {
     ok: true,

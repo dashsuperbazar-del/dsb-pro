@@ -57,6 +57,7 @@ export function isDefinitiveFinancialRejectionMessage(message: string): boolean 
   return [
     'insufficient stock',
     'offline sale price changed',
+    'dsb_invalid_pack',
     'client_id payload mismatch',
     'client_id already used with different return payload',
     'not permitted',

@@ -211,3 +211,33 @@ describe('₹ price rule (owner/manager): typed rate and line total', () => {
     expect(out.lines[0]!.typedPricePaise).toBe(5900);
   });
 });
+
+describe('carton sizes (0109)', () => {
+  const parle: QbItem = { id: 'p', name: 'Parle G', unit1: 'CTN', unit2: 'PC', unit3: null };
+  const rows: QbPrice[] = [
+    { kind: 'wholesale', unit_level: 1, shop_id: 'shop', price_paise: 60000 },
+    { kind: 'wholesale', unit_level: 2, shop_id: 'shop', price_paise: 550 },
+    { kind: 'wholesale', unit_level: 1, shop_id: 'shop', price_paise: 72000, pack: 144 },
+  ];
+  const at = (text: string, pack?: number, list = rows) =>
+    resolveQuick(parseQuickEntry(text, [parle])!, list, {
+      shopId: 'shop',
+      kind: 'wholesale',
+      defaultLevel: () => 1,
+      ...(pack ? { pack } : {}),
+    });
+  it('a carton line says its size; pieces never do', () => {
+    expect(at('parle g 2', 144)).toMatchObject({ ok: true, line: { unitLevel: 1, pack: 144 } });
+    const pieces = at('parle g 5pc', 144);
+    expect(pieces).toMatchObject({ ok: true, line: { unitLevel: 2 } });
+    expect(pieces.ok && 'pack' in pieces.line).toBe(false);
+    const own = at('parle g 2');
+    expect(own.ok && 'pack' in own.line).toBe(false);
+  });
+  it('a size with no price is said by its size, never billed at the price of another', () => {
+    expect(at('parle g 2', 144, rows.slice(0, 2))).toMatchObject({
+      ok: false,
+      reason: 'Parle G (CTN of 144) has no wholesale price.',
+    });
+  });
+});

@@ -116,7 +116,12 @@ const UQC: [RegExp, string][] = [
 ];
 /** GST Unit Quantity Code for a shop unit name; OTH when unknown. */
 export function uqcFor(unit: string | null): string {
-  const u = (unit ?? '').trim().toLowerCase().replace(/\.$/, '');
+  // "CTN of 144" (0109) is a carton like any other.
+  const u = (unit ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/ of [\d.]+$/, '')
+    .replace(/\.$/, '');
   for (const [re, code] of UQC) if (re.test(u)) return code;
   return 'OTH';
 }

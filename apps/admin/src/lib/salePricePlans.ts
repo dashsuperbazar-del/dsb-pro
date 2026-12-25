@@ -3,7 +3,7 @@
 // idempotent request id. Until then the plan waits on this device (per shop). A rejected or missing sale drops
 // its plans; a failed write keeps the plan for the next try. No money depends on this: it only changes the
 // price offered for later sales.
-import { setItemPrice } from '@dsb-pro/adapters';
+import { setCartonPrice, setItemPrice } from '@dsb-pro/adapters';
 
 export type SalePricePlan = {
   saleClientId: string;
@@ -12,6 +12,8 @@ export type SalePricePlan = {
   kind: 'retail' | 'wholesale';
   unitLevel: 1 | 2 | 3;
   pricePaise: number;
+  /** The carton size the price is for, when it is not the item's own (0109). */
+  pack?: number;
 };
 export type SaleStatus = 'QUEUED' | 'SYNCED' | 'REJECTED' | undefined;
 
@@ -30,7 +32,8 @@ export function readSalePricePlans(shopId: string): SalePricePlan[] {
         (r.kind === 'retail' || r.kind === 'wholesale') &&
         [1, 2, 3].includes(r.unitLevel) &&
         Number.isSafeInteger(r.pricePaise) &&
-        r.pricePaise > 0,
+        r.pricePaise > 0 &&
+        (r.pack === undefined || (r.unitLevel === 1 && r.pack > 0)),
     );
   } catch {
     return [];
@@ -52,7 +55,7 @@ export function addSalePricePlans(shopId: string, plans: SalePricePlan[]) {
 }
 
 export function salePriceRequestId(plan: SalePricePlan) {
-  return `sale-price:${plan.saleClientId}:${plan.itemId}:${plan.kind}:${plan.unitLevel}:${plan.pricePaise}`;
+  return `sale-price:${plan.saleClientId}:${plan.itemId}:${plan.kind}:${plan.unitLevel}:${plan.pricePaise}${plan.pack === undefined ? '' : `:${plan.pack}`}`;
 }
 
 /** Writes the prices of confirmed sales. Returns the item names saved and the failures (kept for retry). */
@@ -60,6 +63,7 @@ export async function flushSalePricePlans(
   shopId: string,
   statusOf: (saleClientId: string) => Promise<SaleStatus>,
   write: typeof setItemPrice = setItemPrice,
+  writePack: typeof setCartonPrice = setCartonPrice,
 ): Promise<{ saved: string[]; failed: string[] }> {
   const saved: string[] = [];
   const failed: string[] = [];
@@ -73,14 +77,11 @@ export async function flushSalePricePlans(
     }
     if (status !== 'SYNCED') continue; // rejected or unknown sale: never save its price
     try {
-      await write({
-        itemId: plan.itemId,
-        shopId,
-        kind: plan.kind,
-        unitLevel: plan.unitLevel,
-        pricePaise: plan.pricePaise,
-        clientId: salePriceRequestId(plan),
-      });
+      const { itemId, kind, unitLevel, pricePaise, pack } = plan;
+      const clientId = salePriceRequestId(plan);
+      if (pack === undefined)
+        await write({ itemId, shopId, kind, unitLevel, pricePaise, clientId });
+      else await writePack({ itemId, shopId, kind, pack, pricePaise, clientId });
       saved.push(plan.itemName);
     } catch (e) {
       failed.push(`${plan.itemName}: ${e instanceof Error ? e.message : String(e)}`);

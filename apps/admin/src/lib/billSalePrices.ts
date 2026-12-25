@@ -1,5 +1,11 @@
 import type { Item, ItemPrice } from '@dsb-pro/adapters';
-import { unitChoices, unitName, type BillCardDraft, type CardSale } from './billCards';
+import {
+  lineUnitName,
+  sentPack,
+  unitChoices,
+  type BillCardDraft,
+  type CardSale,
+} from './billCards';
 import { paiseToDecimal, rupees } from './money';
 
 // Old DSB "Sale prices (optional — updates item)" box on each purchase bill card, and the item master's
@@ -9,8 +15,12 @@ import { paiseToDecimal, rupees } from './money';
 
 export type SaleKind = 'retail' | 'wholesale';
 export type { CardSale };
+/** An item's prices, and those of its other carton sizes, each marked with its size (0109). */
+export type SizedPrice = Pick<ItemPrice, 'kind' | 'unit_level' | 'shop_id' | 'price_paise'> & {
+  pack?: number;
+};
 export type PriceLoad =
-  { state: 'loading' } | { state: 'failed' } | { state: 'ok'; prices: ItemPrice[] };
+  { state: 'loading' } | { state: 'failed' } | { state: 'ok'; prices: SizedPrice[] };
 export type PriceWrite = {
   itemId: string;
   itemName: string;
@@ -18,6 +28,8 @@ export type PriceWrite = {
   unitLevel: 1 | 2 | 3;
   unitName: string;
   pricePaise: number;
+  /** The carton size the price is for, when it is not the item's own. */
+  pack?: number;
   /** The price this replaces, as the bill saw it (null = none). Absent in plans of older versions. */
   oldPaise?: number | null;
 };
@@ -36,12 +48,15 @@ export function conversionLines(item: Item): string[] {
 
 /** The price POS would use: this shop's price, else the all-shops price. */
 export function currentPricePaise(
-  prices: ItemPrice[],
+  prices: readonly SizedPrice[],
   shopId: string,
   kind: SaleKind,
   level: 1 | 2 | 3,
+  pack?: number,
 ): number | null {
-  const m = prices.filter((p) => p.kind === kind && p.unit_level === level);
+  const m = prices.filter(
+    (p) => p.kind === kind && p.unit_level === level && p.pack === (level === 1 ? pack : undefined),
+  );
   const chosen = m.find((p) => p.shop_id === shopId) ?? m.find((p) => p.shop_id === null);
   return chosen ? Number(chosen.price_paise) : null;
 }
@@ -65,8 +80,17 @@ export function defaultSaleLevel(
   return levels[0]!;
 }
 
-function current(load: PriceLoad | undefined, shopId: string, kind: SaleKind, level: 1 | 2 | 3) {
-  return load?.state === 'ok' ? currentPricePaise(load.prices, shopId, kind, level) : null;
+/** On a line of cartons of 144, "per CTN" is the price of a carton of 144: that size has a price of its own. */
+export const salePack = (card: BillCardDraft): number | undefined =>
+  card.item ? sentPack(card.item, card.unitLevel, card.pack).pack : undefined;
+function current(
+  load: PriceLoad | undefined,
+  shopId: string,
+  kind: SaleKind,
+  level: 1 | 2 | 3,
+  pack: number | undefined,
+) {
+  return load?.state === 'ok' ? currentPricePaise(load.prices, shopId, kind, level, pack) : null;
 }
 
 /** What the box shows: typed values, else the current retail for the chosen unit. The current wholesale
@@ -75,13 +99,14 @@ function current(load: PriceLoad | undefined, shopId: string, kind: SaleKind, le
 export function saleFields(card: BillCardDraft, load: PriceLoad | undefined, shopId: string) {
   const item = card.item;
   const level = card.sale?.level ?? (item ? defaultSaleLevel(item, load, shopId) : 1);
-  const r = current(load, shopId, 'retail', level);
+  const pack = salePack(card);
+  const r = current(load, shopId, 'retail', level, pack);
   return {
     level,
     retail: card.sale?.retail ?? (r === null ? '' : paiseToDecimal(r)),
     wsQty: card.sale?.wsQty ?? '',
     wsPrice: card.sale?.wsPrice ?? '',
-    wsNowPaise: current(load, shopId, 'wholesale', level),
+    wsNowPaise: current(load, shopId, 'wholesale', level, pack),
   };
 }
 
@@ -144,15 +169,22 @@ export function cardSaleResult(
   if (main.problem || !item || !hasTypedSale(card)) return main;
   const level = saleFields(card, load, shopId).level;
   const writes = [...main.writes];
+  const pack = salePack(card);
   for (const u of unitChoices(item)) {
     if (u.level === level) continue;
-    const unit = unitName(item, u.level);
-    const base = { itemId: item.id, itemName: item.name, unitLevel: u.level, unitName: unit };
+    const unit = lineUnitName(item, u.level, pack);
+    const base = {
+      itemId: item.id,
+      itemName: item.name,
+      unitLevel: u.level,
+      unitName: unit,
+      ...(u.level === 1 && pack !== undefined ? { pack } : {}),
+    };
     for (const kind of ['retail', 'wholesale'] as const) {
       const typed = (
         kind === 'retail' ? card.sale?.more?.[u.level]?.retail : card.sale?.more?.[u.level]?.wsPrice
       )?.trim();
-      const old = current(load, shopId, kind, u.level);
+      const old = current(load, shopId, kind, u.level, pack);
       const row = card.sale?.more?.[u.level];
       // An auto-filled box only stands while that unit still has no price: never replace a real one.
       if (old !== null && (kind === 'retail' ? row?.autoRetail : row?.autoWs)) continue;
@@ -182,8 +214,15 @@ function mainSaleResult(
   const level = f.level;
   if (!unitChoices(item).some((u) => u.level === level))
     return { writes: [], problem: 'Choose the unit the sale prices are for.' };
-  const unit = unitName(item, level);
-  const base = { itemId: item.id, itemName: item.name, unitLevel: level, unitName: unit };
+  const pack = salePack(card);
+  const unit = lineUnitName(item, level, pack);
+  const base = {
+    itemId: item.id,
+    itemName: item.name,
+    unitLevel: level,
+    unitName: unit,
+    ...(level === 1 && pack !== undefined ? { pack } : {}),
+  };
   const writes: PriceWrite[] = [];
   if (card.sale!.retail !== undefined && f.retail.trim()) {
     const p = rupeesToPaise(f.retail);
@@ -194,7 +233,7 @@ function mainSaleResult(
       };
     if (p === 0)
       return { writes: [], problem: 'Enter a retail price more than ₹0, or leave it blank.' };
-    const old = current(load, shopId, 'retail', level);
+    const old = current(load, shopId, 'retail', level, pack);
     if (p !== old) writes.push({ ...base, kind: 'retail', pricePaise: p, oldPaise: old });
   }
   const qtyText = f.wsQty.trim();
@@ -222,7 +261,7 @@ function mainSaleResult(
         problem: `${rupees(p)} for ${qty} ${unit} is not a whole number of paise per ${unit}. Enter the wholesale price for 1 ${unit} instead (wholesale qty 1).`,
       };
     const per = p / qty;
-    const old = current(load, shopId, 'wholesale', level);
+    const old = current(load, shopId, 'wholesale', level, pack);
     if (per !== old) writes.push({ ...base, kind: 'wholesale', pricePaise: per, oldPaise: old });
     return { writes, ...(qty > 1 ? { wsPerUnitPaise: per } : {}) };
   }
@@ -238,8 +277,9 @@ export function priceClientId(
   kind: SaleKind,
   level: 1 | 2 | 3,
   pricePaise: number,
+  pack?: number,
 ) {
-  return `bill-price:${billClientId}:${itemId}:${kind}:${level}:${pricePaise}`;
+  return `bill-price:${billClientId}:${itemId}:${kind}:${level}:${pricePaise}${pack === undefined ? '' : `:${pack}`}`;
 }
 
 /** Every sale price this bill would write, in card order, or the cards that need a look first. */
@@ -256,7 +296,7 @@ export function salePricePlan(
     const r = cardSaleResult(c, c.item ? loads[c.item.id] : undefined, shopId);
     if (r.problem) return void problems.push({ index, message: r.problem });
     for (const w of r.writes) {
-      const key = `${w.itemId}:${w.kind}:${w.unitLevel}`;
+      const key = `${w.itemId}:${w.kind}:${w.unitLevel}:${w.pack ?? ''}`;
       const before = seen.get(key);
       if (before) {
         if (before.pricePaise !== w.pricePaise)
@@ -269,7 +309,7 @@ export function salePricePlan(
       seen.set(key, { index, pricePaise: w.pricePaise });
       writes.push({
         ...w,
-        clientId: priceClientId(billClientId, w.itemId, w.kind, w.unitLevel, w.pricePaise),
+        clientId: priceClientId(billClientId, w.itemId, w.kind, w.unitLevel, w.pricePaise, w.pack),
       });
     }
   });
@@ -303,6 +343,7 @@ function validWrite(w: unknown): w is PlannedPriceWrite {
     typeof x.unitName === 'string' &&
     Number.isSafeInteger(x.pricePaise) &&
     x.pricePaise > 0 &&
+    (x.pack === undefined || (x.unitLevel === 1 && x.pack > 0)) &&
     (x.oldPaise === undefined || x.oldPaise === null || Number.isSafeInteger(x.oldPaise))
   );
 }

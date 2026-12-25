@@ -1,4 +1,4 @@
-import { formatQuantity, parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
+import { parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
 import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -26,12 +26,13 @@ import {
   saidOnRead,
   sizedItem,
   pickPack,
-  sentPack,
+  lineUnitName,
   settledPack,
   waitsForAnswer,
   withCorrectedItem,
   withCreatedItem,
   withItem,
+  withPack,
   switchCostMode,
   unitChoices,
   unitName,
@@ -63,6 +64,7 @@ import {
   cardSaleResult,
   conversionLines,
   saleFields,
+  salePack,
   type CardSale,
   type PriceLoad,
   costChangeSuggestion,
@@ -78,7 +80,7 @@ import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
 import { CartonSizeChips } from './CartonSizeChips';
-import type { CartonSizes } from '../lib/cartonSizes';
+import { suggestedPrice, type CartonSizes } from '../lib/cartonSizes';
 import { boughtPer } from '../lib/priceHistory';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
@@ -251,7 +253,7 @@ export function PurchaseBillCards(props: {
     change(
       latest.current.cards.map((c) => {
         const pack = start(c);
-        return pack === undefined ? c : { ...c, pack, packOpen: undefined };
+        return pack === undefined ? c : withPack(c, pack);
       }),
     );
   }, [cards, props.cartons, props.usualRows, disabled]);
@@ -1513,23 +1515,32 @@ function SalePriceBox(props: {
   /** 'ask': the cost changed and a new sale price is suggested; 'wait': the last cost is not known yet. */
   onPrompt: (state: CostPrompt) => void;
 }) {
-  const { n, card, item, load } = props;
+  const { n, card, load } = props;
+  // A line of cartons of 144: here a CTN is one of 144, with a price of its own (0109).
+  const pack = salePack(card);
+  const item = sizedItem(props.item, pack);
   const f = saleFields(card, load, props.shopId);
-  // A price per CTN is for the item's own carton: said when this line is another size.
-  const named = unitChoices(item).map((u) =>
-    sentPack(item, u.level, card.pack).pack === undefined
-      ? u
-      : { ...u, name: `${u.name} of ${formatQuantity(String(item.conv1))} ${item.unit2}` },
-  );
-  const unit = named.find((u) => u.level === f.level)?.name ?? unitName(item, f.level);
+  const named = unitChoices(item).map((u) => ({
+    ...u,
+    name: lineUnitName(props.item, u.level, pack),
+  }));
+  const unit = lineUnitName(props.item, f.level, pack);
   const result = cardSaleResult(card, load, props.shopId);
   const others = named.filter((u) => u.level !== f.level);
   const nowAt = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3) =>
-    load?.state === 'ok' ? currentPricePaise(load.prices, props.shopId, kind, level) : undefined;
+    load?.state === 'ok'
+      ? currentPricePaise(load.prices, props.shopId, kind, level, pack)
+      : undefined;
+  /** Said in an empty box: a carton of a new size at the rate of the item's own carton. */
+  const hint = (kind: 'retail' | 'wholesale', level: 1 | 2 | 3, none: string) => {
+    if (level !== 1 || pack === undefined || load?.state !== 'ok') return none;
+    const rate = suggestedPrice(props.item, load.prices, props.shopId, kind, pack);
+    return rate === null ? none : `Same rate: ${paiseToDecimal(rate)}`;
+  };
   // #2: typing a main price fills each BIGGER unit that has no price yet (price × units, shown in its box,
   // editable). An existing price there, or a box the owner typed in, is never overwritten.
-  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) => {
-    const next: CardSale = { ...(card.sale ?? {}), level: f.level, [field]: value };
+  const fill = (next: CardSale, field: 'retail' | 'wsQty' | 'wsPrice', late = false): CardSale => {
+    const value = next[field] ?? '';
     const more = { ...(next.more ?? {}) };
     const qty = Number((field === 'wsQty' ? value : (next.wsQty ?? '')).trim() || '1');
     const mainPaise = (kind: 'retail' | 'wholesale') => {
@@ -1549,6 +1560,7 @@ function SalePriceBox(props: {
         const key = kind === 'retail' ? 'retail' : 'wsPrice';
         const auto = kind === 'retail' ? 'autoRetail' : 'autoWs';
         if (nowAt(kind, u.level) !== null || (row[key]?.trim() && !row[auto])) continue;
+        if (late && row[auto] !== undefined) continue; // Already filled, or changed by the owner.
         // Only a NEW main price fills: retyping the current price writes nothing, as before.
         const m0 = mainPaise(kind);
         const m = m0 !== null && m0 !== nowAt(kind, f.level) ? m0 : null;
@@ -1558,8 +1570,21 @@ function SalePriceBox(props: {
         more[u.level] = row;
       }
     }
-    props.onSale(Object.keys(more).length ? { ...next, more } : next);
+    return Object.keys(more).length ? { ...next, more } : next;
   };
+  const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) =>
+    props.onSale(fill({ ...(card.sale ?? {}), level: f.level, [field]: value }, field));
+  // A price typed before the item's prices were read fills the bigger units once they are here.
+  const ready = load?.state === 'ok';
+  const wasReady = useRef(ready);
+  useEffect(() => {
+    const typed = card.sale;
+    if (ready && !wasReady.current && typed && (typed.retail?.trim() || typed.wsPrice?.trim())) {
+      const next = fill(fill({ ...typed, level: f.level }, 'retail', true), 'wsPrice', true);
+      if (JSON.stringify(next) !== JSON.stringify({ ...typed, level: f.level })) props.onSale(next);
+    }
+    wasReady.current = ready;
+  }, [ready]);
   const typeMore = (level: 1 | 2 | 3, key: 'retail' | 'wsPrice', value: string) => {
     const row = { ...(card.sale?.more?.[level] ?? {}), [key]: value };
     if (key === 'retail') row.autoRetail = false;
@@ -1624,6 +1649,7 @@ function SalePriceBox(props: {
         props.shopId,
         'retail',
         f.level,
+        pack,
       );
       const s = costChangeSuggestion(oldC, newC, nowSale);
       return s && { ...s, oldC, newC, nowSale: nowSale! };
@@ -1679,7 +1705,7 @@ function SalePriceBox(props: {
           type="text"
           inputMode="decimal"
           autocomplete="off"
-          placeholder="Sale price"
+          placeholder={hint('retail', f.level, 'Sale price')}
           value={f.retail}
           disabled={props.disabled}
           onInput={(e) => type('retail', e.currentTarget.value)}
@@ -1708,7 +1734,11 @@ function SalePriceBox(props: {
             type="text"
             inputMode="decimal"
             autocomplete="off"
-            placeholder={f.wsNowPaise === null ? 'Wholesale ₹' : paiseToDecimal(f.wsNowPaise)}
+            placeholder={
+              f.wsNowPaise === null
+                ? hint('wholesale', f.level, 'Wholesale ₹')
+                : paiseToDecimal(f.wsNowPaise)
+            }
             value={f.wsPrice}
             disabled={props.disabled}
             onInput={(e) => type('wsPrice', e.currentTarget.value)}
@@ -1734,7 +1764,7 @@ function SalePriceBox(props: {
                 type="text"
                 inputMode="decimal"
                 autocomplete="off"
-                placeholder={r == null ? 'Sale price' : paiseToDecimal(r)}
+                placeholder={r == null ? hint('retail', u.level, 'Sale price') : paiseToDecimal(r)}
                 value={row.retail ?? ''}
                 disabled={props.disabled}
                 onInput={(e) => typeMore(u.level, 'retail', e.currentTarget.value)}
@@ -1748,7 +1778,9 @@ function SalePriceBox(props: {
                 type="text"
                 inputMode="decimal"
                 autocomplete="off"
-                placeholder={w == null ? 'Wholesale ₹' : paiseToDecimal(w)}
+                placeholder={
+                  w == null ? hint('wholesale', u.level, 'Wholesale ₹') : paiseToDecimal(w)
+                }
                 value={row.wsPrice ?? ''}
                 disabled={props.disabled}
                 onInput={(e) => typeMore(u.level, 'wsPrice', e.currentTarget.value)}

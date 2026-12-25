@@ -7,12 +7,15 @@ import {
 } from '@dsb-pro/core';
 import { normalizeUnitWord } from '@dsb-pro/core';
 import type { Item } from '@dsb-pro/adapters';
+import { hasSizes, packOf, sentPack, validPack } from './packs';
 import type { PurchaseDraftLine } from './purchaseWorkflow';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import { describeItemUnits, sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
 import { packWords, type BillRead } from './billRead';
+
+export { hasSizes, MAX_PACK, packOf, sentPack, sizedItem, validPack } from './packs';
 
 // Bill entry cards (old DSB "ITEM 1, ITEM 2 …" layout). Every item of the bill is an editable card; the
 // posted lines are derived from the cards with exactly the rules the old single "add line" form used
@@ -196,7 +199,7 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
     unitLevel === 1 && fits && !said && !read.sized
       ? { pack: was.own ? undefined : was.size, packOpen: undefined }
       : {};
-  return {
+  return keepSale(c, {
     ...c,
     unitLevel,
     ...size,
@@ -206,7 +209,7 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
       state: 'placed',
       ...(was && (unitLevel === 1 || said) ? { sized: true as const } : {}),
     },
-  };
+  });
 }
 const sameNumber = (a: string, b: string) =>
   a.trim() === b.trim() || (!!a.trim() && !!b.trim() && Number(a) === Number(b));
@@ -347,11 +350,12 @@ function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3
   // Choosing the first item keeps a quantity typed before it; only a change of item or unit clears.
   if (!c.item || (c.item.id === item.id && c.unitLevel === unitLevel))
     return { ...c, item, search: item.name, unitLevel };
-  // Sale prices were typed for the old item; a change of purchase unit keeps them (they name their own unit).
+  // Sale prices were typed for the old item; a change of purchase unit keeps them (they name their own unit),
+  // but for a price per CTN when that is another size of CTN now: ₹720 a CTN of 144 is not the price of one of 120.
   // Discount and GST belong to the item; a change of unit keeps them, a different item drops them.
   const { sale, discount, gst, pack, ...rest } = c;
   const same = c.item.id === item.id;
-  return {
+  return keepSale(c, {
     ...(rest as T),
     ...(same && pack !== undefined ? { pack } : {}),
     ...(same && sale ? { sale } : {}),
@@ -366,7 +370,7 @@ function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3
     unitHint: undefined,
     // A rate suggested for the old item or unit no longer applies.
     suggested: undefined,
-  };
+  });
 }
 
 /** Put an item just created from the card's own form on it. The AI's figures stay when the unit they were read
@@ -488,25 +492,6 @@ export function unitName(item: Item, level: 1 | 2 | 3): string {
 }
 
 // ---- Carton sizes (0108): one item, bought in cartons of 120 and of 144 ----
-export const MAX_PACK = 999_999;
-export const validPack = (n: unknown): n is number =>
-  typeof n === 'number' && n > 0 && n <= MAX_PACK && Math.round(n * 1e6) / 1e6 === n;
-const own = (item: Item) => (item.unit2 && item.conv1 ? Number(item.conv1) : null);
-/** The size the line is in: the one chosen, else the item's own; null when the item has no smaller unit. */
-export const packOf = (item: Item, pack: number | undefined): number | null =>
-  own(item) === null ? null : (pack ?? own(item));
-/** The item as this line counts it: a carton of 144 on this bill. For showing figures only, never saved. */
-export const sizedItem = (item: Item, pack: number | undefined): Item =>
-  pack === undefined || own(item) === null ? item : { ...item, conv1: pack };
-/** What is sent: a size only on a line in the big unit, and only when it is not the item's own. */
-export const sentPack = (item: Item, level: 1 | 2 | 3, pack: number | undefined) =>
-  level === 1 && pack !== undefined && own(item) !== null && pack !== own(item) ? { pack } : {};
-/** "1 kg = 1000 g" is no carton: a measure has one size, everywhere. */
-export function hasSizes(item: Item): boolean {
-  return own(item) !== null && !MEASURES.has(measure(item.unit1));
-}
-const MEASURES = new Set(['kg', 'g', 'l', 'ml', 'dz', 'quintal', 'qtl', 'ton', 'gross']);
-const measure = (u: string) => (normalizeUnitWord(u) ?? u).trim().toLowerCase();
 /** The unit of a line, with its size when that is not the item's own: "CTN of 144 PC". */
 export const lineUnitName = (item: Item, level: 1 | 2 | 3, pack: number | undefined): string =>
   sentPack(item, level, pack).pack === undefined
@@ -523,7 +508,7 @@ export function startPack(
 ): number | undefined {
   if (!hasSizes(item)) return undefined;
   const last = lastFromSupplier?.unitLevel === 1 ? lastFromSupplier.conv1 : null;
-  if (validPack(last) && (last !== own(item) || sizes)) return last;
+  if (validPack(last) && (last !== packOf(item, undefined) || sizes)) return last;
   return sizes?.find((s) => s.newest)?.pack;
 }
 
@@ -539,13 +524,30 @@ export function settledPack(
 ): number | undefined {
   if (!c.item || c.unitLevel !== 1 || c.pack !== undefined || asksUnit(c) || !hasSizes(c.item))
     return undefined;
-  if (!c.packOpen && (c.qty.trim() || c.price.trim())) return own(c.item) ?? undefined;
+  if (!c.packOpen && (c.qty.trim() || c.price.trim()))
+    return packOf(c.item, undefined) ?? undefined;
   return startPack(c.item, sizes, lastFromSupplier);
 }
 
+/** Sale prices typed (or filled in) per carton were for the size before (0109); those of the smaller units stay. */
+function keepSale<T extends BillCardDraft>(was: BillCardDraft, now: T): T {
+  const size = (c: BillCardDraft) =>
+    c.item ? sentPack(c.item, c.unitLevel, c.pack).pack : undefined;
+  if (!now.sale || size(was) === size(now)) return now;
+  const { more, ...main } = now.sale;
+  const rest = more && Object.fromEntries(Object.entries(more).filter(([level]) => level !== '1'));
+  return {
+    ...now,
+    sale: { ...(main.level === 1 ? { level: 1 } : main), ...(rest ? { more: rest } : {}) },
+  };
+}
+/** Puts a line in a carton size. Its cost stays. */
+export function withPack<T extends BillCardDraft>(c: T, pack: number | undefined): T {
+  return keepSale(c, { ...c, pack, packOpen: undefined });
+}
 /** Another size chosen: a rate suggested for the size before (₹720 a carton of 144) must not stay on this one. */
 export function pickPack<T extends BillCardDraft>(c: T, pack: number | undefined): T {
-  const picked = { ...c, pack, packOpen: undefined };
+  const picked = withPack(c, pack);
   if (!c.item || packOf(c.item, pack) === packOf(c.item, c.pack)) return picked;
   const stale = !!c.suggested && c.costMode === 'unit' && c.price === c.suggested.price;
   return { ...picked, ...(stale ? { price: '', suggested: undefined } : {}) };

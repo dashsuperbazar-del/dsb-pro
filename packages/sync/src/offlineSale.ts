@@ -9,6 +9,7 @@ import {
 import { rebuildReservations } from './projections';
 import { saleIntentFingerprint } from './saleIntent';
 import { getMeta, setMeta, stockKey, type DsbSyncDb } from './db';
+import { readCartonPrices, soldPack } from './cartonPrices';
 import { FREE_TEXT_ITEM_ID } from './types';
 import type {
   LocalSyncConflict,
@@ -59,9 +60,10 @@ function baseQty(
   item: { unit2: string | null; unit3: string | null; conv1: number | null; conv2: number | null },
   level: 1 | 2 | 3,
   qty: string,
+  pack?: number,
 ): number {
   const value = Number(qty);
-  if (level === 1) return value * (item.conv1 ?? 1) * (item.conv2 ?? 1);
+  if (level === 1) return value * (pack ?? item.conv1 ?? 1) * (item.conv2 ?? 1);
   if (level === 2) {
     if (!item.unit2) throw new Error('Selected small unit is unavailable.');
     return value * (item.conv2 ?? 1);
@@ -133,6 +135,9 @@ export async function queueOfflineSale(
         lineDiscounts = 0,
         taxTotal = 0;
       const now = Date.now();
+      const cartonPrices = input.lines.some((l) => l.pack !== undefined)
+        ? await readCartonPrices(db, input.shopId)
+        : [];
 
       if (input.customerId) {
         const customer = await db.customers.get(input.customerId);
@@ -191,8 +196,22 @@ export async function queueOfflineSale(
         const item = await db.items.get(line.itemId);
         if (!item || item.deleted_at !== null || !item.is_active)
           throw new Error('Item is unavailable offline.');
-        const prices = await db.prices.where('item_id').equals(item.id).toArray();
-        const price = effectivePrice(prices, input.shopId, line.priceKind, line.unitLevel, now);
+        const { pack: asked, ...rest } = line;
+        const pack = soldPack(item, line.unitLevel, asked);
+        if (pack !== undefined && !input.saleV2)
+          throw new Error('Another carton size needs the new sale format.');
+        const price =
+          pack === undefined
+            ? effectivePrice(
+                await db.prices.where('item_id').equals(item.id).toArray(),
+                input.shopId,
+                line.priceKind,
+                line.unitLevel,
+                now,
+              )
+            : (cartonPrices.find(
+                (p) => p.item_id === item.id && p.kind === line.priceKind && p.pack === pack,
+              ) ?? null);
         const manual = input.saleV2 ? line.manualUnitPricePaise : undefined;
         if (line.manualUnitPricePaise !== undefined && !input.saleV2)
           throw new Error('A typed price needs the new sale format.');
@@ -201,7 +220,10 @@ export async function queueOfflineSale(
             throw new Error('Only the owner or a manager can type a price. Ask them to enter it.');
           if (!Number.isSafeInteger(manual) || manual <= 0)
             throw new Error(`Enter a price above zero for ${item.name}.`);
-        } else if (!price) throw new Error(`No cached ${line.priceKind} price for ${item.name}.`);
+        } else if (!price)
+          throw new Error(
+            `No cached ${line.priceKind} price for ${item.name}${pack === undefined ? '' : ` (${item.unit1} of ${pack})`}.`,
+          );
         const unitPrice = manual ?? price!.price_paise;
         const gross = quantityTimesPaise(qty, unitPrice);
         if (line.discountPaise > gross)
@@ -210,17 +232,18 @@ export async function queueOfflineSale(
           input.saleV2 && input.invoiceType === 'gst_extra'
             ? saleGstExtraTax(gross - line.discountPaise, item.tax_rate_bp ?? 0)
             : 0;
-        const base = baseQty(item, line.unitLevel, qty);
+        const base = baseQty(item, line.unitLevel, qty, pack);
         const key = stockKey(input.shopId, item.id);
         required.set(key, (required.get(key) ?? 0) + base);
         subtotal = addMoney(subtotal, gross + tax, 'subtotal');
         lineDiscounts = addMoney(lineDiscounts, line.discountPaise, 'line discounts');
         taxTotal = addMoney(taxTotal, tax, 'tax');
         snapshots.push({
-          ...line,
+          ...rest,
+          ...(pack === undefined ? {} : { pack }),
           qty,
           itemName: item.name,
-          unitName: unitName(item, line.unitLevel),
+          unitName: unitName(item, line.unitLevel) + (pack === undefined ? '' : ` of ${pack}`),
           unitPricePaise: unitPrice,
           baseQty: base,
           lineTotalPaise: gross - line.discountPaise + tax,
@@ -289,6 +312,7 @@ export async function queueOfflineSale(
               priceKind: line.priceKind,
               discountPaise: line.discountPaise,
               ...(line.freeText ? { freeText: line.freeText } : {}),
+              ...(line.pack === undefined ? {} : { pack: line.pack }),
               ...(line.priceSource === 'manual'
                 ? {
                     manualUnitPricePaise: line.unitPricePaise,
@@ -397,6 +421,7 @@ export async function completeOfflineSale(
         if (
           (server.itemId ?? FREE_TEXT_ITEM_ID) !== line.itemId ||
           server.unitLevel !== line.unitLevel ||
+          server.pack !== line.pack ||
           canonicalQuantity(server.qty) !== canonicalQuantity(line.qty)
         ) {
           throw new Error('Synced-sale acknowledgement line identity mismatch.');

@@ -25,6 +25,8 @@ import { MissedPhrases } from '../components/MissedPhrases';
 import { recordMiss, recordPick, type MissWhy } from '../lib/missedPhrases';
 import { appRoute } from '../lib/paths';
 import { addQuantity, defaultSellLevel, pickPrice } from '../lib/posPicker';
+import { firstPack, packAgain, useCartonSizes } from '../lib/cartonSizes';
+import { SellUnits } from '../components/SellUnits';
 import {
   QUICK_SLOTS,
   lineAmountPaise,
@@ -46,6 +48,7 @@ import {
   type ItemAlias,
 } from '@dsb-pro/adapters';
 import {
+  cartonPricesOf,
   findOfflineBarcode,
   getOfflineItems,
   getOfflinePrices,
@@ -84,8 +87,9 @@ const writeJson = (k: string, v: unknown) => {
   }
 };
 const tick = haptic.tap;
-const unitOf = (item: QbItem, level: 1 | 2 | 3) =>
-  (level === 1 ? item.unit1 : level === 2 ? item.unit2 : item.unit3) ?? item.unit1;
+const unitOf = (item: QbItem, level: 1 | 2 | 3, pack?: number) =>
+  ((level === 1 ? item.unit1 : level === 2 ? item.unit2 : item.unit3) ?? item.unit1) +
+  (pack === undefined ? '' : ` of ${pack}`);
 
 export function QuickBillScreen() {
   const [shopId, setShopId] = useState('');
@@ -93,6 +97,10 @@ export function QuickBillScreen() {
   const [items, setItems] = useState<QbItem[]>([]);
   const [prices, setPrices] = useState<Map<string, QbPrice[]>>(new Map());
   const [slot, setSlot] = useState<Slot>(1);
+  // 0109: an item bought in two carton sizes is billed in the one to use up first until the other is tapped.
+  const sizes = useCartonSizes(shopId, slot);
+  const packFor = (item: QbItem, level: 1 | 2 | 3) =>
+    level === 1 ? firstPack(item as never, sizes?.get(item.id)) : undefined;
   const [drafts, setDrafts] = useState<Record<Slot, Draft>>({ 1: EMPTY, 2: EMPTY, 3: EMPTY });
   const [locked, setLocked] = useState<Set<Slot>>(new Set());
   const [amountOnly, setAmountOnly] = useState('');
@@ -237,7 +245,11 @@ export function QuickBillScreen() {
     );
     if (!want.length) return;
     let alive = true;
-    const load = async (id: string): Promise<QbPrice[]> => {
+    const load = async (id: string): Promise<QbPrice[]> => [
+      ...(await ownPrices(id)),
+      ...(await cartonPricesOf(id)),
+    ];
+    const ownPrices = async (id: string): Promise<QbPrice[]> => {
       if (navigator.onLine) {
         try {
           return (await listCurrentPrices(id)) as QbPrice[];
@@ -301,7 +313,7 @@ export function QuickBillScreen() {
     if (l.freeText) return l.freeText.unitPricePaise;
     if (l.typedPricePaise !== undefined) return l.typedPricePaise;
     const p = prices.get(l.itemId);
-    return p ? (pickPrice(p, shopId, l.priceKind, l.unitLevel)?.price_paise ?? null) : null;
+    return p ? (pickPrice(p, shopId, l.priceKind, l.unitLevel, l.pack)?.price_paise ?? null) : null;
   };
   const speed = useMemo(() => {
     const list = readJson<Speed[]>(speedKey(shopId), []).slice(0, 20);
@@ -326,6 +338,7 @@ export function QuickBillScreen() {
           line.discountPaise === 0 &&
           l.itemId === line.itemId &&
           l.unitLevel === line.unitLevel &&
+          l.pack === line.pack &&
           l.priceKind === line.priceKind &&
           l.discountPaise === 0,
       );
@@ -352,19 +365,29 @@ export function QuickBillScreen() {
     }
   }
 
+  const missingPrice = (item: QbItem, level: 1 | 2 | 3, pack: number | undefined, kind: Kind) =>
+    pack === undefined
+      ? `${item.name} has no ${kind} price. Set it in Items Price Desk or Inventory first.`
+      : `${item.name} / ${unitOf(item, level, pack)} has no ${kind} price. Set it on the item's page, or bill it once at the POS.`;
   function tapTile(item: QbItem, useLast = false) {
     tick();
     const level = defaultSellLevel(item);
+    const pack = packFor(item, level);
     const p = prices.get(item.id) ?? [];
-    if (!pickPrice(p, shopId, draft.kind, level)) {
-      setErr(
-        `${item.name} has no ${draft.kind} price. Set it in Items Price Desk or Inventory first.`,
-      );
+    if (!pickPrice(p, shopId, draft.kind, level, pack)) {
+      setErr(missingPrice(item, level, pack, draft.kind));
       return;
     }
     const last = readJson<Record<string, string>>(lastQtyKey(shopId), {})[item.id];
     const qty = useLast && last ? last : '1';
-    addLine({ itemId: item.id, unitLevel: level, qty, priceKind: draft.kind, discountPaise: 0 });
+    addLine({
+      itemId: item.id,
+      unitLevel: level,
+      qty,
+      priceKind: draft.kind,
+      discountPaise: 0,
+      ...(pack === undefined ? {} : { pack }),
+    });
     setMsg(`Added ${item.name} × ${qty}`);
   }
 
@@ -452,6 +475,7 @@ export function QuickBillScreen() {
         kind: draft.kind,
         defaultLevel: defaultSellLevel,
         allowTyped: canUse, // owner/manager (the screen is theirs only; kept explicit)
+        pack: packFor(e.item, 1),
       });
       if (!res.ok) return setErr(res.reason);
       lines.push(res.line);
@@ -485,16 +509,16 @@ export function QuickBillScreen() {
     const item = itemById.get(hit.item_id);
     if (!item) return setErr('That barcode’s item is not available on this device yet.');
     const level = (hit.unit_level ?? 1) as 1 | 2 | 3;
-    if (!pickPrice(prices.get(item.id) ?? [], shopId, draft.kind, level))
-      return setErr(
-        `${item.name} has no ${draft.kind} price. Set it in Items Price Desk or Inventory first.`,
-      );
+    const pack = packFor(item, level);
+    if (!pickPrice(prices.get(item.id) ?? [], shopId, draft.kind, level, pack))
+      return setErr(missingPrice(item, level, pack, draft.kind));
     addLine({
       itemId: item.id,
       unitLevel: level,
       qty: '1',
       priceKind: draft.kind,
       discountPaise: 0,
+      ...(pack === undefined ? {} : { pack }),
     });
     tick();
     setQuick('');
@@ -586,26 +610,33 @@ export function QuickBillScreen() {
     update(slot, (d) => ({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, qty } : l)) }));
   }
   /** U6: sell this line in another unit (pcs ↔ pack ↔ box); its price follows that unit. */
-  function switchUnit(i: number, level: 1 | 2 | 3) {
+  function switchUnit(i: number, level: 1 | 2 | 3, pack?: number) {
     const l = draft.lines[i];
     const item = l ? itemById.get(l.itemId) : undefined;
-    if (!l || !item || l.freeText || l.unitLevel === level) return;
+    if (!l || !item || l.freeText || (l.unitLevel === level && l.pack === pack)) return;
     if (l.discountPaise > 0 || l.typedPricePaise !== undefined) {
       setErr(
         `${item.name} has a discount or a typed price. Remove the line and add it in the other unit.`,
       );
       return;
     }
-    if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level)) {
+    if (!pickPrice(prices.get(item.id) ?? [], shopId, l.priceKind, level, pack)) {
       setErr(
-        `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Items Price Desk.`,
+        pack === undefined
+          ? `${item.name} / ${unitOf(item, level)} has no ${l.priceKind} price. Set it in Items Price Desk.`
+          : missingPrice(item, level, pack, l.priceKind),
       );
       return;
     }
     setErr('');
     update(slot, (d) => ({
       ...d,
-      lines: d.lines.map((x) => (x === l ? { ...x, unitLevel: level } : x)),
+      lines: d.lines.map((x) => {
+        if (x !== l) return x;
+        const { pack: was, ...rest } = x;
+        if (was === pack && x.unitLevel === level) return x;
+        return { ...rest, unitLevel: level, ...(pack === undefined ? {} : { pack }) };
+      }),
     }));
   }
   function setKind(kind: Kind) {
@@ -613,7 +644,7 @@ export function QuickBillScreen() {
       const r = switchKind(
         d.lines,
         kind,
-        (l, k) => !!pickPrice(prices.get(l.itemId) ?? [], shopId, k, l.unitLevel),
+        (l, k) => !!pickPrice(prices.get(l.itemId) ?? [], shopId, k, l.unitLevel, l.pack),
       );
       setMsg(
         r.kept
@@ -633,8 +664,17 @@ export function QuickBillScreen() {
     }
     for (const l of last) {
       const p = prices.get(l.itemId) ?? [];
-      const kind = pickPrice(p, shopId, draft.kind, l.unitLevel) ? draft.kind : l.priceKind;
-      addLine({ ...l, priceKind: kind, discountPaise: 0 });
+      // The carton sold then; once that size has run out, the one to use up now.
+      const item = itemById.get(l.itemId)!;
+      const pack =
+        l.unitLevel === 1 ? packAgain(item as never, l.pack, sizes?.get(l.itemId)) : undefined;
+      const kind = pickPrice(p, shopId, draft.kind, l.unitLevel, pack) ? draft.kind : l.priceKind;
+      addLine({
+        ...l,
+        pack,
+        priceKind: kind,
+        discountPaise: 0,
+      });
     }
     setMsg("Added this device's last sold bill.");
   }
@@ -857,7 +897,8 @@ export function QuickBillScreen() {
       <div class="qb-tiles">
         {tiles.map((t) => {
           const lvl = defaultSellLevel(t);
-          const p = pickPrice(prices.get(t.id) ?? [], shopId, draft.kind, lvl);
+          const pack = packFor(t, lvl);
+          const p = pickPrice(prices.get(t.id) ?? [], shopId, draft.kind, lvl, pack);
           return (
             <button
               key={t.id}
@@ -888,7 +929,7 @@ export function QuickBillScreen() {
               <strong>{t.name}</strong>
               <small>
                 {p
-                  ? `${toRupeeString(p.price_paise).replace('₹', '').replace(/\.00$/, '')}/${unitOf(t, lvl)}`
+                  ? `${toRupeeString(p.price_paise).replace('₹', '').replace(/\.00$/, '')}/${unitOf(t, lvl, pack)}`
                   : `no ${draft.kind} price`}
               </small>
             </button>
@@ -934,7 +975,7 @@ export function QuickBillScreen() {
         {draft.lines.map((l, i) => {
           const item = itemById.get(l.itemId);
           const name = l.freeText ? l.freeText.name : (item?.name ?? 'Item no longer available');
-          const unit = l.freeText ? '' : item ? unitOf(item, l.unitLevel) : '';
+          const unit = l.freeText ? '' : item ? unitOf(item, l.unitLevel, l.pack) : '';
           const price = priceOf(l);
           const amount = amounts[i];
           return (
@@ -954,20 +995,15 @@ export function QuickBillScreen() {
                   {l.typedPricePaise !== undefined ? ' · typed price' : ''}
                 </small>
                 {item && !l.freeText && item.unit2 && (
-                  <span class="unit-toggle" role="group" aria-label={`Bill unit for ${name}`}>
-                    {([1, 2, 3] as const)
-                      .filter((lv) => (lv === 1 ? true : lv === 2 ? !!item.unit2 : !!item.unit3))
-                      .map((lv) => (
-                        <button
-                          type="button"
-                          class={l.unitLevel === lv ? 'chip on' : 'chip'}
-                          aria-pressed={l.unitLevel === lv}
-                          onClick={() => switchUnit(i, lv)}
-                        >
-                          {unitOf(item, lv)}
-                        </button>
-                      ))}
-                  </span>
+                  <SellUnits
+                    chips
+                    item={item as never}
+                    level={l.unitLevel}
+                    pack={l.pack}
+                    sizes={sizes?.get(item.id)}
+                    label={`Bill unit for ${name}`}
+                    onPick={(lv, size) => switchUnit(i, lv, size)}
+                  />
                 )}
               </div>
               {!l.freeText && l.discountPaise === 0 && !l.typedTotal && (
