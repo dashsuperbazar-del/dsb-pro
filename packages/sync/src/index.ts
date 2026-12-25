@@ -17,3 +17,4 @@ export * from './offlineItem';
 export * from './offlineItemFix';
 export * from './offlineBillChange';
 export * from './offlineSupplierPayment';
+export * from './itemGroups';

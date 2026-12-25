@@ -456,3 +456,105 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Billing groups (0110): the "Part of" box, a group's items, the shelf count. */
+.group-box,
+.group-form,
+.group-items,
+.group-count,
+.shelf-count {
+  display: grid;
+  gap: 8px;
+}
+.group-box {
+  padding: 10px 0;
+}
+.group-form {
+  grid-template-columns: 1fr 1fr;
+}
+.group-form label {
+  display: grid;
+  gap: 4px;
+  align-content: end;
+}
+.group-form .wide {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.group-form input,
+.group-items input,
+.count-boxes input {
+  min-height: var(--touch);
+  width: 100%;
+}
+.group-actions {
+  display: flex;
+  gap: 8px;
+}
+.group-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch);
+}
+.group-found button {
+  width: 100%;
+  min-height: var(--touch);
+  text-align: left;
+}
+.group-card {
+  display: grid;
+  gap: 10px;
+}
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.group-head > span {
+  display: grid;
+  gap: 2px;
+}
+.count-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.count-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.count-boxes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 7rem);
+  gap: 8px;
+}
+.count-boxes label {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+.count-boxes input {
+  text-align: center;
+}
+.count-why {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.count-sum p {
+  margin: 0;
+}

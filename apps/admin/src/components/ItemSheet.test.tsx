@@ -231,3 +231,20 @@ test('a cashier sees the sizes but cannot correct them', async () => {
   await vi.waitFor(() => expect(host.textContent).toContain('Bag of 6'));
   expect(host.textContent).not.toContain('Correct cartons');
 });
+
+// 0110: a member of a billing group has a split stock; the group itself has none of its own.
+const group = { ...(item as object), id: 'g', name: 'Atta bags', is_group: true } as never;
+const member = { ...(item as object), group_id: 'g' } as never;
+test('an item of a group: its stock is a guess and says where to count it', async () => {
+  await show({ item: member, items: [member, group], onGroupChanged: vi.fn() });
+  const text = host.textContent!.replace(/\u00a0/g, ' ');
+  expect(text).toContain('Billed as Atta bags');
+  expect(text).toContain('about 12 Bag');
+  expect(host.querySelector('a[href*="stock-manager"]')).toBeTruthy();
+});
+test('the group itself: its items and their stock, no cost and no purchases', async () => {
+  await show({ item: group, items: [member, group], onGroupChanged: vi.fn() });
+  expect(host.textContent).toContain('Atta 10kg');
+  expect(host.textContent).not.toContain('Gupta Traders');
+  expect(api.listItemPurchasePrices).not.toHaveBeenCalled();
+});

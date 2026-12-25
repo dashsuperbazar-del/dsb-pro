@@ -1,5 +1,6 @@
 import {
   canonicalQuantity,
+  parseNonNegativeDecimalMicros,
   purchaseBillTotals,
   PURCHASE_PAYMENT_TYPES,
   type PurchasePaymentType,
@@ -28,6 +29,9 @@ export type PurchaseV2Line = {
   /** How many of the next unit one big unit holds on THIS line (0108: a carton of 144 of an item kept in 120s).
    * Left out when it is the item's own size: the server then uses that one. */
   pack?: number;
+  /** Counted on the shelf before this delivery, in the smallest unit (0110), and when. Kept with the bill; books nothing. */
+  leftBefore?: string;
+  leftAt?: number;
 };
 export type PurchaseV2Request = {
   shopId: string;
@@ -93,6 +97,15 @@ export function buildPurchaseV2Payload(input: PurchaseV2Request) {
         gst_bp: l.gstBp,
         line_total_paise: totals.lineTotalsPaise[i],
         ...(l.pack === undefined ? {} : { pack: canonicalQuantity(String(l.pack)) }),
+        ...(l.leftBefore === undefined
+          ? {}
+          : {
+              left_before:
+                parseNonNegativeDecimalMicros(l.leftBefore, 'count') === 0n
+                  ? '0'
+                  : canonicalQuantity(l.leftBefore),
+              ...(l.leftAt === undefined ? {} : { left_at: l.leftAt }),
+            }),
       })),
       charges: charges.map((c) => ({ label: c.label, amount_paise: c.amountPaise })),
       images: input.images ?? [],

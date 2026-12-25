@@ -1,3 +1,4 @@
+import { withGroupStock } from '../lib/itemGroups';
 import { useState } from 'preact/hooks';
 import { getItemSalesReport, getShopSettings, listItems, listStock } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
@@ -29,17 +30,26 @@ export function ReorderPanel({ shop, businessDate }: { shop: string; businessDat
         listItems(),
         getShopSettings(shop).catch(() => null),
       ]);
-      const onHand = new Map(stock.map((s) => [s.item_id, Number(s.qty_base)]));
+      const onHand = withGroupStock(
+        items,
+        new Map(stock.map((s) => [s.item_id, Number(s.qty_base)])),
+      );
       const byId = new Map(items.map((i) => [i.id, i]));
-      const rows = sales.flatMap((s) => {
-        const it = byId.get(s.item_id);
+      // A billing group and its items are one stock: what sold by name counts in the group (0110).
+      const net = new Map<string, number>();
+      for (const s of sales) {
+        const id = byId.get(s.item_id)?.group_id ?? s.item_id;
+        net.set(id, (net.get(id) ?? 0) + Number(s.net_qty));
+      }
+      const rows = [...net].flatMap(([id, netSold]) => {
+        const it = byId.get(id);
         if (!it) return [];
         return [
           {
             itemId: it.id,
             name: it.name,
             unit: it.unit3 ?? it.unit2 ?? it.unit1,
-            netSold: Number(s.net_qty),
+            netSold,
             onHand: onHand.get(it.id) ?? 0,
           },
         ];

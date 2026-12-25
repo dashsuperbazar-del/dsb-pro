@@ -32,6 +32,7 @@ import { boughtPer, paidPurchases } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
 import { RepackForm } from '../components/RepackForm';
+import { groupOf, isGroup, membersOf } from '../lib/itemGroups';
 import { appRoute } from '../lib/paths';
 import {
   deskRows,
@@ -260,6 +261,7 @@ export function ItemPriceScreen() {
     );
 
   const row = deskRows([item], prices)[0]!;
+  const group = groupOf(allItems, item);
   const edits: PriceEdit[] = [];
   let bad = false;
   for (const [key, text] of Object.entries(texts)) {
@@ -292,7 +294,17 @@ export function ItemPriceScreen() {
           delete n[editKey(r.edit)];
       return n;
     });
-    setMsg(failed.length ? `Not saved: ${failed.map((f) => f.error).join('; ')}` : 'Prices saved.');
+    // A price of its own took the item out of its group: said, never found out later at the counter.
+    const now = group && res.some((r) => r.ok) ? await listItems().catch(() => null) : null;
+    if (now) {
+      setAllItems(now);
+      setItem(now.find((i) => i.id === itemId) ?? item);
+    }
+    const left = now && !now.find((i) => i.id === itemId)?.group_id;
+    setMsg(
+      (failed.length ? `Not saved: ${failed.map((f) => f.error).join('; ')}` : 'Prices saved.') +
+        (left ? ` ${item!.name} has its own price now, so it is out of ${group!.name}.` : ''),
+    );
     setBusy(false);
     await loadPrices(ident.shopId).catch(() => undefined);
   }
@@ -375,6 +387,22 @@ export function ItemPriceScreen() {
       }
     >
       {msg && <p role="status">{msg}</p>}
+      {isGroup(item) && (
+        <p class="hint">
+          A price saved here is given to every item of the group:{' '}
+          {membersOf(allItems, item.id)
+            .map((i) => i.name)
+            .join(', ') || 'none yet'}
+          .
+        </p>
+      )}
+      {group && (
+        <p class="hint">
+          Billed as {group.name}. Another price here takes this item out of the group; to change all
+          of them,{' '}
+          <a href={`${appRoute.itemPrice}?id=${group.id}`}>change the group&apos;s price</a>.
+        </p>
+      )}
       <section class="card ip-head">
         {photo ? (
           <img src={photo} alt={item.name} class="ip-photo" />
@@ -392,7 +420,7 @@ export function ItemPriceScreen() {
               )
               .join(' · ')}
           </p>
-          {ident && (ident.role === 'owner' || ident.role === 'manager') && (
+          {ident && (ident.role === 'owner' || ident.role === 'manager') && !isGroup(item) && (
             <RepackForm bulk={item} items={allItems} shopId={ident.shopId} />
           )}
           {item.unit2 && (ident?.role === 'owner' || ident?.role === 'manager') && (

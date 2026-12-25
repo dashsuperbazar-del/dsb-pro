@@ -27,6 +27,7 @@ export const appRoute = {
   expenses: appPath('/expenses'),
   stockAdjust: appPath('/stock-adjust'),
   stockClose: appPath('/stock-close'),
+  stockManager: appPath('/stock-manager'),
   openings: appPath('/openings'),
   search: appPath('/search'),
   auditLog: appPath('/audit-log'),

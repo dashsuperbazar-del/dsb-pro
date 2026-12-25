@@ -415,3 +415,49 @@ test('a saved line whose item is gone asks for the item and keeps its figures be
   expect([ctn.qty, ctn.price]).toEqual(['', '']);
   expect(ctn.read).toMatchObject({ state: 'own' });
 });
+
+// 0110: an item billed in a group. Its shelf count goes with the bill, once, and changes nothing in it.
+const M = {
+  id: 'm',
+  name: 'Butter biscuit',
+  unit1: 'PKT',
+  unit2: 'PC',
+  conv1: 12,
+  group_id: 'g',
+} as unknown as Item;
+const shelf = (pkt: string, pc: string, all?: true) => ({
+  boxes: [
+    { per: 12, text: pkt },
+    { per: 1, text: pc },
+  ],
+  at: 5,
+  ...(all ? { all } : {}),
+});
+test('left on the shelf: packets and pieces add up; a count with the delivery has it taken off', () => {
+  const line = { item: M, unitLevel: 1 as const, qty: '10', price: '48' };
+  const of = (left: BillCard['left'], more: Partial<BillCard> = {}) =>
+    billFromCards([card({ ...line, left, ...more })]);
+  expect(of(shelf('2', '6')).lines[0]).toMatchObject({ leftBefore: '30', leftAt: 5 });
+  expect(of(shelf('12', '6', true)).lines[0]).toMatchObject({ leftBefore: '30' });
+  expect(of(shelf('', '0')).lines[0]).toMatchObject({ leftBefore: '0' }); // empty shelf
+  expect(of(shelf('', '')).lines[0]).not.toHaveProperty('leftBefore'); // nothing typed
+  expect(of(undefined).lines[0]).not.toHaveProperty('leftBefore');
+  // Fewer counted than the delivery alone: a slip, said on its item.
+  expect(of(shelf('2', '', true)).problems).toHaveLength(1);
+  expect(of(shelf('2x', '')).problems).toHaveLength(1);
+});
+test('the same item on two lines: one count, against all of the delivery', () => {
+  const two = billFromCards([
+    card({ item: M, unitLevel: 1, qty: '10', price: '48', left: shelf('13', '', true) }),
+    card({ item: M, unitLevel: 2, qty: '12', price: '4', left: shelf('1', '') }),
+  ]);
+  // 156 counted, 120 + 12 came.
+  expect(two.lines.map((l) => l.leftBefore)).toEqual(['24', undefined]);
+});
+test('a count is dropped with its item, and never sent for an item billed by its own name', () => {
+  const counted = card({ item: M, unitLevel: 1, qty: '10', price: '48', left: shelf('2', '') });
+  expect(withItem(counted, C).left).toBeUndefined();
+  expect(askItemAgain(counted).left).toBeUndefined();
+  const alone = { ...counted, item: { ...M, group_id: null } as Item };
+  expect(billFromCards([alone]).lines[0]).not.toHaveProperty('leftBefore');
+});

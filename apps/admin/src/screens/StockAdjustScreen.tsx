@@ -11,8 +11,13 @@ import { takeParam } from '../lib/backClose';
 import { useAsk, offlineToday, shopToday } from '../lib/businessDay';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 import { PageHead } from '../components/Kit';
+import { realItems } from '../lib/itemGroups';
+import { appRoute } from '../lib/paths';
 
 const REASONS = ['physical count', 'damaged', 'expired', 'theft / loss', 'found extra'];
+// Which item of a billing group the bills took is not known (0110): one of them alone is never counted here, only what
+// was seen to be lost, or a wrong entry put right.
+const GROUP_REASONS = ['damaged', 'expired', 'theft / loss', 'entry mistake'];
 
 type Frozen = { item: string; counted: string; reason: string; date: string };
 
@@ -81,10 +86,13 @@ export function StockAdjustScreen() {
     }
     return false;
   }
+  const selected = items.find((i) => i.id === item);
+  const reasons = selected?.group_id ? GROUP_REASONS : REASONS;
+  const asked = frozen ? frozen.reason : reasons.includes(reason) ? reason : reasons[0]!;
   async function submit(e: Event) {
     e.preventDefault();
     const isRetry = frozen !== null;
-    let req: Frozen = frozen ?? { item, counted: counted.trim(), reason, date };
+    let req: Frozen = frozen ?? { item, counted: counted.trim(), reason: asked, date };
     if (!shop || !req.date || !req.item || req.counted === '' || busy || storageBlocked) return;
     if (!/^\d+(\.\d{1,6})?$/.test(req.counted)) {
       setMsg('Enter a counted quantity of 0 or more, with at most 6 decimals.');
@@ -150,7 +158,6 @@ export function StockAdjustScreen() {
       setBusy(false);
     }
   }
-  const selected = items.find((i) => i.id === item);
 
   return (
     <main>
@@ -168,7 +175,7 @@ export function StockAdjustScreen() {
               required
             >
               <option value="">Choose…</option>
-              {items.map((i) => (
+              {realItems(items).map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name}
                 </option>
@@ -183,6 +190,14 @@ export function StockAdjustScreen() {
           {selected && (
             <p aria-label="expected stock">Expected {qty[selected.id] ?? 0} (smallest unit)</p>
           )}
+          {selected?.group_id && (
+            <p class="hint">
+              Billed as {items.find((i) => i.id === selected.group_id)?.name ?? 'part of a group'},
+              so its own stock is a guess. Here only take off what you saw damaged or lost; count
+              the shelf in{' '}
+              <a href={`${appRoute.stockManager}?group=${selected.group_id}`}>Stock Manager</a>.
+            </p>
+          )}
           <label class="half">
             Counted (smallest unit)
             <input
@@ -196,11 +211,11 @@ export function StockAdjustScreen() {
           <label class="half">
             Reason
             <select
-              value={reason}
+              value={asked}
               disabled={Boolean(frozen) || busy}
               onInput={(e) => setReason((e.target as HTMLSelectElement).value)}
             >
-              {REASONS.map((r) => (
+              {(frozen ? [frozen.reason] : reasons).map((r) => (
                 <option key={r}>{r}</option>
               ))}
             </select>

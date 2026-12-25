@@ -9,6 +9,7 @@ import {
 import { rebuildReservations } from './projections';
 import { saleIntentFingerprint } from './saleIntent';
 import { getMeta, setMeta, stockKey, type DsbSyncDb } from './db';
+import { poolAvailable, stockPool } from './itemGroups';
 import { readCartonPrices, soldPack } from './cartonPrices';
 import { FREE_TEXT_ITEM_ID } from './types';
 import type {
@@ -131,6 +132,7 @@ export async function queueOfflineSale(
       }
       const snapshots: OfflineSaleLineSnapshot[] = [];
       const required = new Map<string, number>();
+      const pools = new Map<string, number>(); // what is checked: a billing group and its items as one
       let subtotal = 0,
         lineDiscounts = 0,
         taxTotal = 0;
@@ -235,6 +237,8 @@ export async function queueOfflineSale(
         const base = baseQty(item, line.unitLevel, qty, pack);
         const key = stockKey(input.shopId, item.id);
         required.set(key, (required.get(key) ?? 0) + base);
+        const pool = stockPool(item);
+        pools.set(pool, (pools.get(pool) ?? 0) + base);
         subtotal = addMoney(subtotal, gross + tax, 'subtotal');
         lineDiscounts = addMoney(lineDiscounts, line.discountPaise, 'line discounts');
         taxTotal = addMoney(taxTotal, tax, 'tax');
@@ -286,12 +290,9 @@ export async function queueOfflineSale(
         throw new Error('Walk-in sale must be fully paid.');
 
       if (!context.policy.allowNegativeStock) {
-        for (const [key, qty] of required) {
-          const stock = await db.stock.get(key);
-          const local = await db.reservations.get(key);
-          const available = (stock?.available ?? 0) - (local?.qty ?? 0);
-          if (available < qty) throw new Error('Insufficient cached stock for this offline sale.');
-        }
+        for (const [pool, qty] of pools)
+          if ((await poolAvailable(db, input.shopId, pool)) + 1e-9 < qty)
+            throw new Error('Insufficient cached stock for this offline sale.');
       }
 
       const provisionalSequence = await nextSequence(db, 'provisionalSeq');

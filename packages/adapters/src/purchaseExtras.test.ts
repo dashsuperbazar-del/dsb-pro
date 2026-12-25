@@ -63,6 +63,18 @@ describe('post_purchase_v2 payload', () => {
     // Left out, not null: a bill without sizes is byte for byte what it was before.
     expect(bill.lines[1]).not.toHaveProperty('pack');
   });
+  it('sends what was left on the shelf only on the line that has it; an empty shelf is a count', () => {
+    const [first, second] = request().lines;
+    const { bill } = buildPurchaseV2Payload(
+      request({ lines: [{ ...first, leftBefore: '0', leftAt: 1766650000000 }, second] }),
+    );
+    expect(bill.lines[0]).toMatchObject({ left_before: '0', left_at: 1766650000000 });
+    expect(bill.lines[1]).not.toHaveProperty('left_before');
+    expect(bill.lines[1]).not.toHaveProperty('left_at');
+    expect(() =>
+      buildPurchaseV2Payload(request({ lines: [{ ...first, leftBefore: '-1', leftAt: 1 }] })),
+    ).toThrow();
+  });
   it('carries exact line and bill totals the server recomputes', () => {
     const { bill, totals } = buildPurchaseV2Payload(request());
     expect([totals.totalPaise, totals.roundOffPaise]).toEqual([74600, -48]);

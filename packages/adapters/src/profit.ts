@@ -16,6 +16,19 @@ export type ProfitSummary = {
   itemCount: number;
   unknownCostItemCount: number;
   estimatedCostItemCount: number;
+  /** Counted short, damaged or stolen in the period, less what was found again, at buying cost (0110). */
+  stockLossPaise: string;
+  /** Pieces of it whose cost is not known. */
+  stockLossUnknownQty: string;
+  profitAfterLossPaise: string;
+};
+/** One item's part of the stock loss; a find is below zero. */
+export type StockLoss = {
+  itemId: string;
+  name: string;
+  qty: string;
+  costPaise: string;
+  unknownCostQty: string;
 };
 /** Report label for the one row that gathers every free-text sale line (backlog 0070). */
 export const FREE_TEXT_REPORT_NAME = 'Items not in the list (free text)';
@@ -39,6 +52,7 @@ export type ProfitReport = {
   to: string;
   summary: ProfitSummary;
   items: ProfitItem[];
+  losses: StockLoss[];
   itemsTruncated: boolean;
 };
 
@@ -56,7 +70,8 @@ function requireReport(data: unknown): ProfitReport {
     !isRecord(data) ||
     data.method !== 'FIFO' ||
     !isRecord(data.summary) ||
-    !Array.isArray(data.items)
+    !Array.isArray(data.items) ||
+    !Array.isArray(data.losses)
   )
     throw fail();
   const s = data.summary;
@@ -68,8 +83,11 @@ function requireReport(data: unknown): ProfitReport {
     'estimatedCostPaise',
     'costOfGoodsPaise',
     'grossProfitPaise',
+    'stockLossPaise',
+    'profitAfterLossPaise',
   ])
     if (!paise(s[key])) throw fail();
+  if (!qty(s.stockLossUnknownQty)) throw fail();
   if (!bp(s.marginBp)) throw fail();
   for (const key of ['itemCount', 'unknownCostItemCount', 'estimatedCostItemCount'])
     if (typeof s[key] !== 'number') throw fail();
@@ -93,6 +111,16 @@ function requireReport(data: unknown): ProfitReport {
       if (!qty(item[key])) throw fail();
     if (!bp(item.marginBp)) throw fail();
   }
+  for (const l of data.losses)
+    if (
+      !isRecord(l) ||
+      typeof l.itemId !== 'string' ||
+      typeof l.name !== 'string' ||
+      !paise(l.costPaise) ||
+      !qty(l.qty) ||
+      !qty(l.unknownCostQty)
+    )
+      throw fail();
   if (typeof data.itemsTruncated !== 'boolean') throw fail();
   return data as unknown as ProfitReport;
 }

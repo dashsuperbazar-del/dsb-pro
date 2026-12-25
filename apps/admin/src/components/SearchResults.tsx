@@ -27,6 +27,7 @@ import {
   type SearchItem,
   type SearchParty,
 } from '../lib/globalSearch';
+import { isGroup, membersOf } from '../lib/itemGroups';
 import { useItemLookup } from '../lib/itemLookup';
 import {
   isLow,
@@ -349,10 +350,19 @@ export function SearchResults(props: {
   // Figures beside matches: read lazily, only for what is matched. A failed read leaves that figure out (and
   // says so); nothing is guessed.
   const itemIdsKey = r.items.map((i) => i.id).join(',');
+  // A billing group has no stock of its own (0110): it shows what its items have together.
+  const stockIdsKey = r.items
+    .flatMap((i) => (isGroup(i) ? membersOf(items, i.id) : [i]).map((x) => x.id))
+    .join(',');
   const hasCustomers = r.customers.length > 0;
   const hasSuppliers = r.suppliers.length > 0;
   const incomplete = Boolean(lookup?.incomplete);
-  const qtyOf = (id: string) => {
+  const qtyOf = (id: string): number | null => {
+    const found = items.find((i) => i.id === id);
+    if (found && isGroup(found)) {
+      const each = membersOf(items, id).map((m) => qtyOf(m.id));
+      return each.includes(null) ? null : each.reduce<number>((sum, n) => sum + n!, 0);
+    }
     const own = stock?.get(id);
     const told = live.stock.get(id);
     if (told && told.at >= (lookup?.stockAt.get(id) ?? 0)) return told.qty;
@@ -364,6 +374,7 @@ export function SearchResults(props: {
     if (!itemIdsKey || !shopId) return;
     let on = true;
     const ids = itemIdsKey.split(',');
+    const stockIds = stockIdsKey ? stockIdsKey.split(',') : [];
     const show = (rows: ItemPrice[], partial = false) =>
       on &&
       setFigures((f) => {
@@ -398,14 +409,14 @@ export function SearchResults(props: {
           () => on && failFigure(lookup ? 'saved prices' : 'prices'),
         ),
         lookup &&
-          listStockOf(shopId, ids).then((rows) => {
+          listStockOf(shopId, stockIds).then((rows) => {
             clearTimeout(slow);
             const now = new Map(rows.map((x) => [x.item_id, x]));
             // An answer that comes after a newer check began still counts, where it is the newest known.
             if (alive.current)
               setLive((v) => {
                 const stock = new Map(v.stock);
-                for (const id of ids) {
+                for (const id of stockIds) {
                   const x = now.get(id);
                   const at = Number(x?.updated_at ?? 0);
                   if (at >= (stock.get(id)?.at ?? 0))
@@ -420,7 +431,7 @@ export function SearchResults(props: {
       on = false;
       clearTimeout(slow);
     };
-  }, [itemIdsKey, shopId, lookup?.version, lookup?.pricesVersion, incomplete]);
+  }, [itemIdsKey, stockIdsKey, shopId, lookup?.version, lookup?.pricesVersion, incomplete]);
   useEffect(() => {
     if (!shopId || !searched) return;
     if (hasCustomers && !figureKinds.current.has('customers')) {
@@ -627,6 +638,7 @@ export function SearchResults(props: {
           savedAt={lookup?.at}
           shopId={shopId}
           role={role}
+          items={items as unknown as Item[]}
           onClose={() => setOpen(null)}
         />
       )}

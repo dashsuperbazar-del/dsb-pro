@@ -66,6 +66,9 @@ const ReturnsScreen = lazyScreen(() => import('./rareScreens').then((m) => m.Ret
 const SettingsScreen = lazyScreen(() => import('./rareScreens').then((m) => m.SettingsScreen));
 const ExpensesScreen = lazyScreen(() => import('./rareScreens').then((m) => m.ExpensesScreen));
 const StockCloseScreen = lazyScreen(() => import('./rareScreens').then((m) => m.StockCloseScreen));
+const StockManagerScreen = lazyScreen(() =>
+  import('./rareScreens').then((m) => m.StockManagerScreen),
+);
 const StockAdjustScreen = lazyScreen(() =>
   import('./rareScreens').then((m) => m.StockAdjustScreen),
 );
@@ -215,6 +218,7 @@ export function App() {
         <Route path={appRoute.expenses} component={ExpensesScreen} />
         <Route path={appRoute.stockAdjust} component={StockAdjustRoute} session={session} />
         <Route path={appRoute.stockClose} component={StockCloseRoute} session={session} />
+        <Route path={appRoute.stockManager} component={StockManagerRoute} session={session} />
         <Route path={appRoute.openings} component={OpeningsScreen} />
         <Route path={appRoute.search} component={SearchScreen} />
         <Route path={appRoute.auditLog} component={AuditLogScreen} />
@@ -288,6 +292,13 @@ function StockAdjustRoute({ session }: SessionProps) {
 function StockCloseRoute({ session }: SessionProps) {
   return session.status === 'active' && ['owner', 'manager'].includes(session.membership.role) ? (
     <StockCloseScreen />
+  ) : (
+    <p>Owner or manager only.</p>
+  );
+}
+function StockManagerRoute({ session }: SessionProps) {
+  return session.status === 'active' && ['owner', 'manager'].includes(session.membership.role) ? (
+    <StockManagerScreen />
   ) : (
     <p>Owner or manager only.</p>
   );
@@ -446,7 +457,10 @@ function Home({ session }: { session: ReturnType<typeof useSession> }) {
                 <a href={appRoute.stockAdjust}>Stock adjust</a>
               )}
             {['owner', 'manager'].includes(session.membership.role) && session.verified && (
-              <a href={appRoute.stockClose}>Stock close</a>
+              <>
+                <a href={appRoute.stockManager}>Stock Manager</a>
+                <a href={appRoute.stockClose}>Stock close</a>
+              </>
             )}
             <a href={appRoute.team}>Team</a>
             <a href={appRoute.devices}>Devices</a>

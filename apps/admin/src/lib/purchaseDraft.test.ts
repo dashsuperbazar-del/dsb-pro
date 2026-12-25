@@ -14,6 +14,7 @@ import {
   hasTypedPurchaseInput,
   type PurchaseDraft,
 } from './purchaseDraft';
+import { emptyCard } from './billCards';
 const item = { id: 'a', name: 'Oil', unit1: 'case', unit2: 'jar', conv1: 6 } as Item;
 const draft = (): PurchaseDraft => ({
   version: 1,
@@ -378,4 +379,28 @@ test('billextras: unreadable new fields are refused and the draft kept; a photo 
     }),
   ).toBe(1);
   expect(bad({ paymentType: 'cash', notes: 'ok', charges: [] })).toBe(0);
+});
+
+test('a shelf count typed on a line survives a save; a broken one is refused', () => {
+  const prefix = purchaseDraftPrefix('u', 's');
+  const left = {
+    boxes: [
+      { per: 6, text: '2' },
+      { per: 1, text: '' },
+    ],
+    all: true as const,
+    at: 7,
+  };
+  const card = { ...emptyCard(), item, search: 'Oil', qty: '1', price: '2', left };
+  savePurchaseDraft(prefix, 'one', { ...draft(), editingLine: null, cards: [card] });
+  expect(listPurchaseDrafts(prefix)[0].draft.cards![0]!.left).toEqual(left);
+  localStorage.setItem(
+    prefix + 'bad',
+    JSON.stringify({
+      ...draft(),
+      editingLine: null,
+      cards: [{ ...card, left: { boxes: [{ per: 0, text: '2' }], at: 7 } }],
+    }),
+  );
+  expect(listPurchaseDrafts(prefix)).toHaveLength(1);
 });

@@ -62,6 +62,9 @@ export type SyncedItem = ServerSyncRow & {
   min_stock: number;
   image_path: string | null;
   is_active: boolean;
+  /** A billing group: its stock is that of the items in it (0110). Missing on rows kept from before. */
+  is_group?: boolean;
+  group_id?: string | null;
 };
 export type SyncedBarcode = ServerSyncRow & {
   tenant_id: string;

@@ -38,7 +38,10 @@ export function MoreScreen({
         [appRoute.salesHistory, 'Sales history', 'bill'],
         [appRoute.returns, 'Returns', 'bill'],
         ...((role === 'owner' || role === 'manager') && stockAdjustReady
-          ? ([[appRoute.stockAdjust, 'Stock adjust', 'stock']] as Link[])
+          ? ([
+              [appRoute.stockManager, 'Stock Manager', 'stock'],
+              [appRoute.stockAdjust, 'Stock adjust', 'stock'],
+            ] as Link[])
           : []),
       ],
     },

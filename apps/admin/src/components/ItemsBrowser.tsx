@@ -20,6 +20,7 @@ import {
   stockLines,
   unitsText,
 } from '../lib/itemView';
+import { aboutStock, groupedState, groupOf, isGroup, membersOf } from '../lib/itemGroups';
 import { rupees } from '../lib/money';
 import { Tabs } from './Kit';
 
@@ -193,6 +194,8 @@ export function ItemsBrowser(props: {
               <span class="item-main">
                 <strong>{i.name}</strong>
                 <small>{unitsText(i)}</small>
+                {isGroup(i) && <small class="chip">Group of {membersOf(items, i.id).length}</small>}
+                {i.group_id && <small>Part of {groupOf(items, i)?.name ?? 'a group'}</small>}
                 {retail !== null && (
                   <small class="item-sale">
                     Sale {rupees(retail)} / {unit}
@@ -217,8 +220,8 @@ export function ItemsBrowser(props: {
                 </span>
               )}
               <span class="item-qty num">
-                <strong class={s && (qty <= 0 || isLow(i, qty)) ? 'low' : ''}>
-                  {s ? (split.length ? (s.total ?? s.main) : s.main) : '…'}
+                <strong class={groupedState(i, stock) ? 'low' : ''}>
+                  {s ? aboutStock(i, split.length ? (s.total ?? s.main) : s.main) : '…'}
                 </strong>
                 {split.length
                   ? split.map((x) => <small key={x.pack}>{x.text}</small>)

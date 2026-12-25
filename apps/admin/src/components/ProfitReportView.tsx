@@ -16,7 +16,9 @@ function percent(bp: number | null): string {
 
 export function ProfitReportView({ report }: { report: ProfitReport }) {
   const s = report.summary;
-  const empty = report.items.length === 0;
+  const empty = report.items.length === 0 && report.losses.length === 0;
+  // Counted short, damaged or stolen (0110): a cost of the month it was counted in.
+  const hasLoss = report.losses.length > 0;
   // Positive only: after a return the unknown-cost bucket can be zero or negative, which is not a "sales" amount.
   const hasUnknown =
     !s.unknownCostRevenuePaise.startsWith('-') && s.unknownCostRevenuePaise !== '0';
@@ -53,6 +55,33 @@ export function ProfitReportView({ report }: { report: ProfitReport }) {
               {percent(s.marginBp)}
             </p>
           </div>
+          {hasLoss && (
+            <div class="stock-loss" data-testid="stock-loss">
+              <p>
+                Stock loss <strong class="num">{rupees(s.stockLossPaise)}</strong> · Profit after
+                loss <strong class="num">{rupees(s.profitAfterLossPaise)}</strong>
+              </p>
+              <details>
+                <summary>What was lost or found</summary>
+                <ul class="plain-list">
+                  {report.losses.map((l) => {
+                    const found = l.qty.startsWith('-');
+                    return (
+                      <li key={l.itemId}>
+                        {l.name}: {qty(l.qty.replace('-', ''))} {found ? 'found' : 'lost'},{' '}
+                        {rupees(l.costPaise.replace('-', ''))}
+                        {qty(l.unknownCostQty) !== '0' && ' (cost of some not known)'}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p class="hint">
+                  Pieces counted short, damaged, expired or stolen, at what you paid for them. What
+                  a later count finds again is taken off.
+                </p>
+              </details>
+            </div>
+          )}
           {hasEstimate && (
             <p data-testid="estimated-note" class="hint">
               {rupees(s.estimatedCostPaise)} of the cost is estimated from the latest purchase
