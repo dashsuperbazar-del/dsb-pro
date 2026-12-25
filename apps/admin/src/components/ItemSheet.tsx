@@ -13,7 +13,7 @@ import {
   type ItemPurchasePrice,
 } from '@dsb-pro/adapters';
 import { formatQuantity } from '@dsb-pro/core';
-import { currentPricePaise } from '../lib/billSalePrices';
+import { currentPricePaise, smallPer } from '../lib/billSalePrices';
 import {
   isLow,
   lastCosts,
@@ -23,13 +23,14 @@ import {
   stockLines,
   unitsText,
 } from '../lib/itemView';
-import { newestPurchase } from '../lib/priceHistory';
+import { boughtPer, newestPurchase } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getDevicePrices } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
 import { levelsOf } from '../lib/priceDesk';
 import { profitAt } from '../lib/priceDeskCard';
 import { useBackClose } from '../lib/backClose';
+import { CartonStock, useItemCartons } from './CartonStock';
 import { DemandChart } from './DemandChart';
 import { ItemThumb } from './ItemThumb';
 import { Sheet, StatGrid } from './Kit';
@@ -118,7 +119,11 @@ export function ItemSheet(props: {
     };
   }, [item.id, shopId, costs]);
   const last = useMemo(() => newestPurchase(bought ?? []), [bought]);
-  const cost = lastCosts(item, last);
+  const cost = lastCosts(item, last && { ...last, per: boughtPer(last) });
+  const cartons = useItemCartons(shopId, item, stock);
+  // A carton of another size than the item's own: its cost stands beside the cost of an own carton.
+  const otherSize =
+    !!last && Math.abs((boughtPer(last) ?? 0) - smallPer(item, last.unitLevel as 1 | 2 | 3)) > 1e-6;
   const costOf = (level: number) => cost.find((c) => c.level === level)?.paise ?? null;
   const unit = smallUnit(item);
   const shown = stock === null ? null : stockLines(item, stock);
@@ -181,9 +186,27 @@ export function ItemSheet(props: {
               <div class="kit-stat-label">Current stock</div>
               <div class="kit-stat-value num" data-testid="item-stock">
                 {/* A number stays with its unit when the stock takes two lines. */}
-                {shown ? shown.main.replace(/(\d) /g, '$1\u00a0') : '…'}
+                {shown
+                  ? (cartons.split.length ? (shown.total ?? shown.main) : shown.main).replace(
+                      /(\d) /g,
+                      '$1\u00a0',
+                    )
+                  : '…'}
               </div>
-              {shown?.total && <small class="muted num">{shown.total} in all</small>}
+              {shown?.total && !cartons.split.length && (
+                <small class="muted num">{shown.total} in all</small>
+              )}
+              {stock !== null && (
+                <CartonStock
+                  shopId={shopId}
+                  item={item}
+                  stock={stock}
+                  split={cartons.split}
+                  sizes={cartons.sizes}
+                  canCorrect={canEdit(role)}
+                  onSaved={cartons.reload}
+                />
+              )}
               {low && <span class="chip warning">Low stock</span>}
             </div>
             {costs && (
@@ -198,17 +221,27 @@ export function ItemSheet(props: {
                         ? rupees(Math.round(last.costPaise))
                         : 'Not bought'}
                 </div>
-                {last && <small class="muted">per {last.unitName}</small>}
+                {last && (
+                  <small class="muted">
+                    per {last.unitName}
+                    {otherSize && ` of ${formatQuantity(String(boughtPer(last)))} ${unit}`}
+                  </small>
+                )}
                 {last && Math.abs(last.costPaise - last.unitPricePaise) > 1 && (
                   <small class="item-rate-bill muted">
                     Bill rate {rupees(last.unitPricePaise)}, with its GST and discount
                   </small>
                 )}
                 {cost
-                  .filter((c) => c.level !== last?.unitLevel)
+                  .filter((c) => c.level !== last?.unitLevel || otherSize)
                   .map((c) => (
                     <div key={c.level} class="item-rate-other num">
-                      <strong>{rupees(c.paise)}</strong> <small class="muted">per {c.unit}</small>
+                      <strong>{rupees(c.paise)}</strong>{' '}
+                      <small class="muted">
+                        per {c.unit}
+                        {c.level === last?.unitLevel &&
+                          ` of ${formatQuantity(String(smallPer(item, c.level)))} ${unit}`}
+                      </small>
                     </div>
                   ))}
               </div>

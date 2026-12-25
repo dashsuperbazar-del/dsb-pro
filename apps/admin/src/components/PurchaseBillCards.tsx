@@ -1,4 +1,4 @@
-import { paiseForTier, parseRupeesToPaise, titleCaseName, type UnitTier } from '@dsb-pro/core';
+import { parseRupeesToPaise, titleCaseName } from '@dsb-pro/core';
 import { rememberCostMode } from '../lib/costModePref';
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -15,13 +15,17 @@ import {
   dropItem,
   emptyCard,
   evaluateCard,
+  hasSizes,
   isBlankCard,
   isUntouchedCard,
   moreBadges,
+  packOf,
   pickUnit,
   readInUnit,
   ownFigures,
   saidOnRead,
+  sizedItem,
+  startPack,
   waitsForAnswer,
   withCorrectedItem,
   withCreatedItem,
@@ -62,6 +66,7 @@ import {
   costChangeSuggestion,
   currentPricePaise,
   autoBigPrice,
+  smallPer,
 } from '../lib/billSalePrices';
 import { CameraScanner } from './CameraScanner';
 import { learnedPresets } from '../lib/unitExample';
@@ -70,6 +75,9 @@ import { ItemFixForm } from './ItemFixForm';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
+import { CartonSizeChips } from './CartonSizeChips';
+import type { CartonSizes } from '../lib/cartonSizes';
+import { boughtPer } from '../lib/priceHistory';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
 
@@ -170,6 +178,8 @@ export function PurchaseBillCards(props: {
   createsOffline?: boolean;
   /** Current sale prices per item id. Absent = the user's role cannot set prices: no sale price box. */
   saleLoads?: Record<string, PriceLoad>;
+  /** Items bought in more than one carton size (0108); null while not known. */
+  cartons?: CartonSizes | null;
 }) {
   const learnedUnitPresets = useMemo(() => learnedPresets(props.items), [props.items]);
   const { cards, items, disabled } = props;
@@ -226,6 +236,23 @@ export function PurchaseBillCards(props: {
       return keep.length === Object.keys(forms).length ? forms : Object.fromEntries(keep);
     });
   }, [cards]);
+
+  // A line nobody chose a carton size on takes the size bought last, once it is known; the pressed chip shows it. A
+  // size already on the line is never changed: not by the list arriving late, nor by another supplier.
+  useEffect(() => {
+    if (disabled) return;
+    const start = (c: BillCard) =>
+      c.item && c.unitLevel === 1 && c.pack === undefined
+        ? startPack(c.item, props.cartons?.get(c.item.id), latest.current.lastLine?.(c.item))
+        : undefined;
+    if (!cards.some((c) => start(c) !== undefined)) return;
+    change(
+      latest.current.cards.map((c) => {
+        const pack = start(c);
+        return pack === undefined ? c : { ...c, pack };
+      }),
+    );
+  }, [cards, props.cartons, props.usualRows, disabled]);
 
   // A new item the AI read opens its form by itself, filled in and folded to one line; one the owner had
   // already corrected opens as it was left.
@@ -540,11 +567,14 @@ export function PurchaseBillCards(props: {
   };
   // The last rate paid, offered while the cost is empty and never filled by itself: this supplier's last line,
   // else the last plain rate from anyone (with the name). Only for the same unit, still holding the same count.
-  function lastRate(item: Item, level: 1 | 2 | 3) {
+  function lastRate(item: Item, level: 1 | 2 | 3, pack: number | undefined) {
     if (!props.canSeePrices) return null;
     const own = props.lastLine?.(item);
+    // The rate of a carton of 120 is no rate for one of 144.
     if (own)
-      return own.unitLevel === level && own.unitPricePaise > 0
+      return own.unitLevel === level &&
+        own.unitPricePaise > 0 &&
+        (level !== 1 || !hasSizes(item) || own.conv1 === packOf(item, pack))
         ? { paise: own.unitPricePaise, date: own.lastDate, from: '', line: own }
         : null;
     const any = lastCosts[`${props.shopId}:${item.id}`];
@@ -552,7 +582,7 @@ export function PurchaseBillCards(props: {
       !any ||
       any.unitLevel !== level ||
       any.unitName !== unitName(item, level) ||
-      Math.abs(any.baseQty / any.qty - smallOf(item, level).per) > 1e-6
+      Math.abs(any.baseQty / any.qty - smallOf(sizedItem(item, pack), level).per) > 1e-6
     )
       return null;
     const from = props.parties.find((p) => p.id === any.partyId)?.name ?? '';
@@ -753,10 +783,12 @@ export function PurchaseBillCards(props: {
           figuresOpen.includes(card.key) ||
           !!card.gst?.trim() ||
           !!(card.discount?.trim() && Number(card.discount) !== 0);
-        const conv = item ? conversionLines(item) : [];
+        const conv = item ? conversionLines(sizedItem(item, card.pack)) : [];
         const hasMore = !!item || badges.length > 0;
         const offer =
-          item && !card.price.trim() && !asksUnit(card) ? lastRate(item, card.unitLevel) : null;
+          item && !card.price.trim() && !asksUnit(card)
+            ? lastRate(item, card.unitLevel, card.pack)
+            : null;
         const suggested =
           card.suggested && card.price === card.suggested.price && card.costMode === 'unit'
             ? card.suggested
@@ -1090,6 +1122,18 @@ export function PurchaseBillCards(props: {
                 ))}
               </div>
             )}
+            {item && card.unitLevel === 1 && !asksUnit(card) && (
+              <CartonSizeChips
+                key={item.id}
+                n={n}
+                item={item}
+                pack={card.pack}
+                sizes={props.cartons?.get(item.id)}
+                qty={card.qty}
+                disabled={disabled}
+                onPick={(pack) => patch(card.key, (c) => ({ ...c, pack }))}
+              />
+            )}
             <div class="bill-row-figs" hidden={waits}>
               <label>
                 <small>Qty{figureUnit ? ` · ${figureUnit}` : ''}</small>
@@ -1276,7 +1320,7 @@ export function PurchaseBillCards(props: {
               <CostDerivation
                 derived={deriveUnitCostFromTotal(card.qty, card.price)}
                 unit={item ? unitName(item, card.unitLevel) : undefined}
-                small={item ? smallOf(item, card.unitLevel) : undefined}
+                small={item ? smallOf(sizedItem(item, card.pack), card.unitLevel) : undefined}
                 onUse={(unitPaise) =>
                   patch(card.key, (c) => ({
                     ...c,
@@ -1513,7 +1557,7 @@ function SalePriceBox(props: {
   };
   // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
   // undefined: not answered yet (a weak signal); null: none, or it cannot be read.
-  const [lastCost, setLastCost] = useState<{ level: number; paise: number } | null>();
+  const [lastCost, setLastCost] = useState<{ paise: number; per: number } | null>();
   useEffect(() => {
     let live = true;
     setLastCost(undefined);
@@ -1524,7 +1568,10 @@ function SalePriceBox(props: {
         const b = r.find((x) => x.unitPricePaise > 0 && plainLine(x));
         if (!live) return;
         if (!b) return setLastCost(null);
-        setLastCost({ level: b.unitLevel, paise: b.unitPricePaise });
+        setLastCost({
+          paise: b.unitPricePaise,
+          per: boughtPer(b) ?? smallPer(item, b.unitLevel as 1 | 2 | 3),
+        });
         props.onLastCost(b);
       })
       .catch(() => live && setLastCost(null)); // offline or no history: no prompt
@@ -1538,17 +1585,13 @@ function SalePriceBox(props: {
       const r = card.costMode === 'total' ? evaluateCard(card) : null;
       if (r && r.kind !== 'ok') return null;
       const typed = r ? r.line.unitPricePaise : parseRupeesToPaise(card.price.trim());
-      const u = {
-        unit1: item.unit1,
-        unit2: item.unit2 ?? undefined,
-        unit3: item.unit3 ?? undefined,
-        conv1: item.conv1 ?? undefined,
-        conv2: item.conv2 ?? undefined,
-      };
-      const at = (paise: number, from: number) =>
-        paiseForTier(u, paise, String(from) as UnitTier, String(f.level) as UnitTier);
-      const oldC = at(lastCost.paise, lastCost.level);
-      const newC = at(typed, card.unitLevel);
+      if ((item.unit2 && !item.conv1) || (item.unit3 && !item.conv2)) return null; // no pack size, no comparison
+      // Both costs for the unit the sale price is for, whatever carton each was bought in: a bigger carton at a
+      // higher price is no dearer piece.
+      const at = (paise: number, per: number) =>
+        Math.round((paise * smallPer(item, f.level)) / per);
+      const oldC = at(lastCost.paise, lastCost.per);
+      const newC = at(typed, smallPer(sizedItem(item, card.pack), card.unitLevel));
       const nowSale = currentPricePaise(
         load?.state === 'ok' ? load.prices : [],
         props.shopId,

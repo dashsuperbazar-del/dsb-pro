@@ -5,6 +5,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
   listItemPurchasePrices: vi.fn(),
+  listCartonStock: vi.fn().mockResolvedValue(new Map()),
+  setCartonStock: vi.fn(),
   listParties: vi.fn().mockResolvedValue([{ id: 'p', name: 'Gupta Traders' }]),
   listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
 }));
@@ -148,4 +150,81 @@ test('edit forms start folded and open on the button', async () => {
     [...host.querySelectorAll('button')].find((b) => /Edit item/.test(b.textContent!))!.click(),
   );
   expect(host.querySelector<HTMLElement>('.item-edit')!.hidden).toBe(false);
+});
+
+test('stock in two carton sizes is shown per size, and the split can be corrected (0108)', async () => {
+  const sizes = (a: number, b: number) =>
+    new Map([
+      [
+        'i',
+        [
+          { pack: 5, pieces: a, newest: false },
+          { pack: 6, pieces: b, newest: true },
+        ],
+      ],
+    ]);
+  api.listCartonStock.mockResolvedValue(sizes(48, 12));
+  // The last bag held 6: its cost is not the cost of a bag of 5.
+  api.listItemPurchasePrices.mockResolvedValueOnce([
+    {
+      ...bought,
+      qty: 2,
+      baseQty: 12,
+      unitPricePaise: 60000,
+      lineTotalPaise: 120000,
+      costPaise: 60000,
+    },
+  ]);
+  await show();
+  const row = (pack: number) =>
+    host.querySelector(`[data-testid="cartons-${pack}"]`)!.textContent!.replace(/\u00a0/g, ' ');
+  await vi.waitFor(() => expect(row(5)).toBe('9 Bag 3 Pkt Bag of 5 · use first'));
+  expect(row(6)).toBe('2 Bag Bag of 6');
+  expect(host.querySelector('[data-testid="item-stock"]')!.textContent).toBe('60\u00a0Pkt');
+  const text = host.textContent!;
+  expect(text).toContain('per Bag of 6 Pkt');
+  expect(text).toContain('₹500.00 per Bag of 5 Pkt');
+  expect(text).toContain('₹100.00 per Pkt');
+
+  const press = (name: string) =>
+    act(async () => {
+      [...host.querySelectorAll('button')].find((b) => b.textContent === name)!.click();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  const type = (name: string, value: string) =>
+    act(async () => {
+      const el = host.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await press('Correct cartons');
+  await type('Full Bag of 6', '20');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('but the stock is 60');
+  await type('Full Bag of 5', '6');
+  await type('Full Bag of 6', '4');
+  expect(host.querySelector('[data-testid="carton-loose"]')!.textContent).toBe('Loose: 6 Pkt');
+  // No clear answer: the same count goes again under the same id.
+  api.setCartonStock.mockResolvedValueOnce({ kind: 'unknown', message: 'timeout' });
+  await press('Save cartons');
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('Not confirmed yet');
+  api.setCartonStock.mockResolvedValueOnce({ kind: 'committed', value: 'x' });
+  api.listCartonStock.mockResolvedValue(sizes(36, 24));
+  await press('Save cartons');
+  const [first, second] = api.setCartonStock.mock.calls;
+  expect(first!.slice(0, 3)).toEqual([
+    's',
+    'i',
+    [
+      { pack: 5, pieces: 36 },
+      { pack: 6, pieces: 24 },
+    ],
+  ]);
+  expect(second![3]).toBe(first![3]);
+  await vi.waitFor(() => expect(row(6)).toBe('4 Bag Bag of 6'));
+});
+test('a cashier sees the sizes but cannot correct them', async () => {
+  api.listCartonStock.mockResolvedValue(new Map([['i', [{ pack: 6, pieces: 60, newest: true }]]]));
+  await show({ role: 'cashier' });
+  await vi.waitFor(() => expect(host.textContent).toContain('Bag of 6'));
+  expect(host.textContent).not.toContain('Correct cartons');
 });

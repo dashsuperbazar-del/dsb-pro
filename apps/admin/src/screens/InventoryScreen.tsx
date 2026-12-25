@@ -37,8 +37,10 @@ import {
   cardsFromDraft,
   emptyCard,
   isBlankCard,
+  lineUnitName,
   type BillCard,
 } from '../lib/billCards';
+import { useCartonSizes } from '../lib/cartonSizes';
 import { SnapshotNote } from '../components/SnapshotNote';
 import {
   peekSnapshot,
@@ -1008,6 +1010,8 @@ export function InventoryScreen({
     const row = usualRows?.find((r) => r.itemId === item.id);
     return row && sameUnitAsLast(item, row) ? row : undefined;
   };
+  // Read again after every bill: it may have brought a new size, or used up an old one.
+  const cartons = useCartonSizes(shopId, `${purchaseClientId}:${stockKnown}`);
   const [focusCard, setFocusCard] = useState('');
   function addUsualItems(key: string, rows: UsualItem[]) {
     const now = copyContextRef.current;
@@ -2411,6 +2415,7 @@ export function InventoryScreen({
         discountBp: l.discountBp,
         // Blank GST is null (price already includes GST), never 0 ("0% added").
         gstBp: l.gstBp,
+        ...(l.pack === undefined ? {} : { pack: l.pack }),
       })),
       charges: chargesResult.charges,
       images: purchaseEditOf ? [] : billDocuments.map((d) => d.path),
@@ -2785,12 +2790,7 @@ export function InventoryScreen({
           lines: sentLines.map((l) => ({
             itemName: l.item.name,
             qty: l.qty,
-            unitName:
-              (l.unitLevel === 1
-                ? l.item.unit1
-                : l.unitLevel === 2
-                  ? l.item.unit2
-                  : l.item.unit3) ?? l.item.unit1,
+            unitName: lineUnitName(l.item, l.unitLevel, l.pack),
             unitPricePaise: l.unitPricePaise,
             discountBp: l.discountBp,
             gstBp: l.gstBp,
@@ -2861,9 +2861,7 @@ export function InventoryScreen({
           itemId: l.item.id,
           itemName: l.item.name,
           qty: l.qty,
-          unitName:
-            (l.unitLevel === 1 ? l.item.unit1 : l.unitLevel === 2 ? l.item.unit2 : l.item.unit3) ??
-            l.item.unit1,
+          unitName: lineUnitName(l.item, l.unitLevel, l.pack),
         })),
       });
     } catch (e) {
@@ -3156,6 +3154,7 @@ export function InventoryScreen({
           <ItemsBrowser
             items={items}
             stock={stockMap}
+            cartons={cartons}
             shopId={shopId}
             canSeeCosts={canSeePurchasePrices}
             onOpen={openItemSheet}
@@ -3986,6 +3985,7 @@ export function InventoryScreen({
               showAdd={false}
               focusCard={focusCard}
               lastLine={lastLine}
+              cartons={cartons}
               usualRows={usualRows ?? undefined}
               photoScope={draftPrefix}
             />

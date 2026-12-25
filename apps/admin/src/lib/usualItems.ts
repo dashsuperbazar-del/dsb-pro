@@ -1,5 +1,5 @@
 import type { Item, SupplierPurchaseLine } from '@dsb-pro/adapters';
-import { cardFromLine, unitChoices, type BillCard } from './billCards';
+import { cardFromLine, hasSizes, unitChoices, type BillCard } from './billCards';
 
 // "Usual items from <supplier>": the distinct items bought from one supplier on its posted bills, most
 // often bought first, then most recently bought. Each row carries the LAST line of that item from this
@@ -34,7 +34,7 @@ export function sameUnitAsLast(item: Item, u: UsualItem): boolean {
   return (
     !!unit &&
     unit.name === u.unitName &&
-    (item.unit2 ? u.conv1 !== null : numOrNull(item.conv1) === u.conv1) &&
+    (hasSizes(item) ? !!u.conv1 : numOrNull(item.conv1) === u.conv1) &&
     numOrNull(item.conv2) === u.conv2
   );
 }
@@ -106,6 +106,7 @@ export function cardsFromUsual(
     const card = cardFromLine({
       item,
       unitLevel: sameUnit ? u.unitLevel : 1,
+      ...(sameUnit && u.unitLevel === 1 && hasSizes(item) ? { pack: u.conv1! } : {}),
       qty: '',
       unitPricePaise: u.unitPricePaise,
       discountBp: u.discountBp,

@@ -9,6 +9,7 @@ import {
   type LastPurchase,
 } from '@dsb-pro/adapters';
 import { currentPricePaise } from '../lib/billSalePrices';
+import { sizeStock, type CartonSizes } from '../lib/cartonSizes';
 import {
   dayText,
   isLow,
@@ -67,6 +68,8 @@ export function ItemsBrowser(props: {
   items: Item[];
   /** item id → on-hand in the smallest unit; null while unknown. */
   stock: Map<string, number> | null;
+  /** Items in more than one carton size (0108). */
+  cartons?: CartonSizes | null;
   shopId: string;
   canSeeCosts: boolean;
   onOpen: (id: string) => void;
@@ -184,6 +187,7 @@ export function ItemsBrowser(props: {
           const small = cost.length > 1 ? cost[cost.length - 1] : null;
           const qty = qtyOf(i.id);
           const s = stock ? stockLines(i, qty) : null;
+          const split = stock ? sizeStock(i, qty, props.cartons?.get(i.id)) : [];
           return (
             <button type="button" class="item-row" key={i.id} onClick={() => props.onOpen(i.id)}>
               <span class="item-main">
@@ -214,9 +218,15 @@ export function ItemsBrowser(props: {
               )}
               <span class="item-qty num">
                 <strong class={s && (qty <= 0 || isLow(i, qty)) ? 'low' : ''}>
-                  {s ? s.main : '…'}
+                  {s ? (split.length ? (s.total ?? s.main) : s.main) : '…'}
                 </strong>
-                {s?.total && <small>{s.total}</small>}
+                {split.length
+                  ? split.map((x) => (
+                      <small key={x.pack}>
+                        {x.text} of {x.pack}
+                      </small>
+                    ))
+                  : s?.total && <small>{s.total}</small>}
                 {s && isLow(i, qty) && <span class="chip warning">Low stock</span>}
               </span>
             </button>

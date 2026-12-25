@@ -100,7 +100,9 @@ export async function listLastPurchaseCosts(
   for (let from = 0; ; from += 1000) {
     const r = await client
       .from('purchase_bill_items')
-      .select('item_id,purchase_bill_id,unit_level,qty,base_qty,line_total_paise,created_at,line_no')
+      .select(
+        'item_id,purchase_bill_id,unit_level,qty,base_qty,line_total_paise,created_at,line_no',
+      )
       .eq('shop_id', shopId)
       .is('deleted_at', null)
       .gt('line_total_paise', 0) // free (bonus) lines are not a cost

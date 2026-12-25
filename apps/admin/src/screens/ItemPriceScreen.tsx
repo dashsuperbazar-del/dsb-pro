@@ -27,7 +27,7 @@ import { FullScreenPage } from '../components/FullScreenPage';
 import { PriceHistory } from '../components/PriceHistory';
 import { TouchChart } from '../components/TouchChart';
 import { compressItemImage } from '../lib/compressImage';
-import { paidPurchases } from '../lib/priceHistory';
+import { boughtPer, paidPurchases } from '../lib/priceHistory';
 import { rupees } from '../lib/money';
 import { getOfflineRuntimeIdentity, waitForOfflineRuntime } from '../lib/offlineSync';
 import { RepackForm } from '../components/RepackForm';
@@ -71,12 +71,12 @@ export function ItemPriceScreen() {
   const [buyPair, setBuyPair] = useState<{
     at: string;
     date: string;
-    last: { level: number; paise: number };
-    prev: { level: number; paise: number };
+    last: { level: number; paise: number; per?: number };
+    prev: { level: number; paise: number; per?: number };
   } | null>(null);
-  const [buyPoints, setBuyPoints] = useState<Array<{ date: string; level: number; paise: number }>>(
-    [],
-  );
+  const [buyPoints, setBuyPoints] = useState<
+    Array<{ date: string; level: number; paise: number; per?: number }>
+  >([]);
 
   // U7: a pack size change (box was 18, now 24) makes a NEW item, so old stock stays at its old size and no
   // sale queued offline on any phone is ever converted with the wrong size. Pieces price is copied.
@@ -152,12 +152,26 @@ export function ItemPriceScreen() {
     setPrices(
       withPurchaseCosts(
         cur,
-        last ? [{ itemId, unitLevel: last.unitLevel, costPaise: last.costPaise }] : [],
+        last
+          ? [
+              {
+                itemId,
+                unitLevel: last.unitLevel,
+                costPaise: last.costPaise,
+                per: boughtPer(last),
+              },
+            ]
+          : [],
       ),
     );
     // Cost line of the trend chart = what was actually paid per purchase, per bought unit.
     setBuyPoints(
-      paid.map((b) => ({ date: b.businessDate, level: b.unitLevel, paise: b.costPaise })),
+      paid.map((b) => ({
+        date: b.businessDate,
+        level: b.unitLevel,
+        paise: b.costPaise,
+        per: boughtPer(b),
+      })),
     );
     setHistory(hist.filter((h) => h.kind !== 'cost_last' || !last));
     // U5: the newest bill and the one before it, for "cost changed since the sale price was set".
@@ -167,8 +181,8 @@ export function ItemPriceScreen() {
         ? {
             at: last.createdAt,
             date: last.businessDate,
-            last: { level: last.unitLevel, paise: last.costPaise },
-            prev: { level: prev.unitLevel, paise: prev.costPaise },
+            last: { level: last.unitLevel, paise: last.costPaise, per: boughtPer(last) },
+            prev: { level: prev.unitLevel, paise: prev.costPaise, per: boughtPer(prev) },
           }
         : null,
     );
@@ -332,7 +346,7 @@ export function ItemPriceScreen() {
     const byDate = new Map<string, number>();
     for (const b of [...buyPoints].reverse()) {
       if (b.date < since) continue;
-      const paise = costInUnit(item, b.paise, b.level, level);
+      const paise = costInUnit(item, b.paise, b.level, level, b.per);
       if (paise !== null) byDate.set(b.date, paise); // no pack size: no point rather than a wrong cost
     }
     return [...byDate]
@@ -509,8 +523,8 @@ export function ItemPriceScreen() {
                   (setAt && Date.parse(setAt) >= Date.parse(buyPair.at))
                 )
                   return null;
-                const at = (x: { level: number; paise: number }) =>
-                  costInUnit(item, x.paise, x.level, c.level);
+                const at = (x: { level: number; paise: number; per?: number }) =>
+                  costInUnit(item, x.paise, x.level, c.level, x.per);
                 const oldC = at(buyPair.prev);
                 const newC = at(buyPair.last);
                 const sug = costChangeSuggestion(oldC, newC, cur);

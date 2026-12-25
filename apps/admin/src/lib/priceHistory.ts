@@ -60,6 +60,9 @@ export const paidPurchases = (rows: readonly ItemPurchasePrice[]): ItemPurchaseP
         b.createdAt.localeCompare(a.createdAt) ||
         b.lineNo - a.lineNo,
     );
+/** Smallest units in the unit it was bought in: 144 for a carton of 144, whatever the item's own size is. */
+export const boughtPer = (r: Pick<ItemPurchasePrice, 'qty' | 'baseQty'>): number | undefined =>
+  r.qty > 0 && r.baseQty > 0 ? r.baseQty / r.qty : undefined;
 /** The purchase every "last cost" in the app comes from. */
 export const newestPurchase = (rows: readonly ItemPurchasePrice[]): ItemPurchasePrice | null =>
   paidPurchases(rows)[0] ?? null;

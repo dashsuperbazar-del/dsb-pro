@@ -418,3 +418,33 @@
   align-content: center;
   font-weight: 650;
 }
+.carton-stock {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.carton-row strong {
+  font-size: var(--text-md);
+}
+.carton-count {
+  display: grid;
+  gap: 8px;
+}
+.carton-count label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.carton-count input {
+  width: 6rem;
+  min-height: var(--touch);
+}
+.carton-count p {
+  margin: 0;
+}
+.carton-count-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

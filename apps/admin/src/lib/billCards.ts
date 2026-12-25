@@ -453,9 +453,29 @@ export const sentPack = (item: Item, level: 1 | 2 | 3, pack: number | undefined)
   level === 1 && pack !== undefined && own(item) !== null && pack !== own(item) ? { pack } : {};
 /** "1 kg = 1000 g" is no carton: a measure has one size, everywhere. */
 export function hasSizes(item: Item): boolean {
-  return own(item) !== null && !['kg', 'l', 'ltr', 'dzn', 'doz'].includes(measure(item.unit1));
+  return own(item) !== null && !MEASURES.has(measure(item.unit1));
 }
+const MEASURES = new Set(['kg', 'g', 'l', 'ml', 'dz', 'quintal', 'qtl', 'ton', 'gross']);
 const measure = (u: string) => (normalizeUnitWord(u) ?? u).trim().toLowerCase();
+/** The unit of a line, with its size when that is not the item's own: "CTN of 144 PC". */
+export const lineUnitName = (item: Item, level: 1 | 2 | 3, pack: number | undefined): string =>
+  sentPack(item, level, pack).pack === undefined
+    ? unitName(item, level)
+    : `${unitName(item, level)} of ${pack} ${item.unit2}`;
+/**
+ * The size a line starts in: the one this supplier sent last, else the one bought last from anyone. Nothing when
+ * the item is only known in its own size, so a line says a size only when there is one to say.
+ */
+export function startPack(
+  item: Item,
+  sizes: readonly { pack: number; newest: boolean }[] | undefined,
+  lastFromSupplier?: { unitLevel: number; conv1: number | null },
+): number | undefined {
+  if (!hasSizes(item)) return undefined;
+  const last = lastFromSupplier?.unitLevel === 1 ? lastFromSupplier.conv1 : null;
+  if (validPack(last) && (last !== own(item) || sizes)) return last;
+  return sizes?.find((s) => s.newest)?.pack;
+}
 
 export function evaluateCard(c: BillCardDraft): CardResult {
   if (isBlankCard(c)) return { kind: 'blank' };
@@ -692,6 +712,7 @@ export function cardDrafts(cards: BillCard[]): BillCardDraft[] {
     item: c.item,
     search: c.search,
     unitLevel: c.unitLevel,
+    ...(c.pack !== undefined ? { pack: c.pack } : {}),
     qty: c.qty,
     price: c.price,
     costMode: c.costMode,

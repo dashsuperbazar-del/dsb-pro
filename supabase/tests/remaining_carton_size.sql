@@ -1,7 +1,7 @@
 -- 0108 cartonsize: one item bought in cartons of 120 and of 144.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(62);
+select plan(66);
 insert into auth.users(id) values ('ca510000-0000-0000-0000-000000000001'),('ca510000-0000-0000-0000-000000000002'),('ca510000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','ca510000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
@@ -36,6 +36,10 @@ create function pg_temp.stock(p_item text) returns numeric language sql as $$
 create function pg_temp.split(p_item text) returns text language sql as $$
  select coalesce(string_agg(trim_scale(pack)||':'||trim_scale(pieces),' ' order by seq),'') from list_carton_stock(pg_temp.id('shop'),array[pg_temp.id(p_item)]) $$;
 
+-- The size on the last bill: New Bill starts with it.
+create function pg_temp.newest(p_item text) returns text language sql as $$
+ select string_agg(trim_scale(pack)::text,' ') from list_carton_stock(pg_temp.id('shop'),array[pg_temp.id(p_item)]) where newest $$;
+
 select has_function('public','list_carton_stock',array['uuid','uuid[]'],'list_carton_stock exists');
 select ok(not has_function_privilege('anon','public.list_carton_stock(uuid,uuid[])','execute'),'no anonymous access');
 select ok(not has_function_privilege('anon','public.set_carton_stock(uuid,uuid,jsonb,text)','execute'),'nor for correcting');
@@ -66,6 +70,7 @@ select is(pg_temp.split('parle'),'','one size: nothing to split');
 select pg_temp.buy('b2','parle',1,1,60480,3,'144');
 select is(pg_temp.stock('parle'),384::numeric,'1 carton of 144 adds 144 pieces to the same item');
 select is(pg_temp.split('parle'),'120:240 144:144','both sizes are shown, the old one first');
+select is(pg_temp.newest('parle'),'144','the size bought last is marked');
 select is((select concat_ws('|',trim_scale(conv1_snapshot),unit_level,trim_scale(qty),trim_scale(base_qty),line_total_paise) from purchase_bill_items where purchase_bill_id=pg_temp.id('b2')),
  '144|1|1|144|60480','the line keeps its own size and its price');
 select is((select trim_scale(conv1) from items where id=pg_temp.id('parle')),120::numeric,'the item keeps its own size');
@@ -101,12 +106,15 @@ select void_sale(pg_temp.id('s3'),'cs-void-s3');
 select is(pg_temp.split('parle'),'120:115 144:144','a voided sale puts it back');
 select pg_temp.sell('s4','parle',2,130);
 select is(pg_temp.split('parle'),'144:129 120:0','more loose packets than the old cartons hold open the new one; an empty size comes last');
+select is(pg_temp.newest('parle'),'144','selling does not change the size bought last');
 
 -- Buying the old size again, a void, an edit, and stock that no bill explains.
 select pg_temp.buy('b3','parle',1,1,48000,0);
 select is(pg_temp.split('parle'),'144:129 120:120','bought again today: the packets sold before did not come out of it');
+select is(pg_temp.newest('parle'),'120','the own size is the last one again');
 select void_purchase(pg_temp.id('b3'),'cs-void-b3');
 select is(pg_temp.split('parle'),'144:129 120:0','voiding that bill takes it out again');
+select is(pg_temp.newest('parle'),'144','and the last bill is the one before it');
 select set_config('cs.b2x.req',gen_random_uuid()::text,false);
 select lives_ok(format('select edit_purchase_bill(%L::uuid,%L,%L::jsonb)',pg_temp.id('b2'),current_setting('cs.b2x.req'),pg_temp.bill('parle',1,1,60480,3,'150')),'the size on a posted bill can be corrected');
 select is(pg_temp.stock('parle'),135::numeric,'150 instead of 144: 6 pieces more');
