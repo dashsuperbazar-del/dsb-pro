@@ -11,6 +11,7 @@ create function pg_temp.day() returns date language sql as $$ select (now() at t
 create function pg_temp.tick() returns void language plpgsql security definer as $$ begin
  set local session_replication_role=replica;
  update public.purchase_bill_items set created_at=created_at-interval '1 hour' where tenant_id=current_setting('cp.tenant')::uuid;
+ update public.purchase_bills set created_at=created_at-interval '1 hour' where tenant_id=current_setting('cp.tenant')::uuid;
  set local session_replication_role=origin;
 end $$;
 create function pg_temp.buy(p_qty numeric,p_pack text) returns void language sql as $$
