@@ -2234,7 +2234,7 @@ export function InventoryScreen({
     openBill: () => void,
   ) {
     let extra = '';
-    let left = 0;
+    let left: number;
     try {
       onPurchasePosted?.();
     } catch {
