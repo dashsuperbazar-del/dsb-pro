@@ -6,6 +6,7 @@ import { savePurchaseDraft, scanPurchaseDrafts } from '../lib/purchaseDraft';
 import { DISCARD_PROMPT, useDirtyGuard } from '../lib/dirtyGuard';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { BATCH_CSV_HEADER, batchRowsFromCsv, parseCsv } from '../lib/csvImport';
+import { SearchBox } from './SearchBox';
 
 const blankRow = (date: string, previous?: BatchRow): BatchRow => ({
   billNo: '',
@@ -192,14 +193,11 @@ export function BatchPurchaseEntry({
             </label>{' '}
             <label>
               Find item
-              <input
+              <SearchBox
                 aria-label={`Batch item search ${i + 1}`}
                 placeholder="Name or SKU"
                 value={searches[i] ?? ''}
-                onInput={(e) => {
-                  const value = e.currentTarget.value;
-                  setSearches((v) => ({ ...v, [i]: value }));
-                }}
+                onText={(value) => setSearches((v) => ({ ...v, [i]: value }))}
               />
             </label>{' '}
             <label>

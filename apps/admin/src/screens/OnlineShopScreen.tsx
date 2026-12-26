@@ -19,6 +19,7 @@ import { errorText } from '../lib/friendlyError';
 import { realItems } from '../lib/itemGroups';
 import { paiseToRupeesText, rupeesTextToPaise } from '../lib/supplierPayForm';
 import { PageHead } from '../components/Kit';
+import { SearchBox } from '../components/SearchBox';
 
 // SF0: online shop settings and which items are sold online (old DSB storefront admin, G03/G09).
 // Nothing is public until "Shop is open online" is on AND the public shop (later packet) is live.
@@ -498,13 +499,12 @@ export function OnlineShopScreen() {
         <h2>
           Items sold online <small class="muted">({publishedCount} published)</small>
         </h2>
-        <input
-          type="search"
+        <SearchBox
           placeholder="Find an item"
           aria-label="Find an item"
           value={find}
-          onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)}
-        />{' '}
+          onText={setFind}
+        />
         <button type="button" disabled={ro} onClick={() => setAllShown(true)}>
           Publish all shown
         </button>{' '}

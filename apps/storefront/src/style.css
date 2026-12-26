@@ -91,6 +91,29 @@ a {
   background: var(--card);
   color: var(--ink);
 }
+.find {
+  position: relative;
+}
+.find .search {
+  padding-right: 48px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.find .search::-webkit-search-cancel-button {
+  display: none;
+}
+.find button {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 28px;
+  line-height: 1;
+}
 .chips {
   display: flex;
   gap: 8px;

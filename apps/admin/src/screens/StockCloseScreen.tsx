@@ -25,6 +25,7 @@ import {
 } from '../lib/stockClose';
 import { PageHead } from '../components/Kit';
 import { appRoute } from '../lib/paths';
+import { SearchBox } from '../components/SearchBox';
 
 // MIG 0102 (owner, 19 Dec): until sales billing goes live, a shelf count closes the period. Sold stock is
 // posted as one summary sale at the amounts below (out of cash, day book and GST; in profit). Plan:
@@ -352,12 +353,7 @@ export function StockCloseScreen() {
       ) : (
         <>
           <div class="row">
-            <input
-              type="search"
-              placeholder="Search item"
-              value={search}
-              onInput={(e) => setSearch(e.currentTarget.value)}
-            />
+            <SearchBox placeholder="Search item" value={search} onText={setSearch} />
             <label class="inline-check">
               <input
                 type="checkbox"

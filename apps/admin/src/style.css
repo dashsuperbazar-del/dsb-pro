@@ -2132,10 +2132,6 @@ p.bill-card-new-name {
   color: var(--muted);
   text-align: center;
 }
-.bill-row-name {
-  flex: 1;
-  min-width: 0;
-}
 .icon-button {
   width: 44px;
   padding: 0;

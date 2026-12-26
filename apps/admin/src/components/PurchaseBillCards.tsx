@@ -87,6 +87,7 @@ import { suggestedPrice, type CartonSizes } from '../lib/cartonSizes';
 import { boughtPer } from '../lib/priceHistory';
 import { PriceHistory } from './PriceHistory';
 import { stepIndex } from '../lib/shortcuts';
+import { SearchBox } from './SearchBox';
 
 const MATCH_LIMIT = 8;
 const UNIT_LIST_ID = 'bill-card-units';
@@ -847,15 +848,16 @@ export function PurchaseBillCards(props: {
               <span class="bill-row-no" aria-hidden="true">
                 {isBlankCard(card) && !newForm ? '—' : n}
               </span>
-              <input
-                class="bill-row-name"
+              <SearchBox
+                type="text"
                 aria-label={`Item ${n} name`}
                 placeholder="Search item"
-                autocomplete="off"
                 enterKeyHint="next"
                 data-field="name"
                 value={card.search}
                 disabled={disabled || !!newForm?.busy}
+                // A chosen item goes with its quantity and cost, and a new item with its form: no one-tap way for those.
+                keep={!!card.item || !!newForm}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowDown' && !e.isComposing) {
                     const first = host.current?.querySelector<HTMLButtonElement>(
@@ -869,8 +871,7 @@ export function PurchaseBillCards(props: {
                   }
                   enterKey(e, () => nameEnter(card));
                 }}
-                onInput={(e) => {
-                  const search = e.currentTarget.value;
+                onText={(search) => {
                   if (newForm && card.proposed && !newForm.attempted)
                     updateForm(card.key, { name: search, error: '' });
                   // Typing over a chosen item drops it, with the quantity and cost entered for it.

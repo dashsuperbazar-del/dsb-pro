@@ -14,6 +14,7 @@ import { searchItems, smallUnit } from '../lib/itemView';
 import { paiseToDecimal } from '../lib/money';
 import { levelsOf } from '../lib/priceDesk';
 import './items.css';
+import { SearchBox } from './SearchBox';
 
 type Changed = (note: string) => void | Promise<void>;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -408,13 +409,11 @@ export function GroupItems(props: {
       </ul>
       {props.canEdit && (
         <>
-          <input
-            type="search"
+          <SearchBox
             aria-label={`Add an item to ${group.name}`}
             placeholder="Add an item: type its name"
-            autocomplete="off"
             value={query}
-            onInput={(e) => setQuery(e.currentTarget.value)}
+            onText={setQuery}
           />
           {query.trim() && (
             <ul class="plain-list group-found">

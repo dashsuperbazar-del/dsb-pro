@@ -35,6 +35,7 @@ import {
 } from '../lib/offlineSync';
 import { appRoute } from '../lib/paths';
 import { QB_INCOMING_KEY } from '../lib/quickSale';
+import { SearchBox } from '../components/SearchBox';
 
 const STORE = 'dsb-pro:calc:v1';
 type Saved = {
@@ -415,12 +416,7 @@ export function CalculatorScreen() {
       )}
       {panel === 'items' && (
         <section class="card calc-panel" aria-label="Items">
-          <input
-            type="search"
-            placeholder="Search items"
-            value={q}
-            onInput={(e) => setQ((e.target as HTMLInputElement).value)}
-          />{' '}
+          <SearchBox placeholder="Search items" value={q} onText={setQ} />
           <button
             type="button"
             class={kind === 'retail' ? 'chip on' : 'chip'}

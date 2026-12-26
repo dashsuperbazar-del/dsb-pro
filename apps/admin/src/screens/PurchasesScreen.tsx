@@ -67,6 +67,7 @@ import { createDetailCache } from '../lib/detailCache';
 import { ShareImageButton } from '../components/ShareImageButton';
 import { purchaseBillDoc, renderReceiptCanvas } from '../lib/shareImage';
 import { loadShopProfile } from '../lib/shopProfile';
+import { SearchBox } from '../components/SearchBox';
 
 type PurchaseListSnapshot = { rows: PurchaseRecord[]; parties: Party[] };
 type Detail = Awaited<ReturnType<typeof getPurchaseDetail>>;
@@ -683,10 +684,11 @@ export function PurchasesScreen({ url }: { url?: string }) {
           />
           <label class="search-field">
             Search party, bill no., amount
-            <input
+            <SearchBox
+              aria-label="Search party, bill no., amount"
               value={queryText}
               placeholder="Bill, bill code, supplier, date or amount"
-              onInput={(e) => setQueryText(e.currentTarget.value)}
+              onText={setQueryText}
             />
           </label>
           <HomeRow

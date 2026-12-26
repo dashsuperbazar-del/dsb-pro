@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { rupees } from '../lib/money';
+import { SearchBox } from './SearchBox';
 
 export type OwedRow = {
   id: string;
@@ -142,13 +143,7 @@ export function OwedList({
         </select>
       </div>
       <div class="items-search owed-search">
-        <input
-          type="search"
-          aria-label={label}
-          placeholder={`${label}…`}
-          value={query}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-        />
+        <SearchBox aria-label={label} placeholder={`${label}…`} value={query} onText={setQuery} />
       </div>
       {q ? (
         <ul class="owed-rows">

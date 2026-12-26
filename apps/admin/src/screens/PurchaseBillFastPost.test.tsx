@@ -765,6 +765,17 @@ test('two saved bills could be the same one: both can be looked at', async () =>
   expect(sheet()!.textContent).toContain('10 Jan 2024');
 });
 
+test('× empties the item search of a line, but never drops a chosen item with its quantity and cost', async () => {
+  await mountEditor();
+  const clear = () => host.querySelector('[data-card] [aria-label="Clear search"]');
+  await setField(label('Item 1 name'), 'Ite');
+  await click(clear() as HTMLButtonElement);
+  expect(host.querySelector<HTMLInputElement>(label('Item 1 name'))!.value).toBe('');
+  await item(1, '1', '10');
+  expect(host.querySelector<HTMLInputElement>(label('Item 1 name'))!.value).toBe('Item A');
+  expect(clear()).toBeNull();
+});
+
 test('two bills without a number ("NOBILL") with other amounts are no question at all', async () => {
   savedBill([savedLine()], { bill: { bill_no: 'NOBILL', total_paise: '2608100' } });
   const nobill = deepRow({

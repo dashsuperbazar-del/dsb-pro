@@ -19,7 +19,8 @@
 }
 .full-page-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .quick-bill .chip {
   border-radius: 999px;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { SearchResults } from '../components/SearchResults';
 import { shopContext } from '../lib/shopContext';
 import { PageHead } from '../components/Kit';
+import { SearchBox } from '../components/SearchBox';
 
 // The Search page: the box, recent searches, and the shared results (components/SearchResults).
 const RECENT_MAX = 5;
@@ -69,29 +70,14 @@ export function SearchScreen() {
           <span class="sr-only">
             Search items, customers{role === 'cashier' ? '' : ', suppliers'}, bills and invoices
           </span>
-          <input
-            ref={inputRef}
-            type="search"
+          <SearchBox
+            boxRef={inputRef}
             autoFocus
-            autoComplete="off"
             placeholder="Name, SKU, phone, bill no. or amount"
             value={q}
-            onInput={(e) => setQ(e.currentTarget.value)}
+            onText={setQ}
           />
         </label>
-        {q && (
-          <button
-            type="button"
-            class="search-clear"
-            aria-label="Clear search"
-            onClick={() => {
-              setQ('');
-              inputRef.current?.focus();
-            }}
-          >
-            ×
-          </button>
-        )}
       </form>
       <p class="muted search-hint">Bill codes work too, e.g. K7M2-QX9P.</p>
       {!q && recent.length > 0 && (
