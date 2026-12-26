@@ -227,13 +227,13 @@ export function StockAdjustScreen() {
           {selected && (
             <p aria-label="expected stock">
               {group ? 'About' : 'Expected'} {qty[selected.id] ?? 0} (smallest unit)
-            </p>
-          )}
-          {group && (
-            <p class="hint">
-              Billed as {items.find((i) => i.id === group)?.name ?? 'part of a group'}, so its own
-              stock is a guess. Here only take off what you saw damaged or lost; count the shelf in{' '}
-              <a href={`${appRoute.stockManager}?group=${group}`}>Stock Manager</a>.
+              {group && (
+                <small class="hint field">
+                  Billed as {items.find((i) => i.id === group)?.name ?? 'part of a group'}, so its
+                  own stock is a guess. Here only take off what you saw damaged or lost; count the
+                  shelf in <a href={`${appRoute.stockManager}?group=${group}`}>Stock Manager</a>.
+                </small>
+              )}
             </p>
           )}
           <label class="half">

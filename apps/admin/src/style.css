@@ -332,8 +332,22 @@ th {
   top: 0;
   z-index: 1;
 }
-tbody tr:hover td {
-  background: var(--surface-sunken);
+/* "Save as the price of …": the tick sits beside its words. */
+.typed-price label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.typed-price input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  margin: 0;
+}
+/* Only where there is a pointer: on a phone the last row tapped stayed grey. */
+@media (hover: hover) {
+  tbody tr:hover td {
+    background: var(--surface-sunken);
+  }
 }
 tbody tr:last-child td {
   border-bottom: 0;
@@ -3183,7 +3197,11 @@ label {
   touch-action: pan-x pan-y;
   background: #000;
 }
-.bill-float-img img {
+.turned-photo {
+  position: relative;
+  display: block;
+}
+.turned-photo img {
   display: block;
   max-width: none;
   height: auto;
@@ -3205,6 +3223,7 @@ label {
   left: 0;
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
   pointer-events: none;
 }

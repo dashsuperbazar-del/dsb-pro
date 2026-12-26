@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
+import { BillDocumentPreview } from './BillDocumentPreview';
 import { BillPhotoFloat } from './BillPhotoFloat';
+
+vi.mock('@dsb-pro/adapters', () => ({ readBillDocument: vi.fn() }));
 
 const host = document.createElement('div');
 beforeEach(() => {
@@ -76,7 +79,7 @@ test('audit, 22 Dec: a place remembered from a wider screen is brought back into
 test('owner, 26 Dec: + and − zoom the photo, two fingers do too, and it stays zoomed on the next photo', async () => {
   const images = [new Blob(['a']), new Blob(['b'])];
   await act(async () => render(<BillPhotoFloat images={images} />, host));
-  const width = () => q('Bill photo').querySelector('img')!.style.width;
+  const width = () => q('Bill photo').querySelector<HTMLElement>('.turned-photo')!.style.width;
   const tap = (l: string) => act(async () => q(l).click());
   const off = (l: string) => (q(l) as HTMLButtonElement).disabled;
   expect(width()).toBe('100%');
@@ -107,4 +110,39 @@ test('owner, 26 Dec: + and − zoom the photo, two fingers do too, and it stays 
   await touch('touchend', 0);
   await touch('touchmove', 80);
   expect(width()).toBe('100%');
+});
+
+test('owner, 26 Dec: ↺ turns one photo a quarter at a time, in the form and the viewer too', async () => {
+  const [a, b] = [new Blob(['a']), new Blob(['b'])];
+  await act(async () =>
+    render(
+      <>
+        <BillPhotoFloat images={[a, b]} />
+        <BillDocumentPreview blob={a} name="bill.webp" />
+      </>,
+      host,
+    ),
+  );
+  const img = () => q('Bill photo').querySelector('img')!;
+  const inForm = () => host.querySelector<HTMLElement>('.bill-photo-inline img')!;
+  await vi.waitFor(() => expect(inForm()).not.toBeNull());
+  // A photo twice as wide as it is high.
+  Object.defineProperties(img(), { naturalWidth: { value: 200 }, naturalHeight: { value: 100 } });
+  await act(async () => void img().dispatchEvent(new Event('load')));
+  expect(img().style.transform).toBe('');
+  const turn = () => act(async () => q('Turn bill photo').click());
+  await turn();
+  expect(img().style.transform).toContain('rotate(270deg)');
+  expect(img().style.width).toBe('200%'); // its height, now the width, fills the window
+  expect(inForm().style.transform).toContain('rotate(270deg)');
+  await act(async () => q('Next bill photo').click());
+  expect(img().style.transform).toBe('');
+  await act(async () => q('Previous bill photo').click());
+  expect(img().style.transform).toContain('rotate(270deg)');
+  await turn();
+  expect(img().style.transform).toContain('rotate(180deg)');
+  expect(img().style.width).toBe('100%');
+  await turn();
+  await turn();
+  expect(img().style.transform).toBe('');
 });

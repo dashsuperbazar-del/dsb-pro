@@ -70,3 +70,21 @@ test('free pieces stay in the list but are never the last price or the range', a
   expect(host.textContent).toContain('Free');
   expect(host.querySelectorAll('circle')).toHaveLength(2);
 });
+
+test('an item bought in two carton sizes says which carton each price was for', async () => {
+  const ctn = (date: string, pack: number, total: number) => ({
+    ...row(date, total),
+    baseQty: pack,
+  });
+  api.listItemPurchasePrices.mockResolvedValue([
+    ctn('2026-12-02', 144, 60480),
+    ctn('2026-12-01', 120, 48000),
+  ]);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('1 case of 144 × ₹604.80'));
+  expect(host.textContent).toContain('1 case of 120 × ₹480.00');
+  api.listItemPurchasePrices.mockResolvedValue([ctn('2026-12-01', 120, 48000)]);
+  await act(async () => render(null, host));
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('1 case × ₹480.00'));
+});

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { TurnedPhoto, usePhotoTurn } from './TurnedPhoto';
 
 // Owner, 21 Dec (old DSB `renderBillImagePeek`): while entering a bill its photos float over the form —
 // drag by the grip bar, resize from the corner, − shrinks it to a tab, ‹ › switch photos. + and − on the photo (or
-// two fingers) zoom it; a zoomed photo is moved with one finger (owner, 26 Dec). Place, size and
+// two fingers) zoom it, ↺ turns it; a zoomed photo is moved with one finger (owner, 26 Dec). Place, size and
 // shrunk state are remembered on this device (convenience only; blocked storage = default).
 const KEY = 'dsb-bill-float-geom';
 type Geom = { x: number; y: number; w: number; h: number; min?: boolean };
@@ -52,11 +53,12 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
   }, []);
   // 1 = as wide as the window. Kept while photos are switched and while the window is shrunk to its tab.
   const [zoom, setZoom] = useState(1);
+  const [turn, addTurn] = usePhotoTurn(images[i]);
   const view = useRef<HTMLDivElement>(null);
   // The point that stays where it is while the photo grows or shrinks, as a share of the photo; `at` = where on screen.
   const hold = useRef<{ x: number; y: number; atX: number; atY: number } | null>(null);
   const pinch = useRef<{ apart: number; zoom: number } | null>(null);
-  const zoomTo = (to: number, atX?: number, atY?: number) => {
+  const holdAt = (atX?: number, atY?: number) => {
     const el = view.current;
     if (!el) return;
     const x = atX ?? el.clientWidth / 2;
@@ -67,7 +69,17 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
       atX: x,
       atY: y,
     };
+  };
+  const zoomTo = (to: number, atX?: number, atY?: number) => {
+    holdAt(atX, atY);
     setZoom(Math.max(1, Math.min(MAX_ZOOM, to)));
+  };
+  // What was in the middle stays there: a quarter turn left takes the top of the photo to its left side.
+  const rotate = () => {
+    holdAt();
+    const h = hold.current;
+    if (h) hold.current = { ...h, x: h.y, y: 1 - h.x };
+    addTurn();
   };
   useLayoutEffect(() => {
     const el = view.current;
@@ -76,7 +88,7 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
     if (!el || !h) return;
     el.scrollLeft = h.x * el.scrollWidth - h.atX;
     el.scrollTop = h.y * el.scrollHeight - h.atY;
-  }, [zoom]);
+  }, [zoom, turn]);
   const apart = (e: TouchEvent) => {
     const [a, b] = [e.touches[0]!, e.touches[1]!];
     return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -182,7 +194,12 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
           onTouchEnd={onTouch}
           onTouchCancel={onTouch}
         >
-          <img src={urls[i]} alt={`Bill photo ${i + 1}`} style={{ width: `${zoom * 100}%` }} />
+          <TurnedPhoto
+            src={urls[i]!}
+            alt={`Bill photo ${i + 1}`}
+            turn={turn}
+            width={`${zoom * 100}%`}
+          />
         </div>
         {urls.length > 1 && (
           <span class="bill-float-count">
@@ -214,6 +231,9 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
             onClick={() => zoomTo(zoom * 1.5)}
           >
             +
+          </button>
+          <button type="button" aria-label="Turn bill photo" onClick={rotate}>
+            ↺
           </button>
           {urls.length > 1 && (
             <button

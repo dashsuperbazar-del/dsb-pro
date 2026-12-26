@@ -171,10 +171,6 @@ export function UnitFields({
         {field(FIELDS[1])}
         {field(FIELDS[2])}
       </div>
-      <p class="hint field unit-help">
-        Only the big unit is needed. Leave the small unit and number blank for loose or single-unit
-        items.
-      </p>
       <div class="unit-piece">
         <button
           type="button"
@@ -191,6 +187,10 @@ export function UnitFields({
             Piece unit kept: {pieceSummary}
           </span>
         )}
+        <small class="hint field unit-help">
+          Only the big unit is needed. Leave the small unit and number blank for loose or
+          single-unit items.
+        </small>
         <div id={pieceId} class="unit-grid" hidden={!pieceOpen}>
           {field(FIELDS[3])}
           {field(FIELDS[4])}

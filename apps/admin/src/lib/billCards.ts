@@ -577,7 +577,9 @@ export function evaluateCard(c: BillCardDraft): CardResult {
   } catch {
     return {
       kind: 'problem',
-      message: 'Enter a purchase quantity with at most 6 decimal places.',
+      message: c.qty.trim()
+        ? 'Enter a purchase quantity with at most 6 decimal places.'
+        : 'Enter the quantity.',
     };
   }
   let unitPricePaise: number;

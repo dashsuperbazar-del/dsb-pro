@@ -523,6 +523,10 @@ main.bill-sheet .purchase-entry .bill-bar > button.primary {
   min-height: 48px;
   font-size: 15px;
 }
+/* Under the Post button it belongs to; without an order it stood above the supplier. */
+main.bill-sheet .purchase-entry .bill-bar > .open-after-post {
+  order: 92;
+}
 main.bill-sheet .purchase-entry > details[aria-label='Batch bill entry'] {
   order: 95;
 }
