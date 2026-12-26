@@ -50,8 +50,12 @@ export type AiKey = {
   created_at: string;
 };
 
+/** Nothing here is queued on the phone, so it must not promise a later sync. */
 const friendly = (e: unknown) => {
-  const m = errorMessage(classifyError(e), e);
+  const kind = classifyError(e);
+  if (kind === 'offline') return 'You are offline';
+  if (kind === 'server') return 'No answer from the server';
+  const m = errorMessage(kind, e);
   const code = /DSB_[A-Z_]+:\s*(.*)$/.exec(m);
   if (code) return code[1];
   if (/not permitted/i.test(m)) return 'Only the owner can do this.';
@@ -255,4 +259,61 @@ export async function listBillScans(shopId: string): Promise<BillScan[]> {
     .limit(100);
   if (error) throw new Error(friendly(error));
   return (data ?? []) as BillScan[];
+}
+
+/** 0112: the owner's bill reading task at Claude, as far as the app may see it: never its token or its id. */
+export type BillReader = {
+  created_at: string;
+  last_started_at: string | null;
+  last_problem: ReadingProblem | null;
+};
+/** Why Claude did not start; `unknown` = Claude gave no clear answer, so it may have. */
+export type ReadingProblem = 'key' | 'token' | 'paused' | 'gone' | 'limit' | 'down' | 'unknown';
+/** `lost`: the answer did not reach this phone. */
+export type ReadingStart = {
+  state: 'started' | 'running' | 'none' | 'failed' | 'lost';
+  waiting: number;
+  since?: string;
+  /** From when another tap starts it again. */
+  next?: string;
+  problem?: ReadingProblem;
+};
+
+/** Reads the waiting bills now instead of at the next check. Not again while those bills are being read. */
+export async function startBillReading(shopId: string): Promise<ReadingStart> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new Error('You are offline');
+  const { data, error } = await getSupabaseClient().rpc('start_bill_reading', {
+    p_shop_id: shopId,
+  });
+  if (error && ['offline', 'server'].includes(classifyError(error)))
+    return { state: 'lost', waiting: 0 };
+  if (error) throw new Error(friendly(error));
+  return data as ReadingStart;
+}
+
+export async function getBillReader(shopId: string): Promise<BillReader | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('bill_readers')
+    .select('created_at,last_started_at,last_problem')
+    .eq('shop_id', shopId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(friendly(error));
+  return data as BillReader | null;
+}
+
+/** Owner only. The token goes into the database's locked store and can never be read back. */
+export async function setBillReader(shopId: string, address: string, token: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('set_bill_reader', {
+    p_shop_id: shopId,
+    p_address: address,
+    p_token: token,
+  });
+  if (error) throw new Error(friendly(error));
+}
+
+export async function removeBillReader(shopId: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('remove_bill_reader', { p_shop_id: shopId });
+  if (error) throw new Error(friendly(error));
 }

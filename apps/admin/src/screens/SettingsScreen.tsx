@@ -1,4 +1,5 @@
 import { AiKeyPanel } from '../components/AiKeyPanel';
+import { BillReaderPanel } from '../components/BillReaderPanel';
 import { ShopResetPanel } from '../components/ShopResetPanel';
 import { useState } from 'preact/hooks';
 import { useLoad } from '../lib/useLoad';
@@ -336,6 +337,7 @@ export function SettingsScreen() {
         Cashiers billing offline: set it in <a href={appRoute.sync}>Sync & offline</a>.
       </p>
       {isOwner && shopId && <AiKeyPanel shopId={shopId} />}
+      {isOwner && shopId && <BillReaderPanel shopId={shopId} />}
       {isOwner && <ShopResetPanel />}
       <section>
         <h2>About</h2>

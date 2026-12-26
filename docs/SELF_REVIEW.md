@@ -43,6 +43,8 @@ sale is posted. One request at a time, or a lock, or a request id that makes the
 
 **6. When it fails (8).** Cut the connection before, during and after the send. Saved but not refreshed must not read
 as "not saved". "Could not read" must not read as "there is none". No failure is silent, and a retry never doubles.
+List what the feature needs to work (a key, another task, a setting) and switch each one off. A message is tied to the
+record it speaks of and goes with it; it promises only what still works in that state.
 
 **7. Money and quantity (7).** Paise and exact quantities as text or bigint, never through Number. Same unit on both
 sides of every comparison (per piece, packet, carton of _which_ size). Discount, GST, round-off and advances included.
@@ -75,15 +77,18 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When | Fault                                                                               | Check | Now caught by                         |
-| ---- | ----------------------------------------------------------------------------------- | ----- | ------------------------------------- |
-| #303 | Stock of items that had left a billing group was missing from its total             | 9     | `itemGroups` tests                    |
-| #302 | A second carton size's price was compared with the cost of another size             | 7     | `remaining_carton_price.sql`          |
-| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison               | 2     | `DuplicateBillSheet.test.tsx`         |
-| #304 | No photo for a possible duplicate still waiting on the phone                        | 1     | `DuplicateBillSheet.test.tsx`         |
-| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                  | 8     | `duplicateBill` tests                 |
-| #304 | GitHub's formatting check failed on a document left out of the local check          | 11    | the first line of "Before every push" |
-| #304 | A quick bill left its date, discount and extra charge for the next bill             | 1     | `PurchaseBillFastPost.test.tsx`       |
-| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one | 1     | `pos-sale-pricing`, `pos-cart` specs  |
-| #304 | "5 Kg of 1000": a weight was named like a carton                                    | 2     | `packs.test.ts`                       |
-| #304 | Batch entry named one carton size, its draft opened in another                      | 2     | the label no longer names a size      |
+| When | Fault                                                                                      | Check | Now caught by                              |
+| ---- | ------------------------------------------------------------------------------------------ | ----- | ------------------------------------------ |
+| #303 | Stock of items that had left a billing group was missing from its total                    | 9     | `itemGroups` tests                         |
+| #302 | A second carton size's price was compared with the cost of another size                    | 7     | `remaining_carton_price.sql`               |
+| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                      | 2     | `DuplicateBillSheet.test.tsx`              |
+| #304 | No photo for a possible duplicate still waiting on the phone                               | 1     | `DuplicateBillSheet.test.tsx`              |
+| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                         | 8     | `duplicateBill` tests                      |
+| #304 | GitHub's formatting check failed on a document left out of the local check                 | 11    | the first line of "Before every push"      |
+| #304 | A quick bill left its date, discount and extra charge for the next bill                    | 1     | `PurchaseBillFastPost.test.tsx`            |
+| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one        | 1     | `pos-sale-pricing`, `pos-cart` specs       |
+| #304 | "5 Kg of 1000": a weight was named like a carton                                           | 2     | `packs.test.ts`                            |
+| #304 | Batch entry named one carton size, its draft opened in another                             | 2     | the label no longer names a size           |
+| 0112 | "Claude is reading" came back for a bill nobody had started                                | 1     | `BillScanBox.test.tsx`                     |
+| 0112 | Started without the AI key it needs; promised the 4-hour check with that task switched off | 6     | `remaining_bill_reader.sql`, `billReading` |
+| all  | Offline errors promised a later sync of something that was never queued                    | 6     | `errors.test.ts`                           |

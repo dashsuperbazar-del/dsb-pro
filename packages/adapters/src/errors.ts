@@ -64,7 +64,8 @@ export function classifyError(error: unknown): ErrorClass {
 
 const CLASS_MESSAGES: Record<ErrorClass, string> = {
   user: '',
-  offline: "You're offline. Changes will sync once you're back online.",
+  // Shown only when nothing was queued: queued work says "Saved on this device" itself. So it promises no sync.
+  offline: "You're offline. Try again once you're back online.",
   'auth-expired': 'Your session expired. Please sign in again.',
   server: "Something didn't save. Please try again in a moment.",
 };

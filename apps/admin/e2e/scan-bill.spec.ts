@@ -251,3 +251,58 @@ test('a handwritten bill with unclear names never stops', async ({ page }) => {
       { written: 'taay', item: 'Teddy Bear', unitName: 'Pcs' },
     ]);
 });
+
+// 0112 (owner, 26 Dec): Read now starts the owner's reading task. Claude itself is never called from a test: the answer of the
+// one call that would reach it is given here; everything before it, the locked store included, is real.
+test('Read now is set up once in Settings and then starts the reading', async ({ page }) => {
+  test.setTimeout(120000);
+  const { staff } = await newShop(page);
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+  const box = page.getByRole('region', { name: 'Scan bill' });
+  const start = box.getByRole('button', { name: 'Read now' });
+  await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
+  await expect(start).toHaveCount(0);
+  await box.getByLabel('Bill photos').setInputFiles({
+    name: 'p.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(await paper(page, 'READ NOW'), 'base64'),
+  });
+  await box.getByRole('button', { name: /Send this bill/ }).click();
+  await expect(box.getByText(/Waiting to be read/)).toBeVisible();
+  await start.click();
+  await box.getByRole('alert').getByRole('link', { name: 'open Settings' }).click();
+
+  const panel = page.getByRole('region', { name: 'Read now' });
+  await expect(panel.getByRole('heading', { name: 'Read now button' })).toBeInViewport();
+  const token = `sk-ant-oat01-${'Test_only-'.repeat(5)}`;
+  await panel
+    .getByLabel('Link from Claude')
+    .fill('https://api.anthropic.com/v1/claude_code/routines/trig_01TestTestTestTest/fire');
+  await panel.getByLabel('Token').fill(token);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(panel.getByText('Set up. Not used yet.')).toBeVisible();
+  await expect(panel.getByLabel('Token')).toHaveCount(0);
+  expect(
+    JSON.stringify(await staff('bill_readers?select=id,created_at,last_problem')),
+  ).not.toContain('sk-ant');
+
+  const asked: unknown[] = [];
+  await page.route('**/rest/v1/rpc/start_bill_reading', (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        state: 'started',
+        waiting: 1,
+        since: new Date().toISOString(),
+        next: new Date(Date.now() + 300_000).toISOString(),
+      },
+    });
+  });
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+  await start.click();
+  await expect(box.getByRole('status')).toContainText('Claude started at');
+  expect(asked).toHaveLength(1);
+  await expect(box.getByText(/Waiting to be read/)).toBeVisible();
+});

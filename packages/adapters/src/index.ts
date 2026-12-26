@@ -444,9 +444,12 @@ export type {
   AiDraftPhoto,
   AiDraftStatus,
   AiKey,
+  BillReader,
   BillScan,
   BillScanAbout,
   BillScanSent,
+  ReadingProblem,
+  ReadingStart,
 } from './aiEntries';
 export {
   listAiDrafts,
@@ -464,6 +467,10 @@ export {
   removeBillScan,
   sendBillScan,
   setBillScanAbout,
+  startBillReading,
+  getBillReader,
+  setBillReader,
+  removeBillReader,
 } from './aiEntries';
 export * from './stockClose';
 export * from './itemGroups';

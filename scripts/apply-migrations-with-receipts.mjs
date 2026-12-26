@@ -103,6 +103,7 @@ const GROUP_ORDER = [
   'cartonprice',
   'billinggroup',
   'pricebatch',
+  'billreader',
 ];
 
 /**

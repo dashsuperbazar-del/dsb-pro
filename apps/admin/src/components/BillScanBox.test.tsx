@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   removeBillScan: vi.fn(),
   sendBillScan: vi.fn(),
   setBillScanAbout: vi.fn(),
+  startBillReading: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
 vi.mock('../lib/prepareBillDocument', () => ({
@@ -55,6 +56,15 @@ async function mount() {
     );
   });
 }
+const waits = (id: string, more = {}) => ({
+  id,
+  created_at: '2026-12-26T08:24:00Z',
+  scan_problem: null,
+  scan_supplier_id: null,
+  scan_supplier_name: null,
+  scan_note: null,
+  ...more,
+});
 beforeEach(() => {
   document.body.append(host);
   vi.clearAllMocks();
@@ -72,6 +82,7 @@ test('all pages of a bill go in one send, in order', async () => {
   await mount();
   await pick(photo('one'));
   await pick(photo('second'));
+  api.listBillScans.mockResolvedValue([waits('s1')]);
   await press('Send this bill (2 pages)');
   expect(api.sendBillScan).toHaveBeenCalledTimes(1);
   expect(api.sendBillScan.mock.calls[0]![2]).toEqual([
@@ -118,6 +129,7 @@ test('a lost answer: the retry counts as sent, or is sent anew when that bill wa
   await mount();
   await pick(photo('one'));
   api.sendBillScan.mockResolvedValueOnce({ id: 's1', status: 'scan', match: 'send' });
+  api.listBillScans.mockResolvedValue([waits('s1')]);
   await press('Send this bill');
   expect(host.querySelector('[role="status"]')!.textContent).toContain('Sent.');
   expect(api.sendBillScan).toHaveBeenCalledTimes(1);
@@ -251,10 +263,11 @@ test('a bill that could not be read is answered without a new photo, and keeps w
   await press('Save, read again');
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('has just been read');
   expect(field('scanNote').value).toBe('toy 20, teddy 80');
+  api.listBillScans.mockResolvedValue([{ ...s, scan_problem: null }]);
   await press('Save, read again');
   // Only what was changed goes: a supplier picked meanwhile on another phone is not wiped.
   expect(api.setBillScanAbout).toHaveBeenLastCalledWith('s2', { note: 'toy 20, teddy 80' });
-  await vi.waitFor(() => expect(host.textContent).toContain('read again at the next check'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Saved. Tap Read now'));
   expect(field('scanNote')).toBeNull();
 });
 
@@ -422,4 +435,120 @@ test('leaving asks while photos or names are not sent yet, and never after they 
     expect(hasDirty()).toBe(false);
   }
   vi.unstubAllGlobals();
+});
+
+const readNow = async () => {
+  await act(async () => button('⚡ Read now')!.click());
+  await vi.waitFor(() => expect(button('Starting…')).toBeUndefined());
+};
+
+test('Read now stands beside Gallery while a bill waits, and only then', async () => {
+  await mount();
+  expect(button('⚡ Read now')).toBeUndefined();
+  api.listBillScans.mockResolvedValue([waits('a', { scan_problem: 'Too dark' })]);
+  render(null, host);
+  await mount();
+  await vi.waitFor(() => expect(host.textContent).toContain('Too dark'));
+  // It waits for the owner's answer: reading it again would fail again.
+  expect(button('⚡ Read now')).toBeUndefined();
+  api.listBillScans.mockResolvedValue([waits('a'), waits('b')]);
+  render(null, host);
+  await mount();
+  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  expect(button('Gallery')!.nextElementSibling).toBe(button('⚡ Read now'));
+  // With photos chosen and not sent, starting now would leave this bill out.
+  await pick(photo('one.jpg'));
+  expect(button('⚡ Read now')).toBeUndefined();
+});
+
+const SINCE = '2026-12-26T08:30:00Z';
+const NEXT = '2026-12-26T08:36:00Z';
+const started = { state: 'started', waiting: 1, since: SINCE, next: NEXT };
+const says = (role: string) => host.querySelector(`[role=${role}]`)?.textContent ?? '';
+const look = () =>
+  act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+test('Read now starts the reading once and says what happens next', async () => {
+  api.listBillScans.mockResolvedValue([waits('a'), waits('b')]);
+  await mount();
+  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  let answer!: (v: unknown) => void;
+  api.startBillReading.mockReturnValue(new Promise((ok) => (answer = ok)));
+  await act(async () => button('⚡ Read now')!.click());
+  expect(button('Starting…')!.disabled).toBe(true);
+  await act(async () => answer({ ...started, waiting: 2 }));
+  expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  expect(api.startBillReading).toHaveBeenCalledWith('shop');
+  expect(says('status')).toMatch(/^Claude started at .* tap Read now again\.$/);
+});
+
+test('a start that did not work is never shown as reading', async () => {
+  api.listBillScans.mockResolvedValue([waits('a')]);
+  await mount();
+  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  api.startBillReading.mockResolvedValue({ state: 'failed', waiting: 1, problem: 'token' });
+  await readNow();
+  expect(says('alert')).toMatch(/^Not started\..*token/);
+  expect(says('status')).toBe('');
+  api.startBillReading.mockRejectedValue(new Error('You are offline'));
+  await readNow();
+  expect(says('alert')).toBe('Not started: You are offline');
+  api.startBillReading.mockRejectedValue(new Error('Read now is not set up yet'));
+  await readNow();
+  expect(host.querySelector('[role=alert] a')!.getAttribute('href')).toMatch(/settings#read-now$/);
+  expect(button('⚡ Read now')!.disabled).toBe(false);
+  // Read by the 4-hour check meanwhile: "the bills stay here" would be untrue now.
+  api.listBillScans.mockResolvedValue([]);
+  await look();
+  await vi.waitFor(() => expect(says('alert')).toBe(''));
+});
+
+test('"Claude started" goes when those bills are read, also when another phone has sent a new one', async () => {
+  api.listBillScans.mockResolvedValue([waits('a')]);
+  await mount();
+  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  api.startBillReading.mockResolvedValue(started);
+  await readNow();
+  expect(says('status')).toContain('Claude started');
+  api.listBillScans.mockResolvedValue([waits('b')]);
+  await look();
+  await vi.waitFor(() => expect(says('status')).toBe(''));
+  expect(onRead).toHaveBeenCalled();
+});
+
+test('a bill Claude could not read, answered again, is not said to be being read', async () => {
+  api.listBillScans.mockResolvedValue([waits('a')]);
+  await mount();
+  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  api.startBillReading.mockResolvedValue(started);
+  await readNow();
+  api.listBillScans.mockResolvedValue([waits('a', { scan_problem: 'Too dark' })]);
+  await look();
+  await vi.waitFor(() => expect(host.textContent).toContain('Too dark'));
+  expect(says('status')).toBe('');
+  await act(async () => button('Answer, read again')!.click());
+  await type('scanNote', 'tea');
+  api.setBillScanAbout.mockResolvedValue(undefined);
+  api.listBillScans.mockResolvedValue([waits('a', { scan_note: 'tea' })]);
+  await act(async () => button('Save, read again')!.click());
+  await vi.waitFor(() => expect(says('status')).toContain('Saved. Tap Read now'));
+  expect(host.textContent).not.toContain('Claude started');
+});
+
+test('"Sent" goes once the bill is read; a bill that had been read already is not said to be waiting', async () => {
+  await mount();
+  await pick(photo('one.jpg'));
+  api.listBillScans.mockResolvedValue([waits('s1')]);
+  await press('Send this bill');
+  await vi.waitFor(() => expect(host.textContent).toContain('Waiting to be read'));
+  expect(says('status')).toContain('Sent. Tap Read now');
+  api.listBillScans.mockResolvedValue([]);
+  await look();
+  await vi.waitFor(() => expect(says('status')).toBe(''));
+  api.sendBillScan.mockResolvedValue({ id: 's1', status: 'ai_draft', match: 'send' });
+  await pick(photo('one.jpg'));
+  await press('Send this bill');
+  expect(says('status')).toContain('has been read already');
 });
