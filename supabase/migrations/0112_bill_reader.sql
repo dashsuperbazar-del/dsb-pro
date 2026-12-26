@@ -13,12 +13,11 @@
 --  * One bill read twice, by the tap and by the 4-hour check: both fill the same draft (0104), as before.
 -- Nothing here touches a bill, stock, a balance or a draft.
 
--- The extension can call any address, so it gets a schema of its own that no login role may enter.
-create schema dsb_http;
-revoke all on schema dsb_http from public,anon,authenticated,service_role;
-create extension if not exists http with schema dsb_http;
+-- Supabase's live servers put this extension in "extensions" whatever a migration asks for (supautils), so nothing else works
+-- there. It can call any address: the API serves only public and graphql_public, and one function here uses it.
+create extension if not exists http with schema extensions;
 do $$ begin
- if to_regtype('dsb_http.http_request') is null then raise exception 'the http extension is already installed in another schema'; end if;
+ if to_regtype('extensions.http_request') is null then raise exception 'the http extension is already installed in another schema'; end if;
 end $$;
 
 create table bill_readers(
@@ -76,12 +75,12 @@ create function dsb_start_reader(p_routine text,p_token text,p_ms integer) retur
 language plpgsql security definer set search_path=public as $$
 declare v_status integer;
 begin
- perform dsb_http.http_set_curlopt('CURLOPT_CONNECTTIMEOUT_MS',least(p_ms,4000)::text),dsb_http.http_set_curlopt('CURLOPT_TIMEOUT_MS',p_ms::text);
- select status into v_status from dsb_http.http((
+ perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT_MS',least(p_ms,4000)::text),extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS',p_ms::text);
+ select status into v_status from extensions.http((
    'POST','https://api.anthropic.com/v1/claude_code/routines/'||p_routine||'/fire',
-   array[dsb_http.http_header('Authorization','Bearer '||p_token),dsb_http.http_header('anthropic-version','2023-06-01'),
-     dsb_http.http_header('anthropic-beta','experimental-cc-routine-2026-04-01')],
-   'application/json','{}')::dsb_http.http_request);
+   array[extensions.http_header('Authorization','Bearer '||p_token),extensions.http_header('anthropic-version','2023-06-01'),
+     extensions.http_header('anthropic-beta','experimental-cc-routine-2026-04-01')],
+   'application/json','{}')::extensions.http_request);
  return coalesce(v_status,0);
 -- What the extension raises when the connection fails or ends early. Anything else is a fault here and must be seen.
 exception when internal_error then return 0;

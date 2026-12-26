@@ -7,7 +7,7 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
 ## How to run it
 
 1. **Before code.** Write one line per thing the change adds or alters (a field, a state, a rule, a unit, a button).
-2. **After code.** For each of those lines go through checks 1–12. Write the result in the PR under "Self-review":
+2. **After code.** For each of those lines go through checks 1–13. Write the result in the PR under "Self-review":
    the test, query or picture that proves it, or "n/a" with the reason. An empty line is a failed check.
 3. **Break it on purpose.** Every new test must be seen failing on the old code. A test that never failed proves nothing.
 4. **Then the fresh reviewer.** Give it this file and the table, and ask for the case the table missed.
@@ -65,11 +65,16 @@ phone (look at every changed screen), print, an index for every new lookup, 10,0
 **12. Words match facts (8).** STATE.md, ledger row, PR text and what the owner is told: every number copied from
 output, "live" only after the deploy succeeded, untested things named as untested.
 
+**13. The live server is not the test server (1).** An extension, a role, a server setting, an outside service or a limit:
+look up what the live one does (Supabase publishes its server setup in `supabase/postgres`) and rehearse under that rule.
+`scripts/live-extension-rules.sh` gives the test database the live list; the live preflight prints
+`live_extension_rules=same` or `different`, and "different" is looked at before the upgrade starts.
+
 ## Before every push
 
 - [ ] Run what GitHub runs, with no file left out: `pnpm lint`, `pnpm typecheck`, `pnpm test`, the size check, and
       `FORMAT_BASE=$(git merge-base origin/main HEAD) pnpm format:check` (without FORMAT_BASE it checks no document).
-- [ ] Checks 1–12 have evidence in the PR text.
+- [ ] Checks 1–13 have evidence in the PR text.
 - [ ] The full diff was read once as an attacker: for each changed line, "which input makes this wrong?"
 - [ ] The same mistake was searched for in the rest of the app, not only in the changed file.
 - [ ] Money or stock changed: one example worked out by hand matches the app.
@@ -77,18 +82,19 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When | Fault                                                                                      | Check | Now caught by                              |
-| ---- | ------------------------------------------------------------------------------------------ | ----- | ------------------------------------------ |
-| #303 | Stock of items that had left a billing group was missing from its total                    | 9     | `itemGroups` tests                         |
-| #302 | A second carton size's price was compared with the cost of another size                    | 7     | `remaining_carton_price.sql`               |
-| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                      | 2     | `DuplicateBillSheet.test.tsx`              |
-| #304 | No photo for a possible duplicate still waiting on the phone                               | 1     | `DuplicateBillSheet.test.tsx`              |
-| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                         | 8     | `duplicateBill` tests                      |
-| #304 | GitHub's formatting check failed on a document left out of the local check                 | 11    | the first line of "Before every push"      |
-| #304 | A quick bill left its date, discount and extra charge for the next bill                    | 1     | `PurchaseBillFastPost.test.tsx`            |
-| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one        | 1     | `pos-sale-pricing`, `pos-cart` specs       |
-| #304 | "5 Kg of 1000": a weight was named like a carton                                           | 2     | `packs.test.ts`                            |
-| #304 | Batch entry named one carton size, its draft opened in another                             | 2     | the label no longer names a size           |
-| 0112 | "Claude is reading" came back for a bill nobody had started                                | 1     | `BillScanBox.test.tsx`                     |
-| 0112 | Started without the AI key it needs; promised the 4-hour check with that task switched off | 6     | `remaining_bill_reader.sql`, `billReading` |
-| all  | Offline errors promised a later sync of something that was never queued                    | 6     | `errors.test.ts`                           |
+| When | Fault                                                                                         | Check | Now caught by                              |
+| ---- | --------------------------------------------------------------------------------------------- | ----- | ------------------------------------------ |
+| #303 | Stock of items that had left a billing group was missing from its total                       | 9     | `itemGroups` tests                         |
+| #302 | A second carton size's price was compared with the cost of another size                       | 7     | `remaining_carton_price.sql`               |
+| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                         | 2     | `DuplicateBillSheet.test.tsx`              |
+| #304 | No photo for a possible duplicate still waiting on the phone                                  | 1     | `DuplicateBillSheet.test.tsx`              |
+| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                            | 8     | `duplicateBill` tests                      |
+| #304 | GitHub's formatting check failed on a document left out of the local check                    | 11    | the first line of "Before every push"      |
+| #304 | A quick bill left its date, discount and extra charge for the next bill                       | 1     | `PurchaseBillFastPost.test.tsx`            |
+| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one           | 1     | `pos-sale-pricing`, `pos-cart` specs       |
+| #304 | "5 Kg of 1000": a weight was named like a carton                                              | 2     | `packs.test.ts`                            |
+| #304 | Batch entry named one carton size, its draft opened in another                                | 2     | the label no longer names a size           |
+| 0112 | "Claude is reading" came back for a bill nobody had started                                   | 1     | `BillScanBox.test.tsx`                     |
+| 0112 | Started without the AI key it needs; promised the 4-hour check with that task switched off    | 6     | `remaining_bill_reader.sql`, `billReading` |
+| 0112 | Refused by live: Supabase puts the `http` extension in its own place, the test server did not | 13    | the upgrade rehearsal under the live rule  |
+| all  | Offline errors promised a later sync of something that was never queued                       | 6     | `errors.test.ts`                           |
