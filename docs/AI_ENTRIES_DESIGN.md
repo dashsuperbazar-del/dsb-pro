@@ -168,7 +168,9 @@ if the trigger changes or fails, bills are still read.
 - **What the screen says** is about the bills it was said for, and goes when none of them waits any more. The 4-hour check is promised only
   where it still works: it is the same task with the same AI key.
 - **`dsb_start_reader`**: fixed address, at most 6.5 s (the server allows 8; time spent waiting for another phone is taken off), the `http` extension in
-  `extensions`, where Supabase's live servers always put it. The API serves only `public` and `graphql_public`, so no client can call the
-  extension, and a test proves that `dsb_start_reader` is the only function that uses it. Only connection errors count as "no clear answer"; any other fault is raised.
+  `extensions`, where Supabase's live servers put it. Every login role may use that schema and we cannot take that away (the extension
+  belongs to Supabase), so two things keep clients out: the API must not serve `extensions` (**never tick it under Exposed schemas in
+  Supabase**; the live preflight prints `live_api_closed`), and `dsb_start_reader` is the only function that uses the extension (a test
+  reads every function of ours). Only connection errors count as "no clear answer"; any other fault is raised.
 - **A shop deleted for good** (`purge_due_resets`) takes its token along. After a reset or a restore the owner sets it up again.
 - Read twice (tap and 4-hour check together): both fill the same draft; the second is refused as already read. Costs plan usage, no data.

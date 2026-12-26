@@ -7,7 +7,7 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
 ## How to run it
 
 1. **Before code.** Write one line per thing the change adds or alters (a field, a state, a rule, a unit, a button).
-2. **After code.** For each of those lines go through checks 1–13. Write the result in the PR under "Self-review":
+2. **After code.** For each of those lines go through checks 1–12. Write the result in the PR under "Self-review":
    the test, query or picture that proves it, or "n/a" with the reason. An empty line is a failed check.
 3. **Break it on purpose.** Every new test must be seen failing on the old code. A test that never failed proves nothing.
 4. **Then the fresh reviewer.** Give it this file and the table, and ask for the case the table missed.
@@ -61,20 +61,19 @@ an app left open over midnight.
 
 **11. Build and size (10, with speed).** The built app, not only the source: size limits, stubs, styles on a 360 px
 phone (look at every changed screen), print, an index for every new lookup, 10,000 items.
+**And the live server is not the test server.** For an extension, a role, a server setting, an outside service or a limit,
+look up what the live one does (Supabase publishes its setup in `supabase/postgres`) and rehearse under that rule.
+`scripts/live-extension-rules.sh` gives the test database the published list. The live preflight prints what live really
+does (`live_http_rule`, `live_api_closed`): read those lines before the upgrade; nothing else does.
 
 **12. Words match facts (8).** STATE.md, ledger row, PR text and what the owner is told: every number copied from
 output, "live" only after the deploy succeeded, untested things named as untested.
-
-**13. The live server is not the test server (1).** An extension, a role, a server setting, an outside service or a limit:
-look up what the live one does (Supabase publishes its server setup in `supabase/postgres`) and rehearse under that rule.
-`scripts/live-extension-rules.sh` gives the test database the live list; the live preflight prints
-`live_extension_rules=same` or `different`, and "different" is looked at before the upgrade starts.
 
 ## Before every push
 
 - [ ] Run what GitHub runs, with no file left out: `pnpm lint`, `pnpm typecheck`, `pnpm test`, the size check, and
       `FORMAT_BASE=$(git merge-base origin/main HEAD) pnpm format:check` (without FORMAT_BASE it checks no document).
-- [ ] Checks 1–13 have evidence in the PR text.
+- [ ] Checks 1–12 have evidence in the PR text.
 - [ ] The full diff was read once as an attacker: for each changed line, "which input makes this wrong?"
 - [ ] The same mistake was searched for in the rest of the app, not only in the changed file.
 - [ ] Money or stock changed: one example worked out by hand matches the app.
@@ -96,5 +95,5 @@ look up what the live one does (Supabase publishes its server setup in `supabase
 | #304 | Batch entry named one carton size, its draft opened in another                                | 2     | the label no longer names a size           |
 | 0112 | "Claude is reading" came back for a bill nobody had started                                   | 1     | `BillScanBox.test.tsx`                     |
 | 0112 | Started without the AI key it needs; promised the 4-hour check with that task switched off    | 6     | `remaining_bill_reader.sql`, `billReading` |
-| 0112 | Refused by live: Supabase puts the `http` extension in its own place, the test server did not | 13    | the upgrade rehearsal under the live rule  |
+| 0112 | Refused by live: Supabase puts the `http` extension in its own place, the test server did not | 11    | the upgrade rehearsal under the live rule  |
 | all  | Offline errors promised a later sync of something that was never queued                       | 6     | `errors.test.ts`                           |

@@ -2537,12 +2537,15 @@ jobs:
       - name: Report live Phase 6 pending groups without applying
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$SUPABASE_DB_URL" || { echo 'SUPABASE_DB_URL is required'; exit 1; }
           state=$(scripts/inspect-phase6-upgrade-state.sh "$SUPABASE_DB_URL")
           state+=$'\n'$(scripts/live-extension-rules.sh check "$SUPABASE_DB_URL")
+          state+=$'\n'$(scripts/live-extension-rules.sh api "$VITE_SUPABASE_URL" "$VITE_SUPABASE_ANON_KEY")
           printf '%s\n' "$state"
           printf '### Live upgrade preflight (no apply)\n\n```text\n%s\n```\n' "$state" >> "$GITHUB_STEP_SUMMARY"
 

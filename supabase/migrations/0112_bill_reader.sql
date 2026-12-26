@@ -16,8 +16,9 @@
 -- Supabase's live servers put this extension in "extensions" whatever a migration asks for (supautils), so nothing else works
 -- there. It can call any address: the API serves only public and graphql_public, and one function here uses it.
 create extension if not exists http with schema extensions;
-do $$ begin
- if to_regtype('extensions.http_request') is null then raise exception 'the http extension is already installed in another schema'; end if;
+do $$ declare v_schema text; begin
+ select n.nspname into v_schema from pg_extension e join pg_namespace n on n.oid=e.extnamespace where e.extname='http';
+ if v_schema is distinct from 'extensions' then raise exception 'the http extension is in schema "%", not in "extensions"',coalesce(v_schema,'none'); end if;
 end $$;
 
 create table bill_readers(

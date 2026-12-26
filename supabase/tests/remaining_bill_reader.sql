@@ -14,7 +14,10 @@ select set_config('br.answer','200',false);
 
 select ok(position('https://api.anthropic.com/v1/claude_code/routines/' in prosrc)>0 and not has_function_privilege('authenticated',oid,'execute')
  and not has_function_privilege('anon',oid,'execute'),'the address is fixed in the function, and no client can call it') from pg_proc where proname='dsb_start_reader';
-select is((select array_agg(proname::text) from pg_proc where pronamespace='public'::regnamespace and prosrc ~* '\mhttp(_[a-z_]+)?\s*\('),array['dsb_start_reader'],
+-- The whole definition, so that a body the server has already parsed (begin atomic) is read too; Supabase's own schemas are left out.
+select is((select array_agg(n.nspname||'.'||p.proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p')
+  and n.nspname not in ('pg_catalog','information_schema','extensions','supabase_functions','net')
+  and case when p.prokind in ('f','p') then pg_get_functiondef(p.oid) end ~* '\mhttp(_[a-z_]+)?\s*\('),array['public.dsb_start_reader'],
  'no other function hands anything to the add-on');
 create or replace function dsb_start_reader(p_routine text,p_token text,p_ms integer) returns integer language plpgsql security definer set search_path=public as $$
 begin insert into pg_temp.calls values(p_routine,p_token,p_ms); return current_setting('br.answer')::int; end $$;
