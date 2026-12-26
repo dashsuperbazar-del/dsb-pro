@@ -175,12 +175,3 @@ export function suggestedPrice(
 /** An amount for a carton of one size as it would be for the item's own: what is compared with its cost or MRP. */
 export const atOwnSize = (i: SellItem, pack: number | undefined, paise: number): number =>
   pack === undefined || !i.conv1 ? paise : Math.round((paise * Number(i.conv1)) / pack);
-
-/** A purchase line's unit with its carton size ("CTN of 144"): a sale line's saved name already has it. */
-export const unitBought = (l: {
-  unit_name_snapshot: string;
-  unit_level: number;
-  conv1_snapshot: number | null;
-}): string =>
-  l.unit_name_snapshot +
-  (l.unit_level === 1 && Number(l.conv1_snapshot) > 1 ? ` of ${Number(l.conv1_snapshot)}` : '');

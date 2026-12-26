@@ -66,18 +66,14 @@ export function SearchScreen() {
           remember(q);
         }}
       >
-        <label>
-          <span class="sr-only">
-            Search items, customers{role === 'cashier' ? '' : ', suppliers'}, bills and invoices
-          </span>
-          <SearchBox
-            boxRef={inputRef}
-            autoFocus
-            placeholder="Name, SKU, phone, bill no. or amount"
-            value={q}
-            onText={setQ}
-          />
-        </label>
+        <SearchBox
+          boxRef={inputRef}
+          autoFocus
+          aria-label={`Search items, customers${role === 'cashier' ? '' : ', suppliers'}, bills and invoices`}
+          placeholder="Name, SKU, phone, bill no. or amount"
+          value={q}
+          onText={setQ}
+        />
       </form>
       <p class="muted search-hint">Bill codes work too, e.g. K7M2-QX9P.</p>
       {!q && recent.length > 0 && (

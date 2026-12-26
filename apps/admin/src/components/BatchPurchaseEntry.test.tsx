@@ -225,13 +225,3 @@ test('Enter moves to the next field and adds a bill after the last field', async
   });
   expect(host.querySelectorAll('fieldset').length).toBe(2);
 });
-
-test('the unit list names the carton size the batch will use', async () => {
-  await mount();
-  await set('Batch item 1', 'i1');
-  const units = () =>
-    [...host.querySelectorAll('[aria-label="Batch unit 1"] option')].map((o) => o.textContent);
-  expect(units()).toEqual(['case of 6', 'jar']);
-  await set('Batch item 1', 'i2');
-  expect(units()).toEqual(['bag']);
-});

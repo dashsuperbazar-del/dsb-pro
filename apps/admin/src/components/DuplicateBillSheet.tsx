@@ -23,6 +23,7 @@ import {
 import { errorText } from '../lib/friendlyError';
 import { rupees } from '../lib/money';
 import { listOfflinePurchases } from '../lib/offlineSync';
+import { cartonOf } from '../lib/packs';
 import { BillDocumentPreview } from './BillDocumentPreview';
 import { Sheet } from './Kit';
 
@@ -46,7 +47,7 @@ export type EnteredBill = {
   businessDate: string;
   totalPaise: number | null;
   lines: ComparedLine[];
-  photo: SheetPhoto | null;
+  photos: SheetPhoto[];
   /** 'edit': a posted bill is being corrected, so there is no entry to remove or to add. */
   as: 'new' | 'quick' | 'edit';
   paymentType: PurchasePaymentType;
@@ -160,7 +161,7 @@ export function DuplicateBillSheet({
               name: l.item_name_snapshot,
               qty: l.qty,
               unit: l.unit_name_snapshot,
-              pack: l.unit_level === 1 ? Number(l.conv1_snapshot) || null : null,
+              pack: cartonOf(l.unit_name_snapshot, l.unit_level, l.conv1_snapshot),
               unitPricePaise: l.unit_price_paise,
             })),
             enteredAt: detail.bill.created_at,
@@ -178,8 +179,6 @@ export function DuplicateBillSheet({
       live = false;
     };
   }, [shopId, bill.id, tries]);
-
-  const photo = entered.photo;
 
   const pairs = useMemo(
     () => (shown ? pairLines(entered.lines, shown.lines) : []),
@@ -295,12 +294,14 @@ export function DuplicateBillSheet({
             </tbody>
           </table>
         )}
-        {(photo || (shown && shown.photos.length > 0)) && (
+        {(entered.photos.length > 0 || (shown && shown.photos.length > 0)) && (
           <div class="dup-photos">
             <div>
               <strong>This bill</strong>
-              {photo ? (
-                <SheetPhotoView photo={photo} name="This bill" />
+              {entered.photos.length ? (
+                entered.photos.map((p) => (
+                  <SheetPhotoView key={p.path} photo={p} name="This bill" />
+                ))
               ) : (
                 <p class="muted">No photo</p>
               )}

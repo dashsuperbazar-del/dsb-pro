@@ -3,6 +3,7 @@ import type { Item } from '@dsb-pro/adapters';
 import { readLocalDocument } from '../lib/billDocumentStore';
 import { asksUnit, unitChoices, unitName, waitsForAnswer, type BillCard } from '../lib/billCards';
 import { readMatches, type BillRead, type ReadMatch } from '../lib/billRead';
+import { sizedUnit } from '../lib/packs';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
 
@@ -103,7 +104,8 @@ export function BillReadLine(props: {
               {m.row && (
                 <small>
                   {' '}
-                  last ₹{paiseToDecimal(m.row.unitPricePaise)} / {unitName(m.item, m.row.unitLevel)}
+                  last ₹{paiseToDecimal(m.row.unitPricePaise)} /{' '}
+                  {sizedUnit(unitName(m.item, m.row.unitLevel), m.row.unitLevel, m.row.conv1)}
                 </small>
               )}
             </button>

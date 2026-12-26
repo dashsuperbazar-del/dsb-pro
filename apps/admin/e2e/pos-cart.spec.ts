@@ -193,3 +193,20 @@ test('an online sale finalized during an in-flight sync cycle is posted, not lef
     timeout: 15000,
   });
 });
+
+test('Hold leaves no typed payment for the next bill', async ({ page }) => {
+  acceptNoSupplier(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createOwnerShop(page);
+  await page.goto('/inventory');
+  await createItemWithStock(page, 'Hold Reset Item', '10', '5');
+  await page.goto('/pos');
+  await addByTap(page, 'Hold Reset Item', '1');
+  await page.getByRole('button', { name: 'Review payment →' }).click();
+  await page.getByLabel('Amount ₹').first().fill('4');
+  await page.getByRole('button', { name: '← Back to items' }).click();
+  await openBillOptions(page);
+  await page.getByRole('button', { name: 'Hold cart' }).click();
+  await expect(page.getByText('Cart is empty.')).toBeVisible();
+  await expect(page.locator('[data-tender-amount]').first()).toHaveValue('');
+});

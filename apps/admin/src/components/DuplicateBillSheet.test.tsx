@@ -40,14 +40,14 @@ const line = (level: 1 | 2, pack?: number) => ({
   ...comparedUnit(parle, level, pack),
   unitPricePaise: 58000,
 });
-async function show(lines: EnteredBill['lines'], photo: EnteredBill['photo'] = null) {
+async function show(lines: EnteredBill['lines'], photos: EnteredBill['photos'] = []) {
   const entered: EnteredBill = {
     supplierName: 'Acme',
     billNo: null,
     businessDate: '2026-12-26',
     totalPaise: 116000,
     lines,
-    photo,
+    photos,
     as: 'new',
     paymentType: 'credit',
   };
@@ -141,9 +141,25 @@ test('a bill still waiting on this phone: its carton sizes and its photo, from t
 });
 test('a photo that is no longer on the phone comes from the server', async () => {
   saved(120);
-  await show([line(1)], { scope: 'mine:', id: 'd9', path: 't/s/mine/d9.webp' });
+  await show([line(1)], [{ scope: 'mine:', id: 'd9', path: 't/s/mine/d9.webp' }]);
   await vi.waitFor(() =>
     expect(host.querySelector('[data-photo="This bill"]')?.textContent).toBe('t/s/mine/d9.webp'),
   );
   expect(host.querySelector('[data-photo="Saved bill"]')?.textContent).toBe('t/s/b1/page.webp');
+});
+
+test('every page of the bill being entered is shown, not only the first', async () => {
+  saved(120);
+  await show(
+    [line(1)],
+    [
+      { scope: 'mine:', id: 'd1', path: 't/s/mine/page1.webp' },
+      { scope: 'mine:', id: 'd2', path: 't/s/mine/page2.webp' },
+    ],
+  );
+  await vi.waitFor(() =>
+    expect(
+      [...host.querySelectorAll('[data-photo="This bill"]')].map((x) => x.textContent),
+    ).toEqual(['t/s/mine/page1.webp', 't/s/mine/page2.webp']),
+  );
 });

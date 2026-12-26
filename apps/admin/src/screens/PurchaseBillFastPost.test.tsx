@@ -539,6 +539,52 @@ test('review: a quick total typed before the items is not left for the next bill
   expect(total()).toBe('');
 });
 
+test('review: a quick bill leaves nothing for the next bill: no date, no discount, no extra charge', async () => {
+  const value = (selector: string) => host.querySelector<HTMLInputElement>(selector)!.value;
+  await mountEditor();
+  const today = value('input[name="date"]');
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await setField('input[name="date"]', '2026-10-01');
+  await setField('input[name="discount"]', '7');
+  await click(button('+ Add charge'));
+  await setField(label('Extra charge 1 name'), 'Transport');
+  await setField(label('Extra charge 1 amount ₹'), '200');
+  await setField('.quick-total input', '500');
+  api.postQuickPurchaseOutcome.mockResolvedValue({
+    kind: 'committed',
+    value: { billId: 'q1', paymentId: null },
+  });
+  await click(postButton());
+  await vi.waitFor(() => expect(host.textContent).toContain('Quick bill posted'));
+  expect(value('input[name="discount"]')).toBe('');
+  expect(host.querySelector(label('Extra charge 1 name'))).toBeNull();
+  // "+ New Bill" again: the next bill is today's and carries its own figures only.
+  for (const active of [false, true])
+    await act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseContextActive={active} />, host);
+    });
+  await vi.waitFor(() => expect(value('input[name="date"]')).toBe(today));
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await item(1, '1', '10');
+  api.postPurchaseV2Outcome.mockResolvedValue(committed());
+  await click(postButton());
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  const sent = api.postPurchaseV2Outcome.mock.calls[0]![0];
+  expect(sent.discountPaise).toBe(0);
+  expect(sent.charges ?? []).toEqual([]);
+});
+
+test('review: a quick bill never clears an unfinished item line: it is not posted while one is there', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await setField(label('Item 1 name'), 'Item A');
+  await click(button('Item A', host.querySelector(label('Matches for item 1'))!));
+  await setField('.quick-total input', '500');
+  await click(postButton());
+  expect(api.postQuickPurchaseOutcome).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>(label('Item 1 name'))!.value).toBe('Item A');
+});
+
 test('review: a posted quick bill leaves no draft that could be sent again', async () => {
   await mountEditor();
   await setField('select[name="partyId"]', 'p1', 'change');

@@ -2209,7 +2209,7 @@ export function InventoryScreen({
           el instanceof HTMLButtonElement) &&
         !el.disabled &&
         !(el instanceof HTMLInputElement && el.type === 'hidden') &&
-        !el.closest('[hidden], details:not([open])'),
+        !el.closest('[hidden], details:not([open]), .search-clear'),
     );
     const at = controls.indexOf(target);
     const next = controls[at + 1];
@@ -2366,7 +2366,6 @@ export function InventoryScreen({
       ).filter((b) => b.id !== c.ownId);
       const matches = findDuplicateBills(c, known, { sameTotal: c.sameTotal });
       if (!matches.length) return true;
-      const doc = billDocuments[0];
       const answer = await new Promise<DuplicateAnswer>((resolve) =>
         setDupAsk({
           entry: purchaseClientId,
@@ -2386,7 +2385,7 @@ export function InventoryScreen({
                     ...comparedUnit(l.item, l.unitLevel, l.pack),
                     unitPricePaise: l.unitPricePaise,
                   })),
-            photo: doc ? { scope: draftPrefix, id: doc.id, path: doc.path } : null,
+            photos: billDocuments.map((d) => ({ scope: draftPrefix, id: d.id, path: d.path })),
             paymentType: purchasePaymentType,
             as: c.as,
           },
@@ -2427,22 +2426,8 @@ export function InventoryScreen({
       for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
       refreshDrafts();
     }
-    setPurchaseClientId(crypto.randomUUID());
-    setBillDocuments([]);
-    setDocumentBusy(false);
-    setDocumentSaveError('');
-    setPurchaseCards([emptyCard()]);
-    setPurchaseExpectedTotal(undefined);
-    setPurchaseSupplier('');
-    setPurchaseBillNo('');
-    setPurchaseDiscount('');
-    setPurchaseCharges([]);
-    setPurchasePaymentType('credit');
-    setPurchaseNotes('');
-    setDraftTouched(false);
-    setDraftStatus('');
+    emptyPurchaseForm();
     setBusinessDate(shopToday || businessDate);
-    contextNeedsReset.current = true;
     const done = `This entry was removed and nothing was posted: ${label} stays as it is.`;
     const add = (more: string) => setMessage((m) => (m === done ? done + more : m));
     setMessage(done);
@@ -2859,25 +2844,10 @@ export function InventoryScreen({
       // Only a purchase built from this cart (it carries the cart's id) clears the cart when it posts;
       // a restored entry from another window leaves the user's cart intact (Codex P2).
       if (request.clientId === purchaseClientId) {
-        setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
-        setBillDocuments([]);
-        setDocumentBusy(false);
-        setDocumentSaveError('');
-        setPurchaseCards([emptyCard()]);
-        setPurchaseExpectedTotal(undefined);
-        // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
-        setPurchaseSupplier('');
-        setPurchaseBillNo('');
-        setPurchaseDiscount('');
-        setPurchaseCharges([]);
-        setPurchasePaymentType('credit');
-        setPurchaseNotes('');
-        setPurchaseEditOf('');
-        setPurchaseEditLabel('');
+        emptyPurchaseForm();
         // The corrected bill's date is not the next bill's.
         if (editOf) setBusinessDate(shopToday || businessDate);
-        contextNeedsReset.current = true;
       }
       const into = folded.current?.entry === request.clientId ? folded.current : null;
       if (draftPrefix) {
@@ -2940,6 +2910,28 @@ export function InventoryScreen({
     } finally {
       setPurchaseBusy(false);
     }
+  }
+  /** The entry is over (posted, quick, saved offline, removed): nothing of it may stay for the next bill. Every way an
+   * entry ends uses this. The date stays while bills of one day are typed one after another; "+ New Bill" is today. */
+  function emptyPurchaseForm() {
+    setPurchaseClientId(crypto.randomUUID());
+    setBillDocuments([]);
+    setDocumentBusy(false);
+    setDocumentSaveError('');
+    setPurchaseCards([emptyCard()]);
+    setPurchaseExpectedTotal(undefined);
+    // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
+    setPurchaseSupplier('');
+    setPurchaseBillNo('');
+    setPurchaseDiscount('');
+    setPurchaseCharges([]);
+    setPurchasePaymentType('credit');
+    setPurchaseNotes('');
+    setPurchaseEditOf('');
+    setPurchaseEditLabel('');
+    setDraftTouched(false);
+    setDraftStatus('');
+    contextNeedsReset.current = true;
   }
   // Quick bill: one total to the supplier's ledger now (and paid now when Cash/UPI); no stock moves. The request id is
   // the form's purchaseClientId, so pressing Post again after an unknown answer can never post it twice.
@@ -3014,17 +3006,8 @@ export function InventoryScreen({
       }
       const party = parties.find((p) => p.id === partyId)?.name ?? 'the supplier';
       if (clientId === purchaseClientId) {
-        setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
-        setBillDocuments([]);
-        setDocumentBusy(false);
-        setDocumentSaveError('');
-        setPurchaseSupplier('');
-        setPurchaseBillNo('');
-        setPurchasePaymentType('credit');
-        setPurchaseNotes('');
-        setDraftTouched(false);
-        setDraftStatus('');
+        emptyPurchaseForm();
       }
       // Its draft goes too, or it could be resumed and sent again under an id that is already used.
       if (draftPrefix) {
@@ -3093,26 +3076,10 @@ export function InventoryScreen({
     }
     const label = purchaseEditLabel;
     editVersion.current = null;
-    setPurchaseClientId(crypto.randomUUID());
     // Its photos are uploaded already (checked before): the queued edit names them, the next bill must not.
     for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
-    setBillDocuments([]);
-    setDocumentBusy(false);
-    setDocumentSaveError('');
+    emptyPurchaseForm();
     setBusinessDate(shopToday || businessDate);
-    setPurchaseCards([emptyCard()]);
-    setPurchaseExpectedTotal(undefined);
-    setPurchaseSupplier('');
-    setPurchaseBillNo('');
-    setPurchaseDiscount('');
-    setPurchaseCharges([]);
-    setPurchasePaymentType('credit');
-    setPurchaseNotes('');
-    setPurchaseEditOf('');
-    setPurchaseEditLabel('');
-    setDraftTouched(false);
-    setDraftStatus('');
-    contextNeedsReset.current = true;
     setPurchaseBusy(false);
     setMessage(
       `Edit saved on this device — will sync (bill ${label}). The bill, stock and supplier balance change only after it syncs, and only if the bill was not changed elsewhere meanwhile.${into?.note ?? ''}`,
@@ -3163,21 +3130,7 @@ export function InventoryScreen({
       // The bill is queued; a leftover draft of it is listed and can be discarded.
     }
     // The photo bytes now belong to the queued bill: they are NOT removed here.
-    setPurchaseClientId(crypto.randomUUID());
-    setBillDocuments([]);
-    setDocumentBusy(false);
-    setDocumentSaveError('');
-    setPurchaseCards([emptyCard()]);
-    setPurchaseExpectedTotal(undefined);
-    setPurchaseSupplier('');
-    setPurchaseBillNo('');
-    setPurchaseDiscount('');
-    setPurchaseCharges([]);
-    setPurchasePaymentType('credit');
-    setPurchaseNotes('');
-    setDraftTouched(false);
-    setDraftStatus('');
-    contextNeedsReset.current = true;
+    emptyPurchaseForm();
     setPurchaseBusy(false);
     const paid =
       request.paymentType && request.paymentType !== 'credit'

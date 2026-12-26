@@ -20,7 +20,8 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
 **1. Every state (20 of 105).** List the states a record can be in and try the change in each one: being typed, saved
 as a draft, sending, waiting on the phone, refused by the server, posted, corrected (replaced), void, archived, a quick
 bill without items, an AI draft; and the screen itself: still loading, offline, left and reopened, sent twice.
-Then what stays behind: after Post, Cancel, Hold and "+ New", is every field empty that should be?
+Then what stays behind: list **every way the form can end** (Post, quick post, saved offline, correction, Hold, Cancel,
+removed, "+ New"); all of them must call the same one function that empties it, never a list of fields of their own.
 
 **2. Every place (9).** A new field or meaning must reach every screen that shows, compares, adds up, copies, prints or
 sends the thing. Search by the _old_ neighbour of the new field (for carton size: every use of `unit_level`), list
@@ -28,6 +29,8 @@ every hit, and mark each "changed" or "not needed because…". Usual places: New
 bill, duplicate check, offline queue, purchase and sales history, POS, held bills, Quick Bill, returns, stock count,
 Stock close, Stock Manager, Price Desk, item page, Ledger, reports, CSV, receipt and share picture, online shop,
 backup and restore (`scripts/export-tables.json`), shop reset.
+Before writing a new helper, search for the rule the app already has (for "is this a carton?": `hasSizes`) and use it.
+Then follow the value one step further: what the label says must be what the next screen opens with.
 
 **3. Old versions (10).** Old app with new database, new app with old database, a phone holding data saved by the last
 version, a request queued before the update. The upgrade check must look at the effective rule, not only the name.
@@ -72,11 +75,15 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When | Fault                                                                      | Check | Now caught by                         |
-| ---- | -------------------------------------------------------------------------- | ----- | ------------------------------------- |
-| #303 | Stock of items that had left a billing group was missing from its total    | 9     | `itemGroups` tests                    |
-| #302 | A second carton size's price was compared with the cost of another size    | 7     | `remaining_carton_price.sql`          |
-| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison      | 2     | `DuplicateBillSheet.test.tsx`         |
-| #304 | No photo for a possible duplicate still waiting on the phone               | 1     | `DuplicateBillSheet.test.tsx`         |
-| #304 | "NOBILL" compared as if it were a bill number (found by the owner)         | 8     | `duplicateBill` tests                 |
-| #304 | GitHub's formatting check failed on a document left out of the local check | 11    | the first line of "Before every push" |
+| When | Fault                                                                               | Check | Now caught by                         |
+| ---- | ----------------------------------------------------------------------------------- | ----- | ------------------------------------- |
+| #303 | Stock of items that had left a billing group was missing from its total             | 9     | `itemGroups` tests                    |
+| #302 | A second carton size's price was compared with the cost of another size             | 7     | `remaining_carton_price.sql`          |
+| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison               | 2     | `DuplicateBillSheet.test.tsx`         |
+| #304 | No photo for a possible duplicate still waiting on the phone                        | 1     | `DuplicateBillSheet.test.tsx`         |
+| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                  | 8     | `duplicateBill` tests                 |
+| #304 | GitHub's formatting check failed on a document left out of the local check          | 11    | the first line of "Before every push" |
+| #304 | A quick bill left its date, discount and extra charge for the next bill             | 1     | `PurchaseBillFastPost.test.tsx`       |
+| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one | 1     | `pos-sale-pricing`, `pos-cart` specs  |
+| #304 | "5 Kg of 1000": a weight was named like a carton                                    | 2     | `packs.test.ts`                       |
+| #304 | Batch entry named one carton size, its draft opened in another                      | 2     | the label no longer names a size      |

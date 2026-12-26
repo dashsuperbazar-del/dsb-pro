@@ -149,7 +149,8 @@ export function BatchPurchaseEntry({
       <summary>Batch entry (save several bills as drafts)</summary>
       <p class="hint">
         One row per bill. Bills are saved as drafts and nothing posts until you review and post each
-        one. For bills with several items, use the normal purchase form.
+        one. A carton opens in the size bought last: check it there. For bills with several items,
+        use the normal purchase form.
       </p>
       {rows.map((r, i) => {
         const item = items.find((x) => x.id === r.itemId);
@@ -225,10 +226,7 @@ export function BatchPurchaseEntry({
                   patch(i, { unitLevel: Number(e.currentTarget.value) as 1 | 2 | 3 })
                 }
               >
-                <option value="1">
-                  {item?.unit1 || 'Big unit'}
-                  {item?.unit2 && item.conv1 ? ` of ${Number(item.conv1)}` : ''}
-                </option>
+                <option value="1">{item?.unit1 || 'Big unit'}</option>
                 {item?.unit2 && <option value="2">{item.unit2}</option>}
                 {item?.unit3 && <option value="3">{item.unit3}</option>}
               </select>

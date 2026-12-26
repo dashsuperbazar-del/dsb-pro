@@ -470,3 +470,10 @@ test('23 Dec: stock the server confirmed stays when a later check fails; only a 
     vi.mocked(sync.getOfflineRuntimeIdentity).mockReturnValue(null as never);
   }
 }, 15000);
+
+test('the box is named by its own words only; × is outside its name', async () => {
+  await act(async () => render(<SearchScreen />, host));
+  const box = host.querySelector<HTMLInputElement>('.search-box input')!;
+  expect(box.getAttribute('aria-label')).toMatch(/^Search items, customers.*invoices$/);
+  expect(box.closest('label')).toBeNull();
+});

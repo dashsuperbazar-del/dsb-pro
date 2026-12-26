@@ -2,7 +2,7 @@ import type { Item, PurchaseExtras } from '@dsb-pro/adapters';
 import type { PurchasePaymentType } from '@dsb-pro/core';
 import { unitName } from './billCards';
 import { PAYMENT_LABEL } from './billExtras';
-import { packOf } from './packs';
+import { cartonOf, packOf } from './packs';
 
 // Possible duplicate purchase bill: a question only (see DuplicateBillSheet). It never blocks posting (the user can
 // always say it is a different bill), and when nothing could be read (offline) it simply finds no match.
@@ -77,7 +77,7 @@ export type ComparedLine = {
 /** The server keeps a carton's unit and its size apart ("CTN", 144), so they are compared apart. */
 export const comparedUnit = (item: Item, level: 1 | 2 | 3, pack: number | undefined) => ({
   unit: unitName(item, level),
-  pack: level === 1 ? packOf(item, pack) : null,
+  pack: cartonOf(unitName(item, level), level, packOf(item, pack)),
 });
 export type LinePair = { name: string; mine: ComparedLine | null; saved: ComparedLine | null };
 

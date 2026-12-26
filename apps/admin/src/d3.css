@@ -27,9 +27,11 @@
 .find-box input {
   width: 100%;
   font-weight: 400;
-  padding-right: 44px;
   -webkit-appearance: none;
   appearance: none;
+}
+.find-box:has(.search-clear) input {
+  padding-right: 44px;
 }
 .find-box input::-webkit-search-cancel-button {
   display: none;
