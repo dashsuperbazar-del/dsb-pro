@@ -354,9 +354,7 @@ test('usual items: each item once, most bought first; ticked items become rows w
   expect(document.activeElement).toBe(field('Item 2 quantity'));
   await tap(postButton());
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
-  expect(host.querySelector('.bill-bar')!.textContent).toContain(
-    'Item 2: Enter a purchase quantity',
-  );
+  expect(host.querySelector('.bill-bar')!.textContent).toContain('Item 2: Enter the quantity.');
   // Already on the bill: shown as added, cannot be added twice.
   await tap(button(host.querySelector('.usual-toggle')!.textContent!));
   expect(field('Sugar 1kg (on the bill)').disabled).toBe(true);
