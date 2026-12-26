@@ -4,6 +4,7 @@ import {
   removeBillScan,
   sendBillScan,
   setBillScanAbout,
+  startBillReading,
   type BillScan,
   type BillScanAbout,
   type Party,
@@ -11,6 +12,8 @@ import {
 import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { blobBase64 } from '../lib/aiDraftPhoto';
 import { useDirtyGuard } from '../lib/dirtyGuard';
+import { readingSays } from '../lib/billReading';
+import { appRoute } from '../lib/paths';
 import { BillAbout, NO_ABOUT, type About } from './BillAbout';
 
 type Page = { blob: Blob; url: string };
@@ -66,6 +69,9 @@ export function BillScanBox(props: {
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
   const [listening, setListening] = useState(false);
+  const [notSet, setNotSet] = useState(false);
+  // What the last start said: shown only while a bill still waits.
+  const [reading, setReading] = useState('');
   const [about, setAbout] = useState<About>(NO_ABOUT);
   // The waiting bill whose supplier and names are being filled in, and what is typed for each: opening another one
   // does not drop it.
@@ -166,6 +172,7 @@ export function BillScanBox(props: {
 
   async function send() {
     setBusy('send');
+    setReading('');
     setError('');
     try {
       const body = [];
@@ -187,7 +194,7 @@ export function BillScanBox(props: {
       } else {
         clear();
         setMessage(
-          'Sent. It is read at the next check (every 4 hours), then appears below, ready to check. In a hurry: tell Claude “read bills”.',
+          'Sent. Tap Read now when all your bills are sent. Without it, they are read at the next check (every 4 hours).',
         );
       }
       setTick((t) => t + 1);
@@ -213,9 +220,31 @@ export function BillScanBox(props: {
     try {
       await setBillScanAbout(id, changed(says));
       close(id);
-      setMessage('Saved. The bill is read again at the next check, without a new photo.');
+      setMessage('Saved. Tap Read now, or it is read at the next check. No new photo is needed.');
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}`);
+    } finally {
+      setTick((t) => t + 1);
+      setBusy('');
+    }
+  }
+
+  // 0112: starts Claude on the bills that wait, instead of leaving them to the next check.
+  async function readNow() {
+    setBusy('read');
+    setError('');
+    setMessage('');
+    setReading('');
+    setNotSet(false);
+    try {
+      const answer = await startBillReading(props.shopId);
+      const { failed, text } = readingSays(answer);
+      (failed ? setError : answer.state === 'none' ? setMessage : setReading)(text);
+    } catch (e) {
+      const why = (e as Error).message;
+      if (/not set up/.test(why)) setNotSet(true);
+      // The answer may have been lost after the start.
+      else setError(`Not confirmed: ${why} Tap Read now again; it does not start twice.`);
     } finally {
       setTick((t) => t + 1);
       setBusy('');
@@ -240,6 +269,7 @@ export function BillScanBox(props: {
   }
 
   const off = props.disabled || !!busy;
+  const unread = waiting.some((s) => !s.scan_problem);
   // What is being said arrives when listening ends: nothing is sent, closed or opened before that.
   const hold = off || listening;
   const full = pages.length >= MAX_PAGES;
@@ -268,6 +298,12 @@ export function BillScanBox(props: {
         multiple
         onChange={choose}
       />
+      {!pages.length && (
+        <p class="hint">
+          One bill at a time, all its pages together. Claude reads it on your own plan, no extra
+          cost. Read now starts it at once; without it, bills are read every 4 hours.
+        </p>
+      )}
       {pages.length > 0 && (
         <div class="bill-scan-pages">
           {pages.map((p, i) => (
@@ -275,7 +311,7 @@ export function BillScanBox(props: {
           ))}
         </div>
       )}
-      <div class="context-actions">
+      <div class="context-actions scan-row">
         <button
           type="button"
           class={pages.length ? '' : 'primary'}
@@ -287,6 +323,11 @@ export function BillScanBox(props: {
         <button type="button" disabled={off || full} onClick={() => gallery.current?.click()}>
           Gallery
         </button>
+        {!pages.length && unread && (
+          <button type="button" class="read-now" disabled={hold} onClick={() => void readNow()}>
+            {busy === 'read' ? 'Starting…' : '⚡ Read now'}
+          </button>
+        )}
       </div>
       {pages.length > 0 && (
         <>
@@ -309,13 +350,14 @@ export function BillScanBox(props: {
           </div>
         </>
       )}
-      {!pages.length && (
-        <p class="hint">
-          One bill at a time, all its pages together. Claude reads it on your own plan, no extra
-          cost.
+      {notSet && (
+        <p role="alert">
+          Read now needs one setup, once, by the owner:{' '}
+          <a href={`${appRoute.settings}#read-now`}>open Settings</a>.
         </p>
       )}
       {message && <p role="status">{message}</p>}
+      {reading && unread && <p role="status">{reading}</p>}
       {error && <p role="alert">{error}</p>}
       {waiting.map((s) => {
         const said = aboutOf(s, props.suppliers);

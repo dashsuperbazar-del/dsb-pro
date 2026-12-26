@@ -399,6 +399,66 @@ export type Database = {
         }
         Relationships: []
       }
+      bill_readers: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          id: string
+          last_problem: string | null
+          last_started_at: string | null
+          routine_id: string
+          secret_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at: number
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          last_problem?: string | null
+          last_started_at?: string | null
+          routine_id: string
+          secret_id: string
+          shop_id: string
+          tenant_id: string
+          updated_at?: number
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          id?: string
+          last_problem?: string | null
+          last_started_at?: string | null
+          routine_id?: string
+          secret_id?: string
+          shop_id?: string
+          tenant_id?: string
+          updated_at?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bill_readers_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: true
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bill_readers_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       carton_counts: {
         Row: {
           client_id: string
@@ -5731,6 +5791,10 @@ export type Database = {
         }
         Returns: Json
       }
+      dsb_start_reader: {
+        Args: { p_routine: string; p_token: string }
+        Returns: number
+      }
       dsb_supplier_has_history: {
         Args: { p_party_id: string }
         Returns: boolean
@@ -6764,6 +6828,7 @@ export type Database = {
         Args: { p_allocation_id: string; p_client_id: string; p_reason: string }
         Returns: string
       }
+      remove_bill_reader: { Args: { p_shop_id: string }; Returns: undefined }
       remove_bill_scan: { Args: { p_draft_id: string }; Returns: undefined }
       remove_item_alias: { Args: { p_alias_id: string }; Returns: undefined }
       remove_supplier_payment_schedule: {
@@ -6800,6 +6865,10 @@ export type Database = {
           p_shop_id: string
         }
         Returns: Json
+      }
+      set_bill_reader: {
+        Args: { p_address: string; p_shop_id: string; p_token: string }
+        Returns: undefined
       }
       set_bill_scan_about: {
         Args: { p_about: Json; p_draft_id: string }
@@ -6991,6 +7060,7 @@ export type Database = {
         }
         Returns: Json
       }
+      start_bill_reading: { Args: { p_shop_id: string }; Returns: Json }
       start_purchase_draft_review: {
         Args: { p_draft_id: string }
         Returns: number

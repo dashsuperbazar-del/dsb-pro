@@ -152,3 +152,19 @@ not. So names are asked for, figures are not:
 - Once posted, `learned` gives the same writing back for that supplier (0100 pairs lines by item or equal quantity, so not for a line
   whose name and quantity were both unclear). A name nobody can read and nobody has said is asked for: one tap
   on the item, one on the unit if it has more than one, and the quantity if that could not be read either.
+
+## 13. Read now (owner, 26 Dec; MIG 0112 `billreader`)
+
+The owner photographs bills and taps **⚡ Read now** (right of Gallery, shown while a bill waits). The database starts the owner's own
+reading task at Claude over the task's API trigger (`POST …/v1/claude_code/routines/{id}/fire`, research preview). The 4-hour check stays:
+if the trigger changes or fails, bills are still read.
+
+- **Setup, once, owner only** (Settings → Read now button): the task's address and token. The token goes into the encrypted store (Vault),
+  not into a table: no login role can read it, backups dump `public` and `auth` only, and it can start that one task and nothing else.
+- **`start_bill_reading`** (owner/manager): a bill must wait, one start in 5 minutes per shop, row lock for two taps. Answers `started`,
+  `running`, `none` or `failed` with a reason (`token`, `paused`, `limit`, `down`). No clear answer = `started` + `unknown`, because Claude
+  has no request id: a second call would be a second run.
+- **`dsb_start_reader`**: fixed address, 6.5 s limit (the server allows 8), the `http` extension in its own schema `dsb_http` that no login
+  role may enter. Only connection errors count as "no clear answer"; any other fault is raised.
+- **A shop deleted for good** (`purge_due_resets`) takes its token along. After a reset or a restore the owner sets it up again.
+- Read twice (tap and 4-hour check together): both fill the same draft; the second is refused as already read. Costs plan usage, no data.

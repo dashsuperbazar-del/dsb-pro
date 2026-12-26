@@ -1608,6 +1608,28 @@ details.ai-note > summary {
 .bill-about .shortcut-chips {
   margin: 0;
 }
+.bill-scan {
+  position: relative;
+}
+.bill-scan > .info-dot {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+}
+.scan-row {
+  gap: 8px;
+}
+.scan-row button {
+  padding-inline: 8px;
+}
+#read-now form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+#read-now label {
+  width: 100%;
+}
 .bill-scan-waiting + .bill-scan-waiting {
   border-top: 1px solid var(--border);
 }

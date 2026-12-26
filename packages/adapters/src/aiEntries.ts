@@ -256,3 +256,53 @@ export async function listBillScans(shopId: string): Promise<BillScan[]> {
   if (error) throw new Error(friendly(error));
   return (data ?? []) as BillScan[];
 }
+
+/** 0112: the owner's bill reading task at Claude, as far as the app may see it: never its token or its id. */
+export type BillReader = {
+  created_at: string;
+  last_started_at: string | null;
+  last_problem: ReadingProblem | null;
+};
+/** Why Claude did not start: token refused, task paused, plan limit, not reachable; unknown = no clear answer. */
+export type ReadingProblem = 'token' | 'paused' | 'limit' | 'down' | 'unknown';
+export type ReadingStart = {
+  state: 'started' | 'running' | 'none' | 'failed';
+  waiting: number;
+  since?: string;
+  problem?: ReadingProblem;
+};
+
+/** Reads the waiting bills now instead of at the next check. Starts at most one run in 5 minutes. */
+export async function startBillReading(shopId: string): Promise<ReadingStart> {
+  const { data, error } = await getSupabaseClient().rpc('start_bill_reading', {
+    p_shop_id: shopId,
+  });
+  if (error) throw new Error(friendly(error));
+  return data as ReadingStart;
+}
+
+export async function getBillReader(shopId: string): Promise<BillReader | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('bill_readers')
+    .select('created_at,last_started_at,last_problem')
+    .eq('shop_id', shopId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(friendly(error));
+  return data as BillReader | null;
+}
+
+/** Owner only. The token goes into the database's locked store and can never be read back. */
+export async function setBillReader(shopId: string, address: string, token: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('set_bill_reader', {
+    p_shop_id: shopId,
+    p_address: address,
+    p_token: token,
+  });
+  if (error) throw new Error(friendly(error));
+}
+
+export async function removeBillReader(shopId: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('remove_bill_reader', { p_shop_id: shopId });
+  if (error) throw new Error(friendly(error));
+}
