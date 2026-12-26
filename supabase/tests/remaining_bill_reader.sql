@@ -14,12 +14,18 @@ select set_config('br.answer','200',false);
 
 select ok(position('https://api.anthropic.com/v1/claude_code/routines/' in prosrc)>0 and not has_function_privilege('authenticated',oid,'execute')
  and not has_function_privilege('anon',oid,'execute'),'the address is fixed in the function, and no client can call it') from pg_proc where proname='dsb_start_reader';
+-- The whole definition, so that a body the server has already parsed (begin atomic) is read too; Supabase's own schemas are left out.
+select is((select array_agg(n.nspname||'.'||p.proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p')
+  and n.nspname not in ('pg_catalog','information_schema','extensions','supabase_functions','net')
+  and case when p.prokind in ('f','p') then pg_get_functiondef(p.oid) end ~* '\mhttp(_[a-z_]+)?\s*\('),array['public.dsb_start_reader'],
+ 'no other function hands anything to the add-on');
 create or replace function dsb_start_reader(p_routine text,p_token text,p_ms integer) returns integer language plpgsql security definer set search_path=public as $$
 begin insert into pg_temp.calls values(p_routine,p_token,p_ms); return current_setting('br.answer')::int; end $$;
 select ok(not has_function_privilege('anon','public.'||f,'execute') and has_function_privilege('authenticated','public.'||f,'execute'),'signed-in only: '||f)
  from unnest(array['set_bill_reader(uuid,text,text)','remove_bill_reader(uuid)','start_bill_reading(uuid)']) f;
 select ok((select relrowsecurity from pg_class where oid='public.bill_readers'::regclass),'RLS is on');
-select ok(not has_schema_privilege(r,s,'usage'),s||' is closed to '||r) from unnest(array['anon','authenticated']) r,unnest(array['vault','dsb_http']) s;
+select ok(not has_schema_privilege(r,s,'usage'),s||' is closed to '||r) from unnest(array['anon','authenticated']) r,unnest(array['vault']) s;
+select ok(to_regtype('extensions.http_request') is not null,'the add-on sits where Supabase''s live servers put it');
 select ok(not has_table_privilege('authenticated','bill_readers','insert,update,delete') and not has_column_privilege('authenticated','bill_readers','secret_id','select')
  and not has_column_privilege('authenticated','bill_readers','routine_id','select'),'the app reads neither the task nor where its token is, and writes nothing');
 
