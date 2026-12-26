@@ -921,20 +921,20 @@ test('a repeated supplier bill number asks before posting, and global search ope
     page.getByRole('status').filter({ hasText: 'Purchase posted (1 item)' }).first(),
   ).toBeVisible();
 
-  // Same supplier + same bill number: a confirm; Cancel posts nothing.
+  // Same supplier + same bill number: the saved bill opens beside this one; going back posts nothing.
   await page.goto('/purchases?new=1');
   await expect(purchase.locator('input[name="date"]')).not.toHaveValue('');
   // Owner, 18 Dec: a new bill starts with no supplier; it is picked by hand.
   await purchase.locator('select[name="partyId"]').selectOption({ label: 'Dup Supplier' });
   await purchase.locator('input[name="billNo"]').fill('dup-7');
   await fillBillItem(purchase, 1, 'Dup Sugar', '1', '10');
-  let message = '';
-  page.once('dialog', (d) => {
-    message = d.message();
-    void d.dismiss();
-  });
   await purchase.getByRole('button', { name: 'Post purchase', exact: true }).click();
-  await expect.poll(() => message).toMatch(/^Possible duplicate of bill #DUP-7 dated .*₹20\.00/);
+  const same = page.getByRole('dialog', { name: 'Is this the same bill?' });
+  await expect(same).toContainText('DUP-7');
+  await expect(same).toContainText('₹20.00');
+  await expect(same).toContainText('0 of 1 items are the same.');
+  await same.getByRole('button', { name: 'Go back and check my entry' }).click();
+  await expect(same).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Purchase posted' })).toHaveCount(0);
 
   await page.goto('/search');

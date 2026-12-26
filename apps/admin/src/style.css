@@ -3221,6 +3221,13 @@ label {
   line-height: 1;
   text-shadow: 0 0 3px #000;
   pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Still see-through while pressed (a phone keeps "hover" after a tap). */
+.bill-float-nav button:hover:not(:disabled),
+.bill-float-nav button:active:not(:disabled) {
+  background: rgb(40 40 40 / 60%);
+  color: #fff;
 }
 .bill-float-nav button:disabled {
   opacity: 0.45;

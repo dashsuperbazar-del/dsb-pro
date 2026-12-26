@@ -1,0 +1,310 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import {
+  getPurchaseDetail,
+  getPurchaseExtras,
+  QUICK_BILL_CHARGE,
+  type PurchaseExtras,
+} from '@dsb-pro/adapters';
+import { formatQuantity } from '@dsb-pro/core';
+import { readLocalDocument } from '../lib/billDocumentStore';
+import { dayText, whenText } from '../lib/dayText';
+import {
+  pairAgrees,
+  pairLines,
+  type ComparedLine,
+  type DuplicateMatch,
+} from '../lib/duplicateBill';
+import { errorText } from '../lib/friendlyError';
+import { rupees } from '../lib/money';
+import { listOfflinePurchases } from '../lib/offlineSync';
+import { BillDocumentPreview } from './BillDocumentPreview';
+import { Sheet } from './Kit';
+
+export type SavedBill = {
+  detail: Awaited<ReturnType<typeof getPurchaseDetail>>;
+  extras: PurchaseExtras;
+};
+/** What the user decided: another bill (post it), back to the form, the same bill (drop this entry, or put its items
+ * into the saved quick bill). Nothing is posted or removed by the sheet itself. */
+export type DuplicateAnswer =
+  | { kind: 'different' }
+  | { kind: 'back' }
+  | { kind: 'remove'; label: string }
+  | { kind: 'add'; saved: SavedBill };
+/** The bill being entered, as shown beside the saved one. */
+export type EnteredBill = {
+  supplierName: string;
+  billNo: string | null;
+  businessDate: string;
+  totalPaise: number | null;
+  lines: ComparedLine[];
+  photo: { scope: string; id: string; path: string } | null;
+  /** 'edit': a posted bill is being corrected, so there is no entry to remove or to add. */
+  as: 'new' | 'quick' | 'edit';
+};
+type Shown = {
+  lines: ComparedLine[];
+  enteredAt: string | number;
+  photos: string[];
+  /** The saved bill holds only a total (quick bill): its items are still to be added. */
+  quick: boolean;
+  saved: SavedBill | null;
+};
+
+const lineText = (l: ComparedLine | null) =>
+  l ? `${formatQuantity(l.qty)} ${l.unit} × ${rupees(l.unitPricePaise)}` : '—';
+
+/** Owner, 26 Dec: "it should let you open that duplicate bill, so you check on the go if it is the same bill". */
+export function DuplicateBillSheet({
+  shopId,
+  matches,
+  entered,
+  canAddItems,
+  onAnswer,
+}: {
+  shopId: string;
+  matches: DuplicateMatch[];
+  entered: EnteredBill;
+  canAddItems: boolean;
+  onAnswer: (a: DuplicateAnswer) => void;
+}) {
+  const [at, setAt] = useState(0);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [error, setError] = useState('');
+  const [tries, setTries] = useState(0);
+  const match = matches[at]!;
+  const bill = match.bill;
+  useEffect(() => {
+    let live = true;
+    setShown(null);
+    setError('');
+    void (async () => {
+      try {
+        // A bill still waiting on this phone is not on the server yet: its own record is shown.
+        const queued = (await listOfflinePurchases(shopId).catch(() => [])).find(
+          (r) => r.clientId === bill.id,
+        );
+        if (queued) {
+          const sent = (queued.request.lines ?? []) as { unitPricePaise?: number }[];
+          if (live)
+            setShown({
+              lines: queued.lines.map((l, i) => ({
+                itemId: l.itemId,
+                name: l.itemName,
+                qty: String(l.qty),
+                unit: l.unitName,
+                unitPricePaise: sent[i]?.unitPricePaise ?? 0,
+              })),
+              enteredAt: queued.createdAt,
+              photos: [],
+              quick: false,
+              saved: null,
+            });
+          return;
+        }
+        const [detail, extras] = await Promise.all([
+          getPurchaseDetail(shopId, bill.id),
+          getPurchaseExtras(shopId, bill.id),
+        ]);
+        if (live)
+          setShown({
+            lines: detail.lines.map((l) => ({
+              itemId: l.item_id,
+              name: l.item_name_snapshot,
+              qty: l.qty,
+              unit: l.unit_name_snapshot,
+              unitPricePaise: l.unit_price_paise,
+            })),
+            enteredAt: detail.bill.created_at,
+            photos: extras.images,
+            quick:
+              !detail.lines.length && extras.charges.some((c) => c.label === QUICK_BILL_CHARGE),
+            saved: { detail, extras },
+          });
+      } catch (e) {
+        if (live) setError(errorText(e));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [shopId, bill.id, tries]);
+
+  // This entry's own photo, from the phone when it is still there.
+  const [own, setOwn] = useState<Blob | null>(null);
+  const photo = entered.photo;
+  useEffect(() => {
+    let live = true;
+    if (photo)
+      void readLocalDocument(photo.scope, photo.id).then(
+        (b) => live && setOwn(b),
+        () => undefined,
+      );
+    return () => {
+      live = false;
+    };
+  }, [photo?.id]);
+
+  const pairs = useMemo(
+    () => (shown ? pairLines(entered.lines, shown.lines) : []),
+    [shown, entered.lines],
+  );
+  const label = bill.billNo
+    ? `bill no. ${bill.billNo}`
+    : `the bill of ${dayText(bill.businessDate)}`;
+  const facts: [string, string, string][] = [
+    ['Bill no.', entered.billNo || 'not typed', bill.billNo || 'not typed'],
+    ['Date', dayText(entered.businessDate), dayText(bill.businessDate)],
+    [
+      'Total',
+      entered.totalPaise === null ? '—' : rupees(entered.totalPaise),
+      rupees(bill.totalPaise),
+    ],
+    [
+      'Items',
+      entered.as === 'quick' ? 'total only' : String(entered.lines.length),
+      !shown ? '…' : shown.quick ? 'total only' : String(shown.lines.length),
+    ],
+    ['Entered', 'now', !shown ? '…' : whenText(new Date(shown.enteredAt).toISOString())],
+  ];
+  const agree = pairs.filter(pairAgrees).length;
+  const toAdd = entered.as === 'new' && canAddItems && !!shown?.saved && shown.quick;
+  const items = `${entered.lines.length} item${entered.lines.length === 1 ? '' : 's'}`;
+  return (
+    <Sheet open title="Is this the same bill?" onClose={() => onAnswer({ kind: 'back' })}>
+      <div class="dup-bill">
+        <p>
+          {entered.supplierName} already has a saved bill with{' '}
+          {match.reason === 'bill_no'
+            ? 'the same bill number'
+            : 'the same total, 3 days or less apart'}
+          . Compare them before you post.
+        </p>
+        {matches.length > 1 && (
+          <p class="dup-pick">
+            <button
+              type="button"
+              aria-label="Previous saved bill"
+              disabled={at === 0}
+              onClick={() => setAt(at - 1)}
+            >
+              ‹
+            </button>{' '}
+            Saved bill {at + 1} of {matches.length}{' '}
+            <button
+              type="button"
+              aria-label="Next saved bill"
+              disabled={at === matches.length - 1}
+              onClick={() => setAt(at + 1)}
+            >
+              ›
+            </button>
+          </p>
+        )}
+        <table class="dup-table">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">This bill</th>
+              <th scope="col">Saved bill</th>
+            </tr>
+          </thead>
+          <tbody>
+            {facts.map(([name, mine, saved]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                <td>{mine}</td>
+                <td class={name === 'Entered' || saved === '…' || mine === saved ? '' : 'differs'}>
+                  {saved}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {error ? (
+          <p role="alert">
+            The saved bill could not be opened: {error}{' '}
+            <button type="button" onClick={() => setTries((n) => n + 1)}>
+              Try again
+            </button>
+          </p>
+        ) : !shown ? (
+          <p role="status">Opening the saved bill…</p>
+        ) : shown.quick ? (
+          <p class="dup-note">
+            The saved bill is a quick bill: only its total was entered, its items are still missing.
+          </p>
+        ) : (
+          entered.as !== 'quick' && (
+            <p class="dup-note" data-testid="dup-agree">
+              {agree === pairs.length
+                ? 'Every item is the same.'
+                : `${agree} of ${pairs.length} items are the same.`}
+            </p>
+          )
+        )}
+        {shown && pairs.length > 0 && (
+          <table class="dup-table" aria-label="Items of both bills">
+            <tbody>
+              {pairs.map((p, i) => (
+                <tr key={i}>
+                  <th scope="row">{p.name}</th>
+                  <td>{lineText(p.mine)}</td>
+                  <td class={pairAgrees(p) ? '' : 'differs'}>{lineText(p.saved)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {(photo || (shown && shown.photos.length > 0)) && (
+          <div class="dup-photos">
+            <div>
+              <strong>This bill</strong>
+              {photo ? (
+                <BillDocumentPreview
+                  key={own ? 'phone' : 'server'}
+                  {...(own ? { blob: own } : { path: photo.path })}
+                  name="This bill"
+                />
+              ) : (
+                <p class="muted">No photo</p>
+              )}
+            </div>
+            <div>
+              <strong>Saved bill</strong>
+              {shown?.photos.length ? (
+                shown.photos.map((path) => (
+                  <BillDocumentPreview key={path} path={path} name="Saved bill" />
+                ))
+              ) : (
+                <p class="muted">No photo</p>
+              )}
+            </div>
+          </div>
+        )}
+        <div class="dup-answers">
+          {entered.as !== 'edit' &&
+            (toAdd ? (
+              <button
+                type="button"
+                class="primary"
+                onClick={() => onAnswer({ kind: 'add', saved: shown!.saved! })}
+              >
+                Same bill: put {items} into it
+              </button>
+            ) : (
+              <button type="button" onClick={() => onAnswer({ kind: 'remove', label })}>
+                Same bill: remove this entry
+              </button>
+            ))}
+          <button type="button" onClick={() => onAnswer({ kind: 'different' })}>
+            {entered.as === 'edit' ? 'Different bill: save it' : 'Different bill: post it'}
+          </button>
+          <button type="button" class="link" onClick={() => onAnswer({ kind: 'back' })}>
+            Go back and check my entry
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}

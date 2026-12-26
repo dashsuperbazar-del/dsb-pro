@@ -96,4 +96,53 @@ test('quick bill posts its total to the ledger, then items are added keeping the
     page.getByRole('status').filter({ hasText: 'Bill corrected (1 item)' }).first(),
   ).toBeVisible();
   expect(prompts.some((m) => /paper bill total/.test(m))).toBe(true);
+
+  // Owner, 26 Dec: a bill that may already be saved opens beside this one. The saved one is a quick bill, so the items
+  // go into it: one bill in the supplier's account, not two.
+  const chooseSupplier = async () => {
+    await page.goto('/purchases?new=1');
+    await expect(post.locator('input[name="date"]')).not.toHaveValue('');
+    await post.locator('select[name="partyId"]').selectOption({ label: 'Sunil Jain' });
+  };
+  const press = () => post.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  const same = page.getByRole('dialog', { name: 'Is this the same bill?' });
+  await chooseSupplier();
+  await post.getByLabel('Quick bill total ₹').fill('960');
+  await press();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Quick bill posted: ₹960.00' }).first(),
+  ).toBeVisible();
+  await chooseSupplier();
+  await post.getByLabel('Choose bill image', { exact: true }).setInputFiles({
+    name: 'paper.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(image, 'base64'),
+  });
+  await expect(post.getByLabel('Bill attachment')).toContainText('Upload confirmed');
+  await fillBillItem(post, 1, 'Quick Oil', '10', '96');
+  await press();
+  await expect(same).toContainText('only its total was entered');
+  await expect(same.locator('.dup-photos img').first()).toBeVisible();
+  await same.getByRole('button', { name: 'Same bill: put 1 item into it' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing is saved yet' })).toBeVisible();
+  await edit.getByRole('button', { name: 'Save corrected bill', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Bill corrected (1 item)' }).first(),
+  ).toBeVisible();
+
+  // The same total typed as a quick bill once more: asked about, compared and removed. Nothing is posted.
+  await chooseSupplier();
+  await post.getByLabel('Quick bill total ₹').fill('960');
+  await press();
+  await expect(same).toContainText('Quick Oil');
+  await same.getByRole('button', { name: 'Same bill: remove this entry' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'nothing was posted' }).first(),
+  ).toBeVisible();
+  await page.goto('/purchases');
+  const saved = page.getByRole('button', { name: /Sunil Jain.*₹960\.00/ });
+  await expect(saved).toHaveCount(1);
+  await saved.click();
+  await expect(detail).toContainText('Quick Oil');
+  await expect(detail.locator('.bill-photo-inline').first()).toBeVisible();
 });

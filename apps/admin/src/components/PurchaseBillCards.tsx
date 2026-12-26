@@ -1704,6 +1704,7 @@ function SalePriceBox(props: {
     <div class="bill-card-sale" role="group" aria-label={`Item ${n} sale prices`}>
       <strong class="bill-card-sale-title">
         Sale prices <span>(optional, updates item)</span>
+        <small class="hint field">Saved to the item only after the bill is posted.</small>
       </strong>
       <div class="bill-card-units" role="group" aria-label={`Item ${n} prices entered per`}>
         <small class="muted">Prices entered per</small>
@@ -1848,9 +1849,7 @@ function SalePriceBox(props: {
         <small class="muted">
           Current prices could not be loaded. A price typed here replaces the current one.
         </small>
-      ) : (
-        <small class="hint field">Saved to the item only after the bill is posted.</small>
-      )}
+      ) : null}
     </div>
   );
 }

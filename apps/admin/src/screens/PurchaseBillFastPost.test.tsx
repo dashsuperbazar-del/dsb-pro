@@ -41,6 +41,12 @@ const api = vi.hoisted(() => ({
   getPurchaseExtras: vi.fn(),
   postPurchaseOutcome: vi.fn(),
   postPurchaseV2Outcome: vi.fn(),
+  postQuickPurchaseOutcome: vi.fn(),
+  editPurchaseBillOutcome: vi.fn(),
+  getPurchaseBillVersion: vi.fn().mockResolvedValue('v1'),
+  QUICK_BILL_CHARGE: 'Items pending (quick bill)',
+  listAiDrafts: vi.fn().mockResolvedValue([]),
+  rejectAiDraft: vi.fn().mockResolvedValue(undefined),
   listItemPurchasePrices: vi.fn().mockResolvedValue([]),
   listItemSaleMovements: vi.fn().mockResolvedValue({ sales: [], returns: [], truncated: false }),
 }));
@@ -304,17 +310,12 @@ test('the supplier bills are read when the supplier is chosen, so Post does not 
   await item(1, '1', '10');
   await setField('input[name="billNo"]', 'inv-9');
   api.postPurchaseV2Outcome.mockResolvedValue(committed());
-  let readsAtCheck = -1;
-  vi.mocked(window.confirm).mockImplementation(() => {
-    readsAtCheck = api.listSupplierBillsForDuplicateCheck.mock.calls.length;
-    return true;
-  });
   await click(postButton());
-  await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('INV-9');
-  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('INV-9'));
   // The read was reused for the check (not repeated at Post time).
-  expect(readsAtCheck).toBe(1);
+  expect(api.listSupplierBillsForDuplicateCheck).toHaveBeenCalledTimes(1);
+  await answer('Different bill: post it');
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
 });
 
 test('a bill voided on another device does not raise the duplicate warning (backlog 0070)', async () => {
@@ -356,28 +357,184 @@ async function postWithBillNo(no: string) {
   await click(postButton());
 }
 
-test('the same bill number older than the latest-1,000 list still warns (server lookup), and is only a confirm', async () => {
-  api.listSupplierBillsForDuplicateCheck.mockResolvedValue([]);
+// Owner, 26 Dec: the saved bill opens beside this one, and what happens next is the user's answer.
+const sheet = () =>
+  host.querySelector<HTMLElement>('[role="dialog"][aria-label="Is this the same bill?"]');
+const answer = async (text: string) => {
+  await vi.waitFor(() => expect(button(text, sheet()!)).toBeTruthy());
+  await click(button(text, sheet()!));
+};
+const savedLine = (over = {}) => ({
+  id: 'l1',
+  item_id: 'a',
+  line_no: 1,
+  item_name_snapshot: 'Item A',
+  unit_name_snapshot: 'piece',
+  conv1_snapshot: null,
+  conv2_snapshot: null,
+  unit_level: 1,
+  qty: '1.000000',
+  unit_price_paise: '1000',
+  line_total_paise: '1000',
+  ...over,
+});
+function savedBill(lines: object[], over: { bill?: object; extras?: object } = {}) {
   api.findSupplierBillDuplicates.mockResolvedValue([deepRow()]);
+  api.getPurchaseDetail.mockResolvedValue({
+    bill: {
+      ...deepRow(),
+      party_id: 'p1',
+      created_at: '2025-01-10T06:00:00Z',
+      discount_paise: '0',
+      extra_charges_paise: '0',
+      ...over.bill,
+    },
+    lines,
+    balance: null,
+  });
+  api.getPurchaseExtras.mockResolvedValue({
+    paymentType: 'credit',
+    notes: null,
+    lines: [],
+    charges: [],
+    images: [],
+    settlement: { status: 'unpaid', allocatedPaise: '0' },
+    ...over.extras,
+  });
+}
+const quickExtras = {
+  charges: [{ lineNo: 1, label: 'Items pending (quick bill)', amountPaise: '7777' }],
+};
+
+test('a bill number older than the latest-1,000 list opens the saved bill beside this one; "Different bill" posts it', async () => {
+  savedBill([savedLine(), savedLine({ id: 'l2', item_id: 'z', item_name_snapshot: 'Item Z' })]);
   await postWithBillNo('inv-9');
-  await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('INV-9');
-  expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('2025-01-10');
-  // The lookup was asked for this supplier and bill number.
-  expect(api.findSupplierBillDuplicates.mock.calls[0]![1]).toBe('p1');
-  expect(api.findSupplierBillDuplicates.mock.calls[0]![2]).toBe('inv-9');
-  // "Post anyway" posts; nothing was blocked or posted by the check itself.
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('1 of 2 items are the same'));
+  // The lookup was asked for this supplier and bill number, and the bill it found was opened.
+  expect(api.findSupplierBillDuplicates.mock.calls[0]!.slice(1, 3)).toEqual(['p1', 'inv-9']);
+  expect(api.getPurchaseDetail).toHaveBeenCalledWith(SHOP, 'ancient-1');
+  expect(sheet()!.textContent).toContain('Acme already has a saved bill with the same bill number');
+  expect(sheet()!.textContent).toContain('10 Jan 2025');
+  expect(sheet()!.textContent).toContain('₹77.77');
+  expect(sheet()!.textContent).toContain('Item Z');
+  // Nothing is posted, and the form cannot change, while it is being compared.
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  expect(postButton().disabled).toBe(true);
+  await answer('Different bill: post it');
   await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sheet()).toBeNull();
 });
 
-test('declining the warning posts nothing', async () => {
-  api.listSupplierBillsForDuplicateCheck.mockResolvedValue([]);
-  api.findSupplierBillDuplicates.mockResolvedValue([deepRow()]);
-  vi.mocked(window.confirm).mockReturnValue(false);
+test('going back posts nothing and keeps the entry as typed', async () => {
+  savedBill([savedLine()]);
   await postWithBillNo('INV-9');
-  await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
-  await act(async () => new Promise((r) => setTimeout(r, 50)));
+  await answer('Go back and check my entry');
+  await vi.waitFor(() => expect(sheet()).toBeNull());
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('INV-9');
+  expect(postButton().disabled).toBe(false);
+});
+
+test('"Same bill" removes this entry and its AI draft after a yes, and posts nothing', async () => {
+  savedBill([savedLine()]);
+  await postWithBillNo('INV-9');
+  const drafts = Object.keys(localStorage).filter((k) => localStorage[k].includes('INV-9'));
+  expect(drafts).toHaveLength(1);
+  const id = JSON.parse(localStorage[drafts[0]!]).clientId as string;
+  api.listAiDrafts.mockResolvedValue([{ id: 'someone-else' }, { id }]);
+  // No: the entry stays.
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await answer('Same bill: remove this entry');
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('INV-9');
+  // Yes: it goes, with its draft on this phone and in AI bills.
+  await click(postButton());
+  await answer('Same bill: remove this entry');
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('This entry was removed and nothing was posted'),
+  );
+  expect(vi.mocked(window.confirm).mock.calls[1]![0]).toContain('bill no. INV-9 stays as it is');
+  expect(api.rejectAiDraft.mock.calls).toEqual([[id, 'Already saved: bill no. INV-9']]);
+  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('');
+  expect(Object.keys(localStorage).filter((k) => localStorage[k].includes('INV-9'))).toEqual([]);
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+});
+
+test('the saved bill is a quick bill: these items go into it as its correction, so it counts once', async () => {
+  savedBill([], { extras: { ...quickExtras, notes: 'by van' }, bill: { total_paise: '1000' } });
+  await postWithBillNo('INV-9');
+  await answer('Same bill: put 1 item into it');
+  await vi.waitFor(() => expect(host.textContent).toContain('Nothing is saved yet'));
+  expect(sheet()).toBeNull();
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  expect(api.editPurchaseBillOutcome).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[name="date"]')!.value).toBe('2025-01-10');
+  api.editPurchaseBillOutcome.mockResolvedValue({
+    kind: 'committed',
+    value: { billId: 'new-1', totalPaise: 1000, carriedPaise: 0, paymentId: null },
+  });
+  expect(postButton().textContent).toBe('Save corrected bill');
+  api.findSupplierBillDuplicates.mockResolvedValue([deepRow()]);
+  await click(postButton());
+  await vi.waitFor(() => expect(api.editPurchaseBillOutcome).toHaveBeenCalledTimes(1));
+  expect(api.editPurchaseBillOutcome.mock.calls[0]![0]).toMatchObject({
+    originalId: 'ancient-1',
+    partyId: 'p1',
+    billNo: 'INV-9',
+    notes: 'by van',
+    paymentType: 'credit',
+    lines: [{ itemId: 'a', unitPricePaise: 1000 }],
+  });
+  // The bill it corrects is not a duplicate of itself, and the total agrees: no more questions.
+  expect(sheet()).toBeNull();
+  expect(window.confirm).not.toHaveBeenCalled();
+});
+
+test('a saved bill that cannot be opened says so, can be tried again, and never blocks the answer', async () => {
+  savedBill([savedLine()]);
+  api.getPurchaseDetail.mockRejectedValueOnce(new Error('timeout'));
+  await postWithBillNo('INV-9');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('could not be opened'));
+  expect(button('Different bill: post it', sheet()!)).toBeTruthy();
+  await answer('Try again');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('Every item is the same.'));
+});
+
+test('two saved bills could be the same one: both can be looked at', async () => {
+  savedBill([savedLine()]);
+  api.findSupplierBillDuplicates.mockResolvedValue([
+    deepRow({ id: 'older', business_date: '2024-01-10' }),
+    deepRow(),
+  ]);
+  await postWithBillNo('INV-9');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('Saved bill 1 of 2'));
+  await click(sheet()!.querySelector<HTMLButtonElement>(label('Next saved bill'))!);
+  await vi.waitFor(() => expect(api.getPurchaseDetail).toHaveBeenLastCalledWith(SHOP, 'older'));
+  expect(sheet()!.textContent).toContain('10 Jan 2024');
+});
+
+test('a quick bill is checked too (its total goes straight to the supplier); a retry is not asked again', async () => {
+  savedBill([savedLine()], { bill: { total_paise: '50000', bill_no: null } });
+  api.findSupplierBillDuplicates.mockResolvedValue([
+    deepRow({ bill_no: null, total_paise: '50000', business_date: '2026-10-11' }),
+  ]);
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await setField('.quick-total input', '500');
+  await click(postButton());
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('the same total'));
+  expect(sheet()!.textContent).toContain('total only');
+  expect(api.postQuickPurchaseOutcome).not.toHaveBeenCalled();
+  api.postQuickPurchaseOutcome.mockResolvedValue({ kind: 'unknown', message: 'timeout' });
+  await answer('Different bill: post it');
+  await vi.waitFor(() => expect(api.postQuickPurchaseOutcome).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(postButton().disabled).toBe(false));
+  // No clear answer: the bill found now may be this very one, so the same id is simply sent again.
+  await click(postButton());
+  await vi.waitFor(() => expect(api.postQuickPurchaseOutcome).toHaveBeenCalledTimes(2));
+  expect(sheet()).toBeNull();
+  const ids = api.postQuickPurchaseOutcome.mock.calls.map((c) => c[0].clientId);
+  expect(ids[0]).toBe(ids[1]);
 });
 
 test('a failed server lookup is no warning and does not block the post', async () => {

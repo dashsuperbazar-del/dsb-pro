@@ -1,7 +1,5 @@
-import { rupees } from './money';
-
-// Possible duplicate purchase bill: a warning only. It never blocks posting (the user can always say
-// "Post anyway"), and when nothing could be read (offline) it simply finds no match.
+// Possible duplicate purchase bill: a question only (see DuplicateBillSheet). It never blocks posting (the user can
+// always say it is a different bill), and when nothing could be read (offline) it simply finds no match.
 export type KnownBill = {
   id: string;
   partyId: string | null;
@@ -20,7 +18,8 @@ const dayNumber = (iso: string) => {
   return Number.isNaN(t) ? null : Math.round(t / 86_400_000);
 };
 
-export function findDuplicateBill(
+/** Every bill that could be the same one: the same bill number first, then the same total, newest first. */
+export function findDuplicateBills(
   candidate: {
     partyId: string | null;
     billNo: string | null;
@@ -30,34 +29,60 @@ export function findDuplicateBill(
   bills: KnownBill[],
   /** sameTotal: false for a deliberate Repeat, which legitimately has the same total. */
   opts: { sameTotal?: boolean } = {},
-): DuplicateMatch | null {
-  if (!candidate.partyId) return null;
+): DuplicateMatch[] {
+  if (!candidate.partyId) return [];
   const no = normBillNo(candidate.billNo);
   const day = dayNumber(candidate.businessDate);
-  let byTotal: KnownBill | null = null;
+  const byNo: DuplicateMatch[] = [];
+  const byTotal: DuplicateMatch[] = [];
   for (const b of bills) {
     if (b.partyId !== candidate.partyId || b.status === 'VOID') continue;
-    if (no && normBillNo(b.billNo) === no) return { bill: b, reason: 'bill_no' };
-    if (opts.sameTotal === false || byTotal || candidate.totalPaise === null || day === null)
+    if (no && normBillNo(b.billNo) === no) {
+      byNo.push({ bill: b, reason: 'bill_no' });
       continue;
+    }
+    if (opts.sameTotal === false || candidate.totalPaise === null || day === null) continue;
     const other = dayNumber(b.businessDate);
     if (
       other !== null &&
       Math.abs(day - other) <= DUPLICATE_TOTAL_WINDOW_DAYS &&
       String(b.totalPaise) === String(candidate.totalPaise)
     )
-      byTotal = b;
+      byTotal.push({ bill: b, reason: 'total' });
   }
-  return byTotal ? { bill: byTotal, reason: 'total' } : null;
+  const newest = (x: DuplicateMatch, y: DuplicateMatch) =>
+    y.bill.businessDate.localeCompare(x.bill.businessDate);
+  return [...byNo.sort(newest), ...byTotal.sort(newest)];
 }
 
-export function duplicateMessage(m: DuplicateMatch): string {
-  const label = m.bill.billNo ? `bill #${m.bill.billNo}` : 'a bill';
-  const why =
-    m.reason === 'bill_no'
-      ? 'same supplier and bill number'
-      : `same supplier and total within ${DUPLICATE_TOTAL_WINDOW_DAYS} days`;
-  return `Possible duplicate of ${label} dated ${m.bill.businessDate}, ${rupees(m.bill.totalPaise)} (${why}). Post anyway?`;
+/** What a bill line says, for the side-by-side list of two bills. */
+export type ComparedLine = {
+  itemId: string;
+  name: string;
+  qty: string;
+  unit: string;
+  unitPricePaise: string | number;
+};
+export type LinePair = { name: string; mine: ComparedLine | null; saved: ComparedLine | null };
+
+const sameLine = (a: ComparedLine, b: ComparedLine) =>
+  Number(a.qty) === Number(b.qty) &&
+  a.unit.trim().toLowerCase() === b.unit.trim().toLowerCase() &&
+  String(a.unitPricePaise) === String(b.unitPricePaise);
+export const pairAgrees = (p: LinePair) => !!p.mine && !!p.saved && sameLine(p.mine, p.saved);
+
+/** The saved bill's lines in order, each beside this bill's line of the same item; then this bill's other lines. */
+export function pairLines(mine: ComparedLine[], saved: ComparedLine[]): LinePair[] {
+  const left = [...mine];
+  const take = (s: ComparedLine) => {
+    const sameItem = (m: ComparedLine) =>
+      m.itemId === s.itemId || m.name.trim().toLowerCase() === s.name.trim().toLowerCase();
+    let i = left.findIndex((m) => sameItem(m) && sameLine(m, s));
+    if (i < 0) i = left.findIndex(sameItem);
+    return i < 0 ? null : left.splice(i, 1)[0]!;
+  };
+  const pairs = saved.map((s): LinePair => ({ name: s.name, mine: take(s), saved: s }));
+  return [...pairs, ...left.map((m): LinePair => ({ name: m.name, mine: m, saved: null }))];
 }
 
 /**
