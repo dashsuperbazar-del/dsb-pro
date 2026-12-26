@@ -29,12 +29,15 @@ from live;
 SQL
     ;;
   api:3)
-    answer=$(curl -sS --max-time 20 "${2%/}/rest/v1/none" -H "apikey: $3" -H 'Accept-Profile: extensions' 2>/dev/null) || answer=
-    code=$(jq -r '.code? // empty' <<<"$answer" 2>/dev/null) || code=
+    [[ -n "$2" && -n "$3" ]] || { echo 'live_api_closed=unreadable (no address or key was given)'; exit 0; }
+    answer=$(curl -sS --max-time 20 -w '\n%{http_code}' "${2%/}/rest/v1/none" -H "apikey: $3" -H 'Accept-Profile: extensions' 2>/dev/null) || true
+    status=${answer##*$'\n'} body=${answer%$'\n'*}
+    code=$(jq -r '.code? // empty' <<<"$body" 2>/dev/null) || code=
+    said=$(jq -r '[.message?,.hint?]|map(select(.!=null))|join(" ")|gsub("\\s+";" ")|.[0:200]' <<<"$body" 2>/dev/null) || said=
     case "$code" in
-      PGRST106) echo "live_api_closed=yes ($(jq -r '.hint // "no hint"' <<<"$answer"))" ;;
-      PGRST205 | 42P01) echo 'live_api_closed=NO: the API serves the extensions schema' ;;
-      *) echo "live_api_closed=unreadable${code:+ ($code)}" ;;
+      PGRST106) echo "live_api_closed=yes ($said)" ;;
+      PGRST205 | 42P01) echo "live_api_closed=NO: the API serves the extensions schema ($said)" ;;
+      *) echo "live_api_closed=unreadable (status ${status:-none} ${code:-no code} $said)" ;;
     esac ;;
   *) usage ;;
 esac
