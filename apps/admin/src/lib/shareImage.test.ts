@@ -151,7 +151,7 @@ describe('purchase bill image', () => {
       { name: 'Gupta Traders', phone: null },
       [{ lineNo: 1, discountBp: 0, gstBp: 1200 }],
     );
-    expect(doc.items[0]!.sub).toBe('2 box × ₹100.00 + 12% GST');
+    expect(doc.items[0]!.sub).toBe('2 box of 12 × ₹100.00 + 12% GST');
     expect(doc.totals.map((t) => `${t.left}=${t.right}`)).toEqual([
       'Items=₹200.00',
       'Discount=−₹5.00',

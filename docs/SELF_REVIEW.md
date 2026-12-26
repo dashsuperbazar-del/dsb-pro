@@ -1,0 +1,79 @@
+# Self-review: run this on every change before a reviewer sees it
+
+Why it exists (owner, 26 Dec 2026): Codex caught two faults in #304 that the builder and the builder's own reviewer
+had both missed. All 105 faults Codex reported from #11 to #304 were then sorted by cause. The checks below are those
+causes, most frequent first. A check is passed by **evidence**, never by "looks fine".
+
+## How to run it
+
+1. **Before code.** Write one line per thing the change adds or alters (a field, a state, a rule, a unit, a button).
+2. **After code.** For each of those lines go through checks 1–12. Write the result in the PR under "Self-review":
+   the test, query or picture that proves it, or "n/a" with the reason. An empty line is a failed check.
+3. **Break it on purpose.** Every new test must be seen failing on the old code. A test that never failed proves nothing.
+4. **Then the fresh reviewer.** Give it this file and the table, and ask for the case the table missed.
+5. **When someone else finds a fault** (Codex, the reviewer, CI, the owner): name its check, search the whole app for
+   the same cause, fix every hit, add the test, and add a line under "What slipped through". If no check covers it,
+   add one. Two faults with one cause mean the check is too weak: turn it into an automated test.
+
+## The checks
+
+**1. Every state (20 of 105).** List the states a record can be in and try the change in each one: being typed, saved
+as a draft, sending, waiting on the phone, refused by the server, posted, corrected (replaced), void, archived, a quick
+bill without items, an AI draft; and the screen itself: still loading, offline, left and reopened, sent twice.
+Then what stays behind: after Post, Cancel, Hold and "+ New", is every field empty that should be?
+
+**2. Every place (9).** A new field or meaning must reach every screen that shows, compares, adds up, copies, prints or
+sends the thing. Search by the _old_ neighbour of the new field (for carton size: every use of `unit_level`), list
+every hit, and mark each "changed" or "not needed because…". Usual places: New Bill, batch entry, AI drafts, corrected
+bill, duplicate check, offline queue, purchase and sales history, POS, held bills, Quick Bill, returns, stock count,
+Stock close, Stock Manager, Price Desk, item page, Ledger, reports, CSV, receipt and share picture, online shop,
+backup and restore (`scripts/export-tables.json`), shop reset.
+
+**3. Old versions (10).** Old app with new database, new app with old database, a phone holding data saved by the last
+version, a request queued before the update. The upgrade check must look at the effective rule, not only the name.
+
+**4. Who may do it (9).** Owner, manager, accountant, cashier; a role lowered while the app is open; another shop of
+the same business; another business. Hide what a role may not do, and prove the server refuses it too (pgTAP).
+
+**5. Two at once (8).** A slow answer arriving after a newer one; a double tap; two phones; two tabs; a count while a
+sale is posted. One request at a time, or a lock, or a request id that makes the second one harmless.
+
+**6. When it fails (8).** Cut the connection before, during and after the send. Saved but not refreshed must not read
+as "not saved". "Could not read" must not read as "there is none". No failure is silent, and a retry never doubles.
+
+**7. Money and quantity (7).** Paise and exact quantities as text or bigint, never through Number. Same unit on both
+sides of every comparison (per piece, packet, carton of _which_ size). Discount, GST, round-off and advances included.
+No total multiplied by a join. Check one bill by hand.
+
+**8. Odd input (6).** Empty, 0, very large, half typed, spaces, "NOBILL", Hindi digits, a name inside another name,
+a size inside a name. Wrong input is refused where it is typed, before anything is frozen or sent.
+
+**9. Whole lists (6).** More than one page, exactly one page, the row on the border between pages, archived and left
+members that still count, an empty list.
+
+**10. Dates (4).** The shop's day, not the phone's; a phone with a wrong clock; a backdated bill; "as of" a past day;
+an app left open over midnight.
+
+**11. Build and size (10, with speed).** The built app, not only the source: size limits, stubs, styles on a 360 px
+phone (look at every changed screen), print, an index for every new lookup, 10,000 items.
+
+**12. Words match facts (8).** STATE.md, ledger row, PR text and what the owner is told: every number copied from
+output, "live" only after the deploy succeeded, untested things named as untested.
+
+## Before every push
+
+- [ ] Checks 1–12 have evidence in the PR text.
+- [ ] The full diff was read once as an attacker: for each changed line, "which input makes this wrong?"
+- [ ] The same mistake was searched for in the rest of the app, not only in the changed file.
+- [ ] Money or stock changed: one example worked out by hand matches the app.
+- [ ] Known gaps are written down for the owner, not left for a reviewer to find.
+
+## What slipped through
+
+| When | Fault                                                                   | Check | Now caught by                 |
+| ---- | ----------------------------------------------------------------------- | ----- | ----------------------------- |
+| #303 | Stock of items that had left a billing group was missing from its total | 9     | `itemGroups` tests            |
+| #302 | A second carton size's price was compared with the cost of another size | 7     | `remaining_carton_price.sql`  |
+| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison   | 2     | `DuplicateBillSheet.test.tsx` |
+| #304 | No photo for a possible duplicate still waiting on the phone            | 1     | `DuplicateBillSheet.test.tsx` |
+| #304 | "NOBILL" compared as if it were a bill number (found by the owner)      | 8     | `duplicateBill` tests         |

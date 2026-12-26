@@ -1,3 +1,4 @@
+import { unitBought } from '../lib/cartonSizes';
 import { useState } from 'preact/hooks';
 import {
   listSupplierBillLines,
@@ -114,7 +115,7 @@ export function SupplierBillCards({
                     <span>
                       {l.item_name_snapshot}{' '}
                       <span class="muted">
-                        ({qtyText(l.qty)} {l.unit_name_snapshot})
+                        ({qtyText(l.qty)} {unitBought(l)})
                       </span>
                     </span>
                     <span class="num">{rupees(l.line_total_paise)}</span>

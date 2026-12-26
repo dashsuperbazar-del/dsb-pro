@@ -225,7 +225,10 @@ export function BatchPurchaseEntry({
                   patch(i, { unitLevel: Number(e.currentTarget.value) as 1 | 2 | 3 })
                 }
               >
-                <option value="1">{item?.unit1 || 'Big unit'}</option>
+                <option value="1">
+                  {item?.unit1 || 'Big unit'}
+                  {item?.unit2 && item.conv1 ? ` of ${Number(item.conv1)}` : ''}
+                </option>
                 {item?.unit2 && <option value="2">{item.unit2}</option>}
                 {item?.unit3 && <option value="3">{item.unit3}</option>}
               </select>

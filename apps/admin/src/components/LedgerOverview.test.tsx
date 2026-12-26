@@ -322,6 +322,29 @@ test('unpaid bills first, oldest first; then paid ones, newest first', () => {
   ]);
 });
 
+test('a carton line names its size, a loose or single-unit line does not', async () => {
+  const carton = (n: number, level: number, conv1: number | null) => ({
+    ...line('B1', n),
+    unit_name_snapshot: level === 1 ? 'CTN' : 'PC',
+    unit_level: level,
+    conv1_snapshot: conv1,
+    qty: '2',
+  });
+  api.listSupplierBillLines.mockResolvedValue(
+    new Map([
+      ['B1', [carton(1, 1, 120), carton(2, 1, 144), carton(3, 2, 144), carton(4, 1, null)]],
+    ]),
+  );
+  api.readBillCodes.mockResolvedValue(new Map());
+  await show(
+    <SupplierBillCards shopId="shop" bills={[bill('B1', '2026-12-01', 4000)]} payments={[]} />,
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain('Item 1 (2 CTN of 120)'));
+  expect(host.textContent).toContain('Item 2 (2 CTN of 144)');
+  expect(host.textContent).toContain('Item 3 (2 PC)');
+  expect(host.textContent).toContain('Item 4 (2 CTN)');
+});
+
 test('a bill shows its items, what is left and only its own posted payments', async () => {
   api.listSupplierBillLines.mockResolvedValue(
     new Map([

@@ -62,6 +62,7 @@ Per packet, in one session where possible:
 2. Write failing tests (pgTAP for DB, Vitest for core, Playwright for screen flows).
 3. Migration → adapters → UI. Money in paise, no client DELETE, RLS + pgTAP per new table.
 4. Local: `pnpm lint && pnpm typecheck && pnpm test` + pgTAP.
+   Then the self-review: all 12 checks of `docs/SELF_REVIEW.md`, with evidence in the PR text.
 5. **Independent review:** spawn one fresh sub-agent with no build context, give it only the diff + v1.1 invariants for this packet; it returns BLOCKER/MAJOR/MINOR. Fix BLOCKER/MAJOR. Max 2 rounds. Replaces the GPT relay.
 6. Push PR; one green CI run on final head (§4).
 7. Post to user a **5-line summary**: what changed, what you can now do in the app, risk, migration yes/no, "reply `merge` to proceed".

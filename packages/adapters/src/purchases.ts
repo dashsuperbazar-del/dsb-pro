@@ -237,6 +237,8 @@ export type SupplierBillLine = {
   line_no: number;
   item_name_snapshot: string;
   unit_name_snapshot: string;
+  unit_level: number;
+  conv1_snapshot: number | null;
   qty: string;
   line_total_paise: string;
 };
@@ -254,7 +256,7 @@ export async function listSupplierBillLines(
     const { data, error } = await getSupabaseClient()
       .from('purchase_bill_items')
       .select(
-        'purchase_bill_id,line_no,item_name_snapshot,unit_name_snapshot,qty::text,line_total_paise::text',
+        'purchase_bill_id,line_no,item_name_snapshot,unit_name_snapshot,unit_level,conv1_snapshot,qty::text,line_total_paise::text',
       )
       .eq('shop_id', shopId)
       .in('purchase_bill_id', billIds)
