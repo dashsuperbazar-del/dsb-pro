@@ -54,6 +54,22 @@ const offline = vi.hoisted(() => ({
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),
+  // The one request with every price of a bill; `setItemPrice` stands for the server saving each of them.
+  saveSalePrices: vi.fn(async (shopId: string, prices: Record<string, unknown>[]) => {
+    const answer = new Map<unknown, string | null>();
+    for (const p of prices) {
+      const { itemId, kind, unitLevel, pricePaise, clientId } = p;
+      const saved = api.setItemPrice({ itemId, shopId, kind, unitLevel, pricePaise, clientId });
+      answer.set(
+        clientId,
+        await Promise.resolve(saved).then(
+          () => null,
+          (e: Error) => e.message,
+        ),
+      );
+    }
+    return answer;
+  }),
   keptCartonSizes: vi.fn(async () => null),
   keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),
@@ -282,7 +298,7 @@ test('wholesale price for N units that is not whole paise per unit is refused be
   expect(host.textContent).toContain('Wholesale ₹9.00 per pcs');
 });
 
-test('prices are written only after the bill posts, one call each, with derived client ids', async () => {
+test('prices are written only after the bill posts, all in one request, with derived client ids', async () => {
   await mountEditor();
   await fillCard(1, 'Biscuit');
   await setField(label('Item 1 retail ₹'), '12.50');
@@ -301,6 +317,7 @@ test('prices are written only after the bill posts, one call each, with derived 
   await post();
   await vi.waitFor(() => expect(host.textContent).toContain('Sale prices updated: 2.'));
   expect(order).toEqual(['post', 'retail', 'wholesale']);
+  expect(offline.saveSalePrices).toHaveBeenCalledTimes(1);
   const bill = api.postPurchaseV2Outcome.mock.calls[0][0].clientId as string;
   expect(api.setItemPrice.mock.calls.map((c) => c[0])).toEqual([
     {

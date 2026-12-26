@@ -102,6 +102,7 @@ const GROUP_ORDER = [
   'cartonsize',
   'cartonprice',
   'billinggroup',
+  'pricebatch',
 ];
 
 /**

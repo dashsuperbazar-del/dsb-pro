@@ -49,6 +49,10 @@ const offline = vi.hoisted(() => ({
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),
+  saveSalePrices: vi.fn(
+    async (_shop: string, prices: { clientId: string }[]) =>
+      new Map<string, string | null>(prices.map((p) => [p.clientId, null])),
+  ),
   keptCartonSizes: vi.fn(async () => null),
   keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),
@@ -72,6 +76,8 @@ const offline = vi.hoisted(() => ({
   waitForOfflineRuntime: vi.fn(async () => undefined),
 }));
 vi.mock('../lib/offlineSync', () => offline);
+const router = vi.hoisted(() => ({ route: vi.fn() }));
+vi.mock('preact-router', async (real) => ({ ...(await real<object>()), ...router }));
 const host = document.createElement('div');
 const itemA = { id: 'a', name: 'Item A', unit1: 'piece', min_stock: 0 };
 let onLine = true;
@@ -165,17 +171,15 @@ test('the form is free and the message is shown while the stock reload is still 
   const gates = slowReloads(1);
   api.postPurchaseV2Outcome.mockResolvedValue(committed());
   await click(postButton());
-  await vi.waitFor(() => expect(host.textContent).toContain('Purchase posted (1 item).'));
-  expect(host.textContent).toContain('Updating stock…');
-  expect(host.textContent).not.toContain('and stock updated');
+  // The stock moves with the bill on the server: it is said at once, not after the lists have been read again.
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('Purchase posted (1 item) and stock updated.'),
+  );
   expect(busyLabel()).not.toBe('Posting…');
   expect(host.querySelector<HTMLInputElement>(label('Item 1 name'))!.value).toBe('');
   await vi.waitFor(() => expect(gates).toHaveLength(1));
   await act(async () => gates[0]!.release());
-  await vi.waitFor(() =>
-    expect(host.textContent).toContain('Purchase posted (1 item) and stock updated.'),
-  );
-  expect(host.textContent).not.toContain('Updating stock');
+  expect(host.textContent).toContain('Purchase posted (1 item) and stock updated.');
 });
 
 test('a failed stock reload is still reported, after the bill was announced as posted', async () => {
@@ -185,7 +189,7 @@ test('a failed stock reload is still reported, after the bill was announced as p
   api.postPurchaseV2Outcome.mockResolvedValue(committed());
   await click(postButton());
   await vi.waitFor(() => expect(gates).toHaveLength(1));
-  expect(host.textContent).toContain('Updating stock…');
+  expect(host.textContent).not.toContain('Refresh failed');
   await act(async () => gates[0]!.fail(new Error('network down')));
   await vi.waitFor(() => expect(host.textContent).toContain('Refresh failed: network down'));
   expect(host.textContent).toContain('Purchase posted (1 item) and stock updated.');
@@ -199,17 +203,60 @@ test('a second post while the first reload is in flight is safe: both posted, th
   await click(postButton());
   await vi.waitFor(() => expect(gates).toHaveLength(1));
   await item(1, '2', '11');
+  await item(2, '1', '5');
   await click(postButton());
   await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(2));
   const [first, second] = api.postPurchaseV2Outcome.mock.calls.map(([r]) => r);
   expect(second.clientId).not.toBe(first.clientId);
   await vi.waitFor(() => expect(gates).toHaveLength(2));
-  // The first reload ends late: it must not announce "stock updated" for the newer post.
+  // The first reload ends late: the message of the newer post stays.
   await act(async () => gates[0]!.release());
-  expect(host.textContent).toContain('Updating stock…');
-  expect(host.textContent).not.toContain('and stock updated');
+  expect(host.textContent).toContain('Purchase posted (2 items) and stock updated.');
   await act(async () => gates[1]!.release());
-  await vi.waitFor(() => expect(host.textContent).toContain('and stock updated.'));
+  expect(host.textContent).toContain('Purchase posted (2 items) and stock updated.');
+  expect(host.textContent).not.toContain('Purchase posted (1 item)');
+});
+
+const opened = () => router.route.mock.calls.map(([to]) => to as string);
+async function postWithPrice() {
+  api.listCurrentPrices.mockResolvedValue([]);
+  await mountEditor();
+  await item(1, '1', '10');
+  await setField(label('Item 1 retail ₹'), '12.50');
+  api.postPurchaseV2Outcome.mockResolvedValue(committed());
+  const gates = slowReloads(1);
+  await click(postButton());
+  return gates;
+}
+
+test('owner, 26 Dec: the bill opens once its prices are saved, not after the lists have been read again', async () => {
+  let save = () => {};
+  offline.saveSalePrices.mockImplementationOnce(
+    (_shop, prices) =>
+      new Promise((done) => (save = () => done(new Map(prices.map((p) => [p.clientId, null]))))),
+  );
+  const gates = await postWithPrice();
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain(
+      'Purchase posted (1 item) and stock updated. Saving 1 sale price…',
+    ),
+  );
+  expect(opened()).toEqual([]);
+  await act(async () => save());
+  await vi.waitFor(() => expect(opened()).toEqual(['/purchases?bill=bill-1']));
+  await vi.waitFor(() => expect(gates).toHaveLength(1)); // the lists are still being read
+  await act(async () => gates[0]!.release());
+  await vi.waitFor(() => expect(host.textContent).toContain('Sale price updated: 1.'));
+  expect(opened()).toHaveLength(1);
+});
+
+test('a price that was not saved keeps the form open with its Retry', async () => {
+  offline.saveSalePrices.mockRejectedValueOnce(new Error('network down'));
+  await postWithPrice();
+  await vi.waitFor(() =>
+    expect(host.textContent).toContain('Bill saved. Sale price not updated for Item A'),
+  );
+  expect(opened()).toEqual([]);
 });
 
 test('a reload that ends after the screen is gone does not touch it', async () => {

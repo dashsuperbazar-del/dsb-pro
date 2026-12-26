@@ -61,6 +61,22 @@ const offline = vi.hoisted(() => ({
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),
+  // The one request with every price of a bill; `setItemPrice` stands for the server saving each of them.
+  saveSalePrices: vi.fn(async (shopId: string, prices: Record<string, unknown>[]) => {
+    const answer = new Map<unknown, string | null>();
+    for (const p of prices) {
+      const { itemId, kind, unitLevel, pricePaise, clientId } = p;
+      const saved = api.setItemPrice({ itemId, shopId, kind, unitLevel, pricePaise, clientId });
+      answer.set(
+        clientId,
+        await Promise.resolve(saved).then(
+          () => null,
+          (e: Error) => e.message,
+        ),
+      );
+    }
+    return answer;
+  }),
   keptCartonSizes: vi.fn(async () => null),
   keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),

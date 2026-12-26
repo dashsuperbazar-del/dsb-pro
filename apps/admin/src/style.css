@@ -3171,16 +3171,21 @@ label {
   background: #444;
   color: #fff;
 }
-.bill-float-img {
+.bill-float-body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+}
+.bill-float-img {
+  height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
   background: #000;
 }
 .bill-float-img img {
   display: block;
-  width: 100%;
+  max-width: none;
   height: auto;
 }
 .bill-float-count {
@@ -3194,11 +3199,14 @@ label {
   font-size: 13px;
 }
 .bill-float-nav {
-  position: sticky;
+  position: absolute;
+  right: 0;
   bottom: 8px;
+  left: 0;
   display: flex;
   justify-content: center;
-  gap: 12px;
+  gap: 6px;
+  pointer-events: none;
 }
 .bill-float-nav button {
   min-height: 0;
@@ -3207,9 +3215,15 @@ label {
   padding: 0;
   border: 0;
   border-radius: 18px;
-  background: rgb(40 40 40 / 85%);
+  background: rgb(40 40 40 / 45%);
   color: #fff;
-  font-size: 20px;
+  font-size: 22px;
+  line-height: 1;
+  text-shadow: 0 0 3px #000;
+  pointer-events: auto;
+}
+.bill-float-nav button:disabled {
+  opacity: 0.45;
 }
 .bill-float-resize {
   position: absolute;

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 // Owner, 21 Dec (old DSB `renderBillImagePeek`): while entering a bill its photos float over the form —
-// drag by the grip bar, resize from the corner, − shrinks it to a tab, ‹ › switch photos. Place, size and
+// drag by the grip bar, resize from the corner, − shrinks it to a tab, ‹ › switch photos. + and − on the photo (or
+// two fingers) zoom it; a zoomed photo is moved with one finger (owner, 26 Dec). Place, size and
 // shrunk state are remembered on this device (convenience only; blocked storage = default).
 const KEY = 'dsb-bill-float-geom';
 type Geom = { x: number; y: number; w: number; h: number; min?: boolean };
@@ -20,6 +21,8 @@ function saveGeom(g: Geom) {
     // ignore
   }
 }
+
+const MAX_ZOOM = 6;
 
 export function BillPhotoFloat({ images }: { images: Blob[] }) {
   const [urls, setUrls] = useState<string[]>([]);
@@ -47,6 +50,53 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
+  // 1 = as wide as the window. Kept while photos are switched and while the window is shrunk to its tab.
+  const [zoom, setZoom] = useState(1);
+  const view = useRef<HTMLDivElement>(null);
+  // The point that stays where it is while the photo grows or shrinks, as a share of the photo; `at` = where on screen.
+  const hold = useRef<{ x: number; y: number; atX: number; atY: number } | null>(null);
+  const pinch = useRef<{ apart: number; zoom: number } | null>(null);
+  const zoomTo = (to: number, atX?: number, atY?: number) => {
+    const el = view.current;
+    if (!el) return;
+    const x = atX ?? el.clientWidth / 2;
+    const y = atY ?? el.clientHeight / 2;
+    hold.current = {
+      x: (el.scrollLeft + x) / (el.scrollWidth || 1),
+      y: (el.scrollTop + y) / (el.scrollHeight || 1),
+      atX: x,
+      atY: y,
+    };
+    setZoom(Math.max(1, Math.min(MAX_ZOOM, to)));
+  };
+  useLayoutEffect(() => {
+    const el = view.current;
+    const h = hold.current;
+    hold.current = null;
+    if (!el || !h) return;
+    el.scrollLeft = h.x * el.scrollWidth - h.atX;
+    el.scrollTop = h.y * el.scrollHeight - h.atY;
+  }, [zoom]);
+  const apart = (e: TouchEvent) => {
+    const [a, b] = [e.touches[0]!, e.touches[1]!];
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  };
+  const onTouch = (e: TouchEvent) => {
+    if (e.touches.length !== 2) {
+      pinch.current = null;
+      return;
+    }
+    if (!pinch.current) {
+      pinch.current = { apart: apart(e) || 1, zoom };
+      return;
+    }
+    const box = view.current!.getBoundingClientRect();
+    zoomTo(
+      (pinch.current.zoom * apart(e)) / pinch.current.apart,
+      (e.touches[0]!.clientX + e.touches[1]!.clientX) / 2 - box.left,
+      (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2 - box.top,
+    );
+  };
   const act = useRef<{ kind: 'move' | 'size'; x: number; y: number; g: Geom } | null>(null);
   useEffect(() => saveGeom(g), [g]);
   useEffect(() => {
@@ -123,31 +173,58 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
           −
         </button>
       </div>
-      <div class="bill-float-img">
-        <img src={urls[i]} alt={`Bill photo ${i + 1}`} />
+      <div class="bill-float-body">
+        <div
+          class="bill-float-img"
+          ref={view}
+          onTouchStart={onTouch}
+          onTouchMove={onTouch}
+          onTouchEnd={onTouch}
+          onTouchCancel={onTouch}
+        >
+          <img src={urls[i]} alt={`Bill photo ${i + 1}`} style={{ width: `${zoom * 100}%` }} />
+        </div>
         {urls.length > 1 && (
-          <>
-            <span class="bill-float-count">
-              {i + 1}/{urls.length}
-            </span>
-            <div class="bill-float-nav">
-              <button
-                type="button"
-                aria-label="Previous bill photo"
-                onClick={() => setI((i - 1 + urls.length) % urls.length)}
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                aria-label="Next bill photo"
-                onClick={() => setI((i + 1) % urls.length)}
-              >
-                ›
-              </button>
-            </div>
-          </>
+          <span class="bill-float-count">
+            {i + 1}/{urls.length}
+          </span>
         )}
+        <div class="bill-float-nav">
+          {urls.length > 1 && (
+            <button
+              type="button"
+              aria-label="Previous bill photo"
+              onClick={() => setI((i - 1 + urls.length) % urls.length)}
+            >
+              ‹
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Zoom out"
+            disabled={zoom <= 1}
+            onClick={() => zoomTo(zoom / 1.5)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={() => zoomTo(zoom * 1.5)}
+          >
+            +
+          </button>
+          {urls.length > 1 && (
+            <button
+              type="button"
+              aria-label="Next bill photo"
+              onClick={() => setI((i + 1) % urls.length)}
+            >
+              ›
+            </button>
+          )}
+        </div>
       </div>
       <span
         class="bill-float-resize"

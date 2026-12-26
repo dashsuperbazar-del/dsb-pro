@@ -97,6 +97,48 @@ export async function setItemPrice(input: {
   return data as string;
 }
 
+export type SalePriceWrite = {
+  itemId: string;
+  kind: 'retail' | 'wholesale';
+  unitLevel: 1 | 2 | 3;
+  pricePaise: number;
+  clientId: string;
+  /** 0109: pieces in the carton this price is for, when it is not the item's own size. */
+  pack?: number;
+};
+/**
+ * 0111: every sale price of a bill in one request. Each is saved or refused by itself: the answer has null for a saved
+ * price and the reason for a refused one, by client id. A price the answer does not name counts as not saved.
+ */
+export async function setSalePrices(
+  shopId: string,
+  prices: SalePriceWrite[],
+): Promise<Map<string, string | null>> {
+  const { data, error } = await getSupabaseClient().rpc('set_sale_prices', {
+    p_shop_id: shopId,
+    p_prices: prices.map((p) => ({
+      item_id: p.itemId,
+      kind: p.kind,
+      unit_level: p.unitLevel,
+      price_paise: p.pricePaise,
+      client_id: p.clientId,
+      ...(p.pack === undefined ? {} : { pack: p.pack }),
+    })),
+  });
+  if (error) throw new Error(friendly(error));
+  const answer = (data ?? {}) as unknown as Record<
+    string,
+    { id?: unknown; error?: unknown } | undefined
+  >;
+  return new Map(
+    prices.map(({ clientId }) => {
+      const a = answer[clientId];
+      if (typeof a?.id === 'string') return [clientId, null];
+      return [clientId, typeof a?.error === 'string' ? a.error : 'The server did not confirm it.'];
+    }),
+  );
+}
+
 /** 0109: the price of an item's carton of another size ("CTN of 144"), per shop. Replaces the one before it. */
 export async function setCartonPrice(input: {
   itemId: string;

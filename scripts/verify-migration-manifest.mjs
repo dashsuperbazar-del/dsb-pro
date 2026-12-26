@@ -98,6 +98,7 @@ export const ALLOWED_GROUPS = Object.freeze([
   'cartonsize',
   'cartonprice',
   'billinggroup',
+  'pricebatch',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -319,6 +320,7 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0108': ['cartonsize', 'supabase/migrations/0108_carton_size.sql'],
   '0109': ['cartonprice', 'supabase/migrations/0109_carton_price.sql'],
   '0110': ['billinggroup', 'supabase/migrations/0110_billing_group.sql'],
+  '0111': ['pricebatch', 'supabase/migrations/0111_price_batch.sql'],
 });
 
 /**

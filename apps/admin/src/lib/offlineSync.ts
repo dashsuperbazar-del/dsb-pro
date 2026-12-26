@@ -9,6 +9,8 @@ import {
   pullSyncTable,
   listCartonPrices,
   setCartonPrice,
+  setSalePrices,
+  type SalePriceWrite,
   pushSyncedSale,
   recordServerSyncConflict,
   resolveServerSyncConflict,
@@ -936,6 +938,15 @@ export async function saveCartonPrice(
   const id = await setCartonPrice(input);
   await refreshCartonPrices().catch(() => undefined);
   return id;
+}
+/** 0111: the sale prices of a bill in one request; the carton prices among them are on this device after it. */
+export async function saveSalePrices(
+  shopId: string,
+  prices: SalePriceWrite[],
+): Promise<Map<string, string | null>> {
+  const answer = await setSalePrices(shopId, prices);
+  if (prices.some((p) => p.pack !== undefined)) await refreshCartonPrices().catch(() => undefined);
+  return answer;
 }
 /**
  * The carton prices of an item to bill from: the newest there are, else this device's copy. No copy at all = no price:

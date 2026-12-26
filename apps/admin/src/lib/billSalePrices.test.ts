@@ -321,14 +321,28 @@ describe('stored plan and writes', () => {
     expect(ageText(0, 3 * 3_600_000)).toBe('3 h ago');
     expect(ageText(0, 2 * 86_400_000)).toBe('2 days ago');
   });
-  test('writes run in order, one at a time; failures are returned with their reason', async () => {
+  test('all prices go in one request; the ones not saved are returned with their reason', async () => {
     const order: string[] = [];
-    const failed = await writePriceList([w, { ...w, clientId: 'two' }], async (x) => {
-      order.push(x.clientId);
-      if (x.clientId === 'two') throw new Error('network');
+    const two = { ...w, clientId: 'two' };
+    const three = { ...w, clientId: 'three' };
+    const failed = await writePriceList([w, two, three], async (all) => {
+      order.push(all.map((x) => x.clientId).join());
+      return new Map([
+        [w.clientId, null],
+        ['two', 'invalid price'],
+      ]);
     });
-    expect(order).toEqual([w.clientId, 'two']);
-    expect(failed).toEqual([{ write: { ...w, clientId: 'two' }, message: 'network' }]);
+    expect(order).toEqual([`${w.clientId},two,three`]);
+    // A refused price, and one the answer says nothing about, are not saved; the others are.
+    expect(failed).toEqual([
+      { write: two, message: 'invalid price' },
+      { write: three, message: 'The server did not confirm it.' },
+    ]);
+    // No answer at all: every one of them is sent again later, with the same id.
+    expect(await writePriceList([w, two], () => Promise.reject(new Error('network')))).toEqual(
+      [w, two].map((write) => ({ write, message: 'network' })),
+    );
+    expect(await writePriceList([], () => Promise.reject(new Error('not sent')))).toEqual([]);
   });
 });
 

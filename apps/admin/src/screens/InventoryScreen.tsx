@@ -147,7 +147,7 @@ import {
   waitForOfflineRuntime,
   countUnsentWork,
   cartonPricesNow,
-  saveCartonPrice,
+  saveSalePrices,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
 import { paiseToDecimal, rupees } from '../lib/money';
@@ -270,12 +270,8 @@ const allSalePrices = async (shopId: string, itemId: string): Promise<SizedPrice
   ]);
   return [...(own ?? []), ...sizes];
 };
-const writeSalePrice = (shopId: string, w: PlannedPriceWrite) => {
-  const { itemId, kind, unitLevel, pricePaise, clientId, pack } = w;
-  return pack === undefined
-    ? setItemPrice({ itemId, shopId, kind, unitLevel, pricePaise, clientId })
-    : saveCartonPrice({ itemId, shopId, kind, pack, pricePaise, clientId });
-};
+const sendSalePrices = (shopId: string, writes: PlannedPriceWrite[]) =>
+  writePriceList(writes, (w) => saveSalePrices(shopId, w));
 const sameEntry = (a: PriceRetry, b: PriceRetry) =>
   a.key === b.key && a.write.clientId === b.write.clientId;
 
@@ -1389,19 +1385,22 @@ export function InventoryScreen({
     }
     return out;
   }
-  async function writeSalePrices(shop: string, bill: string): Promise<string> {
+  /** This window's plan; after a reload (plan saved by the earlier page) every plan kept for this bill. */
+  function plansOf(shop: string, bill: string): StoredPlan[] {
+    const own = ownPlans.current.get(bill);
+    if (own === undefined)
+      return saleUser ? listPricePlans(saleUser, shop).filter((p) => p.bill === bill) : [];
+    return own ? [loadPricePlan(own)].filter((p): p is StoredPlan => !!p) : [];
+  }
+  /** What to tell about them, and how many were not saved (each is listed with its own Retry). */
+  async function writeSalePrices(
+    shop: string,
+    bill: string,
+  ): Promise<{ note: string; left: number }> {
+    const plans = plansOf(shop, bill);
     const own = ownPlans.current.get(bill);
     ownPlans.current.delete(bill);
-    // This window's plan; after a reload (plan saved by the earlier page) every plan kept for this bill.
-    const plans =
-      own === undefined
-        ? saleUser
-          ? listPricePlans(saleUser, shop).filter((p) => p.bill === bill)
-          : []
-        : own
-          ? [loadPricePlan(own)].filter((p): p is StoredPlan => !!p)
-          : [];
-    if (!plans.length) return '';
+    if (!plans.length) return { note: '', left: 0 };
     const entries: PriceRetry[] = [];
     let done = 0;
     for (const plan of plans) {
@@ -1423,7 +1422,7 @@ export function InventoryScreen({
         );
         writes = writes.filter((w) => !changed.includes(w));
       }
-      const failed = await writePriceList(writes, (w) => writeSalePrice(shop, w));
+      const failed = await sendSalePrices(shop, writes);
       done += writes.length - failed.length;
       // Re-read before storing: a write discarded while these ran is never stored again.
       const kept = loadPricePlan(plan.key)?.writes ?? [];
@@ -1448,7 +1447,10 @@ export function InventoryScreen({
     }
     setPriceRetries((r) => [...r.filter((x) => !entries.some((e) => sameEntry(e, x))), ...entries]);
     reloadSalePrices();
-    return done ? ` Sale price${done === 1 ? '' : 's'} updated: ${done}.` : '';
+    return {
+      note: done ? ` Sale price${done === 1 ? '' : 's'} updated: ${done}.` : '',
+      left: entries.length,
+    };
   }
   function dropFromPlan(entry: PriceRetry) {
     const plan = loadPricePlan(entry.key);
@@ -1480,7 +1482,8 @@ export function InventoryScreen({
       );
       const question = priceChangedQuestion(w, nowPaise);
       if (question && !confirm(question)) return;
-      await writeSalePrice(entry.shop, w);
+      const [failed] = await sendSalePrices(entry.shop, [w]);
+      if (failed) throw new Error(failed.message);
       // Written: the same id in any other plan is written too.
       setPriceRetries((r) => {
         for (const x of r) if (x.write.clientId === w.clientId) dropFromPlan(x);
@@ -2227,8 +2230,10 @@ export function InventoryScreen({
     bill: string,
     interim: string,
     finalMessage: (extra: string) => string,
+    openBill: () => void,
   ) {
     let extra = '';
+    let left = 0;
     try {
       onPurchasePosted?.();
     } catch {
@@ -2236,15 +2241,20 @@ export function InventoryScreen({
     }
     try {
       // Sale prices only after the bill is confirmed. A failed price write never undoes the bill.
-      extra += await writeSalePrices(shop, bill);
+      const saved = await writeSalePrices(shop, bill);
+      extra += saved.note;
+      left = saved.left;
     } catch (e) {
+      left = 1;
       extra += ` (Sale prices could not be written: ${errorText(e)})`;
     }
+    // The saved bill opens now, not after the lists have been read again; the form stays when a price needs a look.
+    if (!left && mounted.current && seq === postSeq.current) openBill();
     // Same sequence guard as every refresh: a newer refresh supersedes this one without overwriting state.
     await refresh(true).catch((e) => (extra += ` (Refresh failed: ${errorText(e)})`));
     if (!mounted.current) return;
     if (seq === postSeq.current)
-      // Only our own "Updating stock…" is replaced, never a message another action has shown since.
+      // Only our own message is replaced, never a message another action has shown since.
       setMessage((m) => (m === interim ? finalMessage(extra) : m));
     else if (extra)
       // A newer post has started: its message stays, but a problem with this bill's follow-up is not lost.
@@ -2690,8 +2700,8 @@ export function InventoryScreen({
         setDraftTouched(false);
         setDraftStatus('');
       }
-      // The bill is confirmed: free the form now. Sale prices, the Purchases list refresh and the stock
-      // reload only update what is shown, so they finish in the background (see settlePost).
+      // The bill is confirmed, and its stock and supplier balance with it: free the form now. Its sale prices go in
+      // one request after it; the lists only update what is shown (see settlePost).
       supplierBillsPrefetch.current = null;
       if (request.partyId) void supplierBillsRead(request.shopId, request.partyId);
       const carried =
@@ -2703,9 +2713,16 @@ export function InventoryScreen({
       const carriedNote = carried
         ? ` Its payment of ${rupees(carried)} now counts against the corrected bill.`
         : '';
-      const interim = editOf
-        ? `${corrected} supplier balance updated.${carriedNote} Updating stock…`
-        : `Purchase posted (${itemsLabel}).${paidNote} Updating stock…`;
+      const posted = editOf
+        ? `${corrected} stock and supplier balance updated.${carriedNote}`
+        : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}`;
+      const prices = plansOf(request.shopId, request.clientId).reduce(
+        (n, p) => n + p.writes.length,
+        0,
+      );
+      const interim = prices
+        ? `${posted} Saving ${prices} sale price${prices === 1 ? '' : 's'}…`
+        : posted;
       setMessage(interim);
       const postedId =
         outcome.kind === 'committed'
@@ -2713,16 +2730,18 @@ export function InventoryScreen({
             ? outcome.value
             : (outcome.value as { billId?: string }).billId
           : undefined;
-      void settlePost(seq, request.shopId, request.clientId, interim, (extra) =>
-        editOf
-          ? `${corrected} stock and supplier balance updated.${carriedNote}${extra}`
-          : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}${extra}`,
-      ).then(() => {
-        // Open the saved bill (the same view as tapping it in Bills) to check it at once. Only after the
-        // background follow-up (sale prices, stock) is done, and only if no newer post started meanwhile.
-        if (postedId && seq === postSeq.current && openBillAfterPost())
-          route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
-      });
+      void settlePost(
+        seq,
+        request.shopId,
+        request.clientId,
+        interim,
+        (extra) => posted + extra,
+        () => {
+          // Open the saved bill (the same view as tapping it in Bills) to check it at once.
+          if (postedId && openBillAfterPost())
+            route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
+        },
+      );
     } finally {
       setPurchaseBusy(false);
     }
