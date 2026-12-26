@@ -4,6 +4,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import 'fake-indexeddb/auto';
 import { InventoryScreen } from './InventoryScreen';
+import { saveLocalDocument } from '../lib/billDocumentStore';
 import { shopContext } from '../lib/shopContext';
 import { resetCatalogDirtyForTests } from '../lib/catalogRead';
 
@@ -488,6 +489,216 @@ test('the saved bill is a quick bill: these items go into it as its correction, 
   // The bill it corrects is not a duplicate of itself, and the total agrees: no more questions.
   expect(sheet()).toBeNull();
   expect(window.confirm).not.toHaveBeenCalled();
+});
+
+const committedEdit = {
+  kind: 'committed',
+  value: { billId: 'new-1', totalPaise: 1000, carriedPaise: 0, paymentId: null },
+};
+const statusText = () =>
+  [...host.querySelectorAll('[role=status]')].map((x) => x.textContent).join(' ');
+const intoSavedBill = async () => {
+  await answer('Same bill: put 1 item into it');
+  await vi.waitFor(() => expect(host.textContent).toContain('Nothing is saved yet'));
+  api.editPurchaseBillOutcome.mockResolvedValue(committedEdit);
+};
+
+test('review: a Cash payment chosen here is not recorded by a Credit bill, and that is said', async () => {
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000' } });
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await item(1, '1', '10');
+  await setField('input[name="billNo"]', 'INV-9');
+  await click(
+    [...host.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Cash') ??
+      host.querySelector<HTMLElement>('input[value="cash"]')!,
+  );
+  await click(postButton());
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('PaymentCashCredit'));
+  expect(sheet()!.textContent).toContain('the Cash payment you chose is NOT recorded');
+  await intoSavedBill();
+  expect(statusText()).toContain('the Cash payment you chose is NOT recorded');
+  await click(postButton());
+  await vi.waitFor(() => expect(statusText()).toContain('Bill corrected'));
+  expect(api.editPurchaseBillOutcome.mock.calls[0]![0].paymentType).toBe('credit');
+  expect(statusText()).toContain('use Pay Now in Ledger');
+});
+
+test('review: a quick total typed before the items is not left for the next bill', async () => {
+  const total = () => host.querySelector<HTMLInputElement>('.quick-total input')!.value;
+  await mountEditor();
+  await setField('.quick-total input', '50');
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await item(1, '1', '10');
+  api.postPurchaseV2Outcome.mockResolvedValue(committed());
+  await click(postButton());
+  await vi.waitFor(() => expect(statusText()).toContain('Purchase posted'));
+  expect(total()).toBe('');
+});
+
+test('review: a posted quick bill leaves no draft that could be sent again', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await setField('input[name="billNo"]', 'INV-9');
+  await setField('.quick-total input', '10');
+  expect(Object.values(localStorage).filter((v) => v.includes('INV-9'))).toHaveLength(1);
+  api.postQuickPurchaseOutcome.mockResolvedValue({
+    kind: 'committed',
+    value: { billId: 'q1', paymentId: null },
+  });
+  await click(postButton());
+  await vi.waitFor(() => expect(host.textContent).toContain('Quick bill posted'));
+  expect(Object.values(localStorage).filter((v) => v.includes('INV-9'))).toEqual([]);
+});
+
+test('review: items for a quick bill that this very entry saved (its answer was lost) go in under a new id', async () => {
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await setField('input[name="billNo"]', 'INV-9');
+  await setField('.quick-total input', '10');
+  api.postQuickPurchaseOutcome.mockResolvedValue({ kind: 'unknown', message: 'timeout' });
+  await click(postButton());
+  await vi.waitFor(() => expect(host.textContent).toContain('No clear answer'));
+  const quickId = api.postQuickPurchaseOutcome.mock.calls[0]![0].clientId as string;
+  await item(1, '1', '10');
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000', client_id: quickId } });
+  await click(postButton());
+  await intoSavedBill();
+  await click(postButton());
+  await vi.waitFor(() => expect(api.editPurchaseBillOutcome).toHaveBeenCalledTimes(1));
+  const sent = api.editPurchaseBillOutcome.mock.calls[0]![0];
+  expect(sent.originalId).toBe('ancient-1');
+  expect(sent.clientId).not.toBe(quickId);
+  // Kept until the correction was saved, gone after it.
+  await vi.waitFor(() => expect(statusText()).toContain('Bill corrected'));
+  expect(Object.values(localStorage).filter((v) => v.includes('INV-9'))).toEqual([]);
+});
+
+test('review: leaving the form closes the question, so it can never act on another bill', async () => {
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000' } });
+  await postWithBillNo('INV-9');
+  await vi.waitFor(() => expect(sheet()).not.toBeNull());
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseContextActive={false} />, host);
+  });
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('INV-9');
+});
+
+test("review: the phone's Back closes the question and keeps the entry", async () => {
+  savedBill([savedLine()]);
+  await postWithBillNo('INV-9');
+  await vi.waitFor(() => expect(sheet()).not.toBeNull());
+  await act(async () => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(postButton().disabled).toBe(false);
+  expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
+});
+
+test('review: removing an entry never waits for the server', async () => {
+  savedBill([savedLine()]);
+  await postWithBillNo('INV-9');
+  api.listAiDrafts.mockReturnValue(new Promise(() => {}));
+  await answer('Same bill: remove this entry');
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(host.textContent).toContain('This entry was removed and nothing was posted');
+  api.listAiDrafts.mockResolvedValue([]);
+});
+
+test("review: the corrected bill's date is not the next bill's", async () => {
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000' } });
+  await mountEditor();
+  const date = () => host.querySelector<HTMLInputElement>('input[name="date"]')!.value;
+  const today = date();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await item(1, '1', '10');
+  await setField('input[name="billNo"]', 'INV-9');
+  await click(postButton());
+  await intoSavedBill();
+  expect(date()).toBe('2025-01-10');
+  await click(postButton());
+  await vi.waitFor(() => expect(statusText()).toContain('Bill corrected'));
+  expect(date()).toBe(today);
+});
+
+/** Opens a saved draft that already holds an uploaded photo. */
+async function resumeWithPhoto(total?: string) {
+  const id = 'c0000000-0000-4000-8000-000000000009';
+  const photo = {
+    id: 'd0000000-0000-0000-0000-000000000001',
+    path: `${TENANT}/${SHOP}/${id}/d0000000-0000-0000-0000-000000000001.webp`,
+    name: 'bill.webp',
+    mime: 'image/webp',
+    size: 10,
+    sha256: 'a'.repeat(64),
+    uploaded: true,
+  };
+  URL.createObjectURL ??= () => 'blob:x';
+  URL.revokeObjectURL ??= () => {};
+  await saveLocalDocument(
+    `dsb-purchase-draft:user:${SHOP}:`,
+    photo.id,
+    new Blob(['xxxxxxxxxx'], { type: 'image/webp' }),
+  );
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  if (total) await setField('.quick-total input', total);
+  else await item(1, '1', '10');
+  await setField('input[name="billNo"]', 'INV-9');
+  const key = Object.keys(localStorage).find((k) => localStorage[k].includes('INV-9'))!;
+  const draft = JSON.parse(localStorage[key]);
+  await act(async () => render(null, host));
+  localStorage.removeItem(key);
+  localStorage.setItem(
+    key.replace(draft.clientId, id),
+    JSON.stringify({ ...draft, clientId: id, document: photo, documents: [photo] }),
+  );
+  await mountEditor();
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly purchaseDraftsView="saved" />, host);
+  });
+  await vi.waitFor(() => expect(button('Resume draft')).toBeTruthy());
+  await click(button('Resume draft'));
+  await act(async () => {
+    render(<InventoryScreen purchaseOnly />, host);
+  });
+  if (total) await setField('.quick-total input', total);
+  await vi.waitFor(() => expect(postButton().disabled).toBe(false));
+  return photo;
+}
+
+test('review: a correction saved offline takes its photo along; the next bill starts without it', async () => {
+  const photo = await resumeWithPhoto();
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000' } });
+  api.getPurchaseBillVersion.mockResolvedValue('1');
+  await click(postButton());
+  await answer('Same bill: put 1 item into it');
+  await vi.waitFor(() => expect(host.textContent).toContain('Nothing is saved yet'));
+  onLine = false;
+  await act(async () => {
+    window.dispatchEvent(new Event('offline'));
+  });
+  await vi.waitFor(() => expect(postButton().disabled).toBe(false));
+  await click(postButton());
+  await vi.waitFor(() => expect(offline.queueBillChangeOffline).toHaveBeenCalledTimes(1));
+  expect(offline.queueBillChangeOffline.mock.calls[0]![0].request.images).toEqual([photo.path]);
+  await vi.waitFor(() => expect(statusText()).toContain('Edit saved on this device'));
+  expect(host.textContent).not.toContain('bill.webp');
+  expect(Object.values(localStorage).filter((v) => v.includes(photo.id))).toEqual([]);
+});
+
+test('review: a quick entry with a photo is removed only after a yes', async () => {
+  await resumeWithPhoto('500');
+  savedBill([savedLine()], { bill: { total_paise: '50000' } });
+  await click(postButton());
+  vi.mocked(window.confirm).mockClear().mockReturnValueOnce(false);
+  await answer('Same bill: remove this entry');
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('Remove this entry (1 photo)?');
+  expect(host.textContent).toContain('bill.webp');
 });
 
 test('a saved bill that cannot be opened says so, can be tried again, and never blocks the answer', async () => {

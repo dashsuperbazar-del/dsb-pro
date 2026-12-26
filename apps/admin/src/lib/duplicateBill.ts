@@ -1,3 +1,7 @@
+import type { PurchaseExtras } from '@dsb-pro/adapters';
+import type { PurchasePaymentType } from '@dsb-pro/core';
+import { PAYMENT_LABEL } from './billExtras';
+
 // Possible duplicate purchase bill: a question only (see DuplicateBillSheet). It never blocks posting (the user can
 // always say it is a different bill), and when nothing could be read (offline) it simply finds no match.
 export type KnownBill = {
@@ -100,4 +104,23 @@ export function mergeKnownBills(...lists: KnownBill[][]): KnownBill[] {
         seen.set(b.id, { ...prev, status: 'VOID' });
     }
   return [...seen.values()];
+}
+
+/** An edit keeps the payment type, except a paid bill whose payment is no longer assigned to it (released/voided):
+ * the server corrects that only as Credit. */
+export const editPaymentType = (
+  extras: Pick<PurchaseExtras, 'paymentType' | 'settlement'>,
+): PurchasePaymentType =>
+  extras.paymentType !== 'credit' &&
+  extras.settlement.allocatedPaise !== null &&
+  BigInt(extras.settlement.allocatedPaise) === 0n
+    ? 'credit'
+    : extras.paymentType;
+
+/** A correction keeps how the saved bill was paid. A Cash or UPI payment chosen on the new entry is then recorded
+ * nowhere, so the supplier would still show as owed: said before and after it is saved. */
+export function paymentNotKept(typed: PurchasePaymentType, kept: PurchasePaymentType): string {
+  return typed === 'credit' || typed === kept
+    ? ''
+    : ` The saved bill stays ${PAYMENT_LABEL[kept]}, so the ${PAYMENT_LABEL[typed]} payment you chose is NOT recorded.${kept === 'credit' ? ' After saving, use Pay Now in Ledger.' : ''}`;
 }

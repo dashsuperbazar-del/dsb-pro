@@ -312,6 +312,8 @@ export function plainEditRefusal(message: string): string {
     return 'An edit keeps how the bill was paid. Keep the same payment type; record or void a supplier payment separately.';
   if (/DSB_EDIT_PAYMENT_GONE/.test(message))
     return "This bill's payment was released or voided. Save the corrected bill as Credit and record any payment separately.";
+  if (/DSB_PAYLOAD_MISMATCH/.test(message))
+    return 'This entry was already sent once with other contents. Open the saved bill in Bills and use Edit there.';
   if (/DSB_FUTURE_DATE/.test(message)) return 'A paid bill cannot be dated after today.';
   if (/not permitted|permission/i.test(message))
     return 'Only the owner or a manager can edit a bill. Ask them.';

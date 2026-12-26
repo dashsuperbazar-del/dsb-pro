@@ -19,6 +19,8 @@ export type PurchaseRecord = {
   total_paise: string;
   /** billcode (0069): server-made code for searching/quoting the bill; absent on older rows and before the migration. */
   bill_code?: string | null;
+  /** The request id it was posted with; read only with the bill's detail. */
+  client_id?: string;
 };
 export type PurchaseHistoryLine = {
   id: string;
@@ -81,7 +83,7 @@ export async function getPurchaseDetail(
     withBillCode((withCode) =>
       client
         .from('purchase_bills')
-        .select(withCode ? `${header},bill_code` : header)
+        .select(withCode ? `${header},client_id,bill_code` : `${header},client_id`)
         .eq('shop_id', shopId)
         .eq('id', id)
         .is('deleted_at', null)

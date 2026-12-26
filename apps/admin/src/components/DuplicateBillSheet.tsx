@@ -5,12 +5,16 @@ import {
   QUICK_BILL_CHARGE,
   type PurchaseExtras,
 } from '@dsb-pro/adapters';
-import { formatQuantity } from '@dsb-pro/core';
+import { formatQuantity, type PurchasePaymentType } from '@dsb-pro/core';
+import { BackClose } from '../lib/backClose';
+import { PAYMENT_LABEL } from '../lib/billExtras';
 import { readLocalDocument } from '../lib/billDocumentStore';
 import { dayText, whenText } from '../lib/dayText';
 import {
+  editPaymentType,
   pairAgrees,
   pairLines,
+  paymentNotKept,
   type ComparedLine,
   type DuplicateMatch,
 } from '../lib/duplicateBill';
@@ -41,6 +45,7 @@ export type EnteredBill = {
   photo: { scope: string; id: string; path: string } | null;
   /** 'edit': a posted bill is being corrected, so there is no entry to remove or to add. */
   as: 'new' | 'quick' | 'edit';
+  paymentType: PurchasePaymentType;
 };
 type Shown = {
   lines: ComparedLine[];
@@ -48,6 +53,7 @@ type Shown = {
   photos: string[];
   /** The saved bill holds only a total (quick bill): its items are still to be added. */
   quick: boolean;
+  paid: PurchasePaymentType;
   saved: SavedBill | null;
 };
 
@@ -98,6 +104,7 @@ export function DuplicateBillSheet({
               enteredAt: queued.createdAt,
               photos: [],
               quick: false,
+              paid: (queued.request.paymentType as PurchasePaymentType | undefined) ?? 'credit',
               saved: null,
             });
           return;
@@ -119,6 +126,7 @@ export function DuplicateBillSheet({
             photos: extras.images,
             quick:
               !detail.lines.length && extras.charges.some((c) => c.label === QUICK_BILL_CHARGE),
+            paid: editPaymentType(extras),
             saved: { detail, extras },
           });
       } catch (e) {
@@ -165,13 +173,16 @@ export function DuplicateBillSheet({
       entered.as === 'quick' ? 'total only' : String(entered.lines.length),
       !shown ? '…' : shown.quick ? 'total only' : String(shown.lines.length),
     ],
+    ['Payment', PAYMENT_LABEL[entered.paymentType], !shown ? '…' : PAYMENT_LABEL[shown.paid]],
     ['Entered', 'now', !shown ? '…' : whenText(new Date(shown.enteredAt).toISOString())],
   ];
   const agree = pairs.filter(pairAgrees).length;
   const toAdd = entered.as === 'new' && canAddItems && !!shown?.saved && shown.quick;
   const items = `${entered.lines.length} item${entered.lines.length === 1 ? '' : 's'}`;
+  const unpaid = toAdd ? paymentNotKept(entered.paymentType, shown!.paid) : '';
   return (
     <Sheet open title="Is this the same bill?" onClose={() => onAnswer({ kind: 'back' })}>
+      <BackClose onClose={() => onAnswer({ kind: 'back' })} />
       <div class="dup-bill">
         <p>
           {entered.supplierName} already has a saved bill with{' '}
@@ -281,6 +292,11 @@ export function DuplicateBillSheet({
               )}
             </div>
           </div>
+        )}
+        {unpaid && (
+          <p class="dup-note" role="alert">
+            {unpaid.trim()}
+          </p>
         )}
         <div class="dup-answers">
           {entered.as !== 'edit' &&
