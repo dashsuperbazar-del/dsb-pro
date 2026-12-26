@@ -277,7 +277,7 @@ test('Read now is set up once in Settings and then starts the reading', async ({
   await expect(panel.getByRole('heading', { name: 'Read now button' })).toBeInViewport();
   const token = `sk-ant-oat01-${'Test_only-'.repeat(5)}`;
   await panel
-    .getByLabel('Address')
+    .getByLabel('Link from Claude')
     .fill('https://api.anthropic.com/v1/claude_code/routines/trig_01TestTestTestTest/fire');
   await panel.getByLabel('Token').fill(token);
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
@@ -291,13 +291,18 @@ test('Read now is set up once in Settings and then starts the reading', async ({
   await page.route('**/rest/v1/rpc/start_bill_reading', (route) => {
     asked.push(route.request().postDataJSON());
     return route.fulfill({
-      json: { state: 'started', waiting: 1, since: new Date().toISOString() },
+      json: {
+        state: 'started',
+        waiting: 1,
+        since: new Date().toISOString(),
+        next: new Date(Date.now() + 300_000).toISOString(),
+      },
     });
   });
   await page.goto('/purchases');
   await page.getByRole('link', { name: /Scan · AI bills/ }).click();
   await start.click();
-  await expect(box.getByRole('status')).toContainText('Claude is reading the bill');
+  await expect(box.getByRole('status')).toContainText('Claude started at');
   expect(asked).toHaveLength(1);
   await expect(box.getByText(/Waiting to be read/)).toBeVisible();
 });

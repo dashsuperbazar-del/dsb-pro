@@ -11,12 +11,13 @@ const day = (iso: string) =>
   });
 
 /**
- * Owner only: the one-time setup of Read now (0112). The address and the token of the owner's reading task are pasted here once;
+ * Owner only: the one-time setup of Read now (0112). The link and the token of the owner's reading task are pasted here once;
  * the token is locked away in the database and is never shown again, not even here.
  */
 export function BillReaderPanel({ shopId }: { shopId: string }) {
   const [reader, setReader] = useState<BillReader | null>();
-  const [open, setOpen] = useState(false);
+  // Opened from "needs one setup": the form is what is wanted, also when an old setup is still listed.
+  const [open, setOpen] = useState(location.hash === '#read-now');
   const [address, setAddress] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,11 +60,14 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
       setError(
         task
           ? 'The token is missing. It starts with sk-ant-oat.'
-          : 'The address is missing. It has trig_ in it.',
+          : 'The link is missing. It has trig_ in it.',
       );
       return;
     }
-    void run(() => setBillReader(shopId, task, key), 'Saved. Read now works on AI bills.');
+    void run(
+      () => setBillReader(shopId, task, key),
+      'Saved. Try it on AI bills: Claude checks the token at the first tap.',
+    );
   }
   const form = reader === null || open;
   return (
@@ -81,7 +85,7 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
           {reader.last_started_at
             ? `Last started ${day(reader.last_started_at)}.`
             : 'Not used yet.'}{' '}
-          {readingProblem(reader.last_problem)}
+          {reader.last_problem && `Last try: ${readingProblem(reader.last_problem)}`}
         </p>
       )}
       {form && (
@@ -100,10 +104,10 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
               and tap “Read waiting bill photos”, then Edit.
             </li>
             <li>Under the trigger tap +, choose API, then Generate token.</li>
-            <li>Copy the address and the token into these two boxes. The token is shown once.</li>
+            <li>Copy the link and the token into these two boxes. The token is shown once.</li>
           </ol>
           <label>
-            Address
+            Link from Claude
             <input
               name="reader-address"
               value={address}
@@ -130,7 +134,7 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
       {reader && (
         <>
           <button type="button" disabled={busy} onClick={() => setOpen(!open)}>
-            {open ? 'Cancel' : 'Change token'}
+            {open ? 'Cancel' : 'Change link and token'}
           </button>{' '}
           <button
             type="button"

@@ -408,6 +408,7 @@ export type Database = {
           id: string
           last_problem: string | null
           last_started_at: string | null
+          next_start_at: string | null
           routine_id: string
           secret_id: string
           shop_id: string
@@ -422,6 +423,7 @@ export type Database = {
           id?: string
           last_problem?: string | null
           last_started_at?: string | null
+          next_start_at?: string | null
           routine_id: string
           secret_id: string
           shop_id: string
@@ -436,6 +438,7 @@ export type Database = {
           id?: string
           last_problem?: string | null
           last_started_at?: string | null
+          next_start_at?: string | null
           routine_id?: string
           secret_id?: string
           shop_id?: string
@@ -5792,7 +5795,7 @@ export type Database = {
         Returns: Json
       }
       dsb_start_reader: {
-        Args: { p_routine: string; p_token: string }
+        Args: { p_ms: number; p_routine: string; p_token: string }
         Returns: number
       }
       dsb_supplier_has_history: {

@@ -161,10 +161,13 @@ if the trigger changes or fails, bills are still read.
 
 - **Setup, once, owner only** (Settings → Read now button): the task's address and token. The token goes into the encrypted store (Vault),
   not into a table: no login role can read it, backups dump `public` and `auth` only, and it can start that one task and nothing else.
-- **`start_bill_reading`** (owner/manager): a bill must wait, one start in 5 minutes per shop, row lock for two taps. Answers `started`,
-  `running`, `none` or `failed` with a reason (`token`, `paused`, `limit`, `down`). No clear answer = `started` + `unknown`, because Claude
-  has no request id: a second call would be a second run.
-- **`dsb_start_reader`**: fixed address, 6.5 s limit (the server allows 8), the `http` extension in its own schema `dsb_http` that no login
+- **`start_bill_reading`** (owner/manager): a bill must wait and the AI key (0097) must work, or the task could read nothing. Not again while
+  bills of the last start still wait (5 minutes, one more for each further bill, at most 20); when only newer ones wait, that run is over.
+  Row lock for two taps. Answers `started`, `running`, `none` or `failed` with a reason (`key`, `token`, `paused`, `gone`, `limit`, `down`). No
+  clear answer, or a 5xx other than 503 = `started` + `unknown`: Claude has no request id, so a second call would be a second run.
+- **What the screen says** is about the bills it was said for, and goes when none of them waits any more. The 4-hour check is promised only
+  where it still works: it is the same task with the same AI key.
+- **`dsb_start_reader`**: fixed address, at most 6.5 s (the server allows 8; time spent waiting for another phone is taken off), the `http` extension in its own schema `dsb_http` that no login
   role may enter. Only connection errors count as "no clear answer"; any other fault is raised.
 - **A shop deleted for good** (`purge_due_resets`) takes its token along. After a reset or a restore the owner sets it up again.
 - Read twice (tap and 4-hour check together): both fill the same draft; the second is refused as already read. Costs plan usage, no data.

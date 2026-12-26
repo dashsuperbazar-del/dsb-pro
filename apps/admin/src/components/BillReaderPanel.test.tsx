@@ -41,7 +41,7 @@ afterEach(() => {
   host.remove();
 });
 
-test('the address and token are taken out of whatever Claude showed, saved once and cleared', async () => {
+test('the link and token are taken out of whatever Claude showed, saved once and cleared', async () => {
   await mount();
   await type(
     'address',
@@ -50,10 +50,10 @@ test('the address and token are taken out of whatever Claude showed, saved once 
   api.getBillReader.mockResolvedValue(reader);
   await press('Save');
   expect(api.setBillReader).toHaveBeenCalledWith('shop', TASK, TOKEN);
-  expect(host.textContent).toContain('Saved. Read now works');
+  expect(host.textContent).toContain('Saved. Try it on AI bills');
   expect(host.innerHTML).not.toContain(TOKEN);
   expect(field('token')).toBeNull();
-  await press('Change token');
+  await press('Change link and token');
   expect(field('token')!.value).toBe('');
   expect(field('token')!.type).toBe('password');
 });
@@ -62,16 +62,16 @@ test('a missing part is named and nothing is sent; a refused save keeps what was
   await mount();
   await type('token', TOKEN);
   await press('Save');
-  expect(host.querySelector('[role=alert]')!.textContent).toContain('address is missing');
+  expect(host.querySelector('[role=alert]')!.textContent).toContain('link is missing');
   await type('address', TASK);
   await type('token', 'my password');
   await press('Save');
   expect(host.querySelector('[role=alert]')!.textContent).toContain('token is missing');
   expect(api.setBillReader).not.toHaveBeenCalled();
   await type('token', TOKEN);
-  api.setBillReader.mockRejectedValueOnce(new Error('You are offline.'));
+  api.setBillReader.mockRejectedValueOnce(new Error('You are offline'));
   await press('Save');
-  expect(host.querySelector('[role=alert]')!.textContent).toBe('You are offline.');
+  expect(host.querySelector('[role=alert]')!.textContent).toBe('You are offline');
   expect(field('token')!.value).toBe(TOKEN);
 });
 
@@ -87,4 +87,16 @@ test('the last problem is told, and switching off asks first', async () => {
   await press('Switch off');
   expect(api.removeBillReader).toHaveBeenCalledWith('shop');
   expect(field('address')).not.toBeNull();
+});
+
+test('coming from "needs one setup" the form is open, also when an old setup is still listed', async () => {
+  api.getBillReader.mockResolvedValue(reader);
+  Element.prototype.scrollIntoView = vi.fn();
+  location.hash = '#read-now';
+  await mount();
+  expect(field('token')).not.toBeNull();
+  render(null, host);
+  location.hash = '';
+  await mount();
+  expect(field('token')).toBeNull();
 });

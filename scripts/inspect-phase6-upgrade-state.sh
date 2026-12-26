@@ -2457,7 +2457,7 @@ end $$;
 select (select present from _billreader_receipt),
  (select count(*) from (values
    (exists(select 1 from pg_proc where oid=to_regprocedure('public.start_bill_reading(uuid)') and prosecdef) and not coalesce(has_function_privilege('anon',to_regprocedure('public.start_bill_reading(uuid)'),'execute'),false)),
-   (exists(select 1 from pg_proc where oid=to_regprocedure('public.dsb_start_reader(text,text)') and position('https://api.anthropic.com/v1/claude_code/routines/' in prosrc)>0) and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.dsb_start_reader(text,text)'),'execute'),false) and to_regtype('dsb_http.http_request') is not null and not coalesce(has_schema_privilege('authenticated',to_regnamespace('dsb_http')::oid,'usage'),true)),
+   (exists(select 1 from pg_proc where oid=to_regprocedure('public.dsb_start_reader(text,text,integer)') and position('https://api.anthropic.com/v1/claude_code/routines/' in prosrc)>0) and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.dsb_start_reader(text,text,integer)'),'execute'),false) and to_regtype('dsb_http.http_request') is not null and not coalesce(has_schema_privilege('authenticated',to_regnamespace('dsb_http')::oid,'usage'),true)),
    (to_regclass('public.bill_readers') is not null and (select relrowsecurity from pg_class where oid=to_regclass('public.bill_readers')) and not coalesce(has_column_privilege('authenticated',to_regclass('public.bill_readers'),'secret_id','select'),false)),
    (position('bill_readers' in coalesce((select prosrc from pg_proc where oid=to_regprocedure('public.purge_due_resets()')),''))>0)
  ) p(ok) where ok);

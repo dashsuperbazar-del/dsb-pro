@@ -1,37 +1,35 @@
 import type { ReadingProblem, ReadingStart } from '@dsb-pro/adapters';
 
+const STAYS = 'The bills stay here, and the 4-hour check still tries.';
 const PROBLEM: Record<ReadingProblem, string> = {
-  token: 'Claude does not accept the token. The owner makes a new one and puts it in Settings.',
-  paused: 'The reading task is switched off at Claude. Switch it on there.',
-  limit: 'Claude’s limit is used up for now. Try again later.',
-  down: 'Claude cannot be reached. Try again in a few minutes.',
+  key: 'The AI entries key is missing or has run out, so no bill can be read. The owner makes a new one in Settings.',
+  token: `Claude does not accept the token. The owner makes a new one and puts it in Settings. ${STAYS}`,
+  // The same task does the 4-hour check: that is off too.
+  paused:
+    'Claude refused it: the reading task may be switched off there. If it is, no bill is read until it is switched on.',
+  gone: 'The reading task no longer exists at Claude, so no bill is read. It has to be made again.',
+  limit: `Claude’s limit is used up for now. ${STAYS}`,
+  down: `Claude is busy. Try again in a few minutes. ${STAYS}`,
   unknown: 'Claude did not answer in time, so it may have started.',
 };
-export const readingProblem = (p: ReadingProblem | null | undefined) => (p ? PROBLEM[p] : '');
+export const readingProblem = (p: ReadingProblem) => PROBLEM[p];
 
-/** Matches the gap start_bill_reading (0112) keeps between two runs. */
-const GAP_MS = 5 * 60_000;
-const clock = (ms: number) =>
-  new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const clock = (iso: string | undefined) =>
+  new Date(iso!).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 /** What the Read now button tells. `failed` is shown as an error: nothing was started. */
 export function readingSays(r: ReadingStart): { failed: boolean; text: string } {
-  if (r.state === 'failed')
-    return {
-      failed: true,
-      text: `Not started. ${readingProblem(r.problem)} The bills stay here and are still read every 4 hours.`,
-    };
-  if (r.state === 'none') return { failed: false, text: 'No bill is waiting to be read.' };
-  const since = Date.parse(r.since ?? '') || Date.now();
-  const again = `If a bill is still here at ${clock(since + GAP_MS)}, tap Read now again.`;
-  if (r.state === 'running')
-    return { failed: false, text: `Reading was started at ${clock(since)}. ${again}` };
-  return {
-    failed: false,
-    text: r.problem
-      ? `${readingProblem(r.problem)} ${again}`
-      : `Claude is reading ${r.waiting === 1 ? 'the bill' : `${r.waiting} bills`}, about 3 minutes. ${
-          r.waiting === 1 ? 'It appears' : 'They appear'
-        } below, ready to check.`,
-  };
+  const say = (text: string, failed = false) => ({ failed, text });
+  if (r.state === 'failed') return say(`Not started. ${PROBLEM[r.problem!]}`, true);
+  if (r.state === 'none') return say('No bill is waiting to be read.');
+  if (r.state === 'lost')
+    return say(
+      'No answer came back, so it may have started. If a bill is still here in 5 minutes, tap Read now again.',
+    );
+  const again = `If one is still here at ${clock(r.next)}, tap Read now again.`;
+  return say(
+    r.problem
+      ? `${PROBLEM[r.problem]} ${again}`
+      : `Claude started at ${clock(r.since)}. The bills appear below as they are read. ${again}`,
+  );
 }

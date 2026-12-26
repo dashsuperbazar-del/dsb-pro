@@ -2,32 +2,36 @@ import { expect, test } from 'vitest';
 import { readingSays } from './billReading';
 
 const since = '2026-12-26T08:30:00Z';
-test('only a refusal is an error; no clear answer says it may have started', () => {
-  for (const problem of ['token', 'paused', 'limit', 'down'] as const) {
+const next = '2026-12-26T08:36:00Z';
+const at = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+test('every refusal is an error with its reason', () => {
+  for (const problem of ['key', 'token', 'paused', 'gone', 'limit', 'down'] as const) {
     const r = readingSays({ state: 'failed', waiting: 1, problem });
     expect(r.failed).toBe(true);
-    expect(r.text).toMatch(/^Not started\. .+ every 4 hours\.$/);
+    expect(r.text).toMatch(/^Not started\. .+\.$/);
     expect(r.text).not.toContain('undefined');
+    // The 4-hour check is the same task with the same AI key: it is promised only where it still works.
+    expect(r.text.includes('4-hour check')).toBe(['token', 'limit', 'down'].includes(problem));
   }
-  const unclear = readingSays({ state: 'started', waiting: 1, since, problem: 'unknown' });
-  expect(unclear.failed).toBe(false);
-  expect(unclear.text).toMatch(/may have started.*tap Read now again/);
-  expect(unclear.text).not.toContain('Claude is reading');
 });
-test('one bill and several bills', () => {
-  expect(readingSays({ state: 'started', waiting: 1, since }).text).toContain(
-    'reading the bill, about 3 minutes. It appears',
-  );
-  expect(readingSays({ state: 'started', waiting: 3, since }).text).toContain(
-    'reading 3 bills, about 3 minutes. They appear',
-  );
+test('no clear answer says it may have started, never that it is reading', () => {
+  for (const r of [
+    readingSays({ state: 'started', waiting: 1, since, next, problem: 'unknown' }),
+    readingSays({ state: 'lost', waiting: 0 }),
+  ]) {
+    expect(r.failed).toBe(false);
+    expect(r.text).toMatch(/may have started\..* tap Read now again\.$/);
+    expect(r.text).not.toContain('Claude started');
+  }
+});
+test('a start gives its time and when to tap again; a second tap says the same', () => {
+  const text = `Claude started at ${at(since)}. The bills appear below as they are read. If one is still here at ${at(next)}, tap Read now again.`;
+  expect(readingSays({ state: 'started', waiting: 2, since, next })).toEqual({
+    failed: false,
+    text,
+  });
+  expect(readingSays({ state: 'running', waiting: 2, since, next }).text).toBe(text);
   expect(readingSays({ state: 'none', waiting: 0 }).text).toBe('No bill is waiting to be read.');
-});
-test('the next tap is offered 5 minutes after the start', () => {
-  const at = (ms: number) =>
-    new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-  const t = Date.parse(since);
-  expect(readingSays({ state: 'running', waiting: 1, since }).text).toBe(
-    `Reading was started at ${at(t)}. If a bill is still here at ${at(t + 300_000)}, tap Read now again.`,
-  );
 });

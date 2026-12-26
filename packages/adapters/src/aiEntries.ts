@@ -50,8 +50,12 @@ export type AiKey = {
   created_at: string;
 };
 
+/** Nothing here is queued on the phone, so it must not promise a later sync. */
 const friendly = (e: unknown) => {
-  const m = errorMessage(classifyError(e), e);
+  const kind = classifyError(e);
+  if (kind === 'offline') return 'You are offline';
+  if (kind === 'server') return 'No answer from the server';
+  const m = errorMessage(kind, e);
   const code = /DSB_[A-Z_]+:\s*(.*)$/.exec(m);
   if (code) return code[1];
   if (/not permitted/i.test(m)) return 'Only the owner can do this.';
@@ -263,20 +267,27 @@ export type BillReader = {
   last_started_at: string | null;
   last_problem: ReadingProblem | null;
 };
-/** Why Claude did not start: token refused, task paused, plan limit, not reachable; unknown = no clear answer. */
-export type ReadingProblem = 'token' | 'paused' | 'limit' | 'down' | 'unknown';
+/** Why Claude did not start; `unknown` = Claude gave no clear answer, so it may have. */
+export type ReadingProblem = 'key' | 'token' | 'paused' | 'gone' | 'limit' | 'down' | 'unknown';
+/** `lost`: the answer did not reach this phone. */
 export type ReadingStart = {
-  state: 'started' | 'running' | 'none' | 'failed';
+  state: 'started' | 'running' | 'none' | 'failed' | 'lost';
   waiting: number;
   since?: string;
+  /** From when another tap starts it again. */
+  next?: string;
   problem?: ReadingProblem;
 };
 
-/** Reads the waiting bills now instead of at the next check. Starts at most one run in 5 minutes. */
+/** Reads the waiting bills now instead of at the next check. Not again while those bills are being read. */
 export async function startBillReading(shopId: string): Promise<ReadingStart> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new Error('You are offline');
   const { data, error } = await getSupabaseClient().rpc('start_bill_reading', {
     p_shop_id: shopId,
   });
+  if (error && ['offline', 'server'].includes(classifyError(error)))
+    return { state: 'lost', waiting: 0 };
   if (error) throw new Error(friendly(error));
   return data as ReadingStart;
 }

@@ -37,6 +37,8 @@ describe('errorMessage', () => {
 
   it('uses the fixed copy for the other three classes', () => {
     expect(errorMessage('offline', new Error('x'))).toMatch(/offline/i);
+    // It is an error, so nothing was queued: a promised sync would never come.
+    expect(errorMessage('offline', new Error('x'))).not.toMatch(/sync/i);
     expect(errorMessage('auth-expired', new Error('x'))).toMatch(/session expired/i);
     expect(errorMessage('server', new Error('x'))).toMatch(/try again/i);
   });
