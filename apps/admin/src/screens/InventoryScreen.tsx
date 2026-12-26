@@ -182,6 +182,7 @@ import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPre
 import {
   editPaymentType,
   billNumber,
+  comparedUnit,
   findDuplicateBills,
   mergeKnownBills,
   paymentNotKept,
@@ -2382,7 +2383,7 @@ export function InventoryScreen({
                     itemId: mappedItemIds.get(l.item.id) ?? l.item.id,
                     name: l.item.name,
                     qty: String(l.qty),
-                    unit: lineUnitName(l.item, l.unitLevel, undefined),
+                    ...comparedUnit(l.item, l.unitLevel, l.pack),
                     unitPricePaise: l.unitPricePaise,
                   })),
             photo: doc ? { scope: draftPrefix, id: doc.id, path: doc.path } : null,
@@ -4658,6 +4659,7 @@ export function InventoryScreen({
         {dupAsk && shopId && (
           <DuplicateBillSheet
             shopId={shopId}
+            items={items}
             matches={dupAsk.matches}
             entered={dupAsk.entered}
             canAddItems={canSetSalePrices && online}

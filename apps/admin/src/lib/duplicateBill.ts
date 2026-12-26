@@ -1,6 +1,8 @@
-import type { PurchaseExtras } from '@dsb-pro/adapters';
+import type { Item, PurchaseExtras } from '@dsb-pro/adapters';
 import type { PurchasePaymentType } from '@dsb-pro/core';
+import { unitName } from './billCards';
 import { PAYMENT_LABEL } from './billExtras';
+import { packOf } from './packs';
 
 // Possible duplicate purchase bill: a question only (see DuplicateBillSheet). It never blocks posting (the user can
 // always say it is a different bill), and when nothing could be read (offline) it simply finds no match.
@@ -68,13 +70,21 @@ export type ComparedLine = {
   name: string;
   qty: string;
   unit: string;
+  /** Pieces in the carton, on a line in the big unit; null when that is not known. */
+  pack: number | null;
   unitPricePaise: string | number;
 };
+/** The server keeps a carton's unit and its size apart ("CTN", 144), so they are compared apart. */
+export const comparedUnit = (item: Item, level: 1 | 2 | 3, pack: number | undefined) => ({
+  unit: unitName(item, level),
+  pack: level === 1 ? packOf(item, pack) : null,
+});
 export type LinePair = { name: string; mine: ComparedLine | null; saved: ComparedLine | null };
 
 const sameLine = (a: ComparedLine, b: ComparedLine) =>
   Number(a.qty) === Number(b.qty) &&
   a.unit.trim().toLowerCase() === b.unit.trim().toLowerCase() &&
+  (a.pack === null || b.pack === null || a.pack === b.pack) &&
   String(a.unitPricePaise) === String(b.unitPricePaise);
 export const pairAgrees = (p: LinePair) => !!p.mine && !!p.saved && sameLine(p.mine, p.saved);
 

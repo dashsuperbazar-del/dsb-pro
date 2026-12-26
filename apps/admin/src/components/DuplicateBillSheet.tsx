@@ -3,6 +3,7 @@ import {
   getPurchaseDetail,
   getPurchaseExtras,
   QUICK_BILL_CHARGE,
+  type Item,
   type PurchaseExtras,
 } from '@dsb-pro/adapters';
 import { formatQuantity, type PurchasePaymentType } from '@dsb-pro/core';
@@ -11,6 +12,7 @@ import { PAYMENT_LABEL } from '../lib/billExtras';
 import { readLocalDocument } from '../lib/billDocumentStore';
 import { dayText, whenText } from '../lib/dayText';
 import {
+  comparedUnit,
   editPaymentType,
   pairAgrees,
   pairLines,
@@ -35,6 +37,8 @@ export type DuplicateAnswer =
   | { kind: 'back' }
   | { kind: 'remove'; label: string }
   | { kind: 'add'; saved: SavedBill };
+/** A photo that may still be on this phone (then with where it is kept there), else on the server. */
+type SheetPhoto = { path: string; scope?: string; id?: string };
 /** The bill being entered, as shown beside the saved one. */
 export type EnteredBill = {
   supplierName: string;
@@ -42,7 +46,7 @@ export type EnteredBill = {
   businessDate: string;
   totalPaise: number | null;
   lines: ComparedLine[];
-  photo: { scope: string; id: string; path: string } | null;
+  photo: SheetPhoto | null;
   /** 'edit': a posted bill is being corrected, so there is no entry to remove or to add. */
   as: 'new' | 'quick' | 'edit';
   paymentType: PurchasePaymentType;
@@ -50,7 +54,7 @@ export type EnteredBill = {
 type Shown = {
   lines: ComparedLine[];
   enteredAt: string | number;
-  photos: string[];
+  photos: SheetPhoto[];
   /** The saved bill holds only a total (quick bill): its items are still to be added. */
   quick: boolean;
   paid: PurchasePaymentType;
@@ -58,17 +62,39 @@ type Shown = {
 };
 
 const lineText = (l: ComparedLine | null) =>
-  l ? `${formatQuantity(l.qty)} ${l.unit} × ${rupees(l.unitPricePaise)}` : '—';
+  l
+    ? `${formatQuantity(l.qty)} ${l.unit}${l.pack ? ` of ${l.pack}` : ''} × ${rupees(l.unitPricePaise)}`
+    : '—';
+
+/** From the phone when it is there (a bill or an entry that was not sent yet), else from the server. */
+function SheetPhotoView({ photo, name }: { photo: SheetPhoto; name: string }) {
+  const [own, setOwn] = useState<Blob | null | undefined>(photo.id ? undefined : null);
+  useEffect(() => {
+    let live = true;
+    if (photo.id)
+      void readLocalDocument(photo.scope ?? '', photo.id)
+        .catch(() => null)
+        .then((b) => live && setOwn(b));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return own === undefined ? null : (
+    <BillDocumentPreview {...(own ? { blob: own } : { path: photo.path })} name={name} />
+  );
+}
 
 /** Owner, 26 Dec: "it should let you open that duplicate bill, so you check on the go if it is the same bill". */
 export function DuplicateBillSheet({
   shopId,
+  items,
   matches,
   entered,
   canAddItems,
   onAnswer,
 }: {
   shopId: string;
+  items: Item[];
   matches: DuplicateMatch[];
   entered: EnteredBill;
   canAddItems: boolean;
@@ -91,18 +117,32 @@ export function DuplicateBillSheet({
           (r) => r.clientId === bill.id,
         );
         if (queued) {
-          const sent = (queued.request.lines ?? []) as { unitPricePaise?: number }[];
+          const sent = (queued.request.lines ?? []) as {
+            unitPricePaise?: number;
+            unitLevel?: 1 | 2 | 3;
+            pack?: number;
+          }[];
           if (live)
             setShown({
-              lines: queued.lines.map((l, i) => ({
-                itemId: l.itemId,
-                name: l.itemName,
-                qty: String(l.qty),
-                unit: l.unitName,
-                unitPricePaise: sent[i]?.unitPricePaise ?? 0,
-              })),
+              lines: queued.lines.map((l, i) => {
+                const item = items.find((x) => x.id === l.itemId);
+                const s = sent[i];
+                return {
+                  itemId: l.itemId,
+                  name: l.itemName,
+                  qty: String(l.qty),
+                  ...(item && s?.unitLevel
+                    ? comparedUnit(item, s.unitLevel, s.pack)
+                    : { unit: l.unitName, pack: null }),
+                  unitPricePaise: s?.unitPricePaise ?? 0,
+                };
+              }),
               enteredAt: queued.createdAt,
-              photos: [],
+              photos: queued.documents.map((d) => ({
+                path: d.path,
+                scope: queued.documentScope,
+                id: d.id,
+              })),
               quick: false,
               paid: (queued.request.paymentType as PurchasePaymentType | undefined) ?? 'credit',
               saved: null,
@@ -120,10 +160,11 @@ export function DuplicateBillSheet({
               name: l.item_name_snapshot,
               qty: l.qty,
               unit: l.unit_name_snapshot,
+              pack: l.unit_level === 1 ? Number(l.conv1_snapshot) || null : null,
               unitPricePaise: l.unit_price_paise,
             })),
             enteredAt: detail.bill.created_at,
-            photos: extras.images,
+            photos: extras.images.map((path) => ({ path })),
             quick:
               !detail.lines.length && extras.charges.some((c) => c.label === QUICK_BILL_CHARGE),
             paid: editPaymentType(extras),
@@ -138,20 +179,7 @@ export function DuplicateBillSheet({
     };
   }, [shopId, bill.id, tries]);
 
-  // This entry's own photo, from the phone when it is still there.
-  const [own, setOwn] = useState<Blob | null>(null);
   const photo = entered.photo;
-  useEffect(() => {
-    let live = true;
-    if (photo)
-      void readLocalDocument(photo.scope, photo.id).then(
-        (b) => live && setOwn(b),
-        () => undefined,
-      );
-    return () => {
-      live = false;
-    };
-  }, [photo?.id]);
 
   const pairs = useMemo(
     () => (shown ? pairLines(entered.lines, shown.lines) : []),
@@ -178,7 +206,7 @@ export function DuplicateBillSheet({
   ];
   const agree = pairs.filter(pairAgrees).length;
   const toAdd = entered.as === 'new' && canAddItems && !!shown?.saved && shown.quick;
-  const items = `${entered.lines.length} item${entered.lines.length === 1 ? '' : 's'}`;
+  const count = `${entered.lines.length} item${entered.lines.length === 1 ? '' : 's'}`;
   const unpaid = toAdd ? paymentNotKept(entered.paymentType, shown!.paid) : '';
   return (
     <Sheet open title="Is this the same bill?" onClose={() => onAnswer({ kind: 'back' })}>
@@ -272,11 +300,7 @@ export function DuplicateBillSheet({
             <div>
               <strong>This bill</strong>
               {photo ? (
-                <BillDocumentPreview
-                  key={own ? 'phone' : 'server'}
-                  {...(own ? { blob: own } : { path: photo.path })}
-                  name="This bill"
-                />
+                <SheetPhotoView photo={photo} name="This bill" />
               ) : (
                 <p class="muted">No photo</p>
               )}
@@ -284,9 +308,7 @@ export function DuplicateBillSheet({
             <div>
               <strong>Saved bill</strong>
               {shown?.photos.length ? (
-                shown.photos.map((path) => (
-                  <BillDocumentPreview key={path} path={path} name="Saved bill" />
-                ))
+                shown.photos.map((p) => <SheetPhotoView key={p.path} photo={p} name="Saved bill" />)
               ) : (
                 <p class="muted">No photo</p>
               )}
@@ -306,7 +328,7 @@ export function DuplicateBillSheet({
                 class="primary"
                 onClick={() => onAnswer({ kind: 'add', saved: shown!.saved! })}
               >
-                Same bill: put {items} into it
+                Same bill: put {count} into it
               </button>
             ) : (
               <button type="button" onClick={() => onAnswer({ kind: 'remove', label })}>

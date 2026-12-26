@@ -135,6 +135,7 @@ describe('pairLines', () => {
     name: 'Sugar',
     qty: '2',
     unit: 'kg',
+    pack: null,
     unitPricePaise: '4500',
     ...over,
   });
