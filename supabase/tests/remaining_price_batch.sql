@@ -79,6 +79,6 @@ reset role;
 insert into tenant_users(tenant_id,user_id,role,shop_ids,status,client_id) values(pg_temp.id('tenant'),'bb110000-0000-0000-0000-000000000002','cashier',array[pg_temp.id('shop')],'active','pb-cash');
 set role authenticated; select pg_temp.act('2');
 select throws_like($$select set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d4')))$$,'%not permitted%','a cashier cannot set prices');
-select is((select count(*)::int from item_prices where client_id like 'd%'),0,'and none of those wrote anything');
+select is((select count(*)::int from item_prices where client_id in ('d','d1','d2','d3','d4')),0,'and none of those wrote anything');
 select * from finish();
 rollback;

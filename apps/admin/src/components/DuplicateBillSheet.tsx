@@ -187,7 +187,7 @@ export function DuplicateBillSheet({
         <p>
           {entered.supplierName} already has a saved bill with{' '}
           {match.reason === 'bill_no'
-            ? 'the same bill number'
+            ? `the same bill number${String(match.bill.totalPaise) === String(entered.totalPaise) ? '' : ', but another total'}`
             : 'the same total, 3 days or less apart'}
           . Compare them before you post.
         </p>

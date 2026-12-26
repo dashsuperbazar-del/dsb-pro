@@ -15,14 +15,19 @@ export type KnownBill = {
 export type DuplicateMatch = { bill: KnownBill; reason: 'bill_no' | 'total' };
 
 export const DUPLICATE_TOTAL_WINDOW_DAYS = 3;
-const normBillNo = (s: string | null | undefined) =>
-  (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+/** The number to compare, or ''. A bill without a number is often saved as "NOBILL", "NA", "-" or "0": the same word on
+ * two bills says nothing, so only text with a digit other than zero (in any script) is a number. */
+export const billNumber = (s: string | null | undefined) => {
+  const no = (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return /(?![0०])\p{Nd}/u.test(no) ? no : '';
+};
 const dayNumber = (iso: string) => {
   const t = Date.parse(`${iso}T00:00:00Z`);
   return Number.isNaN(t) ? null : Math.round(t / 86_400_000);
 };
 
-/** Every bill that could be the same one: the same bill number first, then the same total, newest first. */
+/** Every bill that could be the same one: the same bill number first (with the same total before another one), then the
+ * same total, newest first. Without a bill number only the total and the date can match. */
 export function findDuplicateBills(
   candidate: {
     partyId: string | null;
@@ -35,26 +40,24 @@ export function findDuplicateBills(
   opts: { sameTotal?: boolean } = {},
 ): DuplicateMatch[] {
   if (!candidate.partyId) return [];
-  const no = normBillNo(candidate.billNo);
+  const no = billNumber(candidate.billNo);
   const day = dayNumber(candidate.businessDate);
+  const sameTotal = (b: KnownBill) => String(b.totalPaise) === String(candidate.totalPaise);
   const byNo: DuplicateMatch[] = [];
   const byTotal: DuplicateMatch[] = [];
   for (const b of bills) {
     if (b.partyId !== candidate.partyId || b.status === 'VOID') continue;
-    if (no && normBillNo(b.billNo) === no) {
+    if (no && billNumber(b.billNo) === no) {
       byNo.push({ bill: b, reason: 'bill_no' });
       continue;
     }
     if (opts.sameTotal === false || candidate.totalPaise === null || day === null) continue;
     const other = dayNumber(b.businessDate);
-    if (
-      other !== null &&
-      Math.abs(day - other) <= DUPLICATE_TOTAL_WINDOW_DAYS &&
-      String(b.totalPaise) === String(candidate.totalPaise)
-    )
+    if (other !== null && Math.abs(day - other) <= DUPLICATE_TOTAL_WINDOW_DAYS && sameTotal(b))
       byTotal.push({ bill: b, reason: 'total' });
   }
   const newest = (x: DuplicateMatch, y: DuplicateMatch) =>
+    Number(sameTotal(y.bill)) - Number(sameTotal(x.bill)) ||
     y.bill.businessDate.localeCompare(x.bill.businessDate);
   return [...byNo.sort(newest), ...byTotal.sort(newest)];
 }

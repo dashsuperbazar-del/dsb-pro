@@ -181,6 +181,7 @@ import { MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
   editPaymentType,
+  billNumber,
   findDuplicateBills,
   mergeKnownBills,
   paymentNotKept,
@@ -4723,11 +4724,12 @@ async function readServerDuplicates(
   businessDate: string,
   timeoutMs: number,
 ): Promise<KnownBill[] | null> {
-  if (!billNo?.trim() && totalPaise === null) return null;
+  const no = billNumber(billNo) ? billNo : null;
+  if (!no && totalPaise === null) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const rows = await Promise.race([
-      findSupplierBillDuplicates(shopId, partyId, billNo ?? null, totalPaise, businessDate || null),
+      findSupplierBillDuplicates(shopId, partyId, no, totalPaise, businessDate || null),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
       }),

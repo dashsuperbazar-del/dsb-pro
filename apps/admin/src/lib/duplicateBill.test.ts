@@ -68,6 +68,28 @@ describe('findDuplicateBills', () => {
     ]);
     expect(found.map((m) => m.bill.id)).toEqual(['no', 'new', 'old']);
   });
+  it('a bill saved without a number ("NOBILL", "-", "0") matches on its total and date only', () => {
+    for (const no of ['NOBILL', 'no bill', 'NA', 'N/A', '-', '0', '00', 'बिना बिल', '०', ' ']) {
+      const other = bill({ billNo: no, totalPaise: '2608100', businessDate: '2026-12-20' });
+      const c = cand({ billNo: no, totalPaise: 166400, businessDate: '2026-12-26' });
+      expect(findDuplicateBill(c, [other]), no).toBeNull();
+      // The same amount a day apart is still asked about, whatever stands in the number.
+      const same = { ...c, totalPaise: 2608100, businessDate: '2026-12-21' };
+      expect(findDuplicateBill(same, [other])?.reason, no).toBe('total');
+    }
+    for (const no of ['7', 'A-12', 'INV/0/3', '१२'])
+      expect(findDuplicateBill(cand({ billNo: no }), [bill({ billNo: no })])?.reason, no).toBe(
+        'bill_no',
+      );
+  });
+  it('the same number with the same total is asked about before a newer one with another total', () => {
+    const c = cand({ totalPaise: 500 });
+    const found = findDuplicateBills(c, [
+      bill({ id: 'newer', totalPaise: 900, businessDate: '2026-10-20' }),
+      bill({ id: 'same', totalPaise: 500, businessDate: '2026-02-01' }),
+    ]);
+    expect(found.map((m) => m.bill.id)).toEqual(['same', 'newer']);
+  });
   it('merges lists, first source wins', () => {
     const merged = mergeKnownBills(
       [bill({ totalPaise: 1 })],

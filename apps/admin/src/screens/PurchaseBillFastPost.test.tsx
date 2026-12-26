@@ -97,6 +97,7 @@ beforeEach(() => {
   api.getDefaultShopId.mockResolvedValue(SHOP);
   api.listItems.mockResolvedValue([itemA]);
   api.findSupplierBillDuplicates.mockResolvedValue([]);
+  api.listSupplierBillsForDuplicateCheck.mockResolvedValue([]);
   api.listParties.mockResolvedValue([{ id: 'p1', name: 'Acme' }]);
   onLine = true;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => onLine);
@@ -414,7 +415,9 @@ test('a bill number older than the latest-1,000 list opens the saved bill beside
   // The lookup was asked for this supplier and bill number, and the bill it found was opened.
   expect(api.findSupplierBillDuplicates.mock.calls[0]!.slice(1, 3)).toEqual(['p1', 'inv-9']);
   expect(api.getPurchaseDetail).toHaveBeenCalledWith(SHOP, 'ancient-1');
-  expect(sheet()!.textContent).toContain('Acme already has a saved bill with the same bill number');
+  expect(sheet()!.textContent).toContain(
+    'Acme already has a saved bill with the same bill number, but another total',
+  );
   expect(sheet()!.textContent).toContain('10 Jan 2025');
   expect(sheet()!.textContent).toContain('₹77.77');
   expect(sheet()!.textContent).toContain('Item Z');
@@ -760,6 +763,27 @@ test('two saved bills could be the same one: both can be looked at', async () =>
   await click(sheet()!.querySelector<HTMLButtonElement>(label('Next saved bill'))!);
   await vi.waitFor(() => expect(api.getPurchaseDetail).toHaveBeenLastCalledWith(SHOP, 'older'));
   expect(sheet()!.textContent).toContain('10 Jan 2024');
+});
+
+test('two bills without a number ("NOBILL") with other amounts are no question at all', async () => {
+  savedBill([savedLine()], { bill: { bill_no: 'NOBILL', total_paise: '2608100' } });
+  const nobill = deepRow({
+    bill_no: 'NOBILL',
+    total_paise: '2608100',
+    business_date: '2026-10-09',
+  });
+  api.listSupplierBillsForDuplicateCheck.mockResolvedValue([nobill]);
+  // Like the server: it finds the bill when it is asked for that number.
+  api.findSupplierBillDuplicates.mockImplementation(async (...a: unknown[]) =>
+    a[2] ? [nobill] : [],
+  );
+  await postWithBillNo('NOBILL');
+  await vi.waitFor(() => expect(api.postPurchaseV2Outcome).toHaveBeenCalledTimes(1));
+  expect(sheet()).toBeNull();
+  // Asked for the total and the date only, so its 20 answers are not used up by bills without a number.
+  expect(api.findSupplierBillDuplicates.mock.calls[0]!.slice(2, 4)).toEqual([null, 1000]);
+  // The bill keeps what was typed.
+  expect(api.postPurchaseV2Outcome.mock.calls[0]![0]).toMatchObject({ billNo: 'NOBILL' });
 });
 
 test('a quick bill is checked too (its total goes straight to the supplier); a retry is not asked again', async () => {
