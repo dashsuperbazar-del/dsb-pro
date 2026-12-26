@@ -62,6 +62,8 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## Before every push
 
+- [ ] Run what GitHub runs, with no file left out: `pnpm lint`, `pnpm typecheck`, `pnpm test`, the size check, and
+      `FORMAT_BASE=$(git merge-base origin/main HEAD) pnpm format:check` (without FORMAT_BASE it checks no document).
 - [ ] Checks 1–12 have evidence in the PR text.
 - [ ] The full diff was read once as an attacker: for each changed line, "which input makes this wrong?"
 - [ ] The same mistake was searched for in the rest of the app, not only in the changed file.
@@ -70,10 +72,11 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When | Fault                                                                   | Check | Now caught by                 |
-| ---- | ----------------------------------------------------------------------- | ----- | ----------------------------- |
-| #303 | Stock of items that had left a billing group was missing from its total | 9     | `itemGroups` tests            |
-| #302 | A second carton size's price was compared with the cost of another size | 7     | `remaining_carton_price.sql`  |
-| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison   | 2     | `DuplicateBillSheet.test.tsx` |
-| #304 | No photo for a possible duplicate still waiting on the phone            | 1     | `DuplicateBillSheet.test.tsx` |
-| #304 | "NOBILL" compared as if it were a bill number (found by the owner)      | 8     | `duplicateBill` tests         |
+| When | Fault                                                                      | Check | Now caught by                         |
+| ---- | -------------------------------------------------------------------------- | ----- | ------------------------------------- |
+| #303 | Stock of items that had left a billing group was missing from its total    | 9     | `itemGroups` tests                    |
+| #302 | A second carton size's price was compared with the cost of another size    | 7     | `remaining_carton_price.sql`          |
+| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison      | 2     | `DuplicateBillSheet.test.tsx`         |
+| #304 | No photo for a possible duplicate still waiting on the phone               | 1     | `DuplicateBillSheet.test.tsx`         |
+| #304 | "NOBILL" compared as if it were a bill number (found by the owner)         | 8     | `duplicateBill` tests                 |
+| #304 | GitHub's formatting check failed on a document left out of the local check | 11    | the first line of "Before every push" |
