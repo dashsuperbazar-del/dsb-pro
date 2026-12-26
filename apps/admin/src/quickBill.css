@@ -19,7 +19,8 @@
 }
 .full-page-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .quick-bill .chip {
   border-radius: 999px;
@@ -114,6 +115,18 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+/* An item with two carton sizes has three or more units: they go beside each other, the amount below. */
+.qb-lines li:has(.unit-toggle .chip:nth-child(3)) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.qb-lines li:has(.unit-toggle .chip:nth-child(3)) > div {
+  flex: 1 1 100%;
+}
+.qb-lines .unit-toggle {
+  margin: 4px 0 0;
 }
 .qb-lines small {
   color: var(--text-muted);

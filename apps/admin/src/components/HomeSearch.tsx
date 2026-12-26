@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentType } from 'preact';
 import { appRoute } from '../lib/paths';
+import { SearchBox } from './SearchBox';
 
 type Results = ComponentType<{ query: string }>;
 let loaded: Results | null = null;
@@ -50,30 +51,15 @@ export function HomeSearch(props: { onActive: (active: boolean) => void }) {
           input.current?.blur(); // the phone keyboard closes; the results are already below
         }}
       >
-        <input
-          ref={input}
+        <SearchBox
+          boxRef={input}
           name="q"
-          type="search"
-          autoComplete="off"
           aria-label="Search everything"
           placeholder="Search everything — bills, parties, items…"
           value={q}
           onFocus={get}
-          onInput={(e) => setQ(e.currentTarget.value)}
+          onText={setQ}
         />
-        {active && (
-          <button
-            type="button"
-            class="search-clear"
-            aria-label="Clear search"
-            onClick={() => {
-              setQ('');
-              input.current?.focus();
-            }}
-          >
-            ×
-          </button>
-        )}
       </form>
       {active &&
         (Results ? (

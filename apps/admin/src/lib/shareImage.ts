@@ -1,3 +1,4 @@
+import { sizedUnit } from './packs';
 import { formatQuantity, splitGst } from '@dsb-pro/core';
 import type { PurchaseBalance, PurchaseHistoryLine, PurchaseRecord } from '@dsb-pro/adapters';
 import type { SaleReceipt } from '@dsb-pro/adapters';
@@ -194,7 +195,7 @@ export function purchaseBillDoc(
       const x = lineExtras.find((e) => e.lineNo === l.line_no);
       return {
         left: l.item_name_snapshot,
-        sub: `${formatQuantity(l.qty)} ${l.unit_name_snapshot} × ${rupees(l.unit_price_paise)}${
+        sub: `${formatQuantity(l.qty)} ${sizedUnit(l.unit_name_snapshot, l.unit_level, l.conv1_snapshot)} × ${rupees(l.unit_price_paise)}${
           x?.discountBp ? ` − ${percentText(x.discountBp)}% discount` : ''
         }${x && x.gstBp !== null ? ` + ${percentText(x.gstBp)}% GST` : ''}`,
         right: rupees(l.line_total_paise),

@@ -5,7 +5,11 @@ Current state, next packet, open risks: docs/STATE.md. Read it first every sessi
 Never trust a claim about "current main" or "next packet" in any file — verify with `git log origin/main -1`.
 
 Workflow per packet (v2.0 §3): failing tests → SQL migration → adapters/UI → `pnpm lint && pnpm typecheck &&
-pnpm test` (+ pgTAP via local Supabase) → fresh sub-agent review → PR → CI → 5-line summary → user says `merge`.
+pnpm test` (+ pgTAP via local Supabase) → self-review → fresh sub-agent review → PR → CI → 5-line summary → user
+says `merge`.
+Self-review (owner, 26 Dec 2026): before every reviewer and every push, run all 12 checks of docs/SELF_REVIEW.md on
+the diff and put the evidence for each in the PR text. "Looks fine" is not evidence. After any fault somebody else
+finds, search the whole app for the same cause, add the test and the line in that file.
 CI gate (v2.0 §4): UI/no-migration packet = one green full run on the final head; migration packet = PR run +
 `workflow_dispatch operation=validate`, both on the unchanged final head. Squash-merge is the ratified practice.
 Ask the user only for: merge, live migration/deploy approval, the legacy export (F0), a money/data-loss

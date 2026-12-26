@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import './style.css';
 import {
   ShopError,
@@ -426,6 +426,7 @@ function Home({
     () => [...all].sort((a, b) => Number(b.inStock) - Number(a.inStock)).slice(0, 12),
     [all],
   );
+  const find = useRef<HTMLInputElement>(null);
   const catName = cats.find((c) => c.id === cat)?.name;
   const grid = (items: Product[]) => (
     <div class="grid">
@@ -455,15 +456,30 @@ function Home({
   return (
     <main class="pad">
       {shop.banner && <p class="banner">{shop.banner}</p>}
-      <input
-        type="search"
-        class="search"
-        placeholder="Search items"
-        aria-label="Search items"
-        maxLength={60}
-        value={q}
-        onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)}
-      />
+      <div class="find">
+        <input
+          ref={find}
+          type="search"
+          class="search"
+          placeholder="Search items"
+          aria-label="Search items"
+          maxLength={60}
+          value={q}
+          onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)}
+        />
+        {q && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => {
+              setQ('');
+              find.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        )}
+      </div>
       {error && <p class="note warn">{error}</p>}
       {found ? (
         <>

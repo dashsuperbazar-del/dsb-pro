@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Party } from '@dsb-pro/adapters';
 import { normalizePartyName, partyNamed } from '../lib/partyNames';
 import { VoiceEntryButton } from './VoiceEntryButton';
+import { SearchBox } from './SearchBox';
 
 export type About = { supplier: string; supplierId: string; note: string };
 export const NO_ABOUT: About = { supplier: '', supplierId: '', note: '' };
@@ -41,22 +42,22 @@ export function BillAbout(props: {
     <div class="bill-about">
       <label>
         Who is this bill from?
-        <input
+        <SearchBox
+          type="text"
           name="scanSupplier"
-          autocomplete="off"
+          aria-label="Who is this bill from?"
           placeholder="Tap below or type a name"
           maxLength={120}
           value={value.supplier}
           disabled={disabled}
-          onInput={(e) => {
-            const supplier = e.currentTarget.value;
+          onText={(supplier) =>
             // A name typed in full is that supplier; anything else goes along as a new name.
             onChange({
               ...value,
               supplier,
               supplierId: partyNamed(supplier, props.suppliers)?.id ?? '',
-            });
-          }}
+            })
+          }
         />
       </label>
       <div class="shortcut-chips" role="group" aria-label="Suppliers">

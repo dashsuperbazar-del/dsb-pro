@@ -3,6 +3,7 @@ import {
   buildPurchaseV2Payload,
   deriveSettlement,
   editPurchaseBillOutcome,
+  getPurchaseExtras,
   plainEditRefusal,
   postPurchaseV2Outcome,
   voidPaidPurchaseOutcome,
@@ -375,5 +376,71 @@ describe('edit_purchase_bill outcome (0066)', () => {
     );
     expect(plainEditRefusal('DSB_EDIT_BILL_HAS_RETURNS: x')).toMatch(/supplier returns/);
     expect(plainEditRefusal('DSB_EDIT_PAYMENT_TYPE_CHANGED: x')).toMatch(/same payment type/);
+  });
+});
+
+describe('photos of a corrected bill', () => {
+  // A small database: bills by id, and the photos of each.
+  function database(
+    bills: Record<string, { from?: string; first?: string }>,
+    photos: Record<string, string[]>,
+    broken = '',
+  ) {
+    from.mockImplementation((table: string) => {
+      let id = '';
+      const result = () => {
+        if (id && id === broken) return { data: null, error: { message: 'timeout' } };
+        if (table === 'purchase_bills')
+          return {
+            data: {
+              status: 'POSTED',
+              payment_type: 'credit',
+              notes: null,
+              bill_image_path: bills[id]?.first ?? null,
+              edited_from_id: bills[id]?.from ?? null,
+            },
+            error: null,
+          };
+        if (table === 'purchase_bill_images')
+          return {
+            data: (photos[id] ?? []).map((storage_path) => ({ storage_path })),
+            error: null,
+          };
+        return { data: table === 'purchase_bill_outstanding' ? null : [], error: null };
+      };
+      const query = {
+        select: () => query,
+        order: () => query,
+        eq: (column: string, value: string) => {
+          if (column !== 'shop_id') id = value;
+          return query;
+        },
+        single: async () => result(),
+        maybeSingle: async () => result(),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve(result()).then(ok),
+      };
+      return query;
+    });
+  }
+  it('are its own and those of the bills it replaced, newest first and each once', async () => {
+    database(
+      { c: { from: 'b' }, b: { from: 'a' }, a: { first: 'old-style.webp' } },
+      { c: ['new.webp'], b: ['paper.webp', 'back.webp'] },
+    );
+    expect((await getPurchaseExtras(SHOP, 'c')).images).toEqual([
+      'new.webp',
+      'paper.webp',
+      'back.webp',
+      'old-style.webp',
+    ]);
+  });
+  it('a bill that was never corrected reads nothing more', async () => {
+    database({ a: {} }, { a: ['paper.webp'] });
+    expect((await getPurchaseExtras(SHOP, 'a')).images).toEqual(['paper.webp']);
+    expect(from).toHaveBeenCalledTimes(5);
+  });
+  it('an earlier bill that cannot be read never stops the bill from opening', async () => {
+    database({ c: { from: 'b' }, b: { from: 'a' }, a: {} }, { c: ['new.webp'], a: ['x'] }, 'b');
+    expect((await getPurchaseExtras(SHOP, 'c')).images).toEqual(['new.webp']);
   });
 });

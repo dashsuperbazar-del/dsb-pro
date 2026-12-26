@@ -425,7 +425,7 @@ export function priceChangedQuestion(w: PlannedPriceWrite, nowPaise: number | nu
 
 /** set_item_price refusals that the same request can never pass (item removed, role, bad price). */
 export function isPermanentPriceError(message: string): boolean {
-  return /item not in tenant|not permitted|invalid price/i.test(message);
+  return /item not in tenant|not permitted|invalid price|DSB_INVALID_PACK/i.test(message);
 }
 
 export function ageText(savedAt: number, now: number): string {
@@ -438,20 +438,25 @@ export function ageText(savedAt: number, now: number): string {
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
-/** One write at a time, in order; returns the ones that failed with their reason. */
+/** All of them in one request (0111); returns the ones that were not saved with their reason. */
 export async function writePriceList(
   writes: PlannedPriceWrite[],
-  write: (w: PlannedPriceWrite) => Promise<unknown>,
+  send: (writes: PlannedPriceWrite[]) => Promise<Map<string, string | null>>,
 ): Promise<{ write: PlannedPriceWrite; message: string }[]> {
-  const failed: { write: PlannedPriceWrite; message: string }[] = [];
-  for (const w of writes) {
-    try {
-      await write(w);
-    } catch (e) {
-      failed.push({ write: w, message: e instanceof Error ? e.message : String(e) });
-    }
+  if (!writes.length) return [];
+  try {
+    const answer = await send(writes);
+    return writes.flatMap((write) => {
+      const message = answer.get(write.clientId);
+      return message === null
+        ? []
+        : [{ write, message: message ?? 'The server did not confirm it.' }];
+    });
+  } catch (e) {
+    // No answer: some or all may be saved. The same ids are sent again, so nothing is saved twice.
+    const message = e instanceof Error ? e.message : String(e);
+    return writes.map((write) => ({ write, message }));
   }
-  return failed;
 }
 
 /** U5: when the buy cost changed, the sale price that keeps the old margin ratio, rounded to 50 paise.

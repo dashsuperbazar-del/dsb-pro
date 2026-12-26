@@ -6,6 +6,7 @@ import { savePurchaseDraft, scanPurchaseDrafts } from '../lib/purchaseDraft';
 import { DISCARD_PROMPT, useDirtyGuard } from '../lib/dirtyGuard';
 import { boundedItemOptions } from '../lib/itemOptions';
 import { BATCH_CSV_HEADER, batchRowsFromCsv, parseCsv } from '../lib/csvImport';
+import { SearchBox } from './SearchBox';
 
 const blankRow = (date: string, previous?: BatchRow): BatchRow => ({
   billNo: '',
@@ -148,7 +149,8 @@ export function BatchPurchaseEntry({
       <summary>Batch entry (save several bills as drafts)</summary>
       <p class="hint">
         One row per bill. Bills are saved as drafts and nothing posts until you review and post each
-        one. For bills with several items, use the normal purchase form.
+        one. A carton opens in the size bought last: check it there. For bills with several items,
+        use the normal purchase form.
       </p>
       {rows.map((r, i) => {
         const item = items.find((x) => x.id === r.itemId);
@@ -192,14 +194,11 @@ export function BatchPurchaseEntry({
             </label>{' '}
             <label>
               Find item
-              <input
+              <SearchBox
                 aria-label={`Batch item search ${i + 1}`}
                 placeholder="Name or SKU"
                 value={searches[i] ?? ''}
-                onInput={(e) => {
-                  const value = e.currentTarget.value;
-                  setSearches((v) => ({ ...v, [i]: value }));
-                }}
+                onText={(value) => setSearches((v) => ({ ...v, [i]: value }))}
               />
             </label>{' '}
             <label>

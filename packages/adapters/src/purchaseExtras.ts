@@ -312,6 +312,8 @@ export function plainEditRefusal(message: string): string {
     return 'An edit keeps how the bill was paid. Keep the same payment type; record or void a supplier payment separately.';
   if (/DSB_EDIT_PAYMENT_GONE/.test(message))
     return "This bill's payment was released or voided. Save the corrected bill as Credit and record any payment separately.";
+  if (/DSB_PAYLOAD_MISMATCH/.test(message))
+    return 'This entry was already sent once with other contents. Open the saved bill in Bills and use Edit there.';
   if (/DSB_FUTURE_DATE/.test(message)) return 'A paid bill cannot be dated after today.';
   if (/not permitted|permission/i.test(message))
     return 'Only the owner or a manager can edit a bill. Ask them.';
@@ -356,7 +358,8 @@ export type PurchaseExtras = {
   notes: string | null;
   lines: { lineNo: number; discountBp: number; gstBp: number | null }[];
   charges: { lineNo: number; label: string; amountPaise: string }[];
-  /** Ordered; an old bill without image rows falls back to its single bill_image_path. */
+  /** Ordered; an old bill without image rows falls back to its single bill_image_path. A corrected bill also shows
+   * the photos of the bills it replaced. */
   images: string[];
   settlement: PurchaseSettlement;
 };
@@ -383,13 +386,48 @@ export function deriveSettlement(
   };
 }
 
+const photoPaths = (rows: unknown, first: string | null) => {
+  const paths = ((rows ?? []) as { storage_path: string }[]).map((r) => r.storage_path);
+  return paths.length ? paths : first ? [first] : [];
+};
+/** A photo stays with the bill it was posted with, so a corrected bill also shows those of the bills it replaced
+ * (newest first). A failed read shows the photos found so far: a photo is never a reason not to open a bill. */
+async function earlierPhotos(shopId: string, billId: string): Promise<string[]> {
+  const client = getSupabaseClient();
+  const found: string[] = [];
+  const seen = new Set<string>();
+  let id: string | null = billId;
+  while (id && !seen.has(id) && seen.size < 20) {
+    seen.add(id);
+    const [bill, images]: [{ data: unknown; error: unknown }, { data: unknown; error: unknown }] =
+      await Promise.all([
+        client
+          .from('purchase_bills')
+          .select('bill_image_path,edited_from_id')
+          .eq('shop_id', shopId)
+          .eq('id', id)
+          .maybeSingle(),
+        client
+          .from('purchase_bill_images')
+          .select('storage_path')
+          .eq('shop_id', shopId)
+          .eq('purchase_bill_id', id)
+          .order('sort_order'),
+      ]);
+    const b = bill.data as { bill_image_path: string | null; edited_from_id: string | null } | null;
+    if (bill.error || images.error || !b) break;
+    found.push(...photoPaths(images.data, b.bill_image_path));
+    id = b.edited_from_id;
+  }
+  return [...new Set(found)];
+}
 export async function getPurchaseExtras(shopId: string, billId: string): Promise<PurchaseExtras> {
   const client = getSupabaseClient();
   const fail = (error: unknown) => new Error(errorMessage(classifyError(error), error));
   const [bill, lines, charges, images, balance] = await Promise.all([
     client
       .from('purchase_bills')
-      .select('status,payment_type,notes,bill_image_path')
+      .select('status,payment_type,notes,bill_image_path,edited_from_id')
       .eq('shop_id', shopId)
       .eq('id', billId)
       .single(),
@@ -424,8 +462,10 @@ export async function getPurchaseExtras(shopId: string, billId: string): Promise
     payment_type: PurchasePaymentType;
     notes: string | null;
     bill_image_path: string | null;
+    edited_from_id?: string | null;
   };
-  const imageRows = (images.data ?? []) as { storage_path: string }[];
+  const own = photoPaths(images.data, b.bill_image_path);
+  const earlier = b.edited_from_id ? await earlierPhotos(shopId, b.edited_from_id) : [];
   return {
     paymentType: b.payment_type,
     notes: b.notes,
@@ -439,11 +479,7 @@ export async function getPurchaseExtras(shopId: string, billId: string): Promise
     charges: (
       (charges.data ?? []) as unknown as { line_no: number; label: string; amount_paise: string }[]
     ).map((c) => ({ lineNo: c.line_no, label: c.label, amountPaise: c.amount_paise })),
-    images: imageRows.length
-      ? imageRows.map((i) => i.storage_path)
-      : b.bill_image_path
-        ? [b.bill_image_path]
-        : [],
+    images: [...own, ...earlier.filter((p) => !own.includes(p))],
     settlement: deriveSettlement(
       b.status,
       balance.data as unknown as {

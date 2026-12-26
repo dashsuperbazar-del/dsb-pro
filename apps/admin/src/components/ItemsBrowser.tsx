@@ -23,6 +23,7 @@ import {
 import { aboutStock, groupedState, groupOf, isGroup, membersOf } from '../lib/itemGroups';
 import { rupees } from '../lib/money';
 import { Tabs } from './Kit';
+import { SearchBox } from './SearchBox';
 
 const PAGE = 40;
 const FETCH_AFTER_MS = 200;
@@ -118,31 +119,13 @@ export function ItemsBrowser(props: {
       <div class="items-head">
         {props.addForm}
         <div class="search-box items-search">
-          <input
-            ref={input}
-            type="search"
+          <SearchBox
+            boxRef={input}
             aria-label="Find stock item"
             placeholder="Search items…"
-            autoComplete="off"
             value={query}
-            onInput={(e) => {
-              const v = e.currentTarget.value;
-              show(() => setQuery(v));
-            }}
+            onText={(v) => show(() => setQuery(v))}
           />
-          {query && (
-            <button
-              type="button"
-              class="search-clear"
-              aria-label="Clear search"
-              onClick={() => {
-                show(() => setQuery(''));
-                input.current?.focus();
-              }}
-            >
-              ×
-            </button>
-          )}
         </div>
         <Tabs
           label="Show items"

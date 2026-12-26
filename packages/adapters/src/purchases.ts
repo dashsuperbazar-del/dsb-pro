@@ -19,6 +19,8 @@ export type PurchaseRecord = {
   total_paise: string;
   /** billcode (0069): server-made code for searching/quoting the bill; absent on older rows and before the migration. */
   bill_code?: string | null;
+  /** The request id it was posted with; read only with the bill's detail. */
+  client_id?: string;
 };
 export type PurchaseHistoryLine = {
   id: string;
@@ -81,7 +83,7 @@ export async function getPurchaseDetail(
     withBillCode((withCode) =>
       client
         .from('purchase_bills')
-        .select(withCode ? `${header},bill_code` : header)
+        .select(withCode ? `${header},client_id,bill_code` : `${header},client_id`)
         .eq('shop_id', shopId)
         .eq('id', id)
         .is('deleted_at', null)
@@ -235,6 +237,8 @@ export type SupplierBillLine = {
   line_no: number;
   item_name_snapshot: string;
   unit_name_snapshot: string;
+  unit_level: number;
+  conv1_snapshot: number | null;
   qty: string;
   line_total_paise: string;
 };
@@ -252,7 +256,7 @@ export async function listSupplierBillLines(
     const { data, error } = await getSupabaseClient()
       .from('purchase_bill_items')
       .select(
-        'purchase_bill_id,line_no,item_name_snapshot,unit_name_snapshot,qty::text,line_total_paise::text',
+        'purchase_bill_id,line_no,item_name_snapshot,unit_name_snapshot,unit_level,conv1_snapshot,qty::text,line_total_paise::text',
       )
       .eq('shop_id', shopId)
       .in('purchase_bill_id', billIds)

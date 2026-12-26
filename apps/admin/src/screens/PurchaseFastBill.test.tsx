@@ -47,6 +47,7 @@ const offline = vi.hoisted(() => ({
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),
+  saveSalePrices: vi.fn(async () => new Map()),
   keptCartonSizes: vi.fn(async () => null),
   keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),
@@ -353,9 +354,7 @@ test('usual items: each item once, most bought first; ticked items become rows w
   expect(document.activeElement).toBe(field('Item 2 quantity'));
   await tap(postButton());
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
-  expect(host.querySelector('.bill-bar')!.textContent).toContain(
-    'Item 2: Enter a purchase quantity',
-  );
+  expect(host.querySelector('.bill-bar')!.textContent).toContain('Item 2: Enter the quantity.');
   // Already on the bill: shown as added, cannot be added twice.
   await tap(button(host.querySelector('.usual-toggle')!.textContent!));
   expect(field('Sugar 1kg (on the bill)').disabled).toBe(true);

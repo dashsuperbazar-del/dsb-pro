@@ -28,6 +28,7 @@ import { dayText } from '../lib/dayText';
 import { localToday } from '../lib/businessDay';
 import { HomeRow } from './HomeRow';
 import { useUserId } from '../lib/useUserId';
+import { SearchBox } from './SearchBox';
 
 // "Pay supplier" that works offline (owner/manager; mig 0074). The payment is saved on this device first
 // ("Saved on this device, not yet in the supplier's balance"), sent in order when online, and applied by the
@@ -448,12 +449,11 @@ export function PaySupplierPanel({
               </p>
             ) : (
               <>
-                <input
-                  type="search"
+                <SearchBox
                   aria-label="Find supplier"
                   placeholder="Type supplier name"
                   value={search}
-                  onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+                  onText={setSearch}
                   aria-invalid={err.supplier ? 'true' : undefined}
                 />
                 <p class="chip-row" role="list" aria-label="Suppliers">

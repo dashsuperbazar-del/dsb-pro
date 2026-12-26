@@ -270,6 +270,11 @@ test('a credit sale over the customer limit warns, is blocked, and posts with th
     [customer],
   );
   expect(row).toEqual({ overridden: true, credit_limit: '10000' });
+
+  // The next bill is a walk-in's: the last customer must not take its credit.
+  await expect(
+    page.locator('#pos-payment').getByRole('combobox', { name: /^Customer/, includeHidden: true }),
+  ).toHaveValue('');
 });
 
 test('a cashier cannot sell an unpriced item and cannot change a price; a manager can override a price', async ({

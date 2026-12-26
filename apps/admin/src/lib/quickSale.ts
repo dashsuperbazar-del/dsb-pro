@@ -6,6 +6,7 @@ import {
   normalizeUnitWord,
   qtyForAmount,
   quantityTimesPaise,
+  SMART_UNITS,
   type QuickParse,
   type SmartEntry,
 } from '@dsb-pro/core';
@@ -78,6 +79,11 @@ export function convertQty(qty: string, from: string, to: string): string | null
   return frac ? `${whole}.${frac}` : `${whole}`;
 }
 
+/** One word for a unit however it is typed or stored: "Carton", "ctn" and "peti" are the same. */
+const unitKey = (word: string): string => {
+  const w = word.trim().toLowerCase();
+  return SMART_UNITS[w] ?? normalizeUnitWord(w) ?? w;
+};
 /** Unit level + quantity for a typed unit word on this item; null when the item has no such unit. */
 export function levelForWord(
   item: QbItem,
@@ -86,12 +92,14 @@ export function levelForWord(
 ): { level: Level; qty: string } | null {
   const ls = levels(item);
   if (!word) return null;
-  const want = normalizeUnitWord(word);
-  if (!want) return null;
-  for (const l of ls) if (normalizeUnitWord(l.name) === want) return { level: l.level, qty };
+  const want = unitKey(word);
+  for (const l of ls) if (unitKey(l.name) === want) return { level: l.level, qty };
+  // A shop says case for a carton and carton for a case; only when the item has no unit of the word itself.
+  if (want === 'ctn' || want === 'case')
+    for (const l of ls)
+      if (unitKey(l.name) === (want === 'ctn' ? 'case' : 'ctn')) return { level: l.level, qty };
   for (const l of ls) {
-    const have = normalizeUnitWord(l.name);
-    const c = have ? convertQty(qty, want, have) : null;
+    const c = convertQty(qty, want, unitKey(l.name));
     if (c && Number(c) > 0) return { level: l.level, qty: c };
   }
   return null;
@@ -221,7 +229,7 @@ export function resolveSmart(
   if (!r0.ok) return r0;
   // counted units are whole pieces ("egg 0.5" / "lux soap 1 1/2" refused)
   const lvlName = levels(item).find((l) => l.level === r0.line.unitLevel)?.name ?? item.unit1;
-  const cu = normalizeUnitWord(lvlName) ?? lvlName.toLowerCase();
+  const cu = unitKey(lvlName);
   if (COUNTED.has(cu) && !/^\d+$/.test(String(r0.line.qty)))
     return {
       ok: false,
@@ -271,7 +279,6 @@ function typedLine(
 ): QbResolved {
   const item = e.item;
   const qty = String(line.qty);
-  const unitOf = (w: string) => normalizeUnitWord(w) ?? w.toLowerCase();
   let price: number;
   let disc = 0;
   let note: string;
@@ -279,7 +286,7 @@ function typedLine(
     // "@59/kg" on a kg line only: never a per-gram rate silently read as per kg
     const said = e.rateUnit ?? e.unit;
     // a bare "@12" on an item sold in several units could be per piece or per box: say which
-    if (said === undefined ? item.unit2 != null : unitOf(said) !== unitOf(lvlName))
+    if (said === undefined ? item.unit2 != null : unitKey(said) !== unitKey(lvlName))
       return {
         ok: false,
         reason: `${item.name}: say the price per ${lvlName}, e.g. @${(e.ratePaise / 100).toString()}/${lvlName}.`,

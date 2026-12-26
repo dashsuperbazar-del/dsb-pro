@@ -108,9 +108,10 @@ export {
   PriceRefusedError,
   setCartonPrice,
   setItemPrice,
+  setSalePrices,
   verifyPriceFlag,
 } from './pricing';
-export type { CartonPriceRow, PriceCheck, PriceFlag } from './pricing';
+export type { CartonPriceRow, PriceCheck, PriceFlag, SalePriceWrite } from './pricing';
 export { getItemImage } from './itemImageStorage';
 export { replaceItemImage } from './itemImages';
 export type {

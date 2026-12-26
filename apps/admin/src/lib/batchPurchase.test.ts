@@ -89,6 +89,14 @@ test('the same supplier and bill number twice in one batch is refused', () => {
   expect(r.errors[0].message).toMatch(/twice|duplicate/i);
 });
 
+test('rows without a real bill number ("NOBILL") are not the same bill', () => {
+  existing = [{ supplier: 's1', billNo: 'NOBILL' }];
+  const r = build([row({ billNo: 'NOBILL' }), row({ billNo: 'NOBILL', itemId: 'i2' })]);
+  existing = [];
+  expect(r.errors).toEqual([]);
+  expect(r.drafts).toHaveLength(2);
+});
+
 test('a blank bill number is allowed once per supplier-date but needs a supplier', () => {
   const r = build([row({ billNo: '' }), row({ billNo: '', supplierId: '' })]);
   expect(r.errors.map((e) => e.row)).toEqual([2]);

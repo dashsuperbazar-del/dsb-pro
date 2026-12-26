@@ -45,6 +45,7 @@ import {
   snapshotRefreshFailed,
   snapshotUserId,
 } from '../lib/routeSnapshot';
+import { SearchBox } from '../components/SearchBox';
 
 const money = (paise: number) => rupees(paise);
 // A deduction: "−₹10.00", and plain "₹0.00" when there is none (never "−₹0.00").
@@ -496,10 +497,11 @@ export function SalesHistoryScreen() {
       <section class="flat no-print">
         <label class="search-field">
           Find an invoice
-          <input
+          <SearchBox
+            aria-label="Find an invoice"
             value={findText}
             placeholder="Customer, invoice no. or bill code"
-            onInput={(e) => setFindText(e.currentTarget.value)}
+            onText={setFindText}
           />
         </label>
         <div class="list-checks">

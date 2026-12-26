@@ -1,5 +1,6 @@
 import type { Item, Party } from '@dsb-pro/adapters';
 import { canonicalQuantity, parseRupeesToPaise } from '@dsb-pro/core';
+import { billNumber } from './duplicateBill';
 import { paiseToDecimal } from './money';
 import { closeEnough, deriveUnitCostFromTotal } from './purchaseCost';
 import type { PurchaseDraft } from './purchaseDraft';
@@ -53,7 +54,7 @@ export function buildBatchDrafts(
     if (!validStatementDates(null, r.date)) fail('Enter a valid bill date.');
     else if (r.date > ctx.today) fail('The bill date is in the future.');
     const billNo = r.billNo.trim();
-    if (r.supplierId && billNo) {
+    if (r.supplierId && billNumber(billNo)) {
       const key = `${r.supplierId}:${billNo.toLowerCase()}`;
       if (seen.has(key)) fail('This supplier and bill number appear twice in the batch.');
       else if (

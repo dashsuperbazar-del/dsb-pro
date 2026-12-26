@@ -21,6 +21,7 @@ import { rupees } from '../lib/money';
 import { clearPendingIntent, loadPendingIntent, savePendingIntent } from '../lib/pendingIntent';
 import { retailPerSmallest, type RetailPrice } from '../lib/stockClose';
 import '../components/items.css';
+import { SearchBox } from '../components/SearchBox';
 
 // The shelf count of a billing group (0110). The owner types only what is on the shelf; the app works out what each item
 // sold as part of the group, and what is missing. Counts typed so far stay on this phone until they are saved.
@@ -609,12 +610,11 @@ function NewGroup(props: {
         <>
           <label>
             Its first item
-            <input
-              type="search"
+            <SearchBox
+              aria-label="Its first item"
               placeholder="Type an item's name"
-              autocomplete="off"
               value={query}
-              onInput={(e) => setQuery(e.currentTarget.value)}
+              onText={setQuery}
             />
           </label>
           <ul class="plain-list group-found">

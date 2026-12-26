@@ -141,11 +141,11 @@ export function BillAttachmentEditor({
             ? ` · ${documents.length} ${uploaded === documents.length ? 'attached' : `added, ${documents.length - uploaded} ${deferUpload ? (deferNote ? 'kept on this device, upload when the bill syncs' : 'kept on this device, upload when the draft is opened') : 'upload pending'}`}`
             : ''}
         </summary>
+        <p class="hint">
+          Up to {MAX_BILL_PHOTOS} photos or PDFs per bill. Photos are compressed for readability;
+          PDFs up to 5 MB. Each upload must be confirmed before posting.
+        </p>
         <section aria-label={labelSuffix ? 'Quick bill photo attachment' : 'Bill attachment'}>
-          <p class="hint">
-            Up to {MAX_BILL_PHOTOS} photos or PDFs per bill. Photos are compressed for readability;
-            PDFs up to 5 MB. Each upload must be confirmed before posting.
-          </p>
           <div class="context-actions">
             <button type="button" disabled={disabled || busy || full} onClick={() => pick(camera)}>
               Camera

@@ -97,6 +97,10 @@
   font-size: 15px;
   font-weight: var(--weight-semibold);
 }
+/* "Group of 3" is as wide as its words, not as the row. */
+.item-row small.chip {
+  display: inline-flex;
+}
 .item-row .item-sale {
   color: var(--success);
   font-weight: 600;

@@ -1,6 +1,7 @@
 import { errorText } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { readBillDocument } from '@dsb-pro/adapters';
+import { TurnedPhoto, usePhotoTurn } from './TurnedPhoto';
 
 // P13: the viewer keeps its last position and width on this device (old DSB savePeekGeom). A convenience
 // only: unreadable or blocked storage just means the default place and size.
@@ -37,6 +38,7 @@ export function BillDocumentPreview({
   const [error, setError] = useState('');
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
+  const [turn, addTurn] = usePhotoTurn(blob ?? path);
   const [width, setWidth] = useState(() => readGeom()?.w ?? 420);
   // Owner, 21 Dec (old DSB peek): free size — drag the corner to set width AND height.
   const [height, setHeight] = useState<number | null>(() => readGeom()?.h ?? null);
@@ -139,7 +141,7 @@ export function BillDocumentPreview({
           aria-label={`Open ${name || 'bill document'}`}
           onClick={() => setOpen(true)}
         >
-          <img src={thumb} alt="Attached supplier bill" loading="lazy" />
+          <TurnedPhoto src={thumb} alt="Attached supplier bill" turn={turn} />
         </button>
       )}
       {thumbError && <p class="muted">{thumbError}</p>}
@@ -252,10 +254,11 @@ export function BillDocumentPreview({
                 </p>
               ) : (
                 <div class={`bill-photo-image${height ? ' sized' : ''}`}>
-                  <img
+                  <TurnedPhoto
                     src={url}
                     alt="Attached supplier bill"
-                    style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}
+                    turn={turn}
+                    width={`${zoom * 100}%`}
                   />
                 </div>
               )}
@@ -267,6 +270,9 @@ export function BillDocumentPreview({
                     </button>
                     <button type="button" onClick={() => setZoom((z) => Math.max(1, z - 0.25))}>
                       Zoom out
+                    </button>
+                    <button type="button" onClick={addTurn}>
+                      Turn ↺
                     </button>
                   </>
                 )}

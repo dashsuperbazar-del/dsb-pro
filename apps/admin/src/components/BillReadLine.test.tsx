@@ -273,3 +273,11 @@ test('Enter in a rate goes to the next line’s unit when that is what it waits 
   expect(at.closest('.bill-card-units')).not.toBeNull();
   expect(at.closest('[data-card]')!.getAttribute('data-card')).toBe(cards[1]!.key);
 });
+
+test('a likely item says which carton its last rate was for', async () => {
+  await mount(
+    [unclear({ text: 'Toy 80' })],
+    [{ ...row, unitLevel: 1, unitName: 'Ctn', conv1: 144 }],
+  );
+  expect(button('Toy 80').textContent).toContain('last ₹138.00 / Ctn of 144');
+});

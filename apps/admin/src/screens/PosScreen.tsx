@@ -1102,19 +1102,28 @@ export function PosScreen() {
           ...(l.pack === undefined ? {} : { pack: l.pack }),
         })),
       });
-      setCart([]);
-      setCheckout(false);
-      setCustomerId('');
-      setGlobalDiscount('0');
-      setExtra('0');
+      emptySale();
       writeHoldLabelDraft('');
       setHoldLabelResetVersion((version) => version + 1);
-      setSaleClientId(crypto.randomUUID());
       setHeldCarts(await listHeldCartsForShop());
       setMessage('Cart held. Start a new sale, or resume it later.');
     } catch (e) {
       setError(String(e));
     }
+  }
+  /** The bill is over (sold or held): nothing of it may stay for the next customer, the customer least of all, or the
+   * next credit lands on the wrong ledger. */
+  function emptySale() {
+    setCart([]);
+    setCheckout(false);
+    setCustomerId('');
+    setGlobalDiscount('0');
+    setExtra('0');
+    setTenders([{ mode: 'cash', amount: '' }]);
+    setCreditOverride(false);
+    setCreditRefused(false);
+    setInvoiceType('gst_included');
+    setSaleClientId(crypto.randomUUID());
   }
   async function resumeCart(id: string) {
     setError('');
@@ -1477,23 +1486,15 @@ export function PosScreen() {
       setItemQuery('');
       setActiveId('');
       setBarcode('');
-      setSaleClientId(crypto.randomUUID());
       haptic.success();
       const soldQuick = quickSourceId;
       setQuickSourceId(''); // before the cart empties, so the "cart cleared" path never cancels its checkout
-      setCart([]);
+      emptySale();
       if (soldQuick) {
         // The sale is posted or safely queued: the quick bill is done. If removing it fails, it stays locked
         // "at checkout" in Quick Bill (it cannot be charged again) and this screen offers a retry.
         await discardHeldCartById(soldQuick).catch(() => setQuickCleanup(soldQuick));
       }
-      setCheckout(false);
-      setGlobalDiscount('0');
-      setExtra('0');
-      setTenders([{ mode: 'cash', amount: '' }]);
-      setCreditOverride(false);
-      setCreditRefused(false);
-      setInvoiceType('gst_included');
       // The sale is done; a failed screen refresh must never look like a failed sale.
       await refresh().catch(() => undefined);
     } catch (e) {

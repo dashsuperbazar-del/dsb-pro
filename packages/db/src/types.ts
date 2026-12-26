@@ -6870,6 +6870,10 @@ export type Database = {
         Args: { p_erase: boolean; p_reset_id: string }
         Returns: boolean
       }
+      set_sale_prices: {
+        Args: { p_prices: Json; p_shop_id: string }
+        Returns: Json
+      }
       set_storefront_extras: {
         Args: { p_extras: Json; p_shop_id: string }
         Returns: undefined

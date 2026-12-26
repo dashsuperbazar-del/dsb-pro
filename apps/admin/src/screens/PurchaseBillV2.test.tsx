@@ -49,6 +49,7 @@ const offline = vi.hoisted(() => ({
   cartonPricesOf: vi.fn(async (): Promise<unknown[]> => []),
   cartonPricesNow: vi.fn(async (): Promise<unknown[]> => []),
   saveCartonPrice: vi.fn(async () => 'cp'),
+  saveSalePrices: vi.fn(async () => new Map()),
   keptCartonSizes: vi.fn(async () => null),
   keepCartonSizes: vi.fn(async () => undefined),
   getSyncedOfflineCatalog: vi.fn(),
@@ -645,6 +646,41 @@ test("repeat last bill keeps each item's discount and GST (never a silently lowe
   expect(usualRow.checked).toBe(true);
   expect(usualRow.disabled).toBe(true);
   expect(host.querySelectorAll('section[aria-label^="Item "]')).toHaveLength(1);
+});
+
+test('usual items: Enter in the filter goes to the first item, never to ×; a carton names its size', async () => {
+  const names = Array.from({ length: 18 }, (_, i) => `Usual ${i + 1}`);
+  api.listItems.mockResolvedValue(
+    names.map((name, i) => ({ id: `u${i}`, name, unit1: 'CTN', unit2: 'PC', conv1: 120 })),
+  );
+  api.listSupplierPurchaseLines.mockResolvedValue(
+    names.map((name, i) => ({
+      purchase_bill_id: 'last',
+      business_date: '2026-10-10',
+      created_at: '2026-10-10T10:00:00Z',
+      line_no: i + 1,
+      item_id: `u${i}`,
+      item_name_snapshot: name,
+      unit_level: 1,
+      unit_name_snapshot: 'CTN',
+      conv1_snapshot: '144.000000',
+      unit_price_paise: '60480',
+      discount_bp: 0,
+      gst_bp: null,
+    })),
+  );
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await vi.waitFor(() => expect(host.querySelector('.usual-list')).not.toBeNull());
+  expect(host.querySelector('.usual-list')!.textContent).toContain('CTN of 144');
+  const filter = host.querySelector<HTMLInputElement>(label('Filter usual items'))!;
+  await setField(label('Filter usual items'), 'Usual 7');
+  expect(host.querySelector('[aria-label="Clear search"]')).not.toBeNull();
+  filter.focus();
+  await act(async () => {
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Usual 7');
 });
 
 test("if the last bill's discount/GST cannot be read, repeat copies nothing and says why", async () => {

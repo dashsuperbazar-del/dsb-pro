@@ -234,6 +234,44 @@ describe('carton sizes (0109)', () => {
     const own = at('parle g 2');
     expect(own.ok && 'pack' in own.line).toBe(false);
   });
+  // 26 Dec 2026: "parle g 2 ctn" answered "Parle G is not sold in ctn".
+  it('cartons are billed as cartons, however the word is typed or said', () => {
+    const smart = (text: string, item: QbItem = parle, pack?: number) => {
+      const r = parseSmartEntry(text, [{ ...item, unit: 'pc' }]);
+      if (r.kind !== 'lines') throw new Error(`${text}: ${r.kind}`);
+      return resolveSmart(r.lines[0]!, rows, {
+        shopId: 'shop',
+        kind: 'wholesale',
+        defaultLevel: () => 2,
+        allowTyped: true,
+        ...(pack ? { pack } : {}),
+      });
+    };
+    for (const text of [
+      'parle g 2 ctn',
+      '2 carton parle g',
+      'parle g 2 cartons',
+      '2 peti parle g',
+      'parle g do peti',
+      'parle g 2 पेटी',
+      'parle g 2 case',
+    ])
+      expect(smart(text), text).toMatchObject({ ok: true, line: { unitLevel: 1, qty: '2' } });
+    expect(smart('parle g 2 ctn', parle, 144)).toMatchObject({ ok: true, line: { pack: 144 } });
+    // The unit may be stored as "Carton"; half a carton is not sold, and a rate is per carton.
+    const named = { ...parle, unit1: 'Carton' };
+    expect(smart('parle g 2 ctn', named)).toMatchObject({ ok: true, line: { unitLevel: 1 } });
+    expect(smart('parle g 1.5 ctn', named)).toMatchObject({ ok: false });
+    expect(smart('parle g 2 ctn @610/ctn', named)).toMatchObject({
+      ok: true,
+      line: { unitLevel: 1, typedPricePaise: 61000 },
+    });
+    // An item with both keeps them apart, and a unit it does not have is still refused.
+    const both = { ...parle, unit1: 'Case', unit2: 'CTN' };
+    expect(smart('parle g 2 ctn', both)).toMatchObject({ ok: true, line: { unitLevel: 2 } });
+    expect(smart('parle g 2 case', both)).toMatchObject({ ok: true, line: { unitLevel: 1 } });
+    expect(smart('parle g 2 box')).toMatchObject({ ok: false });
+  });
   it('a size with no price is said by its size, never billed at the price of another', () => {
     expect(at('parle g 2', 144, rows.slice(0, 2))).toMatchObject({
       ok: false,

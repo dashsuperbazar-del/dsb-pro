@@ -91,9 +91,12 @@ import {
   findSupplierBillDuplicates,
   postQuickPurchaseOutcome,
   QUICK_BILL_CHARGE,
+  listAiDrafts,
+  rejectAiDraft,
   updateItem,
   type ItemChanges,
   type ItemEdit,
+  billDocumentPath,
 } from '@dsb-pro/adapters';
 import {
   buildLegacyDsbImportPlan,
@@ -125,6 +128,12 @@ import { repeatPurchase, rankedPurchaseParties } from '../lib/purchaseWorkflow';
 import { takeParam } from '../lib/backClose';
 import { readCatalogForScreen, markCatalogDirty, catalogDirtySince } from '../lib/catalogRead';
 import { AiDraftsPanel } from '../components/AiDraftsPanel';
+import {
+  DuplicateBillSheet,
+  type DuplicateAnswer,
+  type EnteredBill,
+  type SavedBill,
+} from '../components/DuplicateBillSheet';
 import { BatchPurchaseEntry } from '../components/BatchPurchaseEntry';
 import { paperTotalCheck } from '../lib/quickBill';
 import { shopContext } from '../lib/shopContext';
@@ -147,10 +156,11 @@ import {
   waitForOfflineRuntime,
   countUnsentWork,
   cartonPricesNow,
-  saveCartonPrice,
+  saveSalePrices,
 } from '../lib/offlineSync';
 import { OfflinePurchasesPanel, queuedKnownBills } from '../components/OfflinePurchasesPanel';
 import { paiseToDecimal, rupees } from '../lib/money';
+import { dayText } from '../lib/dayText';
 import {
   forgetPendingPrice,
   listPendingPrices,
@@ -170,9 +180,12 @@ import { route } from 'preact-router';
 import { MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { openBillAfterPost, rememberOpenBillAfterPost } from '../lib/openBillPref';
 import {
-  duplicateMessage,
-  findDuplicateBill,
+  editPaymentType,
+  billNumber,
+  comparedUnit,
+  findDuplicateBills,
   mergeKnownBills,
+  paymentNotKept,
   type DuplicateMatch,
   type KnownBill,
 } from '../lib/duplicateBill';
@@ -270,12 +283,8 @@ const allSalePrices = async (shopId: string, itemId: string): Promise<SizedPrice
   ]);
   return [...(own ?? []), ...sizes];
 };
-const writeSalePrice = (shopId: string, w: PlannedPriceWrite) => {
-  const { itemId, kind, unitLevel, pricePaise, clientId, pack } = w;
-  return pack === undefined
-    ? setItemPrice({ itemId, shopId, kind, unitLevel, pricePaise, clientId })
-    : saveCartonPrice({ itemId, shopId, kind, pack, pricePaise, clientId });
-};
+const sendSalePrices = (shopId: string, writes: PlannedPriceWrite[]) =>
+  writePriceList(writes, (w) => saveSalePrices(shopId, w));
 const sameEntry = (a: PriceRetry, b: PriceRetry) =>
   a.key === b.key && a.write.clientId === b.write.clientId;
 
@@ -554,6 +563,8 @@ export function InventoryScreen({
   const addingSupplierRef = useRef(false);
   const purchaseClientRef = useRef(purchaseClientId);
   purchaseClientRef.current = purchaseClientId;
+  // A quick bill total belongs to its entry. Left in the form it would be posted as the next bill's.
+  useLayoutEffect(() => setQuickTotal(''), [purchaseClientId]);
   // After a failure whose outcome is unknown (offline/server), the bill may already be posted. The
   // form stays frozen so a retry resends the SAME request id and payload; the server returns the
   // stored bill if it was committed (and refuses a changed payload).
@@ -1193,14 +1204,7 @@ export function InventoryScreen({
               label,
               billNo: d.bill.bill_no ?? '',
               date: d.bill.business_date,
-              // An edit keeps the payment type, except a paid bill whose payment is no longer assigned
-              // to it (released/voided): the server corrects that only as Credit.
-              type:
-                extras.paymentType !== 'credit' &&
-                extras.settlement.allocatedPaise !== null &&
-                BigInt(extras.settlement.allocatedPaise) === 0n
-                  ? 'credit'
-                  : extras.paymentType,
+              type: editPaymentType(extras),
               notes: extras.notes ?? '',
             };
             setMessage(
@@ -1389,19 +1393,22 @@ export function InventoryScreen({
     }
     return out;
   }
-  async function writeSalePrices(shop: string, bill: string): Promise<string> {
+  /** This window's plan; after a reload (plan saved by the earlier page) every plan kept for this bill. */
+  function plansOf(shop: string, bill: string): StoredPlan[] {
+    const own = ownPlans.current.get(bill);
+    if (own === undefined)
+      return saleUser ? listPricePlans(saleUser, shop).filter((p) => p.bill === bill) : [];
+    return own ? [loadPricePlan(own)].filter((p): p is StoredPlan => !!p) : [];
+  }
+  /** What to tell about them, and how many were not saved (each is listed with its own Retry). */
+  async function writeSalePrices(
+    shop: string,
+    bill: string,
+  ): Promise<{ note: string; left: number }> {
+    const plans = plansOf(shop, bill);
     const own = ownPlans.current.get(bill);
     ownPlans.current.delete(bill);
-    // This window's plan; after a reload (plan saved by the earlier page) every plan kept for this bill.
-    const plans =
-      own === undefined
-        ? saleUser
-          ? listPricePlans(saleUser, shop).filter((p) => p.bill === bill)
-          : []
-        : own
-          ? [loadPricePlan(own)].filter((p): p is StoredPlan => !!p)
-          : [];
-    if (!plans.length) return '';
+    if (!plans.length) return { note: '', left: 0 };
     const entries: PriceRetry[] = [];
     let done = 0;
     for (const plan of plans) {
@@ -1423,7 +1430,7 @@ export function InventoryScreen({
         );
         writes = writes.filter((w) => !changed.includes(w));
       }
-      const failed = await writePriceList(writes, (w) => writeSalePrice(shop, w));
+      const failed = await sendSalePrices(shop, writes);
       done += writes.length - failed.length;
       // Re-read before storing: a write discarded while these ran is never stored again.
       const kept = loadPricePlan(plan.key)?.writes ?? [];
@@ -1448,7 +1455,10 @@ export function InventoryScreen({
     }
     setPriceRetries((r) => [...r.filter((x) => !entries.some((e) => sameEntry(e, x))), ...entries]);
     reloadSalePrices();
-    return done ? ` Sale price${done === 1 ? '' : 's'} updated: ${done}.` : '';
+    return {
+      note: done ? ` Sale price${done === 1 ? '' : 's'} updated: ${done}.` : '',
+      left: entries.length,
+    };
   }
   function dropFromPlan(entry: PriceRetry) {
     const plan = loadPricePlan(entry.key);
@@ -1480,7 +1490,8 @@ export function InventoryScreen({
       );
       const question = priceChangedQuestion(w, nowPaise);
       if (question && !confirm(question)) return;
-      await writeSalePrice(entry.shop, w);
+      const [failed] = await sendSalePrices(entry.shop, [w]);
+      if (failed) throw new Error(failed.message);
       // Written: the same id in any other plan is written too.
       setPriceRetries((r) => {
         for (const x of r) if (x.write.clientId === w.clientId) dropFromPlan(x);
@@ -1551,6 +1562,16 @@ export function InventoryScreen({
       !accountChanged &&
       hasTypedPurchaseInput(draftSnapshot),
   );
+  /** The photo editor's own save, before the picker opens and before an upload. A correction has no draft: a second
+   * one of the same entry could still be posted after it. */
+  const keepDraft = (now: Partial<PurchaseDraft>) => {
+    if (!purchaseEditOf)
+      savePurchaseDraft(draftPrefix, draftWriter.current, {
+        ...draftSnapshot,
+        ...now,
+        savedAt: Date.now(),
+      });
+  };
   // Layout effect runs after each committed edit, without a debounce that could lose picker/reload work.
   useLayoutEffect(() => {
     if (
@@ -1672,6 +1693,7 @@ export function InventoryScreen({
       !purchaseContextReady ||
       accountChanged ||
       documentBusy ||
+      dupChecking ||
       purchaseStorageBlocked
     )
       return;
@@ -2187,7 +2209,7 @@ export function InventoryScreen({
           el instanceof HTMLButtonElement) &&
         !el.disabled &&
         !(el instanceof HTMLInputElement && el.type === 'hidden') &&
-        !el.closest('[hidden], details:not([open])'),
+        !el.closest('[hidden], details:not([open]), .search-clear'),
     );
     const at = controls.indexOf(target);
     const next = controls[at + 1];
@@ -2227,8 +2249,10 @@ export function InventoryScreen({
     bill: string,
     interim: string,
     finalMessage: (extra: string) => string,
+    openBill: () => void,
   ) {
     let extra = '';
+    let left: number;
     try {
       onPurchasePosted?.();
     } catch {
@@ -2236,15 +2260,20 @@ export function InventoryScreen({
     }
     try {
       // Sale prices only after the bill is confirmed. A failed price write never undoes the bill.
-      extra += await writeSalePrices(shop, bill);
+      const saved = await writeSalePrices(shop, bill);
+      extra += saved.note;
+      left = saved.left;
     } catch (e) {
+      left = 1;
       extra += ` (Sale prices could not be written: ${errorText(e)})`;
     }
+    // The saved bill opens now, not after the lists have been read again; the form stays when a price needs a look.
+    if (!left && mounted.current && seq === postSeq.current) openBill();
     // Same sequence guard as every refresh: a newer refresh supersedes this one without overwriting state.
     await refresh(true).catch((e) => (extra += ` (Refresh failed: ${errorText(e)})`));
     if (!mounted.current) return;
     if (seq === postSeq.current)
-      // Only our own "Updating stock…" is replaced, never a message another action has shown since.
+      // Only our own message is replaced, never a message another action has shown since.
       setMessage((m) => (m === interim ? finalMessage(extra) : m));
     else if (extra)
       // A newer post has started: its message stays, but a problem with this bill's follow-up is not lost.
@@ -2274,6 +2303,194 @@ export function InventoryScreen({
   }, [shopId, purchaseSupplier, online]);
   const repeatedClientId = useRef<string | null>(null);
   const editVersion = useRef<string | null>(null);
+  // Possible duplicates of the bill being posted, waiting for the user's answer (DuplicateBillSheet).
+  const [dupAsk, setDupAsk] = useState<{
+    /** The entry the question is about. */
+    entry: string;
+    matches: DuplicateMatch[];
+    entered: EnteredBill;
+    answer: (a: DuplicateAnswer) => void;
+  } | null>(null);
+  // Another account, shop or window took over, or the form was left or holds another bill now: a late answer would be
+  // about the wrong bill, so the question is closed as "go back".
+  useEffect(() => {
+    if (
+      dupAsk &&
+      (accountChanged ||
+        purchaseLocked ||
+        !purchaseContextActive ||
+        dupAsk.entry !== purchaseClientId)
+    )
+      dupAsk.answer({ kind: 'back' });
+  }, [dupAsk, accountChanged, purchaseLocked, purchaseContextActive, purchaseClientId]);
+  // "Put these items into the saved quick bill": what is still to be said and cleaned up once that is saved.
+  const folded = useRef<{ entry: string; draft: string; note: string } | null>(null);
+  /** Asks about a bill that may already be saved (same supplier and bill number, or the same total within 3 days):
+   * never a block, and no answer from the server is no question. The form stays frozen until it is answered.
+   * true = post it. Otherwise nothing is posted, and the answer (remove this entry, add its items to the saved quick
+   * bill) has been carried out. */
+  async function clearOfDuplicates(c: {
+    partyId: string;
+    billNo: string | null;
+    businessDate: string;
+    totalPaise: number | null;
+    ownId: string | null;
+    sameTotal: boolean;
+    as: EnteredBill['as'];
+  }): Promise<boolean> {
+    if (!shopId || duplicateCheckBusy.current) return false;
+    duplicateCheckBusy.current = true;
+    setDupChecking(true);
+    try {
+      // Started now, in parallel with the list read below, so both share the same short wait. It looks past the
+      // latest-1,000 list; a VOID copy it returns outranks a stale cached POSTED one (mergeKnownBills).
+      const deepRead = online
+        ? readServerDuplicates(
+            shopId,
+            c.partyId,
+            c.billNo,
+            c.sameTotal ? c.totalPaise : null,
+            c.businessDate,
+            DUPLICATE_READ_TIMEOUT_MS,
+          )
+        : Promise.resolve(null);
+      const known = mergeKnownBills(
+        await knownSupplierBills(
+          shopId,
+          recentBills,
+          online ? supplierBillsRead(shopId, c.partyId) : Promise.resolve(null),
+        ),
+        (await deepRead) ?? [],
+        // Bills saved on this device and not synced yet count too (offline or not).
+        await queuedKnownBills(shopId),
+      ).filter((b) => b.id !== c.ownId);
+      const matches = findDuplicateBills(c, known, { sameTotal: c.sameTotal });
+      if (!matches.length) return true;
+      const answer = await new Promise<DuplicateAnswer>((resolve) =>
+        setDupAsk({
+          entry: purchaseClientId,
+          matches,
+          entered: {
+            supplierName: parties.find((p) => p.id === c.partyId)?.name ?? 'This supplier',
+            billNo: c.billNo,
+            businessDate: c.businessDate,
+            totalPaise: c.totalPaise,
+            lines:
+              c.as === 'quick'
+                ? []
+                : sentLines.map((l) => ({
+                    itemId: mappedItemIds.get(l.item.id) ?? l.item.id,
+                    name: l.item.name,
+                    qty: String(l.qty),
+                    ...comparedUnit(l.item, l.unitLevel, l.pack),
+                    unitPricePaise: l.unitPricePaise,
+                  })),
+            photos: billDocuments.map((d) => ({ scope: draftPrefix, id: d.id, path: d.path })),
+            paymentType: purchasePaymentType,
+            as: c.as,
+          },
+          answer: resolve,
+        }),
+      );
+      if (answer.kind === 'different') return true;
+      if (answer.kind === 'remove') removeEntry(answer.label);
+      if (answer.kind === 'add') addToSavedBill(answer.saved);
+      return false;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    } finally {
+      setDupAsk(null);
+      duplicateCheckBusy.current = false;
+      setDupChecking(false);
+    }
+  }
+  /** "Same bill": this entry goes (form, its draft and photos on this phone, its AI draft). Nothing was posted. */
+  function removeEntry(label: string) {
+    const typed = purchaseBill.lines.length;
+    const photos = billDocuments.length;
+    const holds = [
+      typed && `${typed} item${typed === 1 ? '' : 's'}`,
+      photos && `${photos} photo${photos === 1 ? '' : 's'}`,
+    ].filter(Boolean);
+    if (
+      holds.length &&
+      !confirm(
+        `Remove this entry (${holds.join(' and ')})? Nothing is posted, and ${label} stays as it is.${photos ? ' The photo is not moved to that bill.' : ''}`,
+      )
+    )
+      return;
+    const id = purchaseClientId;
+    if (draftPrefix) {
+      clearPurchaseDrafts(draftPrefix, id);
+      for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
+      refreshDrafts();
+    }
+    emptyPurchaseForm();
+    setBusinessDate(shopToday || businessDate);
+    const done = `This entry was removed and nothing was posted: ${label} stays as it is.`;
+    const add = (more: string) => setMessage((m) => (m === done ? done + more : m));
+    setMessage(done);
+    // The bill the AI read is answered too, or it would wait in AI bills to be posted again. The form does not wait
+    // for it: a slow connection never holds the next bill.
+    if (online)
+      void listAiDrafts(shopId, ['ai_draft', 'in_review'])
+        .then((drafts) =>
+          drafts.some((d) => d.id === id)
+            ? rejectAiDraft(id, `Already saved: ${label}`)
+            : undefined,
+        )
+        .catch(() => add(' If it is still listed in AI bills, reject it there.'));
+    else if (aiNoteForBill) add(' Reject it in AI bills when you are online.');
+  }
+  /** "Same bill", and the saved one is a quick bill with only a total: the form becomes the correction of that bill,
+   * with the items typed here. It is still the user who saves it. */
+  function addToSavedBill({ detail, extras }: SavedBill) {
+    const { bill } = detail;
+    const label = bill.bill_no || bill.id.slice(0, 8);
+    const kept = extras.notes?.trim() ?? '';
+    const typed = purchaseNotes.trim();
+    const notes = !kept || typed.includes(kept) ? typed : typed ? `${kept} · ${typed}` : kept;
+    let entry = purchaseClientId;
+    if (bill.client_id === entry) {
+      // The saved quick bill is an earlier try of this very entry: its request id is taken, and so are the photos it
+      // has. A photo added since then goes up again under the new id. The draft stays until the correction is saved.
+      entry = crypto.randomUUID();
+      for (const d of billDocuments)
+        if (extras.images.includes(d.path) && draftPrefix)
+          void removeLocalDocument(draftPrefix, d.id).catch(() => {});
+      setBillDocuments(
+        billDocuments
+          .filter((d) => !extras.images.includes(d.path))
+          .map((d) => ({
+            ...d,
+            path: billDocumentPath(tenantId, shopId, entry, d.id, d.mime),
+            uploaded: false,
+          })),
+      );
+      setPurchaseClientId(entry);
+    }
+    editVersion.current = null;
+    void getPurchaseBillVersion(bill.id).then((v) => {
+      // Still this correction (the new id may not be shown yet).
+      if ([entry, purchaseClientId].includes(purchaseClientRef.current)) editVersion.current = v;
+    });
+    const type = editPaymentType(extras);
+    const unpaid = paymentNotKept(purchasePaymentType, type);
+    folded.current = { entry, draft: purchaseClientId, note: unpaid };
+    // Left with Cancel, the form must not come back as this correction under "+ New Bill": it asks, then starts empty.
+    contextNeedsReset.current = true;
+    setPurchaseEditOf(bill.id);
+    setPurchaseEditLabel(label);
+    setPurchaseExpectedTotal(String(bill.total_paise));
+    setPurchasePaymentType(type);
+    setPurchaseBillNo(purchaseBillNo.trim() || bill.bill_no || '');
+    setPurchaseNotes(notes);
+    setBusinessDate(bill.business_date);
+    setMessage(
+      `Nothing is saved yet. These items will go into the quick bill of ${dayText(bill.business_date)} (${rupees(bill.total_paise)}), so it is counted once. Check them, then press “Save corrected bill”.${unpaid}`,
+    );
+  }
   async function addPurchase(ev: Event) {
     ev.preventDefault();
     // Only the Post button posts (never Enter in a field, never a script-driven submit without it).
@@ -2305,7 +2522,9 @@ export function InventoryScreen({
                 ? 'Only the owner or a manager can save purchases while offline.'
                 : documentBusy || documentSaveError
                   ? 'Wait until the bill photo is saved on this device, or remove it.'
-                  : '';
+                  : purchaseEditOf && billDocuments.some((d) => !d.uploaded)
+                    ? 'The photo of this bill is not uploaded yet. Save the correction when you are back online, or remove the photo.'
+                    : '';
       if (refusal) {
         setError(refusal);
         return;
@@ -2458,7 +2677,8 @@ export function InventoryScreen({
           : { leftBefore: l.leftBefore, leftAt: l.leftAt && serverTime(l.leftAt) }),
       })),
       charges: chargesResult.charges,
-      images: purchaseEditOf ? [] : billDocuments.map((d) => d.path),
+      // An edit starts without photos (the bill's own stay with it); only an entry added to a quick bill brings some.
+      images: billDocuments.map((d) => d.path),
       ...(purchaseEditOf ? { editOf: purchaseEditOf } : {}),
     };
     const request: PendingPurchase = (purchaseLocked && lockedPurchase.current) || fresh;
@@ -2491,53 +2711,19 @@ export function InventoryScreen({
       )
         return;
     }
-    // Possible duplicate (same supplier + bill number, or same supplier + total within 3 days): a confirm,
-    // never a block. Reads this supplier's bills (short timeout) plus the bills already loaded here.
     if (!purchaseLocked && fresh.partyId) {
-      if (duplicateCheckBusy.current) return;
-      duplicateCheckBusy.current = true;
-      setDupChecking(true);
-      let match: DuplicateMatch | null;
-      try {
+      const go = await clearOfDuplicates({
+        partyId: fresh.partyId,
+        billNo: fresh.billNo ?? null,
+        businessDate: fresh.businessDate ?? '',
+        totalPaise: payablePaise,
         // An edit replaces its own original (same supplier, bill no., often total): never a duplicate of it.
-        const sameTotal = repeatedClientId.current !== fresh.clientId;
-        // Started now, in parallel with the list read below, so both share the same short wait. It looks past
-        // the latest-1,000 list; a VOID copy it returns outranks a stale cached POSTED one (mergeKnownBills).
-        const deepRead = online
-          ? readServerDuplicates(
-              shopId,
-              fresh.partyId,
-              fresh.billNo ?? null,
-              sameTotal ? payablePaise : null,
-              fresh.businessDate ?? '',
-              DUPLICATE_READ_TIMEOUT_MS,
-            )
-          : Promise.resolve(null);
-        const known = mergeKnownBills(
-          await knownSupplierBills(
-            shopId,
-            recentBills,
-            online ? supplierBillsRead(shopId, fresh.partyId) : Promise.resolve(null),
-          ),
-          (await deepRead) ?? [],
-          // Bills saved on this device and not synced yet count too (offline or not).
-          await queuedKnownBills(shopId),
-        ).filter((b) => !fresh.editOf || b.id !== fresh.editOf);
-        match = findDuplicateBill(
-          {
-            partyId: fresh.partyId,
-            billNo: fresh.billNo ?? null,
-            businessDate: fresh.businessDate ?? '',
-            totalPaise: payablePaise,
-          },
-          known,
-          { sameTotal },
-        );
-      } finally {
-        duplicateCheckBusy.current = false;
-        setDupChecking(false);
-      }
-      if (match && !confirm(duplicateMessage(match))) return;
+        ownId: fresh.editOf ?? null,
+        // A deliberate repeat legitimately has the same total.
+        sameTotal: repeatedClientId.current !== fresh.clientId,
+        as: fresh.editOf ? 'edit' : 'new',
+      });
+      if (!go) return;
     }
     if (saveLocally && purchaseEditOf) {
       await saveEditOffline(fresh);
@@ -2658,27 +2844,16 @@ export function InventoryScreen({
       // Only a purchase built from this cart (it carries the cart's id) clears the cart when it posts;
       // a restored entry from another window leaves the user's cart intact (Codex P2).
       if (request.clientId === purchaseClientId) {
-        setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
-        setBillDocuments([]);
-        setDocumentBusy(false);
-        setDocumentSaveError('');
-        setPurchaseCards([emptyCard()]);
-        setPurchaseExpectedTotal(undefined);
-        // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
-        setPurchaseSupplier('');
-        setPurchaseBillNo('');
-        setPurchaseDiscount('');
-        setPurchaseCharges([]);
-        setPurchasePaymentType('credit');
-        setPurchaseNotes('');
-        setPurchaseEditOf('');
-        setPurchaseEditLabel('');
-        contextNeedsReset.current = true;
+        emptyPurchaseForm();
+        // The corrected bill's date is not the next bill's.
+        if (editOf) setBusinessDate(shopToday || businessDate);
       }
+      const into = folded.current?.entry === request.clientId ? folded.current : null;
       if (draftPrefix) {
         try {
           clearPurchaseDrafts(draftPrefix, request.clientId);
+          if (into) clearPurchaseDrafts(draftPrefix, into.draft);
           refreshDrafts();
         } catch (e) {
           setDraftError(
@@ -2690,8 +2865,8 @@ export function InventoryScreen({
         setDraftTouched(false);
         setDraftStatus('');
       }
-      // The bill is confirmed: free the form now. Sale prices, the Purchases list refresh and the stock
-      // reload only update what is shown, so they finish in the background (see settlePost).
+      // The bill is confirmed, and its stock and supplier balance with it: free the form now. Its sale prices go in
+      // one request after it; the lists only update what is shown (see settlePost).
       supplierBillsPrefetch.current = null;
       if (request.partyId) void supplierBillsRead(request.shopId, request.partyId);
       const carried =
@@ -2703,9 +2878,16 @@ export function InventoryScreen({
       const carriedNote = carried
         ? ` Its payment of ${rupees(carried)} now counts against the corrected bill.`
         : '';
-      const interim = editOf
-        ? `${corrected} supplier balance updated.${carriedNote} Updating stock…`
-        : `Purchase posted (${itemsLabel}).${paidNote} Updating stock…`;
+      const posted = editOf
+        ? `${corrected} stock and supplier balance updated.${carriedNote}${into?.note ?? ''}`
+        : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}`;
+      const prices = plansOf(request.shopId, request.clientId).reduce(
+        (n, p) => n + p.writes.length,
+        0,
+      );
+      const interim = prices
+        ? `${posted} Saving ${prices} sale price${prices === 1 ? '' : 's'}…`
+        : posted;
       setMessage(interim);
       const postedId =
         outcome.kind === 'committed'
@@ -2713,22 +2895,47 @@ export function InventoryScreen({
             ? outcome.value
             : (outcome.value as { billId?: string }).billId
           : undefined;
-      void settlePost(seq, request.shopId, request.clientId, interim, (extra) =>
-        editOf
-          ? `${corrected} stock and supplier balance updated.${carriedNote}${extra}`
-          : `Purchase posted (${itemsLabel}) and stock updated.${paidNote}${extra}`,
-      ).then(() => {
-        // Open the saved bill (the same view as tapping it in Bills) to check it at once. Only after the
-        // background follow-up (sale prices, stock) is done, and only if no newer post started meanwhile.
-        if (postedId && seq === postSeq.current && openBillAfterPost())
-          route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
-      });
+      void settlePost(
+        seq,
+        request.shopId,
+        request.clientId,
+        interim,
+        (extra) => posted + extra,
+        () => {
+          // Open the saved bill (the same view as tapping it in Bills) to check it at once.
+          if (postedId && openBillAfterPost())
+            route(`${appRoute.purchases}?bill=${encodeURIComponent(postedId)}`);
+        },
+      );
     } finally {
       setPurchaseBusy(false);
     }
   }
+  /** The entry is over (posted, quick, saved offline, removed): nothing of it may stay for the next bill. Every way an
+   * entry ends uses this. The date stays while bills of one day are typed one after another; "+ New Bill" is today. */
+  function emptyPurchaseForm() {
+    setPurchaseClientId(crypto.randomUUID());
+    setBillDocuments([]);
+    setDocumentBusy(false);
+    setDocumentSaveError('');
+    setPurchaseCards([emptyCard()]);
+    setPurchaseExpectedTotal(undefined);
+    // Owner, 22 Dec: the supplier goes too, so the next bill never lands on the last party by itself.
+    setPurchaseSupplier('');
+    setPurchaseBillNo('');
+    setPurchaseDiscount('');
+    setPurchaseCharges([]);
+    setPurchasePaymentType('credit');
+    setPurchaseNotes('');
+    setPurchaseEditOf('');
+    setPurchaseEditLabel('');
+    setDraftTouched(false);
+    setDraftStatus('');
+    contextNeedsReset.current = true;
+  }
   // Quick bill: one total to the supplier's ledger now (and paid now when Cash/UPI); no stock moves. The request id is
   // the form's purchaseClientId, so pressing Post again after an unknown answer can never post it twice.
+  const quickTried = useRef('');
   async function postQuick(form: HTMLFormElement) {
     if (!shopId) return;
     if (!online) {
@@ -2752,6 +2959,22 @@ export function InventoryScreen({
       return;
     }
     const clientId = purchaseClientId;
+    // A quick bill puts its whole total on the supplier's account, so one that is already saved is asked about. Not on
+    // a retry: the earlier try may be the very bill that is found, and the same id cannot post twice.
+    if (quickTried.current !== clientId) {
+      const go = await clearOfDuplicates({
+        partyId,
+        billNo: String(f.get('billNo') || '').trim() || null,
+        businessDate: String(f.get('date') || '') || shopToday,
+        totalPaise,
+        ownId: null,
+        sameTotal: true,
+        as: 'quick',
+      });
+      if (!go) return;
+    }
+    quickTried.current = clientId;
+    supplierBillsPrefetch.current = null;
     setPurchaseBusy(true);
     try {
       const outcome = await postQuickPurchaseOutcome({
@@ -2772,6 +2995,8 @@ export function InventoryScreen({
         return;
       }
       if (outcome.kind === 'rejected') {
+        // Nothing was posted by this try, so a changed bill is checked again.
+        quickTried.current = '';
         setError(
           /PAYLOAD_MISMATCH/.test(outcome.message)
             ? 'This bill was changed after an earlier try that may already have posted. Check Bills before entering it again.'
@@ -2781,16 +3006,13 @@ export function InventoryScreen({
       }
       const party = parties.find((p) => p.id === partyId)?.name ?? 'the supplier';
       if (clientId === purchaseClientId) {
-        setPurchaseClientId(crypto.randomUUID());
         for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
-        setBillDocuments([]);
-        setQuickTotal('');
-        setPurchaseSupplier('');
-        setPurchaseBillNo('');
-        setPurchasePaymentType('credit');
-        setPurchaseNotes('');
-        setDraftTouched(false);
-        setDraftStatus('');
+        emptyPurchaseForm();
+      }
+      // Its draft goes too, or it could be resumed and sent again under an id that is already used.
+      if (draftPrefix) {
+        clearPurchaseDrafts(draftPrefix, clientId);
+        refreshDrafts();
       }
       setError('');
       setMessage(
@@ -2807,6 +3029,7 @@ export function InventoryScreen({
   async function saveEditOffline(request: PendingPurchaseV2) {
     const version = editVersion.current;
     if (!version || !purchaseEditOf) return;
+    const into = folded.current?.entry === request.clientId ? folded.current : null;
     setPurchaseBusy(true);
     setMessage('');
     try {
@@ -2845,6 +3068,7 @@ export function InventoryScreen({
     try {
       if (draftPrefix) {
         clearPurchaseDrafts(draftPrefix, request.clientId);
+        if (into) clearPurchaseDrafts(draftPrefix, into.draft);
         refreshDrafts();
       }
     } catch {
@@ -2852,23 +3076,13 @@ export function InventoryScreen({
     }
     const label = purchaseEditLabel;
     editVersion.current = null;
-    setPurchaseClientId(crypto.randomUUID());
-    setPurchaseCards([emptyCard()]);
-    setPurchaseExpectedTotal(undefined);
-    setPurchaseSupplier('');
-    setPurchaseBillNo('');
-    setPurchaseDiscount('');
-    setPurchaseCharges([]);
-    setPurchasePaymentType('credit');
-    setPurchaseNotes('');
-    setPurchaseEditOf('');
-    setPurchaseEditLabel('');
-    setDraftTouched(false);
-    setDraftStatus('');
-    contextNeedsReset.current = true;
+    // Its photos are uploaded already (checked before): the queued edit names them, the next bill must not.
+    for (const d of billDocuments) void removeLocalDocument(draftPrefix, d.id).catch(() => {});
+    emptyPurchaseForm();
+    setBusinessDate(shopToday || businessDate);
     setPurchaseBusy(false);
     setMessage(
-      `Edit saved on this device — will sync (bill ${label}). The bill, stock and supplier balance change only after it syncs, and only if the bill was not changed elsewhere meanwhile.`,
+      `Edit saved on this device — will sync (bill ${label}). The bill, stock and supplier balance change only after it syncs, and only if the bill was not changed elsewhere meanwhile.${into?.note ?? ''}`,
     );
   }
   // Saves a new bill on this device (one record + one outbox row) and clears the form as a post would. The
@@ -2916,21 +3130,7 @@ export function InventoryScreen({
       // The bill is queued; a leftover draft of it is listed and can be discarded.
     }
     // The photo bytes now belong to the queued bill: they are NOT removed here.
-    setPurchaseClientId(crypto.randomUUID());
-    setBillDocuments([]);
-    setDocumentBusy(false);
-    setDocumentSaveError('');
-    setPurchaseCards([emptyCard()]);
-    setPurchaseExpectedTotal(undefined);
-    setPurchaseSupplier('');
-    setPurchaseBillNo('');
-    setPurchaseDiscount('');
-    setPurchaseCharges([]);
-    setPurchasePaymentType('credit');
-    setPurchaseNotes('');
-    setDraftTouched(false);
-    setDraftStatus('');
-    contextNeedsReset.current = true;
+    emptyPurchaseForm();
     setPurchaseBusy(false);
     const paid =
       request.paymentType && request.paymentType !== 'credit'
@@ -3917,10 +4117,10 @@ export function InventoryScreen({
           </fieldset>
           {purchaseEditOf && (
             <p class="muted" data-testid="edit-photos-note">
-              Bill photos stay on the original bill.
+              The bill keeps the photos it already has.
             </p>
           )}
-          {draftPrefix && !purchaseEditOf && (
+          {draftPrefix && (!purchaseEditOf || billDocuments.length > 0) && (
             <BillAttachmentEditor
               openByDefault
               key={purchaseClientId}
@@ -3951,11 +4151,7 @@ export function InventoryScreen({
                 try {
                   const notice =
                     'Document selection needs review. Select the file again, or explicitly continue with the current attachment.';
-                  savePurchaseDraft(draftPrefix, draftWriter.current, {
-                    ...draftSnapshot,
-                    documentIssue: keepMissing(notice),
-                    savedAt: Date.now(),
-                  });
+                  keepDraft({ documentIssue: keepMissing(notice) });
                   setDocumentSaveError(keepMissing(notice));
                   return true;
                 } catch (e) {
@@ -3971,12 +4167,10 @@ export function InventoryScreen({
                 if (purchaseClientRef.current !== purchaseClientId || lockedPurchase.current)
                   return;
                 try {
-                  savePurchaseDraft(draftPrefix, draftWriter.current, {
-                    ...draftSnapshot,
+                  keepDraft({
                     document: docs[0] ?? null,
                     documents: docs,
                     documentIssue: keepMissing(''),
-                    savedAt: Date.now(),
                   });
                   setBillDocuments(docs);
                   setDraftTouched(true);
@@ -4031,7 +4225,8 @@ export function InventoryScreen({
               items={buyable}
               groups={billingGroups}
               onGroupChanged={canSetSalePrices && online ? groupChanged : undefined}
-              countShelf={!purchaseEditOf}
+              // A correction has no shelf count, except one typed before the items went into a saved quick bill.
+              countShelf={!purchaseEditOf || purchaseCards.some((c) => c.left)}
               onChange={(next) => {
                 setPurchaseCards(next);
                 setDraftTouched(true);
@@ -4414,6 +4609,16 @@ export function InventoryScreen({
             </label>
           </div>
         </form>
+        {dupAsk && shopId && (
+          <DuplicateBillSheet
+            shopId={shopId}
+            items={items}
+            matches={dupAsk.matches}
+            entered={dupAsk.entered}
+            canAddItems={canSetSalePrices && online}
+            onAnswer={dupAsk.answer}
+          />
+        )}
       </section>
     </Container>
   );
@@ -4474,11 +4679,12 @@ async function readServerDuplicates(
   businessDate: string,
   timeoutMs: number,
 ): Promise<KnownBill[] | null> {
-  if (!billNo?.trim() && totalPaise === null) return null;
+  const no = billNumber(billNo) ? billNo : null;
+  if (!no && totalPaise === null) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const rows = await Promise.race([
-      findSupplierBillDuplicates(shopId, partyId, billNo ?? null, totalPaise, businessDate || null),
+      findSupplierBillDuplicates(shopId, partyId, no, totalPaise, businessDate || null),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
       }),

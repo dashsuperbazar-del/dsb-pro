@@ -20,5 +20,13 @@ export const sentPack = (item: Item, level: 1 | 2 | 3, pack: number | undefined)
 export function hasSizes(item: Item): boolean {
   return own(item) !== null && !MEASURES.has(measure(item.unit1));
 }
+/** Pieces in the carton of a saved line; null for a small unit, an item with one unit, and a measure (1000 g). */
+export const cartonOf = (unit: string, level: number, conv1: unknown): number | null =>
+  level === 1 && Number(conv1) > 1 && !MEASURES.has(measure(unit)) ? Number(conv1) : null;
+/** "CTN of 144": a purchase line keeps its unit and its carton size apart (a sale line's saved name has both). */
+export const sizedUnit = (unit: string, level: number, conv1: unknown): string => {
+  const size = cartonOf(unit, level, conv1);
+  return size ? `${unit} of ${size}` : unit;
+};
 const MEASURES = new Set(['kg', 'g', 'l', 'ml', 'dz', 'quintal', 'qtl', 'ton', 'gross']);
 const measure = (u: string) => (normalizeUnitWord(u) ?? u).trim().toLowerCase();

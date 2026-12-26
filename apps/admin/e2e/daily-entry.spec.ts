@@ -24,7 +24,7 @@ test('expenses, stock adjust and the day book tile work as daily-entry screens',
   await createOwnerShop(page);
   await expect(page.getByRole('region', { name: 'Day book today' })).toContainText('Expenses');
 
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Expenses', exact: true }).first().click();
   await page.getByLabel('Category').fill('Tea & snacks');
   await page.getByLabel('Amount ₹').fill('45.50');

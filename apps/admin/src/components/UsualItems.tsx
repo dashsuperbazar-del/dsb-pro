@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 import { percentText } from '../lib/billExtras';
 import { rupees } from '../lib/money';
+import { sizedUnit } from '../lib/packs';
 import type { UsualItem } from '../lib/usualItems';
+import { SearchBox } from './SearchBox';
 
 export type UsualLoad =
   { state: 'loading' } | { state: 'failed'; message: string } | { state: 'ok'; rows: UsualItem[] };
@@ -66,12 +68,11 @@ export function UsualItems(props: {
         ) : (
           <>
             {rows.length > FILTER_FROM && (
-              <input
-                type="search"
+              <SearchBox
                 aria-label="Filter usual items"
                 placeholder="Filter items"
                 value={filter}
-                onInput={(e) => setFilter(e.currentTarget.value)}
+                onText={setFilter}
               />
             )}
             <ul class="usual-list">
@@ -102,7 +103,7 @@ export function UsualItems(props: {
                       />
                       <span class="usual-name">{r.name}</span>
                       <small class="muted">
-                        {r.unitName}
+                        {sizedUnit(r.unitName, r.unitLevel, r.conv1)}
                         {props.showRates !== false
                           ? ` · ${rupees(r.unitPricePaise)}${extra ? ` · ${extra}` : ''}`
                           : ''}{' '}

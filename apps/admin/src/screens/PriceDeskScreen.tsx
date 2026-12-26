@@ -25,6 +25,7 @@ import {
 import { stockWords, useCartonSizes } from '../lib/cartonSizes';
 import { profitAt } from '../lib/priceDeskCard';
 import { withGroupStock } from '../lib/itemGroups';
+import { SearchBox } from '../components/SearchBox';
 
 type Filter = 'all' | 'missing' | 'below';
 
@@ -128,12 +129,11 @@ export function PriceDeskScreen() {
           All ({rows.length})
         </button>
       </div>
-      <input
-        type="search"
+      <SearchBox
         placeholder="Search item or SKU"
         aria-label="Search item"
         value={q}
-        onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+        onText={setQ}
       />
       {items === null && !err ? (
         <p class="muted">Loading…</p>

@@ -64,6 +64,16 @@ export function PriceHistoryView(props: {
   const name = (id: string | null) =>
     id === null ? 'No supplier' : (props.names.get(id) ?? 'Supplier');
   const newest = [...points].reverse();
+  // Bought in two carton sizes: each line says which one, or 480 and 604.80 look like the same carton.
+  const packOf = (r: ItemPurchasePrice) =>
+    r.unitLevel === 1 && r.unitName !== baseUnit && r.qty > 0
+      ? Math.round((r.baseQty / r.qty) * 1e6) / 1e6
+      : null;
+  const sizes = new Set(rows.map(packOf).filter((n) => n !== null));
+  const unitOf = (r: ItemPurchasePrice) => {
+    const pack = sizes.size > 1 ? packOf(r) : null;
+    return pack === null ? r.unitName : `${r.unitName} of ${pack}`;
+  };
   return (
     <section aria-label="Purchase price history" class="price-history">
       {/* One purchase says it all in its own line below. */}
@@ -132,7 +142,7 @@ export function PriceHistoryView(props: {
               <span class="buy-side num">
                 <strong>{p.row.lineTotalPaise > 0 ? rupees(p.row.lineTotalPaise) : 'Free'}</strong>
                 <small>
-                  {formatQuantity(p.row.qty)} {p.row.unitName} × {rupees(p.row.unitPricePaise)}
+                  {formatQuantity(p.row.qty)} {unitOf(p.row)} × {rupees(p.row.unitPricePaise)}
                 </small>
                 {p.row.unitName !== baseUnit && p.row.lineTotalPaise > 0 && (
                   <small>
