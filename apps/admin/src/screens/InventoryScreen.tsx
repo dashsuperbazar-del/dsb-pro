@@ -1560,6 +1560,16 @@ export function InventoryScreen({
       !accountChanged &&
       hasTypedPurchaseInput(draftSnapshot),
   );
+  /** The photo editor's own save, before the picker opens and before an upload. A correction has no draft: a second
+   * one of the same entry could still be posted after it. */
+  const keepDraft = (now: Partial<PurchaseDraft>) => {
+    if (!purchaseEditOf)
+      savePurchaseDraft(draftPrefix, draftWriter.current, {
+        ...draftSnapshot,
+        ...now,
+        savedAt: Date.now(),
+      });
+  };
   // Layout effect runs after each committed edit, without a debounce that could lose picker/reload work.
   useLayoutEffect(() => {
     if (
@@ -2481,6 +2491,8 @@ export function InventoryScreen({
     const type = editPaymentType(extras);
     const unpaid = paymentNotKept(purchasePaymentType, type);
     folded.current = { entry, draft: purchaseClientId, note: unpaid };
+    // Left with Cancel, the form must not come back as this correction under "+ New Bill": it asks, then starts empty.
+    contextNeedsReset.current = true;
     setPurchaseEditOf(bill.id);
     setPurchaseEditLabel(label);
     setPurchaseExpectedTotal(String(bill.total_paise));
@@ -4184,11 +4196,7 @@ export function InventoryScreen({
                 try {
                   const notice =
                     'Document selection needs review. Select the file again, or explicitly continue with the current attachment.';
-                  savePurchaseDraft(draftPrefix, draftWriter.current, {
-                    ...draftSnapshot,
-                    documentIssue: keepMissing(notice),
-                    savedAt: Date.now(),
-                  });
+                  keepDraft({ documentIssue: keepMissing(notice) });
                   setDocumentSaveError(keepMissing(notice));
                   return true;
                 } catch (e) {
@@ -4204,12 +4212,10 @@ export function InventoryScreen({
                 if (purchaseClientRef.current !== purchaseClientId || lockedPurchase.current)
                   return;
                 try {
-                  savePurchaseDraft(draftPrefix, draftWriter.current, {
-                    ...draftSnapshot,
+                  keepDraft({
                     document: docs[0] ?? null,
                     documents: docs,
                     documentIssue: keepMissing(''),
-                    savedAt: Date.now(),
                   });
                   setBillDocuments(docs);
                   setDraftTouched(true);

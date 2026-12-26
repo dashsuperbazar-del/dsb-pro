@@ -32,7 +32,11 @@ export async function addItemForm(page: Page) {
   if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
 }
 // D8: Home's workspace link list lives in the collapsed "All screens" row; open it (idempotent).
-export async function openAllScreens(page: Page) {
+// In a shop that has just been made, Home's day card turns into its "Set up your shop" steps once the server has said there
+// are no items, and every link below it moves up 92 px. A click at that very moment misses its link (26 Dec: 1 of 185
+// tests), so say `newShop` and the links are used after that.
+export async function openAllScreens(page: Page, newShop?: 'new shop') {
+  if (newShop) await expect(page.getByRole('heading', { name: 'Set up your shop' })).toBeVisible();
   const toggle = page.locator('.home-row-toggle').filter({ hasText: /^All screens/ });
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');

@@ -291,7 +291,7 @@ test('customer receipt: switching to a customer with an unresolved receipt canno
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer B');
@@ -375,7 +375,7 @@ test('customer receipt: a second window waits for the first and then refuses to 
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Two Window Customer');
@@ -415,7 +415,7 @@ test('customer receipt: when the first window succeeds, the waiting window does 
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Success Window Customer');
@@ -525,7 +525,7 @@ test('customer receipt: finishing customer A’s receipt after switching to B ne
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await addCustomerForm(page);
   await page.getByLabel('Name').fill('Customer B');

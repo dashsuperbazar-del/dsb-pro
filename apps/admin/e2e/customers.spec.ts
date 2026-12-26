@@ -20,7 +20,7 @@ async function createOwnerShop(page: import('@playwright/test').Page) {
 
 test('owner can open customer ledger and allocation workflow', async ({ page }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await expect(page.getByRole('heading', { name: 'Daily Ledger' })).toBeVisible();
   await expect(page.getByText('No customers yet.')).toBeVisible();
@@ -52,7 +52,7 @@ test("owner can correct a customer's phone and credit limit and the change survi
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Edit Me Customer');
@@ -81,7 +81,7 @@ test('a receipt whose answer is lost after commit is reconciled, never recorded 
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Receipt Customer');
@@ -118,7 +118,7 @@ test('global search finds a customer by name and says plainly when nothing match
   page,
 }) => {
   await createOwnerShop(page);
-  await openAllScreens(page);
+  await openAllScreens(page, 'new shop');
   await page.getByRole('link', { name: 'Customers & ledger' }).click();
   await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   await page.getByLabel('Name').fill('Searchable Customer');

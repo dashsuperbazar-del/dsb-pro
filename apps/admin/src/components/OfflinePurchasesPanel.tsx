@@ -17,6 +17,7 @@ import { savePurchaseDraft, type PurchaseDraft } from '../lib/purchaseDraft';
 import type { KnownBill } from '../lib/duplicateBill';
 import { rupees } from '../lib/money';
 import { removeLocalDocument } from '../lib/billDocumentStore';
+import { BillDocumentPreview } from './BillDocumentPreview';
 import { HomeRow } from './HomeRow';
 import { useUserId } from '../lib/useUserId';
 
@@ -219,6 +220,10 @@ export function OfflinePurchasesPanel({
               {r.status === 'REJECTED' && (
                 <>
                   <p role="alert">{r.rejectionReason}</p>
+                  {/* Uploaded for this edit and on no bill now: this card is the only place left that shows them. */}
+                  {((r.request.images as string[] | undefined) ?? []).map((path) => (
+                    <BillDocumentPreview key={path} path={path} name="Photo of this edit" />
+                  ))}
                   <div class="context-actions">
                     {r.kind === 'edit' && (
                       <a href={appRoute.purchases + '?new=1&edit=' + encodeURIComponent(r.billId)}>

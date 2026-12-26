@@ -4,7 +4,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import 'fake-indexeddb/auto';
 import { InventoryScreen } from './InventoryScreen';
-import { saveLocalDocument } from '../lib/billDocumentStore';
+import { removeLocalDocument, saveLocalDocument } from '../lib/billDocumentStore';
 import { shopContext } from '../lib/shopContext';
 import { resetCatalogDirtyForTests } from '../lib/catalogRead';
 
@@ -586,6 +586,25 @@ test('review: leaving the form closes the question, so it can never act on anoth
   expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('INV-9');
 });
 
+test('review: after Cancel, "+ New Bill" asks and starts empty: the next bill never replaces the quick bill', async () => {
+  savedBill([], { extras: quickExtras, bill: { total_paise: '1000' } });
+  await postWithBillNo('INV-9');
+  await intoSavedBill();
+  vi.mocked(window.confirm).mockClear();
+  const show = (active: boolean) =>
+    act(async () => {
+      render(<InventoryScreen purchaseOnly purchaseContextActive={active} />, host);
+    });
+  await show(false);
+  await show(true);
+  await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('Replace this unfinished purchase');
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="editing-bill"]')).toBeNull());
+  expect(host.querySelector<HTMLInputElement>('input[name="billNo"]')!.value).toBe('');
+  // The entry itself is still in Saved drafts.
+  expect(Object.values(localStorage).filter((v) => v.includes('INV-9'))).toHaveLength(1);
+});
+
 test("review: the phone's Back closes the question and keeps the entry", async () => {
   savedBill([savedLine()]);
   await postWithBillNo('INV-9');
@@ -638,6 +657,7 @@ async function resumeWithPhoto(total?: string) {
   };
   URL.createObjectURL ??= () => 'blob:x';
   URL.revokeObjectURL ??= () => {};
+  await removeLocalDocument(`dsb-purchase-draft:user:${SHOP}:`, photo.id);
   await saveLocalDocument(
     `dsb-purchase-draft:user:${SHOP}:`,
     photo.id,
@@ -688,6 +708,24 @@ test('review: a correction saved offline takes its photo along; the next bill st
   await vi.waitFor(() => expect(statusText()).toContain('Edit saved on this device'));
   expect(host.textContent).not.toContain('bill.webp');
   expect(Object.values(localStorage).filter((v) => v.includes(photo.id))).toEqual([]);
+});
+
+test('review: a photo sent again for a correction leaves no second draft of the entry', async () => {
+  const photo = await resumeWithPhoto();
+  savedBill([], {
+    extras: quickExtras,
+    bill: { total_paise: '1000', client_id: 'c0000000-0000-4000-8000-000000000009' },
+  });
+  await click(postButton());
+  await intoSavedBill();
+  // Added after the lost answer, so it is not on the saved bill: it goes up again under the new id.
+  await vi.waitFor(() => expect(api.uploadBillDocument).toHaveBeenCalledTimes(1));
+  expect(api.uploadBillDocument.mock.calls[0]![0].path).not.toBe(photo.path);
+  await vi.waitFor(() => expect(postButton().disabled).toBe(false));
+  const drafts = Object.values(localStorage).filter((v) => v.includes('INV-9'));
+  expect([...new Set(drafts.map((v) => JSON.parse(v).clientId))]).toEqual([
+    'c0000000-0000-4000-8000-000000000009',
+  ]);
 });
 
 test('review: a quick entry with a photo is removed only after a yes', async () => {

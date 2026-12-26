@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
 import { addItemForm, fillBillItem, itemRow } from './design-helpers';
+import { test, expect } from './test';
 
 // The answer to a quick bill is lost although it was saved. The items typed into the same entry then go into that bill
 // (owner, 26 Dec: the duplicate question opens the saved bill), so the delivery is owed once and its photos stay.
@@ -111,5 +111,5 @@ test('items go into the quick bill this entry had already saved: owed once, both
     '₹50.00',
   );
   await page.goto('/inventory');
-  await expect(itemRow(page, 'Quick Oil')).toContainText(/\b5 tin/i);
+  await expect(itemRow(page, 'Quick Oil')).toContainText(/cost5 tin$/);
 });
