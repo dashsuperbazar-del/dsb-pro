@@ -1,4 +1,4 @@
-import type { AiDraftLine, Item } from '@dsb-pro/adapters';
+import type { AiDraftLine, Item, PhotoStrip } from '@dsb-pro/adapters';
 import { sameUnitAsLast, type UsualItem } from './usualItems';
 
 /**
@@ -36,8 +36,8 @@ export type BillRead = {
   state?: 'placed' | 'shown' | 'own';
   /** The reader's best guess: offered first, never chosen. */
   guessId?: string;
-  /** Where the line is on the bill's photos, in % of the picture's height. `doc` is the photo kept on this device. */
-  strip?: { page: number; top: number; bottom: number; doc?: string };
+  /** Where the line is on the bill's photos, in % of the picture. `doc` is the photo kept on this device. */
+  strip?: PhotoStrip & { doc?: string };
 };
 
 /** The units of many pieces written on a line, whether or not the reader flagged them. */
@@ -61,7 +61,7 @@ export function readFromLine(
     totalPaise: l.printed_line_total_paise ?? null,
     ...(l.flags.includes('qty_from_amount') ? { workedOut: true } : {}),
     ...(typeof guess === 'string' ? { guessId: guess } : {}),
-    ...(s ? { strip: { page: s.page, top: s.top, bottom: s.bottom } } : {}),
+    ...(s ? { strip: { ...s } } : {}),
     ...more,
   };
 }
@@ -79,7 +79,11 @@ export function validRead(r: unknown): boolean {
     (v.said === undefined ||
       ([v.said?.qty, v.said?.price].every((x) => typeof x === 'string') &&
         ['unit', 'total'].includes(v.said?.costMode))) &&
-    (s === undefined || (!!s && [s.page, s.top, s.bottom].every((x) => Number.isFinite(x))))
+    (s === undefined ||
+      (!!s &&
+        [s.page, s.top, s.bottom, s.left ?? 0, s.right ?? 0, s.turn ?? 0].every((x) =>
+          Number.isFinite(x),
+        )))
   );
 }
 

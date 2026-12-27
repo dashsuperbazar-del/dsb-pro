@@ -1,0 +1,586 @@
+import { extraOf, itemsIn, lastFigure, later, maybeGoods, withoutNoughts } from './foot';
+import { handwritten, isUnit, numbersIn, type Goods, type Sheet } from './handwritten';
+import { alike, plain, sizeIn, whichItem, type Known, type KnownItem, type Match } from './names';
+import { printed } from './printed';
+import { rowsOf, type Row } from './rows';
+import type { Page } from './see';
+
+export type Party = { id: string; name: string; gstin: string | null };
+export type About = {
+  /** The day the bill is read, YYYY-MM-DD: no bill is from later. */
+  today: string;
+  shopName: string;
+  parties: Party[];
+  /** What the owner said while scanning. */
+  supplierId: string | null;
+  supplierName: string | null;
+  note: string | null;
+};
+/** Where a line is on the photo, in % of the picture once it is turned upright by `turn` quarters. */
+export type Strip = {
+  page: number;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  turn: number;
+};
+/** The same fields Claude sends (docs/AI_ENTRIES_DESIGN.md §10 to §12). */
+export type DraftLine = {
+  item_id?: string;
+  proposed_item_name?: string;
+  proposed_item?: Record<string, unknown>;
+  unit_level: 1 | 2 | 3;
+  qty: number;
+  unit_price_paise: number;
+  printed_line_total_paise?: number;
+  source_text: string;
+  confidence: number;
+  flags: string[];
+  strip: Strip;
+};
+export type BillDraft = {
+  supplier_id?: string;
+  proposed_supplier_name?: string;
+  bill_no?: string;
+  bill_date?: string;
+  printed_total_paise?: number;
+  ai_note?: string;
+  lines: DraftLine[];
+};
+
+const rs = (paise: number) =>
+  `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const cap = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec';
+const DAY = /(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{4}|\d{2})(?!\d)/g;
+/** "20-Dec-26", "20th December 2026": printed bills write it so. */
+const DAY_NAMED =
+  /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
+/** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
+export function dateIn(rows: Row[], today: string): string | null {
+  const now = Date.parse(today);
+  const found: { day: string; near: boolean }[] = [];
+  for (const r of rows)
+    for (const m of [...r.text.matchAll(DAY), ...r.text.matchAll(DAY_NAMED)]) {
+      const year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
+      const named = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) / 3 + 1;
+      const month = named >= 1 ? String(named) : m[2]!;
+      const day = `${year}-${month.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+      const at = Date.parse(day);
+      if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) continue;
+      if (at > now || at < now - 400 * 864e5) continue;
+      // What stands before it, back to the figure before that: "PO No 55 PO Date" is the date of the order.
+      const left = r.text.slice(0, m.index);
+      let before = left.split(/\d/).pop()!;
+      // "Challan No 44 dt": the number says whose date it is.
+      const no = /([^\d]*)(\d[^\s]*)[^\d]*$/.exec(left);
+      if (
+        no &&
+        !/[-/.]\d+[-/.]/.test(no[2]!) &&
+        !/[a-z]{2}/i.test(before.replace(/\b(da?te?d?|on)\b/gi, ''))
+      )
+        before = no[1]! + before;
+      if (
+        // The date of a payment or of an old balance is not that of the bill.
+        /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|bal\w*|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i.test(
+          before,
+        )
+      )
+        continue;
+      found.push({ day, near: /da?te?d?\b/i.test(before) });
+    }
+  const near = found.filter((f) => f.near);
+  const days = new Set((near.length ? near : found).map((f) => f.day));
+  return days.size === 1 ? [...days][0]! : null;
+}
+
+export function billNoIn(rows: Row[]): string | null {
+  for (const r of rows) {
+    const m =
+      /\b(?:invoice|inv|bill|memo|challan)\s*\.?\s*(?:no|number|#)\s*[.:]*\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{0,24})/i.exec(
+        r.text,
+      );
+    if (m && /\d/.test(m[1]!) && !/^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(m[1]!)) return m[1]!;
+  }
+  return null;
+}
+
+const GSTIN = /\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]/g;
+/** Who the bill is from. The shop itself is on it too, as the buyer. */
+export function supplierIn(head: Row[], about: About): { id?: string; name?: string } {
+  if (about.supplierId) return { id: about.supplierId };
+  if (about.supplierName) return { name: about.supplierName };
+  const all = head.map((r) => r.text.toUpperCase().replace(/\s/g, '')).join(' ');
+  const numbers = new Set(all.match(GSTIN) ?? []);
+  const byNumber = about.parties.filter((p) => p.gstin && numbers.has(p.gstin.toUpperCase()));
+  if (byNumber.length === 1) return { id: byNumber[0]!.id };
+  const own = plain(about.shopName).replaceAll(' ', '');
+  const scores = about.parties
+    .map((p) => {
+      const name = plain(p.name).replaceAll(' ', '');
+      if (name.length < 4 || (own && alike(name, own) > 0.75)) return { p, fit: 0 };
+      let fit = 0;
+      for (const r of head) {
+        const words = plain(r.text).split(' ');
+        for (let a = 0; a < words.length; a++)
+          for (let b = a + 1; b <= Math.min(words.length, a + 6); b++) {
+            const said = words.slice(a, b).join('');
+            if (Math.abs(said.length - name.length) <= 3) fit = Math.max(fit, alike(said, name));
+          }
+      }
+      return { p, fit };
+    })
+    .sort((a, b) => b.fit - a.fit);
+  const [first, second] = scores;
+  if (first && first.fit >= 0.84 && first.fit - (second?.fit ?? 0) >= 0.08)
+    return { id: first.p.id };
+  return {};
+}
+
+/** A name in big, clear print at the top of a printed bill is the seller's, unless it is ours. */
+function printedName(head: Row[], about: About): string | undefined {
+  const own = plain(about.shopName).replaceAll(' ', '');
+  const list = head
+    .slice(0, 14)
+    .flatMap((r) => [...new Set(r.words.map((w) => w.piece))])
+    .filter((p) => {
+      const t = plain(p.text);
+      return (
+        p.sure >= 0.93 &&
+        t.replace(/[^a-z]/g, '').length >= 5 &&
+        !/\d{3}/.test(t) &&
+        !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
+        !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|date|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
+          t,
+        ) &&
+        !(own && alike(t.replaceAll(' ', ''), own) > 0.6)
+      );
+    })
+    .sort((a, b) => b.h - a.h);
+  const [first, second] = list;
+  return first && (!second || first.h >= second.h * 1.15) ? first.text.trim() : undefined;
+}
+
+const SAME: Record<string, string> = {
+  kgs: 'kg', gms: 'g', gm: 'g', ltrs: 'l', ltr: 'l', pcs: 'pc', nos: 'pc', no: 'pc', pkts: 'pkt', packet: 'pkt',
+  packets: 'pkt', pack: 'pkt', packs: 'pkt', dz: 'dozen', dzn: 'dozen', doz: 'dozen', dozens: 'dozen', ctns: 'ctn',
+  carton: 'ctn', cartons: 'ctn', cases: 'case', bx: 'box', boxes: 'box', bags: 'bag', bundles: 'bundle', bdl: 'bundle',
+  jars: 'jar', sets: 'set', tins: 'tin', btls: 'bottle', btl: 'bottle', bottles: 'bottle', strips: 'strip', piece: 'pc',
+  pieces: 'pc',
+}; // prettier-ignore
+const unitKey = (t: string) => {
+  const u = t.toLowerCase().replace(/[^a-z]/g, '');
+  return SAME[u] ?? u;
+};
+/** "lkg", "lisg": 1kg, the way it is mostly misread. */
+const tidy = (t: string) =>
+  t.replace(/(^|\s)[lI|](?:k|is|ls|lc)[gq](?=\s|$)/g, (_m, a: string) => `${a}1kg`);
+const levelOf = (item: KnownItem, unit: string) =>
+  unit ? (item.units.find((u) => unitKey(u.name) === unitKey(unit))?.level ?? null) : null;
+
+/** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
+const without = (t: string) =>
+  t
+    .replace(/\s*[x×*=-]?\s*(?<!\d)\d+(?!\d|\s*(?:gms?|g|ml)\b)\s*[a-z]{0,4}\.?\s*-?$/i, '')
+    .trim() || t;
+
+/** Every count the last figure of a line can mean. An × or a unit is easily read as a digit beside it; the figure
+ * before it is the size, never the count. */
+function countsIn(g: Goods): { whole: number[]; parts: number[] } {
+  const text = [g.name, ...g.middle.map((w) => w.text)].join(' ');
+  const out = new Set<number>();
+  const all = [...text.matchAll(/\d+/g)];
+  if (sizeIn(text) !== null && all.length < 2) return { whole: [], parts: [] };
+  for (const m of all.slice(-1))
+    for (let a = 0; a < m[0].length; a++)
+      for (let b = a + 1; b <= Math.min(m[0].length, a + 3); b++) {
+        const n = Number(m[0].slice(a, b));
+        if (n > 0 && m[0][a] !== '0') out.add(n);
+      }
+  const last = all.at(-1)?.[0] ?? '';
+  const whole = last.length <= 3 && Number(last) > 0 ? Number(last) : null;
+  return {
+    whole: whole === null ? [] : [whole],
+    parts: [...out].filter((n) => n !== whole),
+  };
+}
+
+type Count = {
+  qty: number;
+  rate: number | null;
+  /** 'sure': the arithmetic proves it. 'check': read, nothing proves it. 'worked': amount ÷ usual cost. */
+  how: 'sure' | 'check' | 'worked' | 'none';
+  unitDoubt?: boolean;
+};
+const SIZE_UNIT = /^(kgs?|gms?|g|ml|ltrs?|l)$/i;
+/** The quantity of a handwritten line. `last` is what one unit of this item cost before. */
+function countOf(g: Goods, last: number | null): Count {
+  const amount = g.amount ?? 0;
+  const nums = numbersIn(g.middle).filter((n) => !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name));
+  const fits = (paise: number) => Math.abs(paise - amount) <= Math.max(50, amount * 0.002);
+  if (amount > 0) {
+    for (let i = 0; i + 2 < nums.length; i++) {
+      const [a, b, c] = [nums[i]!, nums[i + 1]!, nums[i + 2]!];
+      if (fits(a.value * b.value * c.value * 100) && a.value * b.value <= 5000)
+        return {
+          qty: a.value * b.value,
+          rate: Math.round(c.value * 100),
+          how: 'sure',
+          unitDoubt: true,
+        };
+    }
+    for (let i = 0; i < nums.length; i++)
+      for (let j = i + 1; j < nums.length; j++) {
+        const a = nums[i]!;
+        const b = nums[j]!;
+        if (!fits(a.value * b.value * 100)) continue;
+        const swap =
+          last !== null
+            ? Math.abs(a.value * 100 - last) < Math.abs(b.value * 100 - last)
+            : (!!b.unit && isUnit(b.unit)) ||
+              (!Number.isInteger(a.value) && Number.isInteger(b.value));
+        const [q, r] = swap ? [b, a] : [a, b];
+        return {
+          qty: q.value,
+          rate: Math.round(r.value * 100),
+          how: last !== null || q.unit ? 'sure' : 'check',
+        };
+      }
+    const lastOne = nums.findLast((n) => !SIZE_UNIT.test(n.unit)) ?? nums.at(-1);
+    // "60 pcs", or a 12 read without a doubt: the paper counts for more than what it cost the last time.
+    const plainly =
+      lastOne &&
+      Number.isInteger(lastOne.value) &&
+      lastOne.value >= 1 &&
+      lastOne.value <= 500 &&
+      (lastOne.unit
+        ? lastOne.sure >= 0.75 &&
+          isUnit(lastOne.unit) &&
+          // "50 kg 28 kg": the second one is the quantity.
+          (!SIZE_UNIT.test(lastOne.unit) || nums.length > 1)
+        : lastOne.sure >= 0.9)
+        ? lastOne.value
+        : null;
+    const clear =
+      lastOne && lastOne.sure >= 0.75 && /[x×X*]/.test(lastOne.after) ? lastOne.value : null;
+    if (last !== null) {
+      const { whole, parts } = countsIn(g);
+      const best = (list: number[]) =>
+        list
+          .map((q) => ({ q, off: Math.abs(amount / q / last - 1) }))
+          .sort((a, b) => a.off - b.off)[0];
+      const all = best(whole);
+      const near = all && all.off <= 0.04 ? all : best(parts);
+      const q = Math.round(amount / last);
+      if (near && near.off <= 0.04 && (clear === null || clear === near.q))
+        return {
+          qty: near.q,
+          rate: null,
+          how: near.q === q && near.off <= 0.02 ? 'sure' : 'check',
+        };
+      // The paper says ×2 and the usual cost says 1: the price changed or a digit is wrong. Only the owner knows.
+      if (clear !== null && q !== clear && Math.abs(amount / clear / last - 1) > 0.25)
+        return { qty: 1, rate: null, how: 'none' };
+      if (plainly !== null && Math.abs(amount / plainly / last - 1) <= 0.25)
+        return { qty: plainly, rate: null, how: 'check' };
+      if (clear === null && q >= 1 && q <= 500 && Math.abs(amount / q / last - 1) <= 0.01)
+        return { qty: q, rate: null, how: 'worked' };
+    }
+  }
+  const lastOne = nums.findLast((n) => !SIZE_UNIT.test(n.unit)) ?? nums.at(-1);
+  const sizeBefore =
+    sizeIn(g.name) !== null || (nums.length > 1 && SIZE_UNIT.test(nums.at(-2)!.unit));
+  if (
+    lastOne &&
+    Number.isInteger(lastOne.value) &&
+    lastOne.value >= 1 &&
+    lastOne.value <= 500 &&
+    lastOne.sure >= 0.75 &&
+    // "200 g 29": the figure after the size counts them.
+    (/[x×X*]/.test(lastOne.after) ||
+      isUnit(lastOne.unit) ||
+      (!lastOne.unit && lastOne.sure >= 0.9 && sizeBefore))
+  )
+    return { qty: lastOne.value, rate: null, how: 'check' };
+  return { qty: 1, rate: null, how: 'none' };
+}
+
+/** The quantity in a printed table. `last` is what one unit of this item cost before, with the tax. */
+function countInTable(g: Goods, rate: number | null, last: number | null): Count {
+  const free = g.free ?? 0;
+  const { qty, amount } = g;
+  const near = (a: number, b: number) => Math.abs(a / b - 1) <= 0.04;
+  if (qty !== null && g.checked) return { qty: qty + free, rate: free ? null : rate, how: 'sure' };
+  // Quantity, rate and amount do not go together: one was misread. What it cost before says which.
+  const q = g.worked ?? 0;
+  const far = (n: number) => Math.abs(amount! / n / last! - 1);
+  if (qty !== null && amount && last && near(amount / (qty + free), last) && (q < 1 || q === qty))
+    return {
+      qty: qty + free,
+      rate: null,
+      // 39 at about the usual price is no proof where 40 gives it (or the price moved by more than 2%), or where the rate on the bill gives another amount.
+      how:
+        rate === null &&
+        Math.round(amount / last) === qty + free &&
+        Math.abs(amount / (qty + free) / last - 1) <= 0.02
+          ? 'sure'
+          : 'check',
+    };
+  // The rate gives one quantity, the paper and the usual cost another: that is for the owner.
+  if (
+    qty !== null &&
+    amount &&
+    last &&
+    near(amount / (qty + free), last) &&
+    far(qty + free) < far(q)
+  )
+    return { qty: qty + free, rate: null, how: 'check' };
+  if (q >= 1 && (qty === null || (last && near(amount! / q, last))))
+    return { qty: q + free, rate: free ? null : rate, how: 'worked' };
+  if (qty !== null && (rate === null || amount === null))
+    return { qty: qty + free, rate: free ? null : rate, how: 'check' };
+  return { qty: 1, rate: null, how: 'none' };
+}
+
+/** The unit of the quantity. "50 kg 2 bag", "50 kg x2": that of the 2, never that of the size. */
+function unitOf(g: Goods, count: Count): string {
+  if (g.unit) return g.unit;
+  const nums = numbersIn(g.middle).filter((n) => isUnit(n.unit) || !n.unit);
+  const counted =
+    count.how === 'none' || count.unitDoubt
+      ? nums.findLast((n) => n.unit)
+      : nums.findLast((n) => n.value === count.qty);
+  return counted?.unit ?? '';
+}
+
+/** Puts what was read together as a draft bill. Anything not certain is flagged; nothing is ever posted from here. */
+export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
+  const rows = pages.flatMap((p, i) => rowsOf(p, i)).map(withoutNoughts);
+  const table = printed(rows);
+  const sheet: Sheet = table ?? handwritten(rows);
+  if (!sheet.goods.length) return null;
+  const from = supplierIn(sheet.head, about);
+  if (!from.id && !from.name && table) from.name = printedName(sheet.head, about);
+  const party = from.id ?? null;
+  /** About the bill, and about single lines: those come last, a long bill can have many. */
+  const notes: string[] = [];
+  const ofLines: string[] = [];
+  const said = (about.note ?? '')
+    .split(/[,;\n]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const learnt: Known = {
+    ...known,
+    written: known.written.map((w) => ({ ...w, text: without(w.text) })),
+  };
+
+  type Line = { g: Goods; text: string; match: Match | null; count: Count; item: KnownItem | null };
+  let brand = '';
+  const lines = sheet.goods.map((read, i): Line => {
+    const g = table ? read : { ...read, name: tidy(read.name) };
+    const letters = /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ?? '';
+    const only =
+      !letters || (sizeIn(g.name) !== null && !plain(g.name.replace(/\d+\s*[a-z]+/gi, '')).length);
+    let text = [g.name, ...g.middle.map((w) => w.text)].join(' ').trim();
+    // A line with nothing but a size goes on with the name above it.
+    // An amount and nothing else: what it is for is asked, it is not the item above once more.
+    if (!table && !text) text = g.row.text;
+    else if (!table && only && brand) text = `${brand} ${text}`;
+    else if (letters) brand = letters;
+    // The owner's names, in the order of the bill, when there is one for every line.
+    const told = said.length === sheet.goods.length ? said[i]! : null;
+    const rate = g.rate !== null ? Math.round(g.rate * 100) : null;
+    const paper =
+      g.unit || (numbersIn(g.middle).findLast((n) => !SIZE_UNIT.test(n.unit))?.unit ?? '');
+    const seen = {
+      // With the tax, like the costs it is compared with.
+      rate: rate !== null && g.net && g.amount ? rate * (g.amount / g.net) : rate,
+      amount: g.amount,
+      counts: table ? (g.qty ? [g.qty] : []) : countsIn(g).whole,
+      parts: table ? [] : countsIn(g).parts,
+      sure: g.sure,
+      unit: (item: KnownItem) => levelOf(item, paper),
+    };
+    // "Anmol1021": the figures after a name belong to the size and the quantity.
+    const name = told ?? (table ? g.name : without(text).replace(/([a-z]{3})(\d)/gi, '$1 $2'));
+    const match = whichItem(learnt, name, party, told ? { ...seen, sure: 1 } : seen);
+    const item = known.items.find((k) => k.id === match?.itemId) ?? null;
+    const last = match?.sure ? match.last : null;
+    const count = table ? countInTable(g, rate, last) : countOf(g, last);
+    return { g, text, match, count, item };
+  });
+  // The same item twice on one bill is nearly always a wrong match: only the better one stands.
+  for (const l of lines) {
+    if (!l.match?.sure) continue;
+    const twin = lines.find((o) => o !== l && o.match?.sure && o.match.itemId === l.match!.itemId);
+    if (twin && twin.match!.score >= l.match.score) l.match = { ...l.match, sure: false };
+  }
+
+  const out = lines.map(({ g, text, match, count, item }, i): DraftLine => {
+    const page = pages[g.row.page]!;
+    const flags: string[] = [];
+    const unit = unitOf(g, count);
+    const at = (v: number, whole: number) =>
+      Math.round(Math.min(100, Math.max(0, (v / whole) * 100)) * 100) / 100;
+    const pad = (g.row.right - g.row.left) * 0.02;
+    const line: DraftLine = {
+      unit_level: 1,
+      qty: count.how === 'none' ? 1 : count.qty,
+      unit_price_paise: 0,
+      ...(g.amount !== null ? { printed_line_total_paise: g.amount } : {}),
+      source_text: cap(
+        `${text}${unit && !text.toLowerCase().includes(unit.toLowerCase()) ? ` ${unit}` : ''}`,
+        200,
+      ),
+      confidence: Math.round(100 * Math.min(g.sure || 0.5, match?.score ?? 0.5)),
+      flags,
+      strip: {
+        page: g.row.page + 1,
+        top: at(g.row.top, page.h),
+        bottom: at(g.row.bottom, page.h),
+        left: at(g.row.left - pad, page.w),
+        right: at(g.row.right + pad, page.w),
+        turn: page.turns,
+      },
+    };
+    // The rate goes along only when it gives the amount to the paisa; otherwise the amount counts and the rate follows.
+    if (count.rate !== null && g.amount !== null && Math.round(count.qty * count.rate) === g.amount)
+      line.unit_price_paise = count.rate;
+    else if (g.amount === null && count.rate !== null) line.unit_price_paise = count.rate;
+    if (count.how === 'none') flags.push('qty_unclear');
+    if (count.how === 'worked') flags.push('qty_from_amount');
+    const name = item?.name ?? `Line ${i + 1}`;
+    if (item && match!.sure) {
+      line.item_id = item.id;
+      const written = levelOf(item, unit);
+      const each = g.amount !== null && count.how !== 'none' ? g.amount / line.qty : null;
+      const usual = each !== null && match!.last ? Math.abs(each / match!.last - 1) : null;
+      // Its price is that of another unit: one of the two was misread.
+      const clash =
+        written !== null &&
+        match!.level !== null &&
+        match!.level !== written &&
+        usual !== null &&
+        usual <= 0.12;
+      // A unit the item does not have ("2 DOZ" of what is sold by the piece): only the usual cost can say it is the same.
+      const level =
+        (clash ? match!.level : written) ??
+        (unit && !(usual !== null && usual <= 0.12)
+          ? null
+          : (match!.level ?? (item.units.length === 1 ? 1 : null)));
+      if (level) line.unit_level = level;
+      if (!level || clash || (count.unitDoubt && item.units.length > 1 && match!.level === null))
+        flags.push('unit_unclear');
+      if (
+        usual !== null &&
+        usual > 0.25 &&
+        (written === null || (match!.level ?? written) === written)
+      )
+        ofLines.push(
+          `${name}: ${rs(Math.round(each!))} each here, ${rs(match!.last!)} the last time`,
+        );
+      // Not word for word what is known, or at another price: filled in, with the paper beside it to compare.
+      if (count.how === 'check' || !match!.certain) flags.push('check');
+    } else if (
+      table &&
+      g.sure >= 0.9 &&
+      (match?.score ?? 0) < 0.62 &&
+      // A dot or a number is no name for a new item.
+      /[a-z]{3}/i.test(g.name)
+    ) {
+      line.proposed_item_name = cap(g.name, 120);
+      if (unit) line.proposed_item = { unit1: unitKey(unit) };
+      if (count.how === 'check') flags.push('check');
+    } else {
+      flags.push('name_unclear');
+      if (item && match!.score >= 0.5) line.item_id = item.id;
+      if (unit || count.unitDoubt) flags.push('unit_unclear');
+      if (count.how === 'check') flags.push('check');
+    }
+    if (g.doubt && !flags.includes('check')) flags.push('check');
+    if (table && count.how === 'none' && g.qty !== null && g.rate !== null)
+      ofLines.push(
+        `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
+      );
+    if (g.free)
+      ofLines.push(
+        `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} and ${g.free} free, entered as ${line.qty} for ${rs(g.amount ?? 0)}`,
+      );
+    return line;
+  });
+
+  const day =
+    dateIn(sheet.head, about.today) ??
+    dateIn(sheet.foot, about.today) ??
+    // Only at the head of a further page.
+    dateIn(
+      rows.filter((r) => /\bda?te?d?\b/i.test(r.text)),
+      about.today,
+    );
+  const sum = sheet.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
+  if (!from.id && !from.name) notes.unshift('Supplier not read, pick who the bill is from');
+  if (!day) notes.push("Date not read, today's date is filled in");
+  if (sheet.total === null) notes.push(`Total not read, the lines add up to ${rs(sum)}`);
+  else if (!sheet.adds)
+    notes.push(
+      `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
+    );
+  if (sheet.taxed)
+    notes.push(
+      sheet.taxed === 'each'
+        ? 'The GST beside each line is added to it'
+        : `GST ${sheet.taxed}% is added to every line`,
+    );
+  // By hand a line is sometimes added below the total.
+  const added = table ? [] : sheet.foot.filter((r) => maybeGoods(r) && !sheet.extras.includes(r));
+  const missed = [...new Set([...sheet.missed, ...added])];
+  if (missed.length)
+    notes.push(`May be items too: ${cap(missed.map((r) => r.text).join('; '), 200)}`);
+  // A printed bill has the shop's terms and bank there too, and its tax once more when the lines hold it.
+  const under = (
+    table
+      ? sheet.extras
+      : [...new Set([...sheet.extras, ...sheet.foot])].filter((r) => !missed.includes(r))
+  )
+    .filter(
+      (r) => !table || !(sheet.taxed || sheet.total === null) || !/gst|tax|round/i.test(r.text),
+    )
+    .filter((r) => (extraOf(r) ? /\d/ : /\d{2}/).test(r.text));
+  // The total is what the lines add up to, and yet there is a discount or freight below them.
+  const apart =
+    sheet.adds && !sheet.taxed ? under.filter((r) => itemsIn([r]).some((i) => !later(i))) : [];
+  const also = under.filter((r) => !apart.includes(r));
+  const texts = (list: Row[]) => cap(list.map((r) => r.text).join('; '), 200);
+  if (apart.length) notes.push(`Not in the total, check it: ${texts(apart)}`);
+  if (also.length) notes.push(`Also written under the items: ${texts(also)}`);
+  const last =
+    sheet.total === null
+      ? null
+      : lastFigure(sheet.foot, sheet.total, itemsIn([...sheet.extras, ...sheet.foot]), [
+          sheet.goods.reduce((n, g) => n + (g.net ?? g.amount ?? 0), 0),
+          sheet.total - (sheet.before ?? 0),
+        ]);
+  if (last) notes.push(`The last figure on the bill is "${last.text}", check the total`);
+  // Up to 1,000 letters fit: what is said of the bill always does, then as many of the lines as there is room for.
+  const fit = ofLines.findIndex(
+    (_, i) => [...notes, ...ofLines.slice(0, i + 1)].join('. ').length > 960,
+  );
+  const rest = fit < 0 ? 0 : ofLines.length - fit;
+  notes.push(...ofLines.slice(0, ofLines.length - rest));
+  if (rest) notes.push(`${rest} more ${rest === 1 ? 'line' : 'lines'} to check`);
+  const no = billNoIn(rows);
+  return {
+    ...(from.id
+      ? { supplier_id: from.id }
+      : from.name
+        ? { proposed_supplier_name: cap(from.name, 120) }
+        : {}),
+    ...(no ? { bill_no: no } : {}),
+    ...(day ? { bill_date: day } : {}),
+    ...(sheet.total !== null ? { printed_total_paise: sheet.total } : {}),
+    ai_note: cap(notes.join('. '), 1000),
+    lines: out,
+  };
+}

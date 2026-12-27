@@ -53,8 +53,11 @@ export async function applySyncPull(db: DsbSyncDb, payload: SyncPullPayload): Pr
         previousVisibility,
         payload.policy.canViewCostPrices,
       );
-      if (visibility.purgeCostPrices)
+      if (visibility.purgeCostPrices) {
         await db.prices.filter((row) => row.kind === 'cost_last').delete();
+        // What was paid is in there too (0113).
+        await db.meta.filter((row) => row.key.startsWith(READER_MEMORY)).delete();
+      }
       if (visibility.resetPriceCursor) await setMeta(db, 'cursor:prices', ZERO);
       await applyRows(db.items, payload.items);
       await applyRows(db.barcodes, payload.barcodes);
@@ -102,10 +105,15 @@ export async function applySyncPull(db: DsbSyncDb, payload: SyncPullPayload): Pr
   );
 }
 
+/** What the bill reader remembers, kept for reading without a signal: one row per shop. */
+export const READER_MEMORY = 'readerMemory:';
+
 export async function restrictCachedCostPrices(db: DsbSyncDb): Promise<void> {
   await db.transaction('rw', [db.prices, db.meta], async () => {
     await db.prices.filter((row) => row.kind === 'cost_last').delete();
     await setMeta(db, 'canViewCostPrices', false);
+    // What was paid is in there too (0113).
+    await db.meta.filter((row) => row.key.startsWith(READER_MEMORY)).delete();
     const policy = await getMeta<SyncPolicy>(db, 'policy');
     if (policy) await setMeta(db, 'policy', { ...policy, canViewCostPrices: false });
   });

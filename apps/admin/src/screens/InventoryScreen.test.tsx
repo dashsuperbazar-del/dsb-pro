@@ -1746,6 +1746,24 @@ test('owner, 22 Dec: the saved draft of a new party is listed under that name, n
   );
 });
 
+test('0113: a date nobody could read is said beside the date, until it is changed', async () => {
+  api.listAiDrafts.mockResolvedValue([aiDraft({ bill_date: null })]);
+  api.listAiDraftLines.mockResolvedValue([aiLine()]);
+  try {
+    await openAiDraft();
+    const date = () => host.querySelector<HTMLInputElement>('input[name="date"]')!;
+    const says = () => date().closest('label')!.textContent;
+    await vi.waitFor(() => expect(says()).toContain('not read, check it'));
+    await act(async () => {
+      date().value = '2026-06-01';
+      date().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(says()).toBe('Business date');
+  } finally {
+    api.listAiDrafts.mockResolvedValue([]);
+  }
+});
+
 test('owner, 22 Dec: a party added after this page loaded is fetched, named and chosen', async () => {
   api.listAiDrafts.mockResolvedValue([
     aiDraft({ supplier_id: 'p9', proposed_supplier_name: null }),

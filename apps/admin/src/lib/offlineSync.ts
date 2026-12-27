@@ -51,6 +51,7 @@ import {
   readCartonSizes,
   saveCartonPrices,
   saveCartonSizes,
+  READER_MEMORY,
   type KeptCartonSizes,
   setMeta,
   completeOfflineSale,
@@ -930,6 +931,18 @@ export async function keptCartonSizes(shopId: string): Promise<KeptCartonSizes |
 export async function keepCartonSizes(shopId: string, rows: KeptCartonSizes): Promise<void> {
   await waitForOfflineRuntime();
   if (runtime?.identity.shopId === shopId) await saveCartonSizes(runtime.db, shopId, rows);
+}
+/** What the bill reader knew when there was last a signal; null when it was never read. */
+export async function keptReaderMemory<T>(shopId: string): Promise<T | null> {
+  await waitForOfflineRuntime();
+  return runtime?.identity.shopId === shopId
+    ? ((await getMeta<T>(runtime.db, READER_MEMORY + shopId)) ?? null)
+    : null;
+}
+export async function keepReaderMemory(shopId: string, memory: unknown): Promise<void> {
+  await waitForOfflineRuntime();
+  if (runtime?.identity.shopId === shopId && runtime.identity.role !== 'cashier')
+    await setMeta(runtime.db, READER_MEMORY + shopId, memory);
 }
 /** Sets the price of a carton size, and has it on this device before the next line is billed. */
 export async function saveCartonPrice(

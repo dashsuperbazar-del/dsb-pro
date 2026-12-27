@@ -24,6 +24,10 @@ const paper = (page: Page, text: string) =>
     return c.toDataURL('image/png').split(',')[1]!;
   }, text);
 
+/** A phone whose browser cannot run the app's own reader (0113): its bills wait for Claude, as all did before. */
+const onlyClaude = (page: Page) =>
+  page.addInitScript(() => Reflect.deleteProperty(window, 'OffscreenCanvas'));
+
 async function newShop(page: Page) {
   await page.goto('/signup');
   await page
@@ -73,6 +77,7 @@ async function newShop(page: Page) {
 
 test('a bill scanned in the app is read and posted once, with both pages', async ({ page }) => {
   test.setTimeout(120000);
+  await onlyClaude(page);
   const { staff, ai, dir } = await newShop(page);
   expect(ai('scans')).toEqual([]);
 
@@ -148,6 +153,7 @@ test('a bill scanned in the app is read and posted once, with both pages', async
 // owner answers once, without a new photo; the bill is filled, picked and posted, and the same writing is known next time.
 test('a handwritten bill with unclear names never stops', async ({ page }) => {
   test.setTimeout(120000);
+  await onlyClaude(page);
   const { staff, ai, dir } = await newShop(page);
   const item = (name: string, unit1: string, unit2: string | null, conv1: number | null) => {
     const id = crypto.randomUUID();
@@ -252,15 +258,16 @@ test('a handwritten bill with unclear names never stops', async ({ page }) => {
     ]);
 });
 
-// 0112 (owner, 26 Dec): Read now starts the owner's reading task. Claude itself is never called from a test: the answer of the
+// 0112 (owner, 26 Dec): Ask Claude starts the owner's reading task. Claude itself is never called from a test: the answer of the
 // one call that would reach it is given here; everything before it, the locked store included, is real.
-test('Read now is set up once in Settings and then starts the reading', async ({ page }) => {
+test('Ask Claude is set up once in Settings and then starts the reading', async ({ page }) => {
   test.setTimeout(120000);
+  await onlyClaude(page);
   const { staff } = await newShop(page);
   await page.goto('/purchases');
   await page.getByRole('link', { name: /Scan · AI bills/ }).click();
   const box = page.getByRole('region', { name: 'Scan bill' });
-  const start = box.getByRole('button', { name: 'Read now' });
+  const start = box.getByRole('button', { name: 'Ask Claude' });
   await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
   await expect(start).toHaveCount(0);
   await box.getByLabel('Bill photos').setInputFiles({
@@ -273,8 +280,8 @@ test('Read now is set up once in Settings and then starts the reading', async ({
   await start.click();
   await box.getByRole('alert').getByRole('link', { name: 'open Settings' }).click();
 
-  const panel = page.getByRole('region', { name: 'Read now' });
-  await expect(panel.getByRole('heading', { name: 'Read now button' })).toBeInViewport();
+  const panel = page.getByRole('region', { name: 'Ask Claude' });
+  await expect(panel.getByRole('heading', { name: 'Ask Claude button' })).toBeInViewport();
   const token = `sk-ant-oat01-${'Test_only-'.repeat(5)}`;
   await panel
     .getByLabel('Link from Claude')
@@ -305,4 +312,154 @@ test('Read now is set up once in Settings and then starts the reading', async ({
   await expect(box.getByRole('status')).toContainText('Claude started at');
   expect(asked).toHaveLength(1);
   await expect(box.getByText(/Waiting to be read/)).toBeVisible();
+});
+
+// 0113 (owner, 26 Dec: "build our own reader … read the same way you read, with a small cut out of what it couldn't read, enter
+// everything it recalls"): the real models read a made-up bill in the browser, no AI key and no outside service.
+const bill = (page: Page, lines: [name: string, amount: string][], total: string) =>
+  page.evaluate(
+    ([rows, sum]) => {
+      const c = document.createElement('canvas');
+      c.width = 900;
+      c.height = 1100;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#fbfaf5';
+      ctx.fillRect(0, 0, 900, 1100);
+      ctx.fillStyle = '#1a2a6b';
+      ctx.font = '46px sans-serif';
+      rows.forEach(([name, amount], i) => {
+        ctx.fillText(name, 70, 220 + i * 110);
+        ctx.fillText(amount, 640, 220 + i * 110);
+      });
+      ctx.fillRect(600, 160 + rows.length * 110, 240, 4);
+      ctx.fillText(sum, 640, 230 + rows.length * 110);
+      return c.toDataURL('image/png').split(',')[1]!;
+    },
+    [lines, total] as const,
+  );
+
+test('the app reads a bill itself: asked once, remembered the next time, also without a signal', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  const { staff, ai } = await newShop(page);
+  const item = (name: string) => {
+    const id = crypto.randomUUID();
+    return staff('rpc/create_item_v2', {
+      p_item_id: id,
+      p_client_id: id,
+      p_item: { name, unit1: 'Pcs', unit2: null, conv1: null, tax_rate_bp: 0 },
+    });
+  };
+  await item('Toy Car');
+  await item('Teddy Bear');
+  const box = page.getByRole('region', { name: 'Scan bill' });
+  const drafts = page.getByRole('group', { name: 'AI drafts' });
+  const toScan = async () => {
+    await page.goto('/purchases');
+    await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+    await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
+  };
+  const take = async (lines: [string, string][], total: string) =>
+    box.getByLabel('Bill photos').setInputFiles({
+      name: 'bill.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(await bill(page, lines, total), 'base64'),
+    });
+  const send = box.getByRole('button', { name: 'Send this bill (1 page)' });
+
+  await toScan();
+  await take(
+    [
+      ['Gaadi x 4', '560'],
+      ['Bhalu x 2', '900'],
+    ],
+    '1460',
+  );
+  await box.getByLabel('Who is this bill from?').fill('Toy House');
+  await send.click();
+  await expect(drafts.getByText('· read by the app')).toBeVisible({ timeout: 90000 });
+  await expect(drafts).toContainText('₹1460');
+  expect(ai('scans')).toEqual([]);
+  await drafts.getByRole('button', { name: 'Open in New Bill' }).click();
+  const line = (n: number) => page.getByRole('region', { name: `Item ${n}`, exact: true });
+  // Nothing is known yet: both names are asked, each beside its own piece of the photo.
+  await expect(page.getByTestId('not-ready')).toContainText('2 items not ready');
+  await expect(line(1).getByAltText('This line on the bill')).toBeVisible();
+  const size = await line(2)
+    .getByAltText('This line on the bill')
+    .evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight]);
+  expect(size[1]!).toBeLessThan(160);
+  if (process.env.SHOTS) await line(1).screenshot({ path: `${process.env.SHOTS}/own-asked.png` });
+  await page.getByRole('button', { name: '+ Add Toy House' }).click();
+  await line(1).getByLabel('Item 1 name', { exact: true }).fill('car');
+  await line(1).getByRole('button', { name: 'Toy Car', exact: true }).click();
+  await line(2).getByLabel('Item 2 name', { exact: true }).fill('teddy');
+  await line(2).getByRole('button', { name: 'Teddy Bear', exact: true }).click();
+  await expect(line(1).getByLabel('Item 1 quantity')).toHaveValue('4');
+  await page.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (2 items)' }),
+  ).toBeVisible();
+
+  // The next bill in the same writing: other quantities, the lines the other way round. Nothing is asked.
+  await toScan();
+  await expect(drafts).toHaveCount(0);
+  const next: [string, string][] = [
+    ['Bhalu x 3', '1350'],
+    ['Gaadi x 6', '840'],
+  ];
+  await take(next, '2190');
+  await box.getByLabel('Who is this bill from?').fill('Toy House');
+  await send.click();
+  await drafts.getByRole('button', { name: 'Open in New Bill' }).click({ timeout: 90000 });
+  await expect(page.getByLabel('Item 1 name', { exact: true })).toHaveValue('Teddy Bear');
+  await expect(page.getByLabel('Item 2 name', { exact: true })).toHaveValue('Toy Car');
+  await expect(page.getByTestId('not-ready')).toHaveCount(0);
+  if (process.env.SHOTS) await line(1).screenshot({ path: `${process.env.SHOTS}/own-known.png` });
+  await page.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (2 items)' }),
+  ).toBeVisible();
+  expect(
+    await staff(
+      'purchase_bill_items?select=qty,line_total_paise&order=created_at.desc,line_no&limit=2',
+    ),
+  ).toEqual([
+    { qty: 3, line_total_paise: 135000 },
+    { qty: 6, line_total_paise: 84000 },
+  ]);
+
+  // No signal: the reader and what it knows are on the phone.
+  await toScan();
+  await context.setOffline(true);
+  await take([['Gaadi x 5', '700']], '700');
+  await box.getByLabel('Who is this bill from?').fill('Toy House');
+  await send.click();
+  await box.getByRole('button', { name: 'No signal? Read it here now' }).click();
+  await expect(page.getByLabel('Item 1 name', { exact: true })).toHaveValue('Toy Car', {
+    timeout: 90000,
+  });
+  await expect(page.getByText(/bill-photo-1\.webp/)).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Save on this device (syncs later)', exact: true })
+    .click();
+  await expect(page.getByLabel('Item 1 name', { exact: true })).toHaveValue('');
+  await context.setOffline(false);
+  const third = () =>
+    staff(
+      'purchase_bills?select=total_paise,parties!purchase_bills_party_id_fkey(name),purchase_bill_images(sort_order)&total_paise=eq.70000',
+    );
+  await expect
+    .poll(async () => JSON.stringify(await third()), { timeout: 60000 })
+    .toBe(
+      JSON.stringify([
+        {
+          total_paise: 70000,
+          parties: { name: 'Toy House' },
+          purchase_bill_images: [{ sort_order: 0 }],
+        },
+      ]),
+    );
 });

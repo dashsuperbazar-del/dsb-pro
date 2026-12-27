@@ -3,44 +3,40 @@ import type { Item } from '@dsb-pro/adapters';
 import { readLocalDocument } from '../lib/billDocumentStore';
 import { asksUnit, unitChoices, unitName, waitsForAnswer, type BillCard } from '../lib/billCards';
 import { readMatches, type BillRead, type ReadMatch } from '../lib/billRead';
+import { cutOut, type CutOut } from '../lib/cutOut';
 import { sizedUnit } from '../lib/packs';
 import type { UsualItem } from '../lib/usualItems';
 import { paiseToDecimal, rupees } from '../lib/money';
 
 /** The line as it is written, cut out of the bill photo kept on this device. Nothing when the photo is gone. */
 function PaperStrip({ strip, scope }: { strip: NonNullable<BillRead['strip']>; scope: string }) {
-  const [url, setUrl] = useState('');
-  const [ratio, setRatio] = useState(0);
+  const [cut, setCut] = useState<CutOut | null>(null);
+  const { page, top, bottom, left, right, turn } = strip;
   useEffect(() => {
     let made = '';
     let live = true;
     if (strip.doc && scope)
       readLocalDocument(scope, strip.doc)
-        .then((blob) => {
+        .then(async (blob) => {
           if (!live || !blob?.type.startsWith('image/')) return;
-          made = URL.createObjectURL(blob);
-          setUrl(made);
+          const found = await cutOut(blob, { page, top, bottom, left, right, turn });
+          made = found.url;
+          if (live) setCut(found);
+          else URL.revokeObjectURL(made);
         })
         .catch(() => undefined);
     return () => {
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [strip.doc, scope]);
-  if (!url) return null;
-  // A little of the lines above and below: the band read off the photo is only roughly right.
-  const top = Math.max(0, strip.top - 1.5);
-  const tall = Math.min(100, strip.bottom + 1.5) - top;
+  }, [strip.doc, scope, page, top, bottom, left, right, turn]);
+  if (!cut) return null;
   return (
     <img
       class="bill-read-strip"
-      src={url}
+      src={cut.url}
       alt="This line on the bill"
-      onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-      style={{
-        aspectRatio: ratio ? String((ratio * 100) / tall) : '6',
-        objectPosition: `0 ${tall >= 100 ? 0 : (top / (100 - tall)) * 100}%`,
-      }}
+      style={{ aspectRatio: String(cut.wide / cut.tall) }}
     />
   );
 }

@@ -11,7 +11,7 @@ const day = (iso: string) =>
   });
 
 /**
- * Owner only: the one-time setup of Read now (0112). The link and the token of the owner's reading task are pasted here once;
+ * Owner only: the one-time setup of Ask Claude (0112). The link and the token of the owner's reading task are pasted here once;
  * the token is locked away in the database and is never shown again, not even here.
  */
 export function BillReaderPanel({ shopId }: { shopId: string }) {
@@ -71,8 +71,8 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
   }
   const form = reader === null || open;
   return (
-    <section aria-label="Read now" id="read-now" ref={box}>
-      <h2>Read now button</h2>
+    <section aria-label="Ask Claude" id="read-now" ref={box}>
+      <h2>Ask Claude button</h2>
       <p class="hint">
         Starts your own Claude reading task from AI bills. The token can start only that task. It is
         locked away and never shown again.
@@ -97,17 +97,18 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
         >
           <ol>
             <li>
-              Open{' '}
+              Do this in the browser, not in the Claude app, which has no API choice. Hold{' '}
               <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer">
                 your tasks at Claude
-              </a>{' '}
-              and tap “Read waiting bill photos”, then Edit.
+              </a>
+              , tap “Open in new tab” and sign in.
             </li>
-            <li>Under the trigger tap +, choose API, then Generate token.</li>
-            <li>Copy the link and the token into these two boxes. The token is shown once.</li>
+            <li>Tap “Read waiting bill photos”, then the menu next to its name, then Edit.</li>
+            <li>In the Trigger row tap +, choose API and copy the Fire URL into the first box.</li>
+            <li>Tap Generate token and copy it into the second box. It is shown once.</li>
           </ol>
           <label>
-            Link from Claude
+            Link from Claude (Fire URL)
             <input
               name="reader-address"
               value={address}
@@ -140,7 +141,8 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
             type="button"
             disabled={busy}
             onClick={() => {
-              if (!confirm('Switch off Read now? Bills are then read every 4 hours only.')) return;
+              if (!confirm('Switch off Ask Claude? Bills are then read every 4 hours only.'))
+                return;
               void run(() => removeBillReader(shopId), 'Switched off. The token is deleted here.');
             }}
           >

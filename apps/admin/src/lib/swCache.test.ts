@@ -20,6 +20,8 @@ function boot(fetchImpl: (req: Request) => Promise<Response>) {
       match: vi.fn(async (r: Request | string) =>
         m.get(typeof r === 'string' ? r : r.url)?.clone(),
       ),
+      keys: async () => [...m.keys()].map((url) => ({ url })),
+      delete: async (r: { url: string }) => m.delete(r.url),
     };
   };
   const caches = {
@@ -213,4 +215,21 @@ test('a new version saves its other screens too, and GitHub Pages addresses answ
   // A page answered for a file in the middle of a deploy must not stay in the browser's own cache.
   expect(asked).toEqual(['/assets/a.js no-store', '/assets/quick-new.js no-store']);
   vi.useRealTimers();
+});
+
+test('0113: a new file of the bill reader takes the place of the old one, whatever its hash looks like', async () => {
+  const { listeners, stores } = boot(async () => new Response('x'));
+  const get = async (name: string) => {
+    let answer: Promise<Response>;
+    listeners.fetch!({
+      request: new Request(`https://shop.test/reader/${name}`),
+      respondWith: (p: Promise<Response>) => (answer = p),
+    });
+    await answer!;
+  };
+  for (const n of ['find-TknwdM-b.onnx', 'read-DBSNxJkt.onnx', 'find-Ab_dM-xy.onnx']) await get(n);
+  expect([...stores.get('dsb-pro-reader')!.keys()].map((u) => u.split('/').pop())).toEqual([
+    'read-DBSNxJkt.onnx',
+    'find-Ab_dM-xy.onnx',
+  ]);
 });

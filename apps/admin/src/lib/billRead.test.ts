@@ -152,6 +152,13 @@ describe('other lines the paper does not settle', () => {
     expect(d.cart).toEqual([]);
     expect(d.aiNote).toContain('does not say which unit');
   });
+  it('0113: with one unit there is none to choose, and another one was on the paper: nothing goes in', () => {
+    const c = open([line({ item_id: 'p', flags: ['unit_unclear'], source_text: 'Toy 20 DOZ' })])
+      .cards[0]!;
+    expect(c).toMatchObject({ item: piece, qty: '', price: '' });
+    expect(c.read).toMatchObject({ qty: '20', state: 'shown' });
+    expect(billFromCards([c]).problems).toHaveLength(1);
+  });
   it('a new item with no units keeps its figures on the line', () => {
     const { cards } = open([line({ proposed_item_name: 'Toy 80', flags: [] })]);
     expect(cards[0]).toMatchObject({ item: null, search: 'Toy 80', qty: '' });
@@ -271,6 +278,14 @@ describe('what the review of 24 Dec found', () => {
   });
   it('a quantity worked out or not clear on a known item shows the handwriting, and changes nothing else', () => {
     const strip = { page: 1, top: 1, bottom: 3 };
+    // 0113: recognised from earlier bills. It is an ordinary line, with the paper beside it to compare.
+    const cut = { ...strip, left: 5, right: 60, turn: 1 };
+    const known_ = open([line({ ...known, flags: ['check'], photo_strip: cut })]);
+    expect(known_.cards[0]).toMatchObject({
+      item: { id: known.item_id },
+      read: { state: 'shown', strip: cut },
+    });
+    expect(known_.d.aiNote).toContain('compare it with the photo');
     const out = open([line({ ...known, flags: ['qty_from_amount'], photo_strip: strip })]);
     const c = out.cards[0]!;
     expect(c).toMatchObject({
@@ -335,6 +350,9 @@ describe('what is offered for an unclear name', () => {
     expect(validRead(null)).toBe(false);
     expect(validRead({ ...read, qty: 20 })).toBe(false);
     expect(validRead({ ...read, strip: { page: 1 } })).toBe(false);
+    const cut = { page: 1, top: 1, bottom: 2, left: 3, right: 4, turn: 1 };
+    expect(validRead({ ...read, strip: cut })).toBe(true);
+    expect(validRead({ ...read, strip: { ...cut, left: '3' } })).toBe(false);
   });
 });
 

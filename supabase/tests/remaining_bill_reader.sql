@@ -2,7 +2,7 @@
 -- no test ever reaches Claude.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(55);
 insert into auth.users(id) select ('ab120000-0000-0000-0000-00000000000'||n)::uuid from generate_series(1,4) n;
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','ab120000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
@@ -91,6 +91,9 @@ reset role; update purchase_drafts set created_at=now()+interval '1 second' wher
 select is(start_bill_reading(pg_temp.id('shop'))->>'state','started','when only bills sent after the last start wait, that run is over: a new one starts');
 reset role; update purchase_drafts set created_at=now() where id in (pg_temp.id('s'),pg_temp.id('s2')); set role authenticated;
 select is(start_bill_reading(pg_temp.id('shop'))->>'state','running','with an older one waiting it is not');
+reset role; update purchase_drafts set scan_since=now()+interval '1 second' where id in (pg_temp.id('s'),pg_temp.id('s2')); set role authenticated;
+select is(start_bill_reading(pg_temp.id('shop'))->>'state','started','bills given back to Claude since (0113) are newer ones too');
+reset role; update purchase_drafts set scan_since=null where id in (pg_temp.id('s'),pg_temp.id('s2')); set role authenticated;
 reset role; update bill_readers set next_start_at=now(); set role authenticated;
 select set_config('br.answer','502',false);
 select is(start_bill_reading(pg_temp.id('shop'))->>'problem','unknown','a gateway error may have come after the start');

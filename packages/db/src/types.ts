@@ -3078,11 +3078,13 @@ export type Database = {
           printed_total_paise: number | null
           proposed_supplier_name: string | null
           purchase_bill_id: string | null
+          read_by: string | null
           review: Json | null
           review_note: string | null
           reviewer_id: string | null
           scan_note: string | null
           scan_problem: string | null
+          scan_since: string | null
           scan_supplier_id: string | null
           scan_supplier_name: string | null
           shop_id: string
@@ -3109,11 +3111,13 @@ export type Database = {
           printed_total_paise?: number | null
           proposed_supplier_name?: string | null
           purchase_bill_id?: string | null
+          read_by?: string | null
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
           scan_note?: string | null
           scan_problem?: string | null
+          scan_since?: string | null
           scan_supplier_id?: string | null
           scan_supplier_name?: string | null
           shop_id: string
@@ -3140,11 +3144,13 @@ export type Database = {
           printed_total_paise?: number | null
           proposed_supplier_name?: string | null
           purchase_bill_id?: string | null
+          read_by?: string | null
           review?: Json | null
           review_note?: string | null
           reviewer_id?: string | null
           scan_note?: string | null
           scan_problem?: string | null
+          scan_since?: string | null
           scan_supplier_id?: string | null
           scan_supplier_name?: string | null
           shop_id?: string
@@ -5482,6 +5488,7 @@ export type Database = {
         Returns: string
       }
       archive_party: { Args: { p_party_id: string }; Returns: string }
+      bill_reader_memory: { Args: { p_shop_id: string }; Returns: Json }
       bx_purchase_line_total: {
         Args: {
           p_discount_bp: number
@@ -5762,6 +5769,15 @@ export type Database = {
         Args: { p_customer_id: string }
         Returns: boolean
       }
+      dsb_draft_lines: {
+        Args: {
+          p_draft_id: string
+          p_lines: Json
+          p_tenant: string
+          p_version: number
+        }
+        Returns: undefined
+      }
       dsb_lock_request: {
         Args: { p_client_id: string; p_operation: string; p_tenant: string }
         Returns: undefined
@@ -5783,6 +5799,7 @@ export type Database = {
         Args: { p_new: unknown; p_old: unknown }
         Returns: boolean
       }
+      dsb_photo_strip_more: { Args: { p_strip: Json }; Returns: Json }
       dsb_photo_strip_ok: { Args: { p_strip: Json }; Returns: boolean }
       dsb_request_result: {
         Args: {
@@ -5867,6 +5884,10 @@ export type Database = {
           known_raw: number
           unknown_qty: number
         }[]
+      }
+      fill_bill_scan: {
+        Args: { p_draft: Json; p_draft_id: string }
+        Returns: Json
       }
       find_bills_by_code: {
         Args: { p_query: string; p_shop_id: string }
@@ -6241,6 +6262,7 @@ export type Database = {
         Args: { p_period: string; p_shop_id: string }
         Returns: Record<string, unknown>
       }
+      leave_bill_to_claude: { Args: { p_draft_id: string }; Returns: undefined }
       link_purchase_draft: {
         Args: {
           p_draft_id: string

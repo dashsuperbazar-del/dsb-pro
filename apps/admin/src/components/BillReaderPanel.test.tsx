@@ -41,6 +41,15 @@ afterEach(() => {
   host.remove();
 });
 
+// On 27 Dec the owner's phone opened the link in the Claude app, which has no API choice: they were stuck there.
+test('the steps say to use the browser and name the buttons as Claude names them', async () => {
+  await mount();
+  const steps = host.querySelector('ol')!.textContent;
+  expect(steps).toContain('not in the Claude app');
+  for (const name of ['Open in new tab', 'API', 'Fire URL', 'Generate token'])
+    expect(steps).toContain(name);
+});
+
 test('the link and token are taken out of whatever Claude showed, saved once and cleared', async () => {
   await mount();
   await type(

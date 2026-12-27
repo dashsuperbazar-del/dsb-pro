@@ -22,12 +22,12 @@ test('no clear answer says it may have started, never that it is reading', () =>
     readingSays({ state: 'lost', waiting: 0 }),
   ]) {
     expect(r.failed).toBe(false);
-    expect(r.text).toMatch(/may have started\..* tap Read now again\.$/);
+    expect(r.text).toMatch(/may have started\..* tap Ask Claude again\.$/);
     expect(r.text).not.toContain('Claude started');
   }
 });
 test('a start gives its time and when to tap again; a second tap says the same', () => {
-  const text = `Claude started at ${at(since)}. The bills appear below as they are read. If one is still here at ${at(next)}, tap Read now again.`;
+  const text = `Claude started at ${at(since)}. The bills appear below as they are read. If one is still here at ${at(next)}, tap Ask Claude again.`;
   expect(readingSays({ state: 'started', waiting: 2, since, next })).toEqual({
     failed: false,
     text,

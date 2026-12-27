@@ -42,6 +42,12 @@ const line = (o: Partial<AiDraftLine>): AiDraftLine => ({
 });
 
 describe('aiDraftToPurchaseDraft', () => {
+  it('0113: a day that was only filled in is remembered as such', () => {
+    const of = (bill_date: string | null) =>
+      aiDraftToPurchaseDraft({ ...draft, bill_date }, [line({})], [item], [party], '2026-12-18', 1);
+    expect(of(null)).toMatchObject({ businessDate: '2026-12-18', dateUnread: '2026-12-18' });
+    expect(of('2026-12-17').dateUnread).toBeUndefined();
+  });
   it('keeps the draft id as posting identity and never chooses cash payment', () => {
     const d = aiDraftToPurchaseDraft(draft, [line({})], [item], [party], '2026-12-18', 1);
     expect(d.clientId).toBe(draft.id);

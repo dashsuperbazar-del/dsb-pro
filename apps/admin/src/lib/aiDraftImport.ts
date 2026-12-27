@@ -42,6 +42,7 @@ const FLAG_WORDS: Record<string, string> = {
   unit_unclear: 'the bill does not say which unit',
   qty_unclear: 'quantity not clear',
   qty_from_amount: 'quantity worked out from the amount',
+  check: 'compare it with the photo',
 };
 
 /**
@@ -114,7 +115,8 @@ export function aiDraftToPurchaseDraft(
         qty: '',
         price: '',
         costMode: 'unit',
-        read: paper(other),
+        // With one unit there is no choice to offer: "2 DOZ" of what is sold by the piece is typed by the owner.
+        read: paper(item.unit2 ? other : { otherUnit: true }),
       };
       return withItem(blank, item);
     }
@@ -162,7 +164,7 @@ export function aiDraftToPurchaseDraft(
       // quantity that was worked out, or is missing, is shown beside the handwriting.
       ...(!known
         ? { read: paper(l.item_id ? { otherUnit: true } : asks ? {} : other) }
-        : lost || l.flags.includes('qty_from_amount')
+        : lost || l.flags.includes('qty_from_amount') || l.flags.includes('check')
           ? { read: paper({ state: 'shown' }) }
           : {}),
     };
@@ -191,6 +193,7 @@ export function aiDraftToPurchaseDraft(
     ...(draft.printed_total_paise != null ? { printedTotalPaise: draft.printed_total_paise } : {}),
     billNo: draft.bill_no ?? '',
     businessDate: draft.bill_date ?? today,
+    ...(draft.bill_date ? {} : { dateUnread: today }),
     discount: '',
     extra: '',
     // The older form of the lines: finished ones only, or the saved bill could not be opened again.
