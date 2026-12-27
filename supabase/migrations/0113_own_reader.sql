@@ -170,7 +170,7 @@ begin
  v_costs:=coalesce(has_perm('POST_PURCHASES'),false) or coalesce(has_perm('VIEW_REPORTS'),false);
  return jsonb_build_object(
   -- [supplier, writing, item, unit]
-  'written',coalesce((select jsonb_agg(jsonb_build_array(w.party_id,w.txt,w.item_id,w.unit_level)) from (
+  'written',coalesce((select jsonb_agg(jsonb_build_array(w.party_id,w.txt,w.item_id,w.unit_level)) from (select * from (
     with bill as (
       -- An edited bill is void with its replacement: learn from the bill as it stands now.
       select d.id,d.version,pb.id as bill_id,dsb_party_canonical(pb.party_id) as party_id,pb.business_date,pb.created_at from purchase_drafts d
@@ -187,23 +187,32 @@ begin
       select b.bill_id,i.line_no,i.item_id,i.qty,i.unit_level,i.line_total_paise amount,i.unit_name_snapshot unit
       from bill b join purchase_bill_items i on i.purchase_bill_id=b.bill_id and i.deleted_at is null) x)
     -- A line became the one with its amount, when only one on each side has it; or the one in its place that agrees with it.
-    select distinct on (s.party_id,lower(s.txt)) s.party_id,s.txt,it.id item_id,p.unit_level from said s join paid p on p.bill_id=s.bill_id
+    select distinct on (s.party_id,lower(s.txt)) s.party_id,s.txt,it.id item_id,p.unit_level,s.business_date from said s join paid p on p.bill_id=s.bill_id
      and ((s.amount>0 and s.amount=p.amount and s.alike=1 and p.alike=1)
        or (s.n=p.n and s.rn=p.rn and (s.amount=p.amount or p.qty=coalesce(s.received_qty,s.qty) or p.item_id=s.item_id)))
     -- An item whose units were corrected (0106) is a new one of the same name: the writing means that one, in the same unit.
-    join lateral (select n.id from items o join items n on n.tenant_id=o.tenant_id and n.deleted_at is null and (n.id=o.id or (o.deleted_at is not null
-        and lower(n.name)=lower(o.name) and p.unit=case p.unit_level when 1 then n.unit1 when 2 then n.unit2 else n.unit3 end))
-      where o.id=p.item_id order by n.created_at desc,n.id limit 1) it on true
-    where s.txt is not null
-    order by s.party_id,lower(s.txt),(s.amount=p.amount) desc,s.business_date desc,s.created_at desc limit 3000) w),'[]'::jsonb),
+    join items o on o.id=p.item_id
+    -- Looked for only when the item is gone: going through every item for each line took seconds in a large shop.
+    cross join lateral (select case when o.deleted_at is null then o.id else (select n.id from items n where n.tenant_id=o.tenant_id and n.deleted_at is null
+        and lower(n.name)=lower(o.name) and p.unit=case p.unit_level when 1 then n.unit1 when 2 then n.unit2 else n.unit3 end
+      order by n.created_at desc,n.id limit 1) end as id) it
+    where s.txt is not null and it.id is not null
+    order by s.party_id,lower(s.txt),(s.amount=p.amount) desc,s.business_date desc,s.created_at desc) u
+    -- The newest writing first, should there ever be more than a phone needs.
+    order by u.business_date desc limit 3000) w),'[]'::jsonb),
   -- [item, supplier, unit, paise for one]
-  'bought',case when v_costs then coalesce((select jsonb_agg(jsonb_build_array(b.item_id,b.party_id,b.unit_level,b.paise)) from (
-    select distinct on (i.item_id,dsb_party_canonical(pb.party_id),i.unit_level,i.conv1_snapshot) i.item_id,dsb_party_canonical(pb.party_id) as party_id,i.unit_level,
-      round(i.line_total_paise/i.qty)::bigint as paise
-    from purchase_bill_items i join purchase_bills pb on pb.id=i.purchase_bill_id and pb.tenant_id=i.tenant_id
+  'bought',case when v_costs then coalesce((select jsonb_agg(jsonb_build_array(b.item_id,b.party_id,b.unit_level,b.paise)) from (select * from (
+    -- The supplier a merged one became is worked out once for each supplier, not for each line.
+    with who as materialized (select id,dsb_party_canonical(id) as party_id from parties where tenant_id=v_tenant),
+    pb as materialized (select b.id,w.party_id,b.business_date,b.created_at from purchase_bills b left join who w on w.id=b.party_id
+      where b.tenant_id=v_tenant and b.shop_id=p_shop_id and b.voided_at is null and b.status='POSTED' and b.deleted_at is null)
+    select distinct on (i.item_id,pb.party_id,i.unit_level,i.conv1_snapshot) i.item_id,pb.party_id,i.unit_level,
+      round(i.line_total_paise/i.qty)::bigint as paise,pb.business_date
+    from purchase_bill_items i join pb on pb.id=i.purchase_bill_id
      join items it on it.id=i.item_id and it.deleted_at is null
-    where i.tenant_id=v_tenant and pb.shop_id=p_shop_id and pb.voided_at is null and pb.status='POSTED' and pb.deleted_at is null and i.deleted_at is null and i.line_total_paise>0
-    order by i.item_id,dsb_party_canonical(pb.party_id),i.unit_level,i.conv1_snapshot,pb.business_date desc,pb.created_at desc limit 6000) b),'[]'::jsonb) else '[]'::jsonb end,
+    where i.tenant_id=v_tenant and i.deleted_at is null and i.line_total_paise>0
+    order by i.item_id,pb.party_id,i.unit_level,i.conv1_snapshot,pb.business_date desc,pb.created_at desc) u
+    order by u.business_date desc limit 6000) b),'[]'::jsonb) else '[]'::jsonb end,
   -- [supplier words, writing, what it means]
   'hints',coalesce((select jsonb_agg(jsonb_build_array(h.supplier_text,h.written,h.means)) from (select distinct on (supplier_text,written) supplier_text,written,means
     from ai_hints where shop_id=p_shop_id and tenant_id=v_tenant and deleted_at is null order by supplier_text,written,created_at desc,id desc limit 500) h),'[]'::jsonb));

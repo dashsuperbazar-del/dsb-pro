@@ -360,7 +360,14 @@ export function BillScanBox(props: {
     void add(files);
   };
   return (
-    <section class="card drafts-space bill-scan" aria-label="Scan bill">
+    <section
+      class="card drafts-space bill-scan"
+      aria-label="Scan bill"
+      // It stands inside the New Bill form, which counts any typing as a bill begun: opening the draft just read would
+      // then ask about leaving a bill that was never started.
+      onInput={(e) => e.stopPropagation()}
+      onChange={(e) => e.stopPropagation()}
+    >
       <input
         hidden
         ref={camera}

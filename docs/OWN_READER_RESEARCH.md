@@ -1,4 +1,4 @@
-# Own bill reader — research and trial (27 Dec 2026, not built)
+# Own bill reader — research and trial (27 Dec 2026; option 1 built, `docs/AI_ENTRIES_DESIGN.md` §14)
 
 Owner's question: can DSB Pro read bills itself, without Claude or Gemini, and get better as it learns the items?
 

@@ -174,3 +174,28 @@ if the trigger changes or fails, bills are still read.
   reads every function of ours). Only connection errors count as "no clear answer"; any other fault is raised.
 - **A shop deleted for good** (`purge_due_resets`) takes its token along. After a reset or a restore the owner sets it up again.
 - Read twice (tap and 4-hour check together): both fill the same draft; the second is refused as already read. Costs plan usage, no data.
+
+## 14. The app reads the bill itself (owner, 27 Dec; MIG 0113 `ownreader`)
+
+"Build our own reader … read the same way you read, with a small cut out of the bill for what it couldn't read, enter everything it
+recalls." A sent bill is read on the phone that took it, in the browser, by PP-OCRv6 small (`apps/admin/src/reader/`, Apache-2.0). No
+photo goes to an outside service. About 14 MB is fetched once, at the first bill, and kept (`sw.js`, cache `dsb-pro-reader`).
+
+- **What it does**: finds and turns the writing, groups it into lines, reads quantity, rate and amount, and tests them with the bill's own
+  arithmetic. A name is filled in only from what this shop has posted before: the same writing from the same supplier, or a name or alias
+  that fits, and the rate must be near the last one paid. Otherwise the line is `name_unclear` with its cut-out (left, right, top, bottom,
+  turned upright). A name recognised from memory carries the soft flag `check`.
+- **`fill_bill_scan`** (owner/manager): `scan` → `ai_draft` with `read_by='phone'`, through the same line checks as Claude's `ai_draft_upsert`
+  (`dsb_draft_lines`). Refused when the bill was read meanwhile (`DSB_SCAN_READ`) or its names changed (`DSB_SCAN_CHANGED`).
+- **`bill_reader_memory`**: writings, last rates and hints of the shop; costs only with POST_PURCHASES or VIEW_REPORTS. Kept on the phone so
+  a bill can be read without a signal; removed when the person becomes a cashier.
+- **`leave_bill_to_claude`**: an unopened draft read by the phone goes back to waiting. "Ask Claude" (§13) and the 4-hour check stay as backup.
+- **Without a signal**: "Read it here now" makes a saved draft on the phone with its photos; nothing is on the server until it is posted.
+- **A phone that cannot do it** (no OffscreenCanvas, or it died twice on the same bill): the bill waits for Claude as before.
+
+Silent corruption first: a wrong digit that still adds up (the rate is compared with the last cost); a remembered name for a look-alike
+item (rate must fit, `check` flag, photo beside the line); a size taken as a quantity ("400g" stays in the name); free goods missed; a date
+not read (today, said in the note). Drafts only: nothing is posted, and stock and balances do not move, before the owner posts the bill.
+
+Known limits: not yet tried on a real phone; printed bills far better than handwriting for names; the writing on a bill read without a
+signal is not learnt, and the same photos sent later could make a second draft (the duplicate-bill question covers the posting).

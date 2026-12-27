@@ -190,7 +190,7 @@ export async function readScan(shop: ReaderShop, s: BillScan): Promise<boolean> 
     const bill = await read(shop, said, photos, say);
     if (!bill) {
       setTries(s.id, MOST);
-      stays('The app found no item lines on it. It waits for Claude.');
+      stays('The app found no item lines on it. Let Claude read it, or enter it by hand.');
       return false;
     }
     const became = await fillBillScan(s.id, { ...bill, scan_note: s.scan_note });

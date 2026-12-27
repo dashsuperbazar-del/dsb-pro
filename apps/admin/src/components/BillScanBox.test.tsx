@@ -647,7 +647,7 @@ test('no lines found: it says so, waits for Claude, and is not tried again and a
   api.listBillScans.mockResolvedValue([waits('r3')]);
   api.sendBillScan.mockResolvedValue({ id: 'r3', status: 'scan', match: 'none' });
   await press('Send this bill (1 page)');
-  await vi.waitFor(() => expect(row()?.textContent).toContain('It waits for Claude'));
+  await vi.waitFor(() => expect(row()?.textContent).toContain('The app found no item lines'));
   expect(button('⚡ Ask Claude')).toBeDefined();
   await look();
   await look();
@@ -707,4 +707,16 @@ test('no signal: the bill is read here and opened; what went wrong keeps the pho
   expect(onUnsent.mock.calls[1]![0]).toHaveLength(1);
   expect(onUnsent.mock.calls[1]![1]).toEqual({ supplierId: null, supplierName: null, note: 'tea' });
   expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(0);
+});
+
+test('typing here is not a bill begun in the New Bill form around it', async () => {
+  const begun = vi.fn();
+  host.addEventListener('input', begun);
+  host.addEventListener('change', begun);
+  await mount();
+  await pick(photo('one'));
+  await type('scanSupplier', 'Ajay');
+  await type('scanNote', 'tea');
+  expect(field('scanNote').value).toBe('tea');
+  expect(begun).not.toHaveBeenCalled();
 });
