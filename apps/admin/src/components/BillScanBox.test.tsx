@@ -619,7 +619,13 @@ test('a sent bill is read here at once, with what was said, and becomes a draft'
   onRead.mockClear();
   await act(async () => reading.done({ lines: [line] }));
   await vi.waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
-  expect(api.fillBillScan).toHaveBeenCalledWith('r1', { lines: [line], scan_note: 'tea' });
+  // What it was read with goes along: the server refuses it when that was changed on another phone.
+  expect(api.fillBillScan).toHaveBeenCalledWith('r1', {
+    lines: [line],
+    scan_note: 'tea',
+    scan_supplier_id: 'p1',
+    scan_supplier_name: null,
+  });
   expect(row()).toBeNull();
   expect(own.read).toHaveBeenCalledTimes(1);
 });

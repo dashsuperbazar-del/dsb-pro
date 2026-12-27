@@ -127,8 +127,11 @@ begin
  if v_lines is null or jsonb_typeof(v_lines)<>'array' or jsonb_array_length(v_lines) not between 1 and 200
  then raise exception 'DSB_SCAN_INVALID: 1 to 200 lines'; end if;
  if (p_draft->>'bill_date')::date>shop_business_date(v_d.shop_id) then raise exception 'DSB_SCAN_INVALID: bill date in the future'; end if;
- -- Names said on another phone while this one was reading are not lost: it reads again with them.
- if coalesce(btrim(regexp_replace(v_d.scan_note,'\s+',' ','g')),'') is distinct from coalesce(btrim(regexp_replace(p_draft->>'scan_note','\s+',' ','g')),'')
+ -- A supplier or names said on another phone while this one was reading are not lost: it reads again with them. The items
+ -- were looked for among what this supplier sold before.
+ if nullif(p_draft->>'scan_supplier_id','')::uuid is distinct from v_d.scan_supplier_id
+   or nullif(btrim(p_draft->>'scan_supplier_name'),'') is distinct from nullif(btrim(v_d.scan_supplier_name),'')
+   or coalesce(btrim(regexp_replace(v_d.scan_note,'\s+',' ','g')),'') is distinct from coalesce(btrim(regexp_replace(p_draft->>'scan_note','\s+',' ','g')),'')
  then raise exception 'DSB_SCAN_CHANGED: the names on this bill were changed meanwhile, read it again'; end if;
  v_supplier:=dsb_party_canonical(nullif(p_draft->>'supplier_id','')::uuid);
  if v_supplier is not null and not exists(select 1 from parties where id=v_supplier and tenant_id=v_d.tenant_id and deleted_at is null) then v_supplier:=null; end if;

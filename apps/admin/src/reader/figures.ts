@@ -2,7 +2,12 @@ import { CLASSES, SIGNS } from './letters';
 import type { Piece } from './see';
 
 /** One way to read a figure. `cost` is 0 for the likeliest and grows as the reading gets less likely. */
-export type Figure = { paise: number; cost: number };
+export type Figure = {
+  paise: number;
+  cost: number;
+  /** Not read: worked out from the quantity and the rate. */
+  made?: boolean;
+};
 
 /** What a letter is when a figure is written there. */
 const LIKE: Record<string, string> = {
@@ -10,12 +15,15 @@ const LIKE: Record<string, string> = {
   y: '4', Y: '4', A: '4', S: '5', s: '5', b: '6', G: '6', T: '7', B: '8', g: '9', q: '9',
 }; // prettier-ignore
 const DOT = 10;
-const NONE = 11;
+/** "263-00", "263=50": by hand the paise often stand behind a dash. */
+const DASH = 11;
+const NONE = 12;
 const MEANS: [number, number][] = [
   [NONE, 1],
   ...[...SIGNS].map((c): [number, number] => {
     if (c >= '0' && c <= '9') return [Number(c), 1];
     if (c === '.') return [DOT, 1];
+    if (c === '-' || c === '=' || c === '/') return [DASH, 1];
     const d = LIKE[c];
     return d ? [Number(d), 0.4] : [NONE, 1];
   }),
@@ -26,7 +34,7 @@ export function figuresIn(piece: Pick<Piece, 'p' | 'steps'>, from = 0, to = piec
   type Beam = { s: string; blank: number; sign: number };
   let beams: Beam[] = [{ s: '', blank: 1, sign: 0 }];
   for (let t = Math.max(0, from); t < Math.min(piece.steps, to); t++) {
-    const q = new Float64Array(12);
+    const q = new Float64Array(13);
     for (let c = 0; c < CLASSES; c++) {
       const [k, w] = MEANS[c]!;
       q[k]! += piece.p[t * CLASSES + c]! * w;
@@ -39,12 +47,14 @@ export function figuresIn(piece: Pick<Piece, 'p' | 'steps'>, from = 0, to = piec
     };
     for (const b of beams) {
       const all = b.blank + b.sign;
-      const last = b.s ? (b.s.at(-1) === '.' ? DOT : Number(b.s.at(-1))) : -1;
+      const end = b.s.at(-1);
+      const last = !end ? -1 : end === '.' ? DOT : end === '-' ? DASH : Number(end);
       get(b.s).blank += all * q[NONE]!;
       if (last >= 0) get(b.s).sign += b.sign * q[last]!;
-      for (let k = 0; k <= DOT; k++) {
-        if (q[k]! < 1e-4 || b.s.length > 9) continue;
-        get(b.s + (k === DOT ? '.' : k)).sign += (k === last ? b.blank : all) * q[k]!;
+      for (let k = 0; k <= DASH; k++) {
+        if (q[k]! < 1e-4 || b.s.length > 11) continue;
+        get(b.s + (k === DOT ? '.' : k === DASH ? '-' : k)).sign +=
+          (k === last ? b.blank : all) * q[k]!;
       }
     }
     beams = [...next.values()].sort((a, b) => b.blank + b.sign - a.blank - a.sign).slice(0, 14);
@@ -59,15 +69,22 @@ export function figuresIn(piece: Pick<Piece, 'p' | 'steps'>, from = 0, to = piec
     if (paise > 0 && paise <= 1e10 && cost < 7)
       best.set(paise, Math.min(best.get(paise) ?? 9, cost));
   };
+  let nought = Infinity;
   for (const b of beams) {
     const cost = -Math.log(b.blank + b.sign);
-    const m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(b.s);
-    if (m) add(Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')), cost);
+    const paise = /^-*(\d+)-+(\d\d)-*$/.exec(b.s);
+    if (paise) add(Number(paise[1]) * 100 + Number(paise[2]), cost);
+    const s = b.s.replaceAll('-', '');
+    const m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(s);
+    if (m) add(Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')), cost + (paise ? 1.5 : 0));
     // A dot in a handwritten figure is often only the pen touching the paper.
-    if (b.s.includes('.')) add(Number(b.s.replaceAll('.', '')) * 100, cost + 1.5);
+    if (s.includes('.')) add(Number(s.replaceAll('.', '')) * 100, cost + 1.5);
+    if (/^[0.]*0[0.]*$/.test(s)) nought = Math.min(nought, cost);
   }
   const out = [...best].map(([paise, cost]) => ({ paise, cost })).sort((a, b) => a.cost - b.cost);
   const least = out[0]?.cost ?? 0;
+  // "00" is the paise of the figure before it, not a badly written 10.
+  if (nought < least) return [];
   return out.slice(0, 8).map((f) => ({ ...f, cost: f.cost - least }));
 }
 

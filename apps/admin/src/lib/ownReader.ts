@@ -196,6 +196,8 @@ export async function readScan(shop: ReaderShop, s: BillScan): Promise<boolean> 
     const became = await fillBillScan(s.id, {
       ...bill,
       scan_note: s.scan_note,
+      scan_supplier_id: s.scan_supplier_id,
+      scan_supplier_name: s.scan_supplier_name,
       version: s.version,
     });
     if (became === 'changed') {

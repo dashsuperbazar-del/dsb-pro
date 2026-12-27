@@ -46,14 +46,23 @@ const middle = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >
 export function rowsOf(page: Page, n: number): Row[] {
   const list = [...page.pieces].sort((a, b) => a.cx - b.cx);
   const tall = middle(list.map((p) => p.h));
-  const slope = (at: Piece) => {
-    // Only longer pieces say how the lines lean; the nearest ones above and below count.
-    const near = list
-      .filter((p) => p.w > p.h * 2)
-      .sort((a, b) => Math.abs(a.cy - at.cy) - Math.abs(b.cy - at.cy))
-      .slice(0, 5);
-    return Math.tan(middle(near.map((p) => p.a)));
-  };
+  // Only longer pieces say how the lines lean; the five nearest above and below count. Worked out once for each piece.
+  const long = list.filter((p) => p.w > p.h * 2).sort((a, b) => a.cy - b.cy);
+  const slopes = new Map(
+    list.map((at) => {
+      let to = long.findIndex((p) => p.cy >= at.cy);
+      if (to < 0) to = long.length;
+      let from = to;
+      while (to - from < 5 && (from > 0 || to < long.length)) {
+        const up = from > 0 ? at.cy - long[from - 1]!.cy : Infinity;
+        const down = to < long.length ? long[to]!.cy - at.cy : Infinity;
+        if (up <= down) from--;
+        else to++;
+      }
+      return [at, Math.tan(middle(long.slice(from, to).map((p) => p.a)))];
+    }),
+  );
+  const slope = (at: Piece) => slopes.get(at)!;
   const lines: Piece[][] = [];
   for (const p of list) {
     let best: Piece[] | null = null;

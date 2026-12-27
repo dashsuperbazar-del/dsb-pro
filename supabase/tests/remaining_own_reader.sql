@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(45);
+select plan(48);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -76,6 +76,13 @@ select throws_like($$select bill_reader_memory(pg_temp.id('shop'))$$,'%shop%','w
 select throws_like($$select leave_bill_to_claude(pg_temp.id('s'))$$,'%draft not found%','and moves nothing');
 select pg_temp.act('2');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea',jsonb_build_array(pg_temp.said('x','tea',100))))$$,'%DSB_SCAN_CHANGED%','names changed meanwhile: read again');
+-- The items are looked for among what the supplier sold before: said on another phone meanwhile, the bill is read again.
+select set_bill_scan_about(pg_temp.id('s'),jsonb_build_object('supplier_id',current_setting('ai.party2')));
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100))))$$,'%DSB_SCAN_CHANGED%','so does a supplier said meanwhile');
+select set_bill_scan_about(pg_temp.id('s'),'{"supplier_name":"New One"}');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)))||jsonb_build_object('scan_supplier_id',current_setting('ai.party2')))$$,'%DSB_SCAN_CHANGED%','or one changed to a new name');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','oitem',100)))||'{"scan_supplier_name":" New One "}')$$,'%item not found%','read with the one that is there it goes on');
+select set_bill_scan_about(pg_temp.id('s'),'{"supplier_id":null}');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar','[]'))$$,'%1 to 200 lines%','nothing read is no draft');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','oitem',100))))$$,'%item not found%','another shop''s item is refused');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)))||jsonb_build_object('bill_date',(shop_business_date(pg_temp.id('shop'))+1)::text))$$,'%future%','tomorrow''s date is refused');

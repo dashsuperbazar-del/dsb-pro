@@ -184,10 +184,10 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
 - **What it does**: finds and turns the writing, groups it into lines, reads quantity, rate and amount, and tests them with the bill's own
   arithmetic. A name is filled in only from what this shop has posted before: the same writing from the same supplier, or a name or alias
   that fits, and the rate must be near the last one paid. Otherwise the line is `name_unclear` with its cut-out (left, right, top, bottom,
-  turned upright). A name recognised from memory carries the soft flag `check`.
+  turned upright). Every line that is not certain, name or quantity, carries the soft flag `check`: the photo is shown beside it.
 - **`fill_bill_scan`** (owner/manager): `scan` → `ai_draft` with `read_by='phone'`, through the same line checks as Claude's `ai_draft_upsert`
-  (`dsb_draft_lines`). Refused when the bill was read meanwhile, also when it was given back since (`version`; `DSB_SCAN_READ`), or its names
-  changed (`DSB_SCAN_CHANGED`).
+  (`dsb_draft_lines`). Refused when the bill was read meanwhile, also when it was given back since (`version`; `DSB_SCAN_READ`), or its
+  supplier or names changed (`DSB_SCAN_CHANGED`).
 - **`bill_reader_memory`**: writings, last rates and hints of the shop; costs only with POST_PURCHASES or VIEW_REPORTS. Kept on the phone so
   a bill can be read without a signal; removed when the person becomes a cashier.
 - **`leave_bill_to_claude`**: an unopened draft read by the phone goes back to waiting. "Ask Claude" (§13) and the 4-hour check stay as backup.
@@ -195,6 +195,22 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
 - **What stands under the goods** (`reader/foot.ts`): GST, freight, discount, round-off, an old balance and a payment are no items. GST at one
   rate goes into the lines, so the cost is GST-inclusive; freight, discount and an old balance are said in the note. The total is what this
   bill comes to, without an old balance. A line whose amount or name could not be read stays on the bill or is named in the note.
+  Where the last total differs from the goods, the rows between must explain it (`explain`), or the note says that the lines do not add
+  up. Tax beside each line is added to that line; tax that was in the prices all along is not told as added.
+  A word nobody thought of ("Puja Offer 29") counts when its figure is exactly what is missing. A last figure that nothing leads to, or
+  that could not be read, is named in the note ("The last figure on the bill is …, check the total").
+- **Names above their figures** (till rolls): each name goes to the figures under it. When the first figures have no name above them, none is
+  guessed: all are asked for. A line without a name never becomes a new item.
+  "MRP 30", "HSN 2501", "GST 5%", a unit or a size beside the figures is no name.
+- **What proves a figure**: the reading of what is written, never a guess at it. A printed "10250.00" is not 1025000; a rate for a
+  hundred is seen as one. A quantity is proved by the usual price only when no other quantity fits better and the price moved by at most
+  2%; else the line carries `check`.
+- **Paise** behind a dash ("263-00") or in a column of their own are paise. A date beside a payment or an old balance is not the bill's.
+- **Order of the note**: first what is said of the bill, then of its lines, then how many more lines there are to check (1,000 letters fit).
+- **Where the bill ends**: at a total with nothing but its own rows below. A page total, "C/F" or a sum without a word goes on when goods
+  follow. A bare figure between two sums is a line of its own that asks what it is for; it never takes the name above it. The head
+  of the bill, printed again on the next photo, is no goods.
+- **A figure worked out is no proof** (`Figure.made`): quantity × rate may fill in an amount, never confirm it.
 - **Doubt is said, never smoothed over**: a quantity that quantity × rate disproves is flagged, a unit the item does not have is asked, a
   date nobody could read is marked beside the date box. Such a quantity is not learnt from.
 - **A phone that cannot do it** (no OffscreenCanvas, or it died twice on the same bill): the bill waits for Claude as before.

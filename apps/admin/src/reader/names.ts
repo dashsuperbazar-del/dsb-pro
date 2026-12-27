@@ -141,6 +141,32 @@ export function nameFit(written: string, name: string): number {
   return Math.max(0, Math.max(whole, sum / long - 0.12 * missing) - clash);
 }
 
+const FIGURE = /^\d+$/;
+/** Words of the one name that nothing in the other stands for. A short form stands for the word. */
+function left(a: string[], b: string[], least: number): string[] {
+  return a.filter(
+    (x) =>
+      !b.some((y) => {
+        if (FIGURE.test(x) || FIGURE.test(y)) return x === y;
+        const n = Math.min(x.length, y.length);
+        return near(x, y) >= least || (n >= 3 && near(x.slice(0, n), y.slice(0, n)) >= 0.9);
+      }),
+  );
+}
+/** Word for word the same name, as far as it could be read, and no other size. */
+function sameName(a: string, b: string): boolean {
+  const [x, y] = [partsOf(a), partsOf(b)];
+  if (x.joined === y.joined) return x.size === y.size || x.size === null || y.size === null;
+  if (x.size !== null && y.size !== null && Math.abs(x.size - y.size) > 0.02 * y.size) return false;
+  return !left(x.words, y.words, 0.7).length && !left(y.words, x.words, 0.7).length;
+}
+/** "Good Day Cashew" and "Good Day Butter": each has a word that the other one lacks. */
+function otherKind(a: string, b: string): boolean {
+  const [x, y] = [partsOf(a), partsOf(b)];
+  const long = (w: string) => w.length >= 3 && !FIGURE.test(w);
+  return left(x.words, y.words, 0.5).some(long) && left(y.words, x.words, 0.5).some(long);
+}
+
 export type Match = {
   itemId: string;
   level: 1 | 2 | 3 | null;
@@ -164,7 +190,16 @@ export function whichItem(
   k: Known,
   written: string,
   partyId: string | null,
-  at: { rate: number | null; amount: number | null; counts: number[]; sure: number },
+  at: {
+    rate: number | null;
+    amount: number | null;
+    counts: number[];
+    /** Counts that are only a part of the figure on the line: less likely than all of it. */
+    parts?: number[];
+    sure: number;
+    /** Which of the item's units the bill names. */
+    unit?: (item: KnownItem) => 1 | 2 | 3 | null;
+  },
 ): Match | null {
   const text = plain(written);
   if (!text) return null;
@@ -174,7 +209,7 @@ export function whichItem(
     list.push(b);
     price.set(b.itemId, list);
   }
-  const learned = new Map<string, { fit: number; level: 1 | 2 | 3 }>();
+  const learned = new Map<string, { fit: number; level: 1 | 2 | 3; text: string }>();
   for (const w of k.written) {
     if (partyId ? w.partyId !== partyId : w.partyId !== null && at.sure < 0.9) continue;
     const other = plain(w.text);
@@ -182,7 +217,8 @@ export function whichItem(
     const b = sizeIn(w.text);
     if (a !== null && b !== null && Math.abs(a - b) > 0.02 * b) continue;
     const fit = alike(text.replaceAll(' ', ''), other.replaceAll(' ', ''));
-    if (fit > (learned.get(w.itemId)?.fit ?? 0.6)) learned.set(w.itemId, { fit, level: w.level });
+    if (fit > (learned.get(w.itemId)?.fit ?? 0.6))
+      learned.set(w.itemId, { fit, level: w.level, text: w.text });
   }
   const list = k.items.map((item) => {
     const known = learned.get(item.id);
@@ -200,15 +236,22 @@ export function whichItem(
       const d =
         at.rate !== null
           ? off(at.rate, p.paise)
-          : at.amount !== null && at.counts.length
-            ? Math.min(...at.counts.map((q) => off(at.amount! / q, p.paise)))
+          : at.amount !== null && at.counts.length + (at.parts?.length ?? 0)
+            ? Math.min(
+                ...at.counts.map((q) => off(at.amount! / q, p.paise)),
+                ...(at.parts ?? []).map((q) => 0.031 + off(at.amount! / q, p.paise)),
+              )
             : null;
       if (d === null) {
         last ??= p.paise;
         level ??= p.level;
         continue;
       }
-      const c = d <= 0.03 ? 0.2 : d <= 0.12 ? 0.12 : d <= 0.3 ? 0 : -0.25;
+      // "12 pkt" costs what "1 ctn" does: the unit on the paper says which of the two it is.
+      const says = at.unit?.(item) ?? null;
+      const c =
+        (d <= 0.03 ? 0.2 : d <= 0.12 ? 0.12 : d <= 0.3 ? 0 : -0.25) -
+        (says !== null && says !== p.level && d <= 0.12 ? 0.1 : 0);
       if (last === null || c > cost) {
         cost = c;
         level = c >= 0 ? p.level : null;
@@ -232,14 +275,23 @@ export function whichItem(
   if (!first || first.fit < 0.45) return null;
   const second = list[1]?.score ?? 0;
   const clear = first.score - second >= 0.08;
+  // Every name it goes by. Clearly read and another kind of the same thing: that is asked.
+  const item = k.items.find((i) => i.id === first.itemId)!;
+  const names = [item.name, ...(item.also ?? []), learned.get(item.id)?.text ?? ''].filter(Boolean);
+  const other = at.sure >= 0.9 && names.every((n) => otherKind(written, n));
   const sure =
     clear &&
+    !other &&
     first.cost >= 0 &&
     // Read clearly and the same name, or the same writing as before, or nearly so and it cost the same.
     ((first.fit >= 0.93 && at.sure >= 0.85) ||
       first.learned >= 0.86 ||
       (first.fit >= 0.72 && first.cost >= 0.12));
   const { itemId, level, last } = first;
-  const certain = sure && first.cost >= 0.2 && (first.learned >= 0.86 || first.fit >= 0.93);
+  const certain =
+    sure &&
+    first.cost >= 0.2 &&
+    (first.learned >= 0.86 || first.fit >= 0.93) &&
+    names.some((n) => sameName(written, n));
   return { itemId, level, last, score: Math.min(1, Math.max(0, first.score)), sure, certain };
 }
