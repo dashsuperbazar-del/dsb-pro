@@ -158,9 +158,11 @@ const tidy = (t: string) =>
 const levelOf = (item: KnownItem, unit: string) =>
   unit ? (item.units.find((u) => unitKey(u.name) === unitKey(unit))?.level ?? null) : null;
 
-/** The writing without its last figure, which is the quantity and changes from bill to bill. */
+/** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
 const without = (t: string) =>
-  t.replace(/\s*[x×*=-]?\s*\d+\s*[a-z]{0,4}\.?\s*-?$/i, '').trim() || t;
+  t
+    .replace(/\s*[x×*=-]?\s*(?<!\d)\d+(?!\d|\s*(?:gms?|g|ml)\b)\s*[a-z]{0,4}\.?\s*-?$/i, '')
+    .trim() || t;
 
 /** Every count the last figure of a line can mean. An × or a unit is easily read as a digit beside it; the figure
  * before it is the size, never the count. */

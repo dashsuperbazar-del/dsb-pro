@@ -13,6 +13,14 @@ import { prepareBillDocument } from '../lib/prepareBillDocument';
 import { blobBase64 } from '../lib/aiDraftPhoto';
 import { useDirtyGuard } from '../lib/dirtyGuard';
 import { readingSays } from '../lib/billReading';
+import {
+  canRead,
+  readItHere,
+  readScan,
+  readsItself,
+  useReading,
+  type ReaderShop,
+} from '../lib/ownReader';
 import { appRoute } from '../lib/paths';
 import { BillAbout, NO_ABOUT, type About } from './BillAbout';
 
@@ -54,14 +62,25 @@ const inWords = (t: Typed) => {
 };
 
 /**
- * 0104 (owner, 22 Dec: "scan bill at ₹0"): photograph a bill and leave it to be read. The photo waits on the server until a
- * Claude session on the owner's own plan reads it; then it becomes an ordinary AI draft. Nothing here posts anything.
+ * 0104 (owner, 22 Dec: "scan bill at ₹0"): photograph a bill and leave it to be read. The photo waits on the server; since
+ * 0113 this phone reads it at once with the app's own reader. What it cannot read waits for a Claude session on the owner's
+ * own plan. Either way it becomes an ordinary AI draft. Nothing here posts anything.
  */
 export function BillScanBox(props: {
   shopId: string;
   disabled: boolean;
   /** The most used first. */
   suppliers: Party[];
+  /** What the app's own reader works with. */
+  reader: ReaderShop;
+  /** Without a signal: reads the photos here and keeps the draft on this phone. Gives what opens it in New Bill. */
+  onUnsent: (
+    photos: Blob[],
+    said: { supplierId: string | null; supplierName: string | null; note: string | null },
+    say: (says: string) => void,
+  ) => Promise<() => void>;
+  /** Changes when the list below gave a bill back to wait. */
+  again: number;
   onRead: () => void;
 }) {
   const [pages, setPages] = useState<Page[]>([]);
@@ -87,6 +106,12 @@ export function BillScanBox(props: {
   const seen = useRef<string[]>([]);
   const onRead = useRef(props.onRead);
   onRead.current = props.onRead;
+  const reader = useRef(props.reader);
+  reader.current = props.reader;
+  const doing = useReading();
+  const own = canRead();
+  const [noSignal, setNoSignal] = useState(false);
+  const [step, setStep] = useState('');
   const shown = useRef<Page[]>([]);
   shown.current = pages;
   useEffect(() => () => shown.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
@@ -136,7 +161,22 @@ export function BillScanBox(props: {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', back);
     };
-  }, [props.shopId, tick, listening]);
+  }, [props.shopId, props.again, tick, listening]);
+
+  // One that starts or ends, also from before this page was opened: the lists are read again.
+  const readingHere = Object.keys(doing)
+    .filter((id) => doing[id]!.busy)
+    .join();
+  const wasReading = useRef(readingHere);
+  useEffect(() => {
+    if (wasReading.current !== readingHere) setTick((t) => t + 1);
+    wasReading.current = readingHere;
+  }, [readingHere]);
+  // The bills this phone sent, or answered, are read here at once; any other on a tap.
+  useEffect(() => {
+    if (props.disabled) return;
+    for (const s of waiting) if (readsItself(s)) void readScan(reader.current, s);
+  }, [waiting, props.disabled]);
 
   function clear() {
     pages.forEach((p) => URL.revokeObjectURL(p.url));
@@ -175,6 +215,7 @@ export function BillScanBox(props: {
   async function send() {
     setBusy('send');
     setError('');
+    setNoSignal(false);
     try {
       const body = [];
       for (const p of pages) body.push({ mime: p.blob.type, data: await blobBase64(p.blob) });
@@ -193,18 +234,49 @@ export function BillScanBox(props: {
             : 'Not sent: a photo here belongs to a bill sent earlier. Tap Cancel if this is that bill. To add a page to it, remove the earlier one first, then send all pages together.',
         );
       } else {
-        clear();
         if (sent.status === 'scan')
+          readItHere(
+            sent.id,
+            pages.map((p) => p.blob),
+          );
+        clear();
+        if (sent.status === 'scan' && own) setNote(null);
+        else if (sent.status === 'scan')
           setNote({
             ids: [sent.id],
-            text: 'Sent. Tap Read now when all your bills are sent. Without it, they are read at the next check (every 4 hours).',
+            text: 'Sent. Tap Ask Claude when all your bills are sent. Without it, they are read at the next check (every 4 hours).',
           });
         else setMessage('This bill had arrived before, and has been read already.');
       }
       setTick((t) => t + 1);
     } catch (e) {
       setError(`Not sent: ${(e as Error).message}. Your photos are still here; try again.`);
+      setNoSignal(/offline|No answer/.test((e as Error).message));
     } finally {
+      setBusy('');
+    }
+  }
+
+  async function readUnsent() {
+    setBusy('here');
+    setError('');
+    try {
+      const said = supplierOf(about);
+      const show = await props.onUnsent(
+        pages.map((p) => p.blob),
+        {
+          supplierId: said.supplierId || null,
+          supplierName: said.supplierId ? null : said.supplierName || null,
+          note: about.note.trim() || null,
+        },
+        setStep,
+      );
+      clear();
+      show();
+    } catch (e) {
+      setError(`Not read here: ${(e as Error).message}. Your photos are still here.`);
+    } finally {
+      setStep('');
       setBusy('');
     }
   }
@@ -224,9 +296,12 @@ export function BillScanBox(props: {
     try {
       await setBillScanAbout(id, changed(says));
       close(id);
+      readItHere(id);
       setNote({
         ids: [id],
-        text: 'Saved. Tap Read now, or it is read at the next check. No new photo is needed.',
+        text: own
+          ? 'Saved. It is read again here, no new photo is needed.'
+          : 'Saved. Tap Ask Claude, or it is read at the next check. No new photo is needed.',
       });
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}`);
@@ -242,7 +317,7 @@ export function BillScanBox(props: {
     setError('');
     setMessage('');
     setNote(null);
-    const ids = waiting.filter(waits).map((s) => s.id);
+    const ids = forClaude.map((s) => s.id);
     try {
       const answer = await startBillReading(props.shopId);
       if (answer.state === 'none') setMessage(readingSays(answer).text);
@@ -273,6 +348,8 @@ export function BillScanBox(props: {
     }
   }
 
+  // Not while the app is reading it here itself.
+  const forClaude = waiting.filter((s) => waits(s) && !doing[s.id]?.busy && !readsItself(s));
   const off = props.disabled || !!busy;
   // What is being said arrives when listening ends: nothing is sent, closed or opened before that.
   const hold = off || listening;
@@ -304,8 +381,10 @@ export function BillScanBox(props: {
       />
       {!pages.length && (
         <p class="hint">
-          One bill at a time, all its pages together. Claude reads it on your own plan, no extra
-          cost. Read now starts it at once; without it, bills are read every 4 hours.
+          One bill at a time, all its pages together.{' '}
+          {own
+            ? 'The app reads it on this phone, free. A bill it cannot read waits for Claude: tap Ask Claude, or it is read within 4 hours.'
+            : 'Claude reads it on your own plan, no extra cost. Ask Claude starts it at once; without it, bills are read every 4 hours.'}
         </p>
       )}
       {pages.length > 0 && (
@@ -327,9 +406,9 @@ export function BillScanBox(props: {
         <button type="button" disabled={off || full} onClick={() => gallery.current?.click()}>
           Gallery
         </button>
-        {!pages.length && waiting.some(waits) && (
+        {!pages.length && forClaude.length > 0 && (
           <button type="button" class="read-now" disabled={hold} onClick={() => void readNow()}>
-            {busy === 'read' ? 'Starting…' : '⚡ Read now'}
+            {busy === 'read' ? 'Starting…' : '⚡ Ask Claude'}
           </button>
         )}
       </div>
@@ -352,6 +431,13 @@ export function BillScanBox(props: {
               Cancel
             </button>
           </div>
+          {own && (noSignal || busy === 'here') && (
+            <div class="context-actions">
+              <button type="button" disabled={hold} onClick={() => void readUnsent()}>
+                {busy === 'here' ? step || 'Reading here…' : 'No signal? Read it here now'}
+              </button>
+            </div>
+          )}
         </>
       )}
       {message && <p role="status">{message}</p>}
@@ -359,7 +445,7 @@ export function BillScanBox(props: {
         <p role={note.failed ? 'alert' : 'status'}>
           {note.setup ? (
             <>
-              Read now needs one setup, once, by the owner:{' '}
+              Ask Claude needs one setup, once, by the owner:{' '}
               <a href={`${appRoute.settings}#read-now`}>open Settings</a>.
             </>
           ) : (
@@ -372,6 +458,7 @@ export function BillScanBox(props: {
         const said = aboutOf(s, props.suppliers);
         const mine = typed[s.id];
         const answering = open === s.id ? mine : undefined;
+        const here = doing[s.id];
         const elsewhere =
           !!s.scan_supplier_id && !props.suppliers.some((p) => p.id === s.scan_supplier_id);
         return (
@@ -381,14 +468,28 @@ export function BillScanBox(props: {
                 {(said.supplier || elsewhere) && (
                   <strong>{said.supplier || 'Supplier chosen earlier'} · </strong>
                 )}
-                {s.scan_problem ? `Could not be read: ${s.scan_problem}` : 'Waiting to be read'} ·
-                sent {when(s.created_at)}
+                <span role={here ? 'status' : undefined}>
+                  {here?.says ??
+                    (s.scan_problem
+                      ? `Could not be read: ${s.scan_problem}`
+                      : 'Waiting to be read')}
+                </span>{' '}
+                · sent {when(s.created_at)}
                 {said.note && <small class="muted"> · Names: {said.note}</small>}
                 {mine && !answering && inWords(mine) && (
                   <small class="muted"> · Not saved yet: {inWords(mine)}</small>
                 )}
               </span>
-              {!answering && (
+              {own && !answering && !here?.busy && (
+                <button
+                  type="button"
+                  disabled={hold}
+                  onClick={() => void readScan(props.reader, s)}
+                >
+                  Read here
+                </button>
+              )}
+              {!answering && !here?.busy && (
                 <button
                   type="button"
                   class={s.scan_problem ? 'primary' : ''}

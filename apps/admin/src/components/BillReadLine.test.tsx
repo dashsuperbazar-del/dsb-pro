@@ -17,6 +17,8 @@ vi.mock('./CameraScanner', () => ({
 }));
 const store = vi.hoisted(() => ({ readLocalDocument: vi.fn() }));
 vi.mock('../lib/billDocumentStore', () => store);
+const cut = vi.hoisted(() => ({ cutOut: vi.fn() }));
+vi.mock('../lib/cutOut', () => cut);
 const { PurchaseBillCards } = await import('./PurchaseBillCards');
 
 const piece = { id: 'p', name: 'Toy 20', unit1: 'Pcs' } as unknown as Item;
@@ -134,12 +136,21 @@ test('an item at nearly the same rate is offered, not chosen; its tap also settl
 
 test('the handwriting comes from the photo on this phone; without it the line still works', async () => {
   URL.createObjectURL = vi.fn(() => 'blob:strip');
+  cut.cutOut.mockResolvedValue({ url: 'blob:strip', wide: 400, tall: 50 });
   URL.revokeObjectURL = vi.fn();
   store.readLocalDocument.mockResolvedValueOnce(new Blob(['x'], { type: 'image/webp' }));
-  const strip = { page: 1, top: 10, bottom: 15, doc: 'd1' };
+  const strip = { page: 1, top: 10, bottom: 15, left: 5, right: 60, turn: 2, doc: 'd1' };
   await mount([unclear({ strip })]);
   await vi.waitFor(() => expect(host.querySelector('.bill-read-strip')).not.toBeNull());
   expect(store.readLocalDocument).toHaveBeenCalledWith('scope:', 'd1');
+  expect(cut.cutOut.mock.calls[0]![1]).toEqual({
+    page: 1,
+    top: 10,
+    bottom: 15,
+    left: 5,
+    right: 60,
+    turn: 2,
+  });
   await act(async () => render(null, host));
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:strip');
   store.readLocalDocument.mockClear();

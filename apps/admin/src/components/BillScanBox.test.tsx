@@ -10,17 +10,32 @@ const api = vi.hoisted(() => ({
   sendBillScan: vi.fn(),
   setBillScanAbout: vi.fn(),
   startBillReading: vi.fn(),
+  billReaderMemory: vi.fn(),
+  getShopSettings: vi.fn(),
+  listItemAliases: vi.fn(),
+  getAiDraftPhotos: vi.fn(),
+  fillBillScan: vi.fn(),
 }));
 vi.mock('@dsb-pro/adapters', () => api);
 vi.mock('../lib/prepareBillDocument', () => ({
   prepareBillDocument: vi.fn(async (f: File) => new Blob([f.name], { type: 'image/webp' })),
 }));
-vi.mock('../lib/aiDraftPhoto', () => ({ blobBase64: async (b: Blob) => `b64:${b.size}` }));
+vi.mock('../lib/aiDraftPhoto', () => ({
+  blobBase64: async (b: Blob) => `b64:${b.size}`,
+  base64Bytes: (t: string) => new TextEncoder().encode(t),
+}));
+const own = vi.hoisted(() => ({ can: false, read: vi.fn() }));
+vi.mock('../reader', () => ({ canRead: () => own.can, readOnPhone: own.read }));
+vi.mock('../lib/offlineSync', () => ({
+  keepReaderMemory: vi.fn(async () => undefined),
+  keptReaderMemory: vi.fn(async () => null),
+}));
 const { hasDirty } = await import('../lib/dirtyGuard');
 const { BillScanBox } = await import('./BillScanBox');
 
 const host = document.createElement('div');
 const onRead = vi.fn();
+const onUnsent = vi.fn();
 const suppliers = ['Ajay', 'Banti', 'Suresh Jain'].map((name, i) => ({
   id: `p${i}`,
   name,
@@ -51,7 +66,15 @@ async function pick(...files: File[]) {
 async function mount() {
   await act(async () => {
     render(
-      <BillScanBox shopId="shop" disabled={false} suppliers={suppliers} onRead={onRead} />,
+      <BillScanBox
+        shopId="shop"
+        disabled={false}
+        suppliers={suppliers}
+        onRead={onRead}
+        again={0}
+        onUnsent={onUnsent}
+        reader={{ shopId: 'shop', today: '2026-12-27', items: [], parties: suppliers }}
+      />,
       host,
     );
   });
@@ -72,6 +95,11 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
   api.listBillScans.mockResolvedValue([]);
   api.sendBillScan.mockResolvedValue({ id: 's1', status: 'scan', match: 'none' });
+  own.can = false;
+  localStorage.clear();
+  api.billReaderMemory.mockResolvedValue({ written: [], bought: [], hints: [] });
+  api.getShopSettings.mockResolvedValue({ name: 'My Shop' });
+  api.listItemAliases.mockResolvedValue([]);
 });
 afterEach(() => {
   render(null, host);
@@ -267,7 +295,7 @@ test('a bill that could not be read is answered without a new photo, and keeps w
   await press('Save, read again');
   // Only what was changed goes: a supplier picked meanwhile on another phone is not wiped.
   expect(api.setBillScanAbout).toHaveBeenLastCalledWith('s2', { note: 'toy 20, teddy 80' });
-  await vi.waitFor(() => expect(host.textContent).toContain('Saved. Tap Read now'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Saved. Tap Ask Claude'));
   expect(field('scanNote')).toBeNull();
 });
 
@@ -438,27 +466,27 @@ test('leaving asks while photos or names are not sent yet, and never after they 
 });
 
 const readNow = async () => {
-  await act(async () => button('⚡ Read now')!.click());
+  await act(async () => button('⚡ Ask Claude')!.click());
   await vi.waitFor(() => expect(button('Starting…')).toBeUndefined());
 };
 
-test('Read now stands beside Gallery while a bill waits, and only then', async () => {
+test('Ask Claude stands beside Gallery while a bill waits, and only then', async () => {
   await mount();
-  expect(button('⚡ Read now')).toBeUndefined();
+  expect(button('⚡ Ask Claude')).toBeUndefined();
   api.listBillScans.mockResolvedValue([waits('a', { scan_problem: 'Too dark' })]);
   render(null, host);
   await mount();
   await vi.waitFor(() => expect(host.textContent).toContain('Too dark'));
   // It waits for the owner's answer: reading it again would fail again.
-  expect(button('⚡ Read now')).toBeUndefined();
+  expect(button('⚡ Ask Claude')).toBeUndefined();
   api.listBillScans.mockResolvedValue([waits('a'), waits('b')]);
   render(null, host);
   await mount();
-  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
-  expect(button('Gallery')!.nextElementSibling).toBe(button('⚡ Read now'));
+  await vi.waitFor(() => expect(button('⚡ Ask Claude')).toBeDefined());
+  expect(button('Gallery')!.nextElementSibling).toBe(button('⚡ Ask Claude'));
   // With photos chosen and not sent, starting now would leave this bill out.
   await pick(photo('one.jpg'));
-  expect(button('⚡ Read now')).toBeUndefined();
+  expect(button('⚡ Ask Claude')).toBeUndefined();
 });
 
 const SINCE = '2026-12-26T08:30:00Z';
@@ -470,24 +498,24 @@ const look = () =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-test('Read now starts the reading once and says what happens next', async () => {
+test('Ask Claude starts the reading once and says what happens next', async () => {
   api.listBillScans.mockResolvedValue([waits('a'), waits('b')]);
   await mount();
-  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  await vi.waitFor(() => expect(button('⚡ Ask Claude')).toBeDefined());
   let answer!: (v: unknown) => void;
   api.startBillReading.mockReturnValue(new Promise((ok) => (answer = ok)));
-  await act(async () => button('⚡ Read now')!.click());
+  await act(async () => button('⚡ Ask Claude')!.click());
   expect(button('Starting…')!.disabled).toBe(true);
   await act(async () => answer({ ...started, waiting: 2 }));
   expect(api.startBillReading).toHaveBeenCalledTimes(1);
   expect(api.startBillReading).toHaveBeenCalledWith('shop');
-  expect(says('status')).toMatch(/^Claude started at .* tap Read now again\.$/);
+  expect(says('status')).toMatch(/^Claude started at .* tap Ask Claude again\.$/);
 });
 
 test('a start that did not work is never shown as reading', async () => {
   api.listBillScans.mockResolvedValue([waits('a')]);
   await mount();
-  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  await vi.waitFor(() => expect(button('⚡ Ask Claude')).toBeDefined());
   api.startBillReading.mockResolvedValue({ state: 'failed', waiting: 1, problem: 'token' });
   await readNow();
   expect(says('alert')).toMatch(/^Not started\..*token/);
@@ -498,7 +526,7 @@ test('a start that did not work is never shown as reading', async () => {
   api.startBillReading.mockRejectedValue(new Error('Read now is not set up yet'));
   await readNow();
   expect(host.querySelector('[role=alert] a')!.getAttribute('href')).toMatch(/settings#read-now$/);
-  expect(button('⚡ Read now')!.disabled).toBe(false);
+  expect(button('⚡ Ask Claude')!.disabled).toBe(false);
   // Read by the 4-hour check meanwhile: "the bills stay here" would be untrue now.
   api.listBillScans.mockResolvedValue([]);
   await look();
@@ -508,7 +536,7 @@ test('a start that did not work is never shown as reading', async () => {
 test('"Claude started" goes when those bills are read, also when another phone has sent a new one', async () => {
   api.listBillScans.mockResolvedValue([waits('a')]);
   await mount();
-  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  await vi.waitFor(() => expect(button('⚡ Ask Claude')).toBeDefined());
   api.startBillReading.mockResolvedValue(started);
   await readNow();
   expect(says('status')).toContain('Claude started');
@@ -521,7 +549,7 @@ test('"Claude started" goes when those bills are read, also when another phone h
 test('a bill Claude could not read, answered again, is not said to be being read', async () => {
   api.listBillScans.mockResolvedValue([waits('a')]);
   await mount();
-  await vi.waitFor(() => expect(button('⚡ Read now')).toBeDefined());
+  await vi.waitFor(() => expect(button('⚡ Ask Claude')).toBeDefined());
   api.startBillReading.mockResolvedValue(started);
   await readNow();
   api.listBillScans.mockResolvedValue([waits('a', { scan_problem: 'Too dark' })]);
@@ -533,7 +561,7 @@ test('a bill Claude could not read, answered again, is not said to be being read
   api.setBillScanAbout.mockResolvedValue(undefined);
   api.listBillScans.mockResolvedValue([waits('a', { scan_note: 'tea' })]);
   await act(async () => button('Save, read again')!.click());
-  await vi.waitFor(() => expect(says('status')).toContain('Saved. Tap Read now'));
+  await vi.waitFor(() => expect(says('status')).toContain('Saved. Tap Ask Claude'));
   expect(host.textContent).not.toContain('Claude started');
 });
 
@@ -543,7 +571,7 @@ test('"Sent" goes once the bill is read; a bill that had been read already is no
   api.listBillScans.mockResolvedValue([waits('s1')]);
   await press('Send this bill');
   await vi.waitFor(() => expect(host.textContent).toContain('Waiting to be read'));
-  expect(says('status')).toContain('Sent. Tap Read now');
+  expect(says('status')).toContain('Sent. Tap Ask Claude');
   api.listBillScans.mockResolvedValue([]);
   await look();
   await vi.waitFor(() => expect(says('status')).toBe(''));
@@ -551,4 +579,132 @@ test('"Sent" goes once the bill is read; a bill that had been read already is no
   await pick(photo('one.jpg'));
   await press('Send this bill');
   expect(says('status')).toContain('has been read already');
+});
+
+// 0113 (owner, 26 Dec: "build our own reader"): the app reads the bill on this phone.
+const line = { qty: 1, unit_level: 1, flags: [], source_text: 'x' };
+const row = () => host.querySelector('.bill-scan-waiting');
+const later = () => {
+  let done!: (v: unknown) => void;
+  const wait = new Promise((yes) => (done = yes));
+  return { wait, done };
+};
+
+test('a sent bill is read here at once, with what was said, and becomes a draft', async () => {
+  own.can = true;
+  const reading = later();
+  own.read.mockImplementation(async (_p, _a, _k, tell) => {
+    tell({ got: 3e6, of: 14e6 });
+    return reading.wait;
+  });
+  api.fillBillScan.mockResolvedValue('filled');
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans.mockResolvedValue([waits('r1', { scan_supplier_id: 'p1', scan_note: 'tea' })]);
+  api.sendBillScan.mockResolvedValue({ id: 'r1', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(row()?.textContent).toContain('3 of 14 MB'));
+  const [photos, about] = own.read.mock.calls[0]!;
+  expect(photos).toHaveLength(1);
+  expect(api.getAiDraftPhotos).not.toHaveBeenCalled();
+  expect(about).toMatchObject({
+    supplierId: 'p1',
+    note: 'tea',
+    shopName: 'My Shop',
+    today: '2026-12-27',
+  });
+  // Neither Claude nor a second reading is started on it meanwhile, and nothing is typed for it.
+  for (const b of ['⚡ Ask Claude', 'Read here', 'Add names']) expect(button(b)).toBeUndefined();
+  api.listBillScans.mockResolvedValue([]);
+  onRead.mockClear();
+  await act(async () => reading.done({ lines: [line] }));
+  await vi.waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+  expect(api.fillBillScan).toHaveBeenCalledWith('r1', { lines: [line], scan_note: 'tea' });
+  expect(row()).toBeNull();
+  expect(own.read).toHaveBeenCalledTimes(1);
+});
+
+test('names changed on another phone while it was read: read again with them', async () => {
+  own.can = true;
+  own.read.mockResolvedValue({ lines: [line] });
+  api.fillBillScan.mockResolvedValueOnce('changed').mockResolvedValue('filled');
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans
+    .mockResolvedValueOnce([waits('r2')])
+    .mockResolvedValue([waits('r2', { scan_note: 'soap' })]);
+  api.sendBillScan.mockResolvedValue({ id: 'r2', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(2));
+  expect(own.read.mock.calls.at(-1)![1].note).toBe('soap');
+});
+
+test('no lines found: it says so, waits for Claude, and is not tried again and again', async () => {
+  own.can = true;
+  own.read.mockResolvedValue(null);
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans.mockResolvedValue([waits('r3')]);
+  api.sendBillScan.mockResolvedValue({ id: 'r3', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(row()?.textContent).toContain('It waits for Claude'));
+  expect(button('⚡ Ask Claude')).toBeDefined();
+  await look();
+  await look();
+  expect(own.read).toHaveBeenCalledTimes(1);
+  expect(api.fillBillScan).not.toHaveBeenCalled();
+  // A tap tries again, with what the phone still has.
+  await act(async () => button('Read here')!.click());
+  await vi.waitFor(() => expect(own.read).toHaveBeenCalledTimes(2));
+});
+
+test('a phone that dies while reading tries twice, never for ever', async () => {
+  own.can = true;
+  // As left behind by an app that was closed in the middle of its first and its second try.
+  localStorage.setItem('dsb-own-reader', JSON.stringify({ d1: 1, d2: 2 }));
+  own.read.mockReturnValue(new Promise(() => undefined));
+  api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
+  api.listBillScans.mockResolvedValue([waits('d1'), waits('d2'), waits('other phone')]);
+  await mount();
+  await vi.waitFor(() => expect(own.read).toHaveBeenCalledTimes(1));
+  expect(api.getAiDraftPhotos.mock.calls).toEqual([['d1']]);
+  expect(JSON.parse(localStorage.getItem('dsb-own-reader')!)).toMatchObject({ d1: 2, d2: 2 });
+});
+
+test('a bill of another phone, or one Claude gave back, is read on a tap', async () => {
+  own.can = true;
+  own.read.mockRejectedValue(new Error('stopped'));
+  api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
+  api.listBillScans.mockResolvedValue([waits('o1', { scan_problem: 'Names not clear' })]);
+  await mount();
+  await vi.waitFor(() =>
+    expect(row()?.textContent).toContain('Could not be read: Names not clear'),
+  );
+  expect(own.read).not.toHaveBeenCalled();
+  await act(async () => button('Read here')!.click());
+  await vi.waitFor(() => expect(row()?.textContent).toContain('short of memory'));
+  expect(own.read.mock.calls[0]![0]).toHaveLength(1);
+  // The answer to Claude's question is still possible.
+  expect(button('Answer, read again')).toBeDefined();
+});
+
+test('no signal: the bill is read here and opened; what went wrong keeps the photos', async () => {
+  own.can = true;
+  await mount();
+  await pick(photo('one'));
+  await type('scanNote', 'tea');
+  expect(button('No signal?')).toBeUndefined();
+  api.sendBillScan.mockRejectedValue(new Error('You are offline'));
+  await press('Send this bill (1 page)');
+  onUnsent.mockRejectedValueOnce(new Error('No item lines were found on it'));
+  await act(async () => button('No signal?')!.click());
+  await vi.waitFor(() => expect(host.textContent).toContain('No item lines were found'));
+  expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(1);
+  const show = vi.fn(() => expect(hasDirty()).toBe(false));
+  onUnsent.mockResolvedValue(show);
+  await act(async () => button('No signal?')!.click());
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+  expect(onUnsent.mock.calls[1]![0]).toHaveLength(1);
+  expect(onUnsent.mock.calls[1]![1]).toEqual({ supplierId: null, supplierName: null, note: 'tea' });
+  expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(0);
 });

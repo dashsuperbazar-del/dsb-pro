@@ -36,6 +36,16 @@ export async function aiPhotoToBillDocument(
   const ext = photo.mime === 'image/png' ? 'png' : photo.mime === 'image/webp' ? 'webp' : 'jpg';
   const name = `bill-photo.${ext}`;
   const body = await prepare(new File([base64Bytes(photo.data)], name, { type: photo.mime }));
+  return keepBillPhoto(body, name, ids, save);
+}
+
+/** A photo that is ready for a bill: kept on this device, uploaded when the bill posts. */
+export async function keepBillPhoto(
+  body: Blob,
+  name: string,
+  ids: { tenantId: string; shopId: string; clientId: string; scope: string },
+  save: (scope: string, id: string, blob: Blob) => Promise<void> = saveLocalDocument,
+): Promise<BillDocument> {
   const id = crypto.randomUUID();
   const doc: BillDocument = {
     id,

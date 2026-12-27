@@ -42,6 +42,7 @@ const FLAG_WORDS: Record<string, string> = {
   unit_unclear: 'the bill does not say which unit',
   qty_unclear: 'quantity not clear',
   qty_from_amount: 'quantity worked out from the amount',
+  check: 'recognised from earlier bills, compare it with the photo',
 };
 
 /**
@@ -162,7 +163,7 @@ export function aiDraftToPurchaseDraft(
       // quantity that was worked out, or is missing, is shown beside the handwriting.
       ...(!known
         ? { read: paper(l.item_id ? { otherUnit: true } : asks ? {} : other) }
-        : lost || l.flags.includes('qty_from_amount')
+        : lost || l.flags.includes('qty_from_amount') || l.flags.includes('check')
           ? { read: paper({ state: 'shown' }) }
           : {}),
     };

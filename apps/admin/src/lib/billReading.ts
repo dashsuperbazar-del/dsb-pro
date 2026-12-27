@@ -17,16 +17,16 @@ export const readingProblem = (p: ReadingProblem) => PROBLEM[p];
 const clock = (iso: string | undefined) =>
   new Date(iso!).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
-/** What the Read now button tells. `failed` is shown as an error: nothing was started. */
+/** What the Ask Claude button tells. `failed` is shown as an error: nothing was started. */
 export function readingSays(r: ReadingStart): { failed: boolean; text: string } {
   const say = (text: string, failed = false) => ({ failed, text });
   if (r.state === 'failed') return say(`Not started. ${PROBLEM[r.problem!]}`, true);
   if (r.state === 'none') return say('No bill is waiting to be read.');
   if (r.state === 'lost')
     return say(
-      'No answer came back, so it may have started. If a bill is still here in 5 minutes, tap Read now again.',
+      'No answer came back, so it may have started. If a bill is still here in 5 minutes, tap Ask Claude again.',
     );
-  const again = `If one is still here at ${clock(r.next)}, tap Read now again.`;
+  const again = `If one is still here at ${clock(r.next)}, tap Ask Claude again.`;
   return say(
     r.problem
       ? `${PROBLEM[r.problem]} ${again}`

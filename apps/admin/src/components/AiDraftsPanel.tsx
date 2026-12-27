@@ -11,8 +11,11 @@ import {
   type Party,
   getAiDraftPhotos,
   keptAiDraftPhotos,
+  leaveBillToClaude,
 } from '@dsb-pro/adapters';
-import { aiPhotoToBillDocument, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
+import { aiPhotoToBillDocument, keepBillPhoto, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
+import { getOfflineRuntimeIdentity } from '../lib/offlineSync';
+import { readUnsent } from '../lib/ownReader';
 import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
 import { confirmDiscard } from '../lib/dirtyGuard';
 import { BillScanBox } from './BillScanBox';
@@ -190,6 +193,48 @@ export function AiDraftsPanel(props: {
     }
   }
 
+  /** No signal: the bill is read on this phone and becomes a saved draft here, with its photos. */
+  async function openUnsent(
+    photos: Blob[],
+    said: Parameters<typeof readUnsent>[1],
+    say: (says: string) => void,
+  ): Promise<() => void> {
+    const { shopId, today, items, parties, draftPrefix } = latest.current;
+    const tenantId = getOfflineRuntimeIdentity()?.tenantId;
+    if (!tenantId || !draftPrefix) throw new Error('The app is still starting, try again');
+    const got = await readUnsent({ shopId, today, items, parties, tenantId }, said, photos, say);
+    if (!got) throw new Error('No item lines were found on it');
+    const draft = aiDraftToPurchaseDraft(got.draft, got.lines, items, parties, today, Date.now());
+    for (const [i, photo] of photos.entries()) {
+      const doc = await keepBillPhoto(photo, `bill-photo-${i + 1}.webp`, {
+        tenantId,
+        shopId,
+        clientId: got.draft.id,
+        scope: draftPrefix,
+      });
+      draft.documents = [...(draft.documents ?? []), doc];
+      draft.document ??= doc;
+      for (const c of draft.cards ?? [])
+        if (c.read?.strip?.page === i + 1) c.read.strip.doc = doc.id;
+    }
+    const saved = { key: savePurchaseDraft(draftPrefix, 'ai-draft', draft), draft };
+    return () => show(saved, { items, parties });
+  }
+
+  async function toClaude(d: AiDraft) {
+    if (!confirm('Drop what the app read, and let Claude read this photo?')) return;
+    setBusy(d.id);
+    setError('');
+    try {
+      await leaveBillToClaude(d.id);
+    } catch (e) {
+      setError(`Not changed: ${(e as Error).message}`);
+    } finally {
+      setTick((t) => t + 1);
+      setBusy('');
+    }
+  }
+
   async function reject(d: AiDraft) {
     const note = prompt('Why reject this AI draft? (kept with the draft)');
     if (!note?.trim()) return;
@@ -209,6 +254,9 @@ export function AiDraftsPanel(props: {
       shopId={props.shopId}
       disabled={props.disabled}
       suppliers={props.suppliers}
+      reader={props}
+      onUnsent={openUnsent}
+      again={tick}
       onRead={() => setTick((t) => t + 1)}
     />
   );
@@ -219,8 +267,8 @@ export function AiDraftsPanel(props: {
       <details class="card drafts-space" aria-label="AI drafts" open>
         <summary>AI drafts ({drafts.length})</summary>
         <p class="hint">
-          Bills read by the AI. Open one in New Bill to check every item and price, then post it.
-          Nothing is recorded until you post.
+          Bills read by the app or by Claude. Open one in New Bill to check every item and price,
+          then post it. Nothing is recorded until you post.
         </p>
         {error && <p role="alert">{error}</p>}
         {drafts.map((d) => (
@@ -235,6 +283,7 @@ export function AiDraftsPanel(props: {
                     : 'no supplier')}{' '}
               · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
               {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
+              {d.read_by === 'phone' && <small class="muted"> · read by the app</small>}
             </span>
             <button
               type="button"
@@ -243,6 +292,15 @@ export function AiDraftsPanel(props: {
             >
               Open in New Bill
             </button>
+            {d.read_by === 'phone' && d.status === 'ai_draft' && (
+              <button
+                type="button"
+                disabled={props.disabled || !!busy}
+                onClick={() => void toClaude(d)}
+              >
+                Let Claude read it
+              </button>
+            )}
             <button
               type="button"
               disabled={props.disabled || !!busy}

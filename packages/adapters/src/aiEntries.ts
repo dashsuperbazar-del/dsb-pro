@@ -21,6 +21,8 @@ export type AiDraft = {
   created_at: string;
   /** 0105: the item names the owner gave while scanning. */
   scan_note?: string | null;
+  /** 0113: who read it. Null: not read, or read before that was kept. */
+  read_by?: 'claude' | 'phone' | null;
 };
 export type AiDraftLine = {
   id: string;
@@ -39,7 +41,16 @@ export type AiDraftLine = {
   received_qty: number | null;
   proposed_item: Record<string, unknown> | null;
   /** 0105: the band of the photo the line is written in, in % of the picture's height. */
-  photo_strip?: { page: number; top: number; bottom: number } | null;
+  photo_strip?: PhotoStrip | null;
+};
+/** 0113: with left, right (%) and `turn`: a smaller cut-out, on the photo turned that many quarters clockwise. */
+export type PhotoStrip = {
+  page: number;
+  top: number;
+  bottom: number;
+  left?: number;
+  right?: number;
+  turn?: number;
 };
 export type AiKey = {
   id: string;
@@ -63,7 +74,7 @@ const friendly = (e: unknown) => {
 };
 
 const DRAFT_COLS =
-  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at,scan_note';
+  'id,tenant_id,shop_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,paid_cash_marked,ai_note,status,version,purchase_bill_id,review_note,created_at,scan_note,read_by';
 
 export async function listAiDrafts(shopId: string, statuses: AiDraftStatus[]): Promise<AiDraft[]> {
   const { data, error } = await getSupabaseClient()
@@ -259,6 +270,47 @@ export async function listBillScans(shopId: string): Promise<BillScan[]> {
     .limit(100);
   if (error) throw new Error(friendly(error));
   return (data ?? []) as BillScan[];
+}
+
+/** 0113: what the app's own reader knows: only what was posted before. Lists, to stay small on the phone. */
+export type ReaderMemory = {
+  /** Writing that became an item on a posted bill: supplier, writing, item, unit. */
+  written: [string | null, string, string, 1 | 2 | 3][];
+  /** What one unit cost last: item, supplier, unit, paise. */
+  bought: [string, string | null, 1 | 2 | 3, number][];
+  /** Short forms the owner explained to Claude: supplier, writing, meaning. */
+  hints: [string, string, string][];
+};
+export async function billReaderMemory(shopId: string): Promise<ReaderMemory> {
+  const { data, error } = await getSupabaseClient().rpc('bill_reader_memory', {
+    p_shop_id: shopId,
+  });
+  if (error) throw new Error(friendly(error));
+  return data as ReaderMemory;
+}
+
+/**
+ * Puts what this phone read into a waiting bill. 'read': somebody was faster, their draft stays. 'changed': the names
+ * the owner gave were changed while it was being read, so it is read again with them.
+ */
+export async function fillBillScan(
+  scanId: string,
+  draft: object,
+): Promise<'filled' | 'read' | 'changed'> {
+  const { error } = await getSupabaseClient().rpc('fill_bill_scan', {
+    p_draft_id: scanId,
+    p_draft: draft as never,
+  });
+  if (!error) return 'filled';
+  if (/DSB_SCAN_READ/.test(error.message)) return 'read';
+  if (/DSB_SCAN_CHANGED/.test(error.message)) return 'changed';
+  throw new Error(friendly(error));
+}
+
+/** The app read this bill badly: it waits for Claude again. Not once it was opened. */
+export async function leaveBillToClaude(draftId: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('leave_bill_to_claude', { p_draft_id: draftId });
+  if (error) throw new Error(friendly(error));
 }
 
 /** 0112: the owner's bill reading task at Claude, as far as the app may see it: never its token or its id. */

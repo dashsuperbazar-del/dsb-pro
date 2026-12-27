@@ -448,6 +448,8 @@ export type {
   BillScan,
   BillScanAbout,
   BillScanSent,
+  PhotoStrip,
+  ReaderMemory,
   ReadingProblem,
   ReadingStart,
 } from './aiEntries';
@@ -464,6 +466,9 @@ export {
   getAiDraftPhotos,
   keptAiDraftPhotos,
   listBillScans,
+  billReaderMemory,
+  fillBillScan,
+  leaveBillToClaude,
   removeBillScan,
   sendBillScan,
   setBillScanAbout,
