@@ -18,8 +18,19 @@ const commit = resolveCommit(process.env.GITHUB_SHA, () =>
 );
 const builtAt = new Date().toISOString();
 
+// The bill reader (its thread, its models and the program that runs them, ~14 MB) is downloaded only by a phone that
+// reads a bill. It lies in its own folder: not in the shell the service worker stores at install, nor in its size limit.
+const inReader = (name = '') => /\.(onnx|wasm)$/.test(name);
+const assetFileNames = (a: { names?: string[] }) =>
+  inReader(a.names?.[0]) ? 'reader/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]';
+
 export default defineConfig({
   base,
+  build: { rollupOptions: { output: { assetFileNames } } },
+  worker: {
+    format: 'es',
+    rollupOptions: { output: { entryFileNames: 'reader/[name]-[hash].js', assetFileNames } },
+  },
   // Library parts this app never opens (the relative ones are inside @supabase/auth-js).
   resolve: {
     alias: Object.fromEntries(
@@ -50,7 +61,7 @@ export default defineConfig({
           fileName: 'precache.json',
           source: JSON.stringify(
             Object.keys(bundle)
-              .filter((f) => /\.(js|css)$/.test(f))
+              .filter((f) => /\.(js|css)$/.test(f) && !f.startsWith('reader/'))
               .sort(),
           ),
         });

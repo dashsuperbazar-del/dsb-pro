@@ -3,6 +3,7 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+  protobufjs: false
   workerd: true
 overrides:
   undici@>=7.0.0 <7.30.1: '^7.30.1'

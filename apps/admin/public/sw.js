@@ -1,6 +1,8 @@
 /* global self, caches, URL, Request, Response, fetch, setTimeout */
 const version = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = 'dsb-pro-shell-' + version;
+// The bill reader's files (~14 MB, content-hashed) stay when a new version of the app comes: they rarely change.
+const READER = 'dsb-pro-reader';
 const scopeRoot = new URL('./', self.registration.scope).toString();
 const shellRoutes = [
   '',
@@ -109,6 +111,24 @@ async function cachedNavigation(request) {
   });
 }
 
+// A new file of the reader takes the place of the older one of the same name.
+async function readerFile(request, url) {
+  const cache = await caches.open(READER);
+  const hit = await cache.match(url.href, { ignoreVary: true });
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (isAsset(response)) {
+    const name = (href) => href.replace(/-[^-]{8}(\.\w+)$/, '$1');
+    const old = (await cache.keys()).filter((k) => name(k.url) === name(url.href));
+    // A full phone must not stop the reading: then it is downloaded again the next time.
+    await cache
+      .put(url.href, response.clone())
+      .then(() => Promise.all(old.map((k) => cache.delete(k))))
+      .catch(() => undefined);
+  }
+  return response;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(precacheShell().then(() => self.skipWaiting()));
 });
@@ -118,7 +138,9 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
+        Promise.all(
+          keys.filter((key) => key !== CACHE && key !== READER).map((key) => caches.delete(key)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -177,6 +199,11 @@ self.addEventListener('fetch', (event) => {
         return Promise.race([answer, saved]);
       })(),
     );
+    return;
+  }
+
+  if (url.pathname.startsWith(new URL('reader/', scopeRoot).pathname)) {
+    event.respondWith(readerFile(request, url));
     return;
   }
 

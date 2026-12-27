@@ -1,0 +1,210 @@
+/** What the shop already knows. It is all the reader learns from: what was posted before. */
+export type KnownItem = {
+  id: string;
+  name: string;
+  units: { level: 1 | 2 | 3; name: string }[];
+  /** Other names it is called by. */
+  also?: string[];
+};
+export type Bought = {
+  itemId: string;
+  partyId: string | null;
+  level: 1 | 2 | 3;
+  /** Paise for one of that unit, the last time. */
+  paise: number;
+};
+export type Written = { partyId: string | null; text: string; itemId: string; level: 1 | 2 | 3 };
+export type Known = { items: KnownItem[]; bought: Bought[]; written: Written[] };
+
+/** Letters and figures that look alike in handwriting or to the reader; one for the other is half a mistake. */
+const ALIKE = [
+  '0oqdca',
+  '1il|7tjf',
+  '2z',
+  '5s',
+  '6bg',
+  '8b3',
+  '9gqy4',
+  'nmhru',
+  'vuyw',
+  'ce',
+  'kx',
+  'rn',
+  'pf',
+  'ao',
+  'ei',
+];
+const PAIRS = new Set(ALIKE.flatMap((g) => [...g].flatMap((a) => [...g].map((b) => a + b))));
+
+export const plain = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** How alike two words are, 0 to 1. */
+export function alike(a: string, b: string): number {
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const x = a[i - 1]!;
+      const y = b[j - 1]!;
+      const swap = x === y ? 0 : PAIRS.has(x + y) ? 0.45 : 1;
+      row.push(Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + swap));
+    }
+    prev = row;
+  }
+  return Math.max(0, 1 - prev[b.length]! / Math.max(a.length, b.length));
+}
+
+const SIZE = /(\d+(?:\.\d+)?)\s*(kgs?|gms?|gm|g|ml|ltrs?|l)\b/i;
+/** The size written in a name, in grams or millilitres. */
+export function sizeIn(text: string): number | null {
+  const m = SIZE.exec(text.replace(/(\d)\s+(?=(?:kg|gm?s?|ml|ltr|l)\b)/gi, '$1'));
+  if (!m) return null;
+  return Number(m[1]) * (/^(k|l)/i.test(m[2]!) ? 1000 : 1);
+}
+const rest = (t: string) =>
+  plain(t.replace(new RegExp(SIZE, 'gi'), ' ').replace(/\b(rs|mrp)\b\.?/gi, ' '));
+
+/** How well a written name fits an item's name, 0 to 1. Short forms of a word count nearly as much as the word. */
+export function nameFit(written: string, name: string): number {
+  const w = rest(written).split(' ').filter(Boolean);
+  const n = rest(name).split(' ').filter(Boolean);
+  if (!w.length || !n.length) return 0;
+  const whole = alike(w.join(''), n.join(''));
+  let sum = 0;
+  let long = 0;
+  const used = new Set<number>();
+  for (const x of w) {
+    let best = 0;
+    let at = -1;
+    n.forEach((y, i) => {
+      if (used.has(i)) return;
+      let s = alike(x, y);
+      // A figure is that figure or another one, never nearly.
+      if (/^\d+$/.test(x) && /^\d+$/.test(y)) s = x === y ? 1 : 0;
+      else if (x.length >= 3 && y.length > x.length)
+        s = Math.max(s, 0.92 * alike(x, y.slice(0, x.length)));
+      if (s > best) {
+        best = s;
+        at = i;
+      }
+    });
+    if (best > 0.5) used.add(at);
+    const weight = /^\d+$/.test(x) ? 1 : x.length;
+    sum += best * weight;
+    long += weight;
+  }
+  const missing = n.filter((y, i) => !used.has(i) && !/^\d+$/.test(y)).length / n.length;
+  const a = sizeIn(written);
+  const b = sizeIn(name);
+  const clash = a !== null && b !== null && Math.abs(a - b) > 0.02 * b ? 0.35 : 0;
+  return Math.max(0, Math.max(whole, sum / long - 0.12 * missing) - clash);
+}
+
+export type Match = {
+  itemId: string;
+  level: 1 | 2 | 3 | null;
+  /** 0 to 1; the reader puts the item on the line by itself only when it is `sure`. */
+  score: number;
+  sure: boolean;
+  /** Sure, and nothing about it is new: the same name or writing, at the same cost. */
+  certain: boolean;
+  /** What one unit cost the last time, in paise. */
+  last: number | null;
+};
+
+const off = (a: number, b: number) => Math.abs(a / b - 1);
+
+/**
+ * The item a written name means. `rate` is what one unit cost on the bill, in paise, when it could be read; `amount`
+ * and `counts` (figures seen on the line) are used when it could not. A wrong item is worse than a question: it must
+ * be the clear best, and what it cost before has to agree.
+ */
+export function whichItem(
+  k: Known,
+  written: string,
+  partyId: string | null,
+  at: { rate: number | null; amount: number | null; counts: number[]; sure: number },
+): Match | null {
+  const text = plain(written);
+  if (!text) return null;
+  const price = new Map<string, Bought[]>();
+  for (const b of k.bought) {
+    const list = price.get(b.itemId) ?? [];
+    list.push(b);
+    price.set(b.itemId, list);
+  }
+  const learned = new Map<string, { fit: number; level: 1 | 2 | 3 }>();
+  for (const w of k.written) {
+    if (partyId ? w.partyId !== partyId : w.partyId !== null && at.sure < 0.9) continue;
+    const other = plain(w.text);
+    const a = sizeIn(written);
+    const b = sizeIn(w.text);
+    if (a !== null && b !== null && Math.abs(a - b) > 0.02 * b) continue;
+    const fit = alike(text.replaceAll(' ', ''), other.replaceAll(' ', ''));
+    if (fit > (learned.get(w.itemId)?.fit ?? 0.6)) learned.set(w.itemId, { fit, level: w.level });
+  }
+  const list = k.items.map((item) => {
+    const known = learned.get(item.id);
+    const name = Math.max(
+      nameFit(written, item.name),
+      ...(item.also ?? []).map((n) => nameFit(written, n)),
+    );
+    const paid = (price.get(item.id) ?? []).sort(
+      (a, b) => Number(b.partyId === partyId) - Number(a.partyId === partyId),
+    );
+    let cost = 0;
+    let level: 1 | 2 | 3 | null = null;
+    let last: number | null = null;
+    for (const p of paid) {
+      const d =
+        at.rate !== null
+          ? off(at.rate, p.paise)
+          : at.amount !== null && at.counts.length
+            ? Math.min(...at.counts.map((q) => off(at.amount! / q, p.paise)))
+            : null;
+      if (d === null) {
+        last ??= p.paise;
+        level ??= p.level;
+        continue;
+      }
+      const c = d <= 0.03 ? 0.2 : d <= 0.12 ? 0.12 : d <= 0.3 ? 0 : -0.25;
+      if (last === null || c > cost) {
+        cost = c;
+        level = c >= 0 ? p.level : null;
+        last = p.paise;
+      }
+    }
+    const usual = partyId !== null && paid.some((p) => p.partyId === partyId) ? 0.05 : 0;
+    const fit = Math.max(name, known ? known.fit * 0.98 : 0);
+    return {
+      itemId: item.id,
+      level: level ?? known?.level ?? null,
+      last,
+      fit,
+      cost,
+      learned: known?.fit ?? 0,
+      score: fit + cost + usual,
+    };
+  });
+  list.sort((a, b) => b.score - a.score);
+  const first = list[0];
+  if (!first || first.fit < 0.45) return null;
+  const second = list[1]?.score ?? 0;
+  const clear = first.score - second >= 0.08;
+  const sure =
+    clear &&
+    first.cost >= 0 &&
+    // Read clearly and the same name, or the same writing as before, or nearly so and it cost the same.
+    ((first.fit >= 0.93 && at.sure >= 0.85) ||
+      first.learned >= 0.86 ||
+      (first.fit >= 0.72 && first.cost >= 0.12));
+  const { itemId, level, last } = first;
+  const certain = sure && first.cost >= 0.2 && (first.learned >= 0.86 || first.fit >= 0.93);
+  return { itemId, level, last, score: Math.min(1, Math.max(0, first.score)), sure, certain };
+}

@@ -104,6 +104,7 @@ const GROUP_ORDER = [
   'billinggroup',
   'pricebatch',
   'billreader',
+  'ownreader',
 ];
 
 /**
