@@ -52,19 +52,24 @@ const rs = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const cap = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
+const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec';
+const DAY = /(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{4}|\d{2})(?!\d)/g;
+/** "20-Dec-26", "20th December 2026": printed bills write it so. */
+const DAY_NAMED =
+  /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
 /** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
 export function dateIn(rows: Row[], today: string): string | null {
   const now = Date.parse(today);
   const found: { day: string; near: boolean }[] = [];
   for (const r of rows)
-    for (const m of r.text.matchAll(
-      /(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{4}|\d{2})(?!\d)/g,
-    )) {
+    for (const m of [...r.text.matchAll(DAY), ...r.text.matchAll(DAY_NAMED)]) {
       const year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
-      const day = `${year}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+      const named = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) / 3 + 1;
+      const month = named >= 1 ? String(named) : m[2]!;
+      const day = `${year}-${month.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
       const at = Date.parse(day);
       if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) continue;
-      if (at > now + 864e5 || at < now - 400 * 864e5) continue;
+      if (at > now || at < now - 400 * 864e5) continue;
       const before = r.text.slice(Math.max(0, m.index - 14), m.index);
       if (/due|exp|mfg|dob/i.test(before)) continue;
       found.push({ day, near: /da?te?d?\b/i.test(before) });
@@ -252,6 +257,28 @@ function countOf(g: Goods, last: number | null): Count {
   return { qty: 1, rate: null, how: 'none' };
 }
 
+/** The quantity in a printed table. `last` is what one unit of this item cost before, with the tax. */
+function countInTable(g: Goods, rate: number | null, last: number | null): Count {
+  const free = g.free ?? 0;
+  const { qty, amount } = g;
+  const near = (a: number, b: number) => Math.abs(a / b - 1) <= 0.04;
+  if (qty !== null && g.checked) return { qty: qty + free, rate: free ? null : rate, how: 'sure' };
+  // Quantity, rate and amount do not go together: one was misread. What it cost before says which.
+  if (qty !== null && amount && last && near(amount / (qty + free), last))
+    return { qty: qty + free, rate: null, how: 'sure' };
+  const net = g.net ?? amount;
+  const q = rate && net ? Math.round(net / rate) : 0;
+  if (
+    q >= 1 &&
+    Math.abs(q * rate! - net!) <= Math.max(50, net! * 0.002) &&
+    (qty === null || (last && near(amount! / q, last)))
+  )
+    return { qty: q + free, rate: free ? null : rate, how: 'worked' };
+  if (qty !== null && (rate === null || amount === null))
+    return { qty: qty + free, rate: free ? null : rate, how: 'check' };
+  return { qty: 1, rate: null, how: 'none' };
+}
+
 /** Puts what was read together as a draft bill. Anything not certain is flagged; nothing is ever posted from here. */
 export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
   const rows = pages.flatMap((p, i) => rowsOf(p, i));
@@ -286,7 +313,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const told = said.length === sheet.goods.length ? said[i]! : null;
     const rate = g.rate !== null ? Math.round(g.rate * 100) : null;
     const seen = {
-      rate,
+      // With the tax, like the costs it is compared with.
+      rate: rate !== null && g.net && g.amount ? rate * (g.amount / g.net) : rate,
       amount: g.amount,
       counts: table ? (g.qty ? [g.qty] : []) : countsIn(g),
       sure: g.sure,
@@ -295,14 +323,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const name = told ?? (table ? g.name : without(text).replace(/([a-z]{3})(\d)/gi, '$1 $2'));
     const match = whichItem(learnt, name, party, told ? { ...seen, sure: 1 } : seen);
     const item = known.items.find((k) => k.id === match?.itemId) ?? null;
-    const count: Count =
-      table && g.qty !== null
-        ? {
-            qty: g.qty + (g.free ?? 0),
-            rate: g.free ? null : rate,
-            how: g.checked ? 'sure' : 'check',
-          }
-        : countOf(g, match?.sure ? match.last : null);
+    const last = match?.sure ? match.last : null;
+    const count = table ? countInTable(g, rate, last) : countOf(g, last);
     return { g, text, match, count, item };
   });
   // The same item twice on one bill is nearly always a wrong match: only the better one stands.
@@ -349,32 +371,40 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     if (item && match!.sure) {
       line.item_id = item.id;
       const written = levelOf(item, unit);
+      const each = g.amount !== null && count.how !== 'none' ? g.amount / line.qty : null;
+      const usual = each !== null && match!.last ? Math.abs(each / match!.last - 1) : null;
+      // A unit the item does not have ("2 DOZ" of what is sold by the piece): only the usual cost can say it is the same.
       const level =
         written ??
-        (unit && item.units.length > 1 && match!.level === null ? null : match!.level) ??
-        (item.units.length === 1 ? 1 : null);
+        (unit && !(usual !== null && usual <= 0.12)
+          ? null
+          : (match!.level ?? (item.units.length === 1 ? 1 : null)));
       if (level) line.unit_level = level;
       if (!level || (count.unitDoubt && item.units.length > 1 && match!.level === null))
         flags.push('unit_unclear');
-      const each = g.amount !== null && line.qty > 0 ? g.amount / line.qty : null;
       if (
-        each !== null &&
-        match!.last &&
-        count.how !== 'none' &&
-        written === null &&
-        Math.abs(each / match!.last - 1) > 0.25
+        usual !== null &&
+        usual > 0.25 &&
+        (written === null || (match!.level ?? written) === written)
       )
-        notes.push(`${name}: ${rs(Math.round(each))} each here, ${rs(match!.last)} the last time`);
+        notes.push(
+          `${name}: ${rs(Math.round(each!))} each here, ${rs(match!.last!)} the last time`,
+        );
       // Read from handwriting and matched from memory: filled in, with the paper beside it to compare.
       if (count.how === 'check' || (!table && !match!.certain)) flags.push('check');
     } else if (table && g.sure >= 0.9 && (match?.score ?? 0) < 0.62) {
       line.proposed_item_name = cap(g.name, 120);
       if (unit) line.proposed_item = { unit1: unitKey(unit) };
+      if (count.how === 'check') flags.push('check');
     } else {
       flags.push('name_unclear');
       if (item && match!.score >= 0.5) line.item_id = item.id;
       if (unit || count.unitDoubt) flags.push('unit_unclear');
     }
+    if (table && count.how === 'none' && g.qty !== null && g.rate !== null)
+      notes.push(
+        `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
+      );
     if (g.free)
       notes.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} and ${g.free} free, entered as ${line.qty} for ${rs(g.amount ?? 0)}`,
@@ -391,7 +421,16 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     notes.push(
       `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
     );
-  const under = table ? [] : sheet.foot.map((r) => r.text).filter((t) => /\d{2}/.test(t));
+  if (sheet.taxed) notes.push(`GST ${sheet.taxed}% is added to every line`);
+  if (sheet.missed.length)
+    notes.push(`May be items too: ${cap(sheet.missed.map((r) => r.text).join('; '), 200)}`);
+  // A printed bill has the shop's terms and bank there too, and its tax once more when the lines hold it.
+  const under = (table ? sheet.extras : [...new Set([...sheet.extras, ...sheet.foot])])
+    .filter(
+      (r) => !table || (!sheet.adds && sheet.total !== null) || !/gst|tax|round/i.test(r.text),
+    )
+    .map((r) => r.text)
+    .filter((t) => /\d{2}/.test(t));
   if (under.length) notes.push(`Also written under the items: ${cap(under.join('; '), 200)}`);
   const no = billNoIn([...sheet.head, ...sheet.foot]);
   return {

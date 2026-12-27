@@ -694,8 +694,11 @@ test('no signal: the bill is read here and opened; what went wrong keeps the pho
   await pick(photo('one'));
   await type('scanNote', 'tea');
   expect(button('No signal?')).toBeUndefined();
-  api.sendBillScan.mockRejectedValue(new Error('You are offline'));
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   await press('Send this bill (1 page)');
+  // Nothing was sent, so it cannot be there twice.
+  expect(api.sendBillScan).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('Your photos are still here');
   onUnsent.mockRejectedValueOnce(new Error('No item lines were found on it'));
   await act(async () => button('No signal?')!.click());
   await vi.waitFor(() => expect(host.textContent).toContain('No item lines were found'));
@@ -707,6 +710,30 @@ test('no signal: the bill is read here and opened; what went wrong keeps the pho
   expect(onUnsent.mock.calls[1]![0]).toHaveLength(1);
   expect(onUnsent.mock.calls[1]![1]).toEqual({ supplierId: null, supplierName: null, note: 'tea' });
   expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(0);
+  online.mockRestore();
+});
+
+test('a send without an answer may have arrived: that bill is not read here too', async () => {
+  own.can = true;
+  await mount();
+  await pick(photo('one'));
+  api.sendBillScan.mockRejectedValueOnce(new Error('No answer from the server'));
+  await press('Send this bill (1 page)');
+  expect(host.querySelector('[role="alert"]')!.textContent).toMatch(
+    /may have arrived.*never stored twice/,
+  );
+  expect(button('No signal?')).toBeUndefined();
+  // Not either once the signal is gone altogether.
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  api.sendBillScan.mockRejectedValueOnce(new Error('You are offline'));
+  await press('Send this bill (1 page)');
+  expect(button('No signal?')).toBeUndefined();
+  // The next bill starts afresh.
+  await press('Cancel');
+  await pick(photo('two'));
+  await press('Send this bill (1 page)');
+  expect(button('No signal?')).toBeDefined();
+  online.mockRestore();
 });
 
 test('typing here is not a bill begun in the New Bill form around it', async () => {

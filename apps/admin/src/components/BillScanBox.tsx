@@ -111,6 +111,8 @@ export function BillScanBox(props: {
   const doing = useReading();
   const own = canRead();
   const [noSignal, setNoSignal] = useState(false);
+  // A send without an answer may have arrived: read here as well, the bill would be there twice.
+  const unsure = useRef(false);
   const [step, setStep] = useState('');
   const shown = useRef<Page[]>([]);
   shown.current = pages;
@@ -185,6 +187,8 @@ export function BillScanBox(props: {
     setAbout(NO_ABOUT);
     setError('');
     clientId.current = '';
+    unsure.current = false;
+    setNoSignal(false);
   }
 
   async function add(files: File[]) {
@@ -213,6 +217,11 @@ export function BillScanBox(props: {
   }
 
   async function send() {
+    if (navigator.onLine === false && !unsure.current) {
+      setNoSignal(true);
+      setError('Not sent: you are offline. Your photos are still here; try again.');
+      return;
+    }
     setBusy('send');
     setError('');
     setNoSignal(false);
@@ -250,8 +259,13 @@ export function BillScanBox(props: {
       }
       setTick((t) => t + 1);
     } catch (e) {
-      setError(`Not sent: ${(e as Error).message}. Your photos are still here; try again.`);
-      setNoSignal(/offline|No answer/.test((e as Error).message));
+      const says = (e as Error).message;
+      unsure.current ||= /offline|No answer/.test(says);
+      setError(
+        unsure.current
+          ? `${says}: the bill may have arrived or not. Your photos are still here; tap Send again when there is signal. It is never stored twice.`
+          : `Not sent: ${says}. Your photos are still here; try again.`,
+      );
     } finally {
       setBusy('');
     }

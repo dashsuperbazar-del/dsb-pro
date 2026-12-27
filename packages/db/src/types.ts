@@ -3084,6 +3084,7 @@ export type Database = {
           reviewer_id: string | null
           scan_note: string | null
           scan_problem: string | null
+          scan_since: string | null
           scan_supplier_id: string | null
           scan_supplier_name: string | null
           shop_id: string
@@ -3116,6 +3117,7 @@ export type Database = {
           reviewer_id?: string | null
           scan_note?: string | null
           scan_problem?: string | null
+          scan_since?: string | null
           scan_supplier_id?: string | null
           scan_supplier_name?: string | null
           shop_id: string
@@ -3148,6 +3150,7 @@ export type Database = {
           reviewer_id?: string | null
           scan_note?: string | null
           scan_problem?: string | null
+          scan_since?: string | null
           scan_supplier_id?: string | null
           scan_supplier_name?: string | null
           shop_id?: string

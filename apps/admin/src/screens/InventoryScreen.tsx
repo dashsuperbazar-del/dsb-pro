@@ -559,6 +559,9 @@ export function InventoryScreen({
   const printedTotal = savedDrafts.find(
     (d) => d.draft.clientId === purchaseClientId && d.draft.printedTotalPaise !== undefined,
   )?.draft.printedTotalPaise;
+  const dateUnread = savedDrafts.find(
+    (d) => d.draft.clientId === purchaseClientId && d.draft.dateUnread,
+  )?.draft.dateUnread;
   const [addingSupplier, setAddingSupplier] = useState(false);
   const addingSupplierRef = useRef(false);
   const purchaseClientRef = useRef(purchaseClientId);
@@ -1528,6 +1531,7 @@ export function InventoryScreen({
     ...(aiNoteForBill ? { aiNote: aiNoteForBill } : {}),
     ...(supplierOnBill ? { supplierText: supplierOnBill } : {}),
     ...(printedTotal !== undefined ? { printedTotalPaise: printedTotal } : {}),
+    ...(dateUnread ? { dateUnread } : {}),
     savedAt: Date.now(),
     supplier: purchaseSupplier,
     billNo: purchaseBillNo,
@@ -4104,7 +4108,9 @@ export function InventoryScreen({
                 />
               </label>
               <label>
-                <small>Business date</small>
+                <small class={dateUnread === businessDate ? 'alert' : undefined}>
+                  Business date{dateUnread === businessDate ? ': not read, check it' : ''}
+                </small>
                 <input
                   name="date"
                   type="date"

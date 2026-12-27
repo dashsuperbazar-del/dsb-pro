@@ -203,6 +203,7 @@ export type BillScan = {
   scan_supplier_id: string | null;
   scan_supplier_name: string | null;
   scan_note: string | null;
+  version: number;
 };
 /** 0105: what the owner says about a bill while scanning: who it is from, and the names that are hard to read. What is
  * left out stays as it is on the server. */
@@ -262,7 +263,7 @@ export async function removeBillScan(scanId: string): Promise<void> {
 export async function listBillScans(shopId: string): Promise<BillScan[]> {
   const { data, error } = await getSupabaseClient()
     .from('purchase_drafts')
-    .select('id,created_at,scan_problem,scan_supplier_id,scan_supplier_name,scan_note')
+    .select('id,created_at,scan_problem,scan_supplier_id,scan_supplier_name,scan_note,version')
     .eq('shop_id', shopId)
     .eq('status', 'scan')
     .is('deleted_at', null)
@@ -290,7 +291,8 @@ export async function billReaderMemory(shopId: string): Promise<ReaderMemory> {
 }
 
 /**
- * Puts what this phone read into a waiting bill. 'read': somebody was faster, their draft stays. 'changed': the names
+ * Puts what this phone read into a waiting bill, as it was (`version`) when the reading began. 'read': somebody was
+ * faster, or gave the bill to Claude meanwhile, and that stays. 'changed': the names
  * the owner gave were changed while it was being read, so it is read again with them.
  */
 export async function fillBillScan(

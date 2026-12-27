@@ -1,4 +1,5 @@
 import { figuresIn, plainFigure, rupeesInWords, type Figure } from './figures';
+import { billTotal, endFigure, extraOf, onlyFootWords } from './foot';
 import { isUnit, type Goods, type Sheet } from './handwritten';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';
@@ -83,19 +84,27 @@ const num = (list: Word[] | undefined): number | null => {
 const END =
   /\b(sub\s*-?\s*total|total|grand|amount chargeable|rupees|in words|round\w*|taxable|e\.?\s*&\s*o)\b/i;
 
+/** Written under an item, about the same item. */
+const DETAIL = /^\W*(batch|b\.?\s*no|lot|exp|mfg|hsn|mrp|m\.r\.p)\b/i;
+
 /** Reads a bill with a printed table, or null when there is none. */
 export function printed(rows: Row[]): Sheet | null {
   const top = rows.findIndex((r) => headings(r));
   if (top < 0) return null;
   let cols = headings(rows[top]!)!;
-  type Line = Goods & { list: Figure[]; tax: number; whole: number | null };
+  type Line = Goods & { list: Figure[]; tax: number; ways: number[]; read: boolean };
   const lines: Line[] = [];
+  const extras: Row[] = [];
+  const missed: Row[] = [];
   let end = rows.length;
   let empty = 0;
   for (let i = top + 1; i < rows.length; i++) {
     const row = rows[i]!;
     const again = headings(row);
     if (again) {
+      // What stands above the table of a further page is its letterhead.
+      if (row.page > rows[top]!.page)
+        for (let k = missed.length; k-- > 0;) if (missed[k]!.page === row.page) missed.splice(k, 1);
       cols = again;
       continue;
     }
@@ -104,20 +113,37 @@ export function printed(rows: Row[]): Sheet | null {
     // A batch or code number beside the name is not part of it.
     while (said.length > 1 && /^\d{4,}$/.test(said.at(-1)!.text)) said.pop();
     const name = said.map((w) => w.text).join(' ');
-    if (lines.length && END.test(row.text) && !(c.qty && c.rate && /[a-z]{3}/i.test(name))) {
+    let qty = num(c.qty);
+    const rate = num(c.rate);
+    // "Grand Masala", "Round Biscuit": the words that end a table are in names too, beside a quantity or a rate.
+    if (
+      lines.length &&
+      END.test(row.text) &&
+      ((qty === null && rate === null) || onlyFootWords(name))
+    ) {
       end = i;
       break;
     }
+    // GST, freight and the like stand in the table on some bills.
+    if (extraOf(row) && !(qty !== null && rate !== null)) {
+      extras.push(row);
+      continue;
+    }
     const cell = c.amount?.find((w) => /\d/.test(w.text));
-    let qty = num(c.qty);
     let free = num(c.free) ?? 0;
     const plus = /^(\d+)\+(\d+)$/.exec((c.qty ?? []).map((w) => w.text).join(''));
     if (plus) {
       qty = Number(plus[1]);
       free = Number(plus[2]);
     }
-    const rate = num(c.rate);
-    if (!cell && (qty === null || rate === null)) {
+    // Nothing is sold in noughts: it was not read.
+    if (!qty) qty = null;
+    // The sum of the lines so far, without a word beside it.
+    if (cell && !name && qty === null && rate === null && lines.length) {
+      const sum = lines.reduce((n, l) => n + (l.list[0]?.paise ?? 0), 0);
+      if (Math.abs((endFigure(row)[0]?.paise ?? 0) - sum) <= NEAR) continue;
+    }
+    if (!cell && ((qty === null && rate === null) || DETAIL.test(name))) {
       // The rest of a long name, or an empty row of the form.
       if (
         lines.length &&
@@ -130,7 +156,9 @@ export function printed(rows: Row[]): Sheet | null {
         const last = lines.at(-1)!;
         if (row.top - last.row.bottom < (last.row.bottom - last.row.top) * 0.6)
           last.name += ` ${name}`;
-      } else if (lines.length && ++empty > 8) {
+        else missed.push(row);
+      } else if (/[a-z]{3}/i.test(name) && (c.qty || c.rate || c.amount)) missed.push(row);
+      else if (lines.length && ++empty > 8) {
         end = i;
         break;
       }
@@ -141,15 +169,13 @@ export function printed(rows: Row[]): Sheet | null {
     const taxes = (c.tax ?? []).map((w) => plainFigure(w.text) ?? 0).filter((n) => n <= 40);
     const tax = taxes.reduce((n, t) => n + t, 0);
     const list = cell ? figuresIn(cell.piece, cell.from, cell.to) : [];
-    let whole: number | null = null;
-    if (qty !== null && rate !== null && qty > 0) {
+    let ways: number[] = [];
+    if (qty !== null && rate !== null) {
       const net = qty * rate * (cut > 0 && cut < 100 ? 1 - cut / 100 : 1) * 100;
       // The amount may leave the tax out or have it in; the reading nearest to one of them says which.
       const seen = list[0]?.paise ?? -1;
-      const ways = [
-        ...new Set([net, net * (1 + tax / 100), qty * rate * 100].map((n) => Math.round(n))),
-      ];
-      whole = ways.reduce((a, b) => (Math.abs(b - seen) < Math.abs(a - seen) ? b : a));
+      ways = [...new Set([net, net * (1 + tax / 100), qty * rate * 100].map((n) => Math.round(n)))];
+      const whole = ways.reduce((a, b) => (Math.abs(b - seen) < Math.abs(a - seen) ? b : a));
       const known = list.find((f) => ways.some((n) => Math.abs(f.paise - n) <= 6));
       if (known)
         list.unshift(...list.splice(list.indexOf(known), 1).map((f) => ({ ...f, cost: 0 })));
@@ -163,7 +189,10 @@ export function printed(rows: Row[]): Sheet | null {
         list.sort((a, b) => a.cost - b.cost);
       }
     }
-    if (!list.length) continue;
+    if (!list.length && !/[a-z]{3}/i.test(name)) {
+      missed.push(row);
+      continue;
+    }
     lines.push({
       row,
       name,
@@ -177,58 +206,97 @@ export function printed(rows: Row[]): Sheet | null {
       sure: c.name?.length ? Math.min(...c.name.map((w) => w.piece.sure)) : 0,
       list,
       tax,
-      whole,
+      ways,
+      read: !!cell,
     });
   }
   if (!lines.length) return null;
 
   const foot = rows.slice(end);
-  const totals: (Figure & { named?: boolean })[] = [];
-  const words = foot.map((r) => rupeesInWords(r.text)).find((n) => n !== null && n >= 1) ?? null;
+  const totals: Figure[] = [];
+  const goodsSum = lines.reduce((n, l) => n + (l.list[0]?.paise ?? 0), 0);
+  // The tax is written in words too; that is not the bill.
+  const words =
+    foot
+      .filter((r) => !/\b(tax|[csiu]?gst)\b/i.test(r.text))
+      .map((r) => rupeesInWords(r.text))
+      .find((n) => n !== null && n * 100 >= goodsSum * 0.5 && n >= 1) ?? null;
   if (words !== null) totals.push({ paise: words * 100, cost: 0 });
   for (const r of foot) {
     const named = /\b(total|net|payable|grand)\b/i.test(r.text);
     for (const w of r.words.slice(-4)) {
       if (!/\d{2}/.test(w.text) || w.text.includes('-')) continue;
       for (const f of figuresIn(w.piece, w.from, w.to).slice(0, 3))
-        if (f.paise >= 100)
-          totals.push({ paise: f.paise, cost: f.cost + (named ? 0.3 : 1.2), named });
+        if (f.paise >= 100) totals.push({ paise: f.paise, cost: f.cost + (named ? 0.3 : 1.2) });
     }
   }
-  const sum = lines.reduce((n, l) => n + l.list[0]!.paise, 0);
-  const way = settle(
-    lines.map((l) => l.list.slice(0, 6)),
-    totals,
-  );
-  // With the tax on top: the bill's total is what was paid, and what the goods cost.
-  const taxed = lines.map((l) => Math.round(l.list[0]!.paise * (1 + l.tax / 100)));
-  const withTax = taxed.reduce((n, t) => n + t, 0);
-  const paid =
-    !way || (words !== null && Math.abs(words * 100 - way.total.paise) > NEAR)
-      ? totals
-          .filter((t) => Math.abs(t.paise - withTax) <= NEAR * 2)
-          .sort((a, b) => a.cost - b.cost)[0]
-      : undefined;
-  const goods = lines.map(({ list, whole, ...line }, i): Goods => {
-    const { tax: _, ...g } = line;
-    void _;
-    const amount = paid ? taxed[i]! : (way?.picks[i] ?? list[0]!).paise;
+  const priced = lines.filter((l) => l.list.length);
+  const lists = priced.map((l) => l.list.slice(0, 6));
+  const beside = extras.flatMap((r) => {
+    const list = endFigure(r).slice(0, 3);
+    const sign = extraOf(r) === 'less' ? -1 : 1;
+    return list.length ? [list.map((f) => ({ ...f, paise: f.paise * sign }))] : [];
+  });
+  const way =
+    settle(lists, totals) ?? (beside.length ? settle([...lists, ...beside], totals) : null);
+  const picked = new Map(priced.map((l, i) => [l, (way?.picks[i] ?? l.list[0]!).paise]));
+  const sum = [...picked.values()].reduce((n, p) => n + p, 0);
+  const total = billTotal(sum, way?.total.paise ?? null, foot, words !== null ? words * 100 : null);
+
+  // With the tax on top, the bill's total is what was paid and what the goods cost (owner, 18 Dec: costs hold the GST).
+  // Each line has its own rate, or one rate for all gives the total to the rupee.
+  let withTax: Map<Line, number> | null = null;
+  let taxed = 0;
+  if (total !== null && Math.abs(total - sum) > NEAR) {
+    const taxRow = [...extras, ...foot].some((r) => /\b(tax|[csiu]?gst)\b/i.test(r.text));
+    const near = Math.min(NEAR, Math.max(20, sum * 0.002));
+    for (const rate of [null, ...(taxRow ? [3, 5, 12, 18, 28, 40] : [])]) {
+      const each = new Map(
+        [...picked].map(([l, p]) => [l, Math.round(p * (1 + (rate ?? l.tax) / 100))]),
+      );
+      const all = [...each.values()].reduce((n, p) => n + p, 0);
+      if (Math.abs(all - total) > (rate === null ? NEAR * 2 : near)) continue;
+      withTax = each;
+      taxed = rate ?? 0;
+      break;
+    }
+  }
+  // Two discounts, or one the bill does not give: the same part is missing from other lines too.
+  const part = (l: Line) => (l.ways[0] && picked.has(l) ? picked.get(l)! / l.ways[0] : null);
+  const parts = lines.map(part);
+  const goods = lines.map((l, i): Goods => {
+    const { list, tax: _t, ways, read, ...g } = l;
+    void [list, _t];
+    const net = picked.get(l) ?? null;
+    const near = (n: number) => net !== null && Math.abs(n - net) <= Math.max(50, net * 0.002);
+    const mine = parts[i];
+    const alike =
+      !!mine &&
+      mine > 0.5 &&
+      mine < 1.5 &&
+      parts.some((p, k) => k !== i && !!p && Math.abs(p / mine - 1) <= 0.003);
     return {
       ...g,
-      amount,
-      checked: !!way || !!paid || (whole !== null && Math.abs(whole - list[0]!.paise) <= 6),
+      amount: withTax?.get(l) ?? net,
+      ...(net !== null ? { net } : {}),
+      // An amount that was only worked out from them proves nothing, unless the bill then adds up.
+      checked: (ways.some(near) && (read || !!way || !!withTax)) || (read && alike),
     };
   });
-  // A total that does not agree is only believed where the bill calls it one.
-  const seenTotal =
-    totals
-      .filter((t) => t.named && t.paise >= sum * 0.7 && t.paise <= sum * 1.4)
-      .sort((a, b) => a.cost - b.cost)[0]?.paise ?? null;
   return {
     goods,
     head: rows.slice(0, top),
     foot,
-    total: paid?.paise ?? way?.total.paise ?? (words !== null ? words * 100 : seenTotal),
-    adds: !!way || !!paid,
+    // Not the rows of a tax summary: those have a figure in every column.
+    extras: [
+      ...extras,
+      ...foot.filter((r) => extraOf(r) && r.words.filter((w) => /\d/.test(w.text)).length <= 2),
+    ],
+    missed,
+    total,
+    adds:
+      total !== null &&
+      Math.abs(total - goods.reduce((n, g) => n + (g.amount ?? 0), 0)) <= NEAR * 2,
+    ...(taxed ? { taxed } : {}),
   };
 }

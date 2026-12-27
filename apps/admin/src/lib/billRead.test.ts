@@ -152,6 +152,13 @@ describe('other lines the paper does not settle', () => {
     expect(d.cart).toEqual([]);
     expect(d.aiNote).toContain('does not say which unit');
   });
+  it('0113: with one unit there is none to choose, and another one was on the paper: nothing goes in', () => {
+    const c = open([line({ item_id: 'p', flags: ['unit_unclear'], source_text: 'Toy 20 DOZ' })])
+      .cards[0]!;
+    expect(c).toMatchObject({ item: piece, qty: '', price: '' });
+    expect(c.read).toMatchObject({ qty: '20', state: 'shown' });
+    expect(billFromCards([c]).problems).toHaveLength(1);
+  });
   it('a new item with no units keeps its figures on the line', () => {
     const { cards } = open([line({ proposed_item_name: 'Toy 80', flags: [] })]);
     expect(cards[0]).toMatchObject({ item: null, search: 'Toy 80', qty: '' });

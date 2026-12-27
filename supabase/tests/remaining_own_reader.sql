@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(40);
+select plan(45);
 insert into auth.users(id) values
  ('a1000000-0000-0000-0000-000000000001'),('a1000000-0000-0000-0000-000000000002'),('a1000000-0000-0000-0000-000000000003'),('a1000000-0000-0000-0000-000000000004');
 create function pg_temp.act(p_user text) returns void language sql as
@@ -53,7 +53,7 @@ create function pg_temp.d(p_key text) returns purchase_drafts language sql as $$
 -- Sending with the supplier and the names
 insert into items(tenant_id,name,unit1,unit2,conv1,client_id) values (current_tenant_id(),'Tea','ctn','pkt',20,'ai-tea');
 select set_config('ai.tea',(select id::text from items where client_id='ai-tea'),false);
-create function pg_temp.read(p_note text,p_lines jsonb) returns jsonb language sql as $$ select jsonb_build_object('scan_note',p_note,'printed_total_paise',87000,
+create function pg_temp.read(p_note text,p_lines jsonb,p_version int default 1) returns jsonb language sql as $$ select jsonb_build_object('scan_note',p_note,'version',p_version,'printed_total_paise',87000,
  'supplier_id',current_setting('ai.party'),'bill_no','77','ai_note','Date not read','lines',p_lines) $$;
 create function pg_temp.said(p_text text,p_item text,p_amount bigint,p_qty numeric default 1,p_flags text default '[]') returns jsonb language sql as
  $$ select jsonb_build_object('source_text',p_text,'item_id',current_setting('ai.'||p_item,true),'qty',p_qty,'unit_price_paise',0,'printed_line_total_paise',p_amount,'flags',p_flags::jsonb) $$;
@@ -78,7 +78,9 @@ select pg_temp.act('2');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea',jsonb_build_array(pg_temp.said('x','tea',100))))$$,'%DSB_SCAN_CHANGED%','names changed meanwhile: read again');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar','[]'))$$,'%1 to 200 lines%','nothing read is no draft');
 select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','oitem',100))))$$,'%item not found%','another shop''s item is refused');
-select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)))||jsonb_build_object('bill_date',(current_date+3)::text))$$,'%future%','a date to come is refused');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)))||jsonb_build_object('bill_date',(shop_business_date(pg_temp.id('shop'))+1)::text))$$,'%future%','tomorrow''s date is refused');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)),2))$$,'%DSB_SCAN_READ%','a reading of another version is refused');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100)))-'version')$$,'%DSB_SCAN_READ%','or of none');
 select is((select (d).status||(d).version from pg_temp.d('s') d),'scan1','after every refusal it still waits');
 select is(fill_bill_scan(pg_temp.id('s'),pg_temp.read(' tea,  sugar',jsonb_build_array(
   pg_temp.said('Tee 20 x3','tea',54000,3)||'{"strip":{"page":1,"top":10.123,"bottom":20,"left":5,"right":60.5,"turn":3,"x":"y"}}',
@@ -94,6 +96,8 @@ select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, su
 select lives_ok($$select leave_bill_to_claude(pg_temp.id('s'))$$,'read badly: it goes back');
 select is((select (d).status||'|'||coalesce((d).read_by,'-')||'|'||coalesce((d).supplier_id::text,'-')||'|'||coalesce((d).bill_no,'-')||'|'||(d).scan_note from pg_temp.d('s') d),'scan|-|-|-|tea, sugar','what the app read is gone, what the owner said stays');
 select lives_ok($$select leave_bill_to_claude(pg_temp.id('s'))$$,'twice is no error');
+select throws_like($$select fill_bill_scan(pg_temp.id('s'),pg_temp.read('tea, sugar',jsonb_build_array(pg_temp.said('x','tea',100))))$$,'%DSB_SCAN_READ%','a slower phone does not undo it');
+select is((select (d).status||'|'||((d).scan_since is not null) from pg_temp.d('s') d),'scan|true','it waits for Claude from now on');
 reset role; set role anon;
 select pg_temp.ai(current_setting('ai.k'));
 select is(jsonb_array_length(ai_scans()),1,'Claude finds it');
@@ -129,6 +133,15 @@ select is(jsonb_array_length(bill_reader_memory(pg_temp.id('shop'))->'written'),
 select is(jsonb_array_length(bill_reader_memory(pg_temp.id('shop'))->'bought'),1,'nor its cost');
 insert into items(tenant_id,name,unit1,unit2,conv1,client_id) values (current_tenant_id(),'TEA','ctn','pkt',24,'ai-tea2');
 select is((select e->>2 from jsonb_array_elements(bill_reader_memory(pg_temp.id('shop'))->'written') e where e->>1='Tee 20 x3'),(select id::text from items where client_id='ai-tea2'),'unless its units were corrected: then the new one is meant');
+-- A quantity nobody could read is written as 1. The owner put another item there, once: that is not what the writing means.
+select set_config('ai.u',send_bill_scan_about(pg_temp.id('shop'),'n3',jsonb_build_array(pg_temp.pg('image/jpeg','c')),'{}')->>'id',false);
+select fill_bill_scan(pg_temp.id('u'),pg_temp.read(null,jsonb_build_array(pg_temp.said('Blur A','zzz',null,1,'["name_unclear","qty_unclear"]'),pg_temp.said('Blur B','zzz',null,1,'["name_unclear"]'))));
+select start_purchase_draft_review(pg_temp.id('u'));
+select set_config('ai.bill2',post_purchase(pg_temp.id('shop'),pg_temp.id('party'),'B-2',current_date,0,0,current_setting('ai.u'),
+ jsonb_build_array(jsonb_build_object('item_id',current_setting('ai.item'),'unit_level',1,'qty',1,'unit_price_paise',700),
+  jsonb_build_object('item_id',current_setting('ai.item'),'unit_level',1,'qty',1,'unit_price_paise',800)),null)::text,false);
+select link_purchase_draft(pg_temp.id('u'),2,pg_temp.id('bill2'));
+select is((select string_agg(e->>1,',' order by e->>1) from jsonb_array_elements(bill_reader_memory(pg_temp.id('shop'))->'written') e where e->>1 like 'Blur%'),'Blur B','a quantity that was not read teaches nothing');
 reset role;
 select ok(phase6_export_tenant(pg_temp.id('shop'))::text like '%"read_by": "phone"%' or phase6_export_tenant(pg_temp.id('shop'))::text like '%"read_by":"phone"%','the backup keeps who read a bill') from set_config('request.jwt.claims','{"sub":"a1000000-0000-0000-0000-000000000001","role":"authenticated"}',true);
 select throws_ok($$update purchase_drafts set read_by=null where id=pg_temp.id('t')$$,'23514',null,'a read draft always says who read it');

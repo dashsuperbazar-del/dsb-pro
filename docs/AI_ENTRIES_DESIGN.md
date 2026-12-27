@@ -186,11 +186,17 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   that fits, and the rate must be near the last one paid. Otherwise the line is `name_unclear` with its cut-out (left, right, top, bottom,
   turned upright). A name recognised from memory carries the soft flag `check`.
 - **`fill_bill_scan`** (owner/manager): `scan` → `ai_draft` with `read_by='phone'`, through the same line checks as Claude's `ai_draft_upsert`
-  (`dsb_draft_lines`). Refused when the bill was read meanwhile (`DSB_SCAN_READ`) or its names changed (`DSB_SCAN_CHANGED`).
+  (`dsb_draft_lines`). Refused when the bill was read meanwhile, also when it was given back since (`version`; `DSB_SCAN_READ`), or its names
+  changed (`DSB_SCAN_CHANGED`).
 - **`bill_reader_memory`**: writings, last rates and hints of the shop; costs only with POST_PURCHASES or VIEW_REPORTS. Kept on the phone so
   a bill can be read without a signal; removed when the person becomes a cashier.
 - **`leave_bill_to_claude`**: an unopened draft read by the phone goes back to waiting. "Ask Claude" (§13) and the 4-hour check stay as backup.
 - **Without a signal**: "Read it here now" makes a saved draft on the phone with its photos; nothing is on the server until it is posted.
+- **What stands under the goods** (`reader/foot.ts`): GST, freight, discount, round-off, an old balance and a payment are no items. GST at one
+  rate goes into the lines, so the cost is GST-inclusive; freight, discount and an old balance are said in the note. The total is what this
+  bill comes to, without an old balance. A line whose amount or name could not be read stays on the bill or is named in the note.
+- **Doubt is said, never smoothed over**: a quantity that quantity × rate disproves is flagged, a unit the item does not have is asked, a
+  date nobody could read is marked beside the date box. Such a quantity is not learnt from.
 - **A phone that cannot do it** (no OffscreenCanvas, or it died twice on the same bill): the bill waits for Claude as before.
 
 Silent corruption first: a wrong digit that still adds up (the rate is compared with the last cost); a remembered name for a look-alike
@@ -198,4 +204,6 @@ item (rate must fit, `check` flag, photo beside the line); a size taken as a qua
 not read (today, said in the note). Drafts only: nothing is posted, and stock and balances do not move, before the owner posts the bill.
 
 Known limits: not yet tried on a real phone; printed bills far better than handwriting for names; the writing on a bill read without a
-signal is not learnt, and the same photos sent later could make a second draft (the duplicate-bill question covers the posting).
+signal is not learnt, and the same photos sent later could make a second draft (the duplicate-bill question covers the posting). A send that
+got no answer must be tried again or cancelled before the phone reads the photos itself. An item named like a total ("Total Mint") beside an
+unlabelled sum can still be taken for the total; the note then says that the lines do not add up.

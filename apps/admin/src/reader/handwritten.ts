@@ -1,6 +1,7 @@
 import { figuresIn, plainFigure, type Figure } from './figures';
+import { billTotal, extraOf, onlyFootWords, totalsOf } from './foot';
 import type { Row, Word } from './rows';
-import { settle } from './sums';
+import { NEAR, settle } from './sums';
 
 /** One line of goods, before anything is known about the item. Money in paise. */
 export type Goods = {
@@ -15,7 +16,9 @@ export type Goods = {
   free?: number;
   rate: number | null;
   unit: string;
-  /** Amount and bill agree, or quantity × rate does. */
+  /** The amount before tax, where the bill puts the tax on top. */
+  net?: number;
+  /** Quantity × rate gives the amount. */
   checked: boolean;
   /** How sure the name was read, 0 to 1. */
   sure: number;
@@ -26,14 +29,16 @@ export type Sheet = {
   head: Row[];
   /** What stands below them. */
   foot: Row[];
+  /** Rows among and under the goods that are none, and the owner should know of: freight, an old balance. */
+  extras: Row[];
+  /** Rows that may be goods, but nothing on them could be used. */
+  missed: Row[];
   total: number | null;
   /** The lines add up to the total. */
   adds: boolean;
+  /** One GST rate, written under the goods, was put on every line. */
+  taxed?: number;
 };
-
-const EXTRA =
-  /\b(fr[ei]+ght|bh?ada|auto|transport|cartage|hamali|loading|labou?r|old|prev\w*|bal\w*|due|baki|discount|disc|less|scheme|round\w*|paid|jama|cash|upi)\b/i;
-const TOTAL = /\b(g\.?\s*total|total|totl|tot|net|payable|sum)\b/i;
 
 /** The figure a line ends with: the last word that can be one. A stray mark may stand after it. */
 function amountIn(row: Row): { at: number; list: Figure[] } | null {
@@ -69,9 +74,16 @@ const UNITS =
   /^(kgs?|gms?|g|ltrs?|l|ml|pcs?|p|pkts?|packets?|packs?|dzn?|doz|dozens?|ctns?|cartons?|box|bx|bags?|bori|cases?|peti|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
 export const isUnit = (t: string) => UNITS.test(t);
 
+const HEAD =
+  /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{6}/i;
 /** Reads a bill without a table: names on the left, amounts on the right, the total under them. */
 export function handwritten(rows: Row[]): Sheet {
   const cand = rows.map(amountIn);
+  const extra = rows.map(extraOf);
+  const total = totalsOf(rows);
+  // A name, and something that may be its size or its count.
+  const named = (i: number) =>
+    /[a-z]{3}/i.test(rows[i]!.text) && /\d/.test(rows[i]!.text) && !extra[i] && !total[i];
   type Way = {
     from: number;
     to: number;
@@ -82,23 +94,23 @@ export function handwritten(rows: Row[]): Sheet {
   };
   let best: Way | null = null;
   for (let k = 1; k < rows.length; k++) {
-    const total = cand[k];
-    if (!total) continue;
+    const sum = cand[k];
+    // A line with a name is goods: two others can add up to it by chance.
+    if (!sum || (!total[k] && /[a-z]{3}/i.test(rows[k]!.text) && !onlyFootWords(rows[k]!.text)))
+      continue;
     // Walks up from the total. Rows without a figure belong to the line above or below them.
     const use: number[] = [];
     for (let s = k - 1; s >= 0 && use.length < 40; s--) {
-      if (!cand[s] || TOTAL.test(rows[s]!.text)) {
+      if (!cand[s] || total[s]) {
         if (cand[s]) break;
         continue;
       }
       use.unshift(s);
       const lines = use.map((i) => {
         const list = cand[i]!.list.slice(0, 5);
-        return /\b(less|disc\w*)\b/i.test(rows[i]!.text)
-          ? list.map((f) => ({ ...f, paise: -f.paise }))
-          : list;
+        return extra[i] === 'less' ? list.map((f) => ({ ...f, paise: -f.paise })) : list;
       });
-      const way = settle(lines, total.list.slice(0, 5));
+      const way = settle(lines, sum.list.slice(0, 5));
       if (!way) continue;
       const cost = way.cost - 0.9 * use.length;
       if (!best || cost < best.cost)
@@ -106,43 +118,59 @@ export function handwritten(rows: Row[]): Sheet {
     }
   }
   // One line and the same figure below it is no proof: it can be a phone number written twice.
-  if (best && best.use.length === 1 && cand.filter(Boolean).length > 3) best = null;
+  if (best && best.use.length === 1 && !total[best.to] && cand.filter(Boolean).length > 3)
+    best = null;
 
-  const make = (i: number, amount: number | null, checked: boolean): Goods => ({
+  const wide = Math.max(1, ...rows.map((r) => r.right));
+  const beside = (i: number, k: number) =>
+    !!cand[i] &&
+    !!cand[k] &&
+    Math.abs(rows[i]!.words[cand[i]!.at]!.x1 - rows[k]!.words[cand[k]!.at]!.x1) < wide * 0.14;
+  const make = (i: number, amount: number | null): Goods => ({
     row: rows[i]!,
-    ...parts(rows[i]!, cand[i]!.at),
+    ...parts(rows[i]!, amount === null ? rows[i]!.words.length : cand[i]!.at),
     amount,
     qty: null,
     rate: null,
     unit: '',
-    checked,
+    checked: false,
   });
-  if (best) {
-    const { from, to, picks, total, use } = best;
-    const goods = use
-      .map((i, n) => make(i, picks[n]!.paise, true))
-      .filter((g) => !EXTRA.test(g.row.text));
-    const kept = new Set(goods.map((g) => g.row));
+  const sheet = (use: number[], goods: Goods[], from: number, end: number, sum: number | null) => {
+    const adds =
+      sum !== null && Math.abs(goods.reduce((n, g) => n + (g.amount ?? 0), 0) - sum) <= NEAR;
     return {
       goods,
       head: rows.slice(0, from),
-      foot: [
-        ...rows.slice(from, to).filter((r) => !kept.has(r) && EXTRA.test(r.text)),
-        ...rows.slice(to + 1),
-      ],
-      total: total.paise,
-      adds: goods.length > 0,
+      foot: rows.slice(end + 1),
+      extras: rows.filter((_, i) => i >= from && i !== end && extra[i]),
+      missed: rows.filter((r, i) => {
+        if (i >= end || use.includes(i) || extra[i] || total[i] || !/[a-z]{3}/i.test(r.text))
+          return false;
+        // More lines with an amount in the same column, above the ones that add up.
+        if (i < from && beside(i, end) && !HEAD.test(r.text)) return true;
+        // Where the lines add up, a name alone is the rest of the one above it.
+        if (adds) return i > from && named(i);
+        // Right above the first line there may be one whose amount could not be read, or the date and the number.
+        return i > from || (i === from - 1 && !HEAD.test(r.text));
+      }),
+      total: sum,
+      adds,
     };
+  };
+  if (best) {
+    const { from, to, picks, use } = best;
+    const goods = use.flatMap((i, n) => (extra[i] ? [] : [make(i, picks[n]!.paise)]));
+    const sum = best.total.paise;
+    return sheet(use, goods, from, to, billTotal(sum, sum, rows.slice(to + 1), null));
   }
   // Nothing adds up. The amounts stand in one column at the right; the total is the row that says so, or the biggest
   // figure without a name, below the others.
   const right = cand.flatMap((c, i) => (c ? [rows[i]!.words[c.at]!.x1] : [])).sort((a, b) => a - b);
   const edge = right[Math.floor(right.length * 0.6)] ?? 0;
-  const wide = Math.max(1, ...rows.map((r) => r.right));
   const inColumn = cand.map(
     (c, i) => !!c && Math.abs(rows[i]!.words[c.at]!.x1 - edge) < wide * 0.14,
   );
-  let end = rows.findIndex((r, i) => inColumn[i] && i > 0 && TOTAL.test(r.text));
+  let end = rows.findIndex((_, i) => inColumn[i] && i > 0 && total[i]);
   if (end < 0) {
     const most = Math.max(0, ...cand.map((c, i) => (inColumn[i] ? c!.list[0]!.paise : 0)));
     end = rows.findIndex(
@@ -151,17 +179,23 @@ export function handwritten(rows: Row[]): Sheet {
     );
   }
   const stop = end < 0 ? rows.length : end;
-  const use = rows.map((_, i) => i).filter((i) => i < stop && inColumn[i]);
+  const first = inColumn.findIndex((c, i) => c && i < stop);
+  // A line whose amount could not be read is asked for, like any other.
+  const use = rows
+    .map((_, i) => i)
+    .filter((i) => first >= 0 && i >= first && i < stop && (inColumn[i] || named(i)));
   const goods = use
-    .map((i) => make(i, cand[i]!.list[0]!.paise, false))
-    .filter((g) => !EXTRA.test(g.row.text));
-  return {
+    .filter((i) => !extra[i])
+    .map((i) => make(i, inColumn[i] ? cand[i]!.list[0]!.paise : null));
+  const sum = goods.reduce((n, g) => n + (g.amount ?? 0), 0);
+  const seen = end < 0 ? null : billTotal(sum, null, rows.slice(end), null);
+  return sheet(
+    use,
     goods,
-    head: rows.slice(0, use[0] ?? rows.length),
-    foot: end < 0 ? [] : rows.slice(end + 1),
-    total: end < 0 ? null : cand[end]!.list[0]!.paise,
-    adds: false,
-  };
+    first < 0 ? rows.length : first,
+    stop,
+    seen ?? (end < 0 ? null : cand[end]!.list[0]!.paise),
+  );
 }
 
 /** Every whole or part number that can be seen in the figures of a line, in the order written. */

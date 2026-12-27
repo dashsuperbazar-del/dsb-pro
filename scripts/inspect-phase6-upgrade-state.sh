@@ -2488,7 +2488,7 @@ do $$ begin
 end $$;
 select (select present from _ownreader_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_attribute where attrelid=to_regclass('public.purchase_drafts') and attname='read_by' and not attisdropped)),
+   ((select count(*)=2 from pg_attribute where attrelid=to_regclass('public.purchase_drafts') and attname in ('read_by','scan_since') and not attisdropped)),
    (exists(select 1 from pg_constraint where conrelid=to_regclass('public.purchase_drafts') and conname='purchase_drafts_ai_key_check' and position('read_by' in pg_get_constraintdef(oid))>0)),
    (to_regprocedure('public.dsb_draft_lines(uuid,uuid,integer,jsonb)') is not null and position('dsb_draft_lines' in coalesce((select prosrc from pg_proc where oid=to_regprocedure('public.ai_draft_upsert(jsonb)')),''))>0 and not coalesce(has_function_privilege('anon',to_regprocedure('public.dsb_draft_lines(uuid,uuid,integer,jsonb)'),'execute'),false)),
    (to_regprocedure('public.fill_bill_scan(uuid,jsonb)') is not null and to_regprocedure('public.leave_bill_to_claude(uuid)') is not null and to_regprocedure('public.bill_reader_memory(uuid)') is not null

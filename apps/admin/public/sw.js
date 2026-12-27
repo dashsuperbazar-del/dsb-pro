@@ -118,7 +118,8 @@ async function readerFile(request, url) {
   if (hit) return hit;
   const response = await fetch(request);
   if (isAsset(response)) {
-    const name = (href) => href.replace(/-[^-]{8}(\.\w+)$/, '$1');
+    // The hash may hold a "-" itself: find-TknwdM-b.onnx.
+    const name = (href) => href.replace(/-[\w-]{8}(\.\w+)$/, '$1');
     const old = (await cache.keys()).filter((k) => name(k.url) === name(url.href));
     // A full phone must not stop the reading: then it is downloaded again the next time.
     await cache

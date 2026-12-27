@@ -193,7 +193,11 @@ export async function readScan(shop: ReaderShop, s: BillScan): Promise<boolean> 
       stays('The app found no item lines on it. Let Claude read it, or enter it by hand.');
       return false;
     }
-    const became = await fillBillScan(s.id, { ...bill, scan_note: s.scan_note });
+    const became = await fillBillScan(s.id, {
+      ...bill,
+      scan_note: s.scan_note,
+      version: s.version,
+    });
     if (became === 'changed') {
       // The list brings the new names, and it is read again with them.
       setTries(s.id, 0);

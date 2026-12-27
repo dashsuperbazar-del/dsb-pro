@@ -124,7 +124,7 @@ test('0113: without a signal the bill is read here and opens as a saved draft wi
   localStorage.clear();
   api.listBillScans.mockResolvedValue([]);
   api.listAiDrafts.mockResolvedValue([]);
-  api.sendBillScan.mockRejectedValue(new Error('You are offline'));
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   const row = {
     draft_id: N,
     draft_version: 1,

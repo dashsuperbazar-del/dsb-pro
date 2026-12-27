@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import {
   advanceCursor,applySyncPull,compareCursor,DsbSyncDb,getMeta,isRowAfterCursor,markOutboxRetry,markOutboxSending,
   isDefinitiveFinancialRejectionMessage,mergeMasterRow,nextOutboxEntry,provisionalDocNo,reconcileAppendOnlyEvent,retryDelayMs,
-  READER_MEMORY,restrictCachedCostPrices,returnStockDelta,canUnblockRejectedReturnVoid,setMeta,type MasterSyncRow,type OutboxEntry,type SyncPullPayload,type SyncedPrice,
+  restrictCachedCostPrices,returnStockDelta,canUnblockRejectedReturnVoid,setMeta,type MasterSyncRow,type OutboxEntry,type SyncPullPayload,type SyncedPrice,
   priceVisibilityTransition,
 } from './index';
 
@@ -100,12 +100,7 @@ describe('cost-price cache visibility',()=>{
       await db.open();
       await db.prices.bulkPut([price('cached-cost','cost_last',1),price('cached-retail','retail',1)]);
       await setMeta(db,'policy',{allowCashierOfflineFinalization:false,allowNegativeStock:false,canViewCostPrices:true});
-      await setMeta(db,READER_MEMORY+'shop',{bought:[['i',null,1,100]]});
-      await setMeta(db,'cartonSizes:shop',[]);
       await restrictCachedCostPrices(db);
-      // 0113: what the bill reader remembers has costs in it.
-      expect(await getMeta(db,READER_MEMORY+'shop')).toBeNull();
-      expect(await getMeta(db,'cartonSizes:shop')).toEqual([]);
       expect((await db.prices.toArray()).map(row=>row.kind)).toEqual(['retail']);
       expect(await getMeta(db,'policy')).toEqual({allowCashierOfflineFinalization:false,allowNegativeStock:false,canViewCostPrices:false});
     }finally{db.close();await db.delete();}

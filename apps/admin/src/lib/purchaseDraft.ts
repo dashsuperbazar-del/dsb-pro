@@ -46,6 +46,8 @@ export type PurchaseDraft = {
   supplierText?: string;
   /** AI Entries: the total written on the bill, to compare with the items. Never decides the bill's total. */
   printedTotalPaise?: number;
+  /** AI Entries: no date could be read, and this day was filled in: said beside the date until it is changed. */
+  dateUnread?: string;
 };
 export type SavedPurchaseDraft = { key: string; draft: PurchaseDraft };
 /** N08: the purchase editor holds typed input (a preselected supplier alone does not count). */

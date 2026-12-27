@@ -3,6 +3,8 @@
 
 -- Who read a bill: Claude or the app on the owner's phone. Null: not read yet, or read before this.
 alter table purchase_drafts add column read_by text check(read_by in ('claude','phone'));
+-- When a bill was given back to Claude. Null: it waits since it was sent.
+alter table purchase_drafts add column scan_since timestamptz;
 alter table purchase_drafts drop constraint purchase_drafts_ai_key_check;
 alter table purchase_drafts add constraint purchase_drafts_ai_key_check
  check(ai_key_id is not null or read_by is not distinct from 'phone' or status in ('scan','rejected'));
@@ -119,10 +121,12 @@ begin
  perform phase3_assert_shop(v_d.shop_id);
  if v_d.status<>'scan' then raise exception 'DSB_SCAN_READ: this bill has just been read; it is under AI drafts now'; end if;
  if p_draft is null or jsonb_typeof(p_draft)<>'object' then raise exception 'DSB_SCAN_INVALID: nothing was read'; end if;
+ -- Read and given back to Claude while a slower phone was still reading: that phone does not undo it.
+ if (p_draft->>'version')::int is distinct from v_d.version then raise exception 'DSB_SCAN_READ: this bill was read meanwhile'; end if;
  v_lines:=p_draft->'lines';
  if v_lines is null or jsonb_typeof(v_lines)<>'array' or jsonb_array_length(v_lines) not between 1 and 200
  then raise exception 'DSB_SCAN_INVALID: 1 to 200 lines'; end if;
- if (p_draft->>'bill_date')::date>current_date+1 then raise exception 'DSB_SCAN_INVALID: bill date in the future'; end if;
+ if (p_draft->>'bill_date')::date>shop_business_date(v_d.shop_id) then raise exception 'DSB_SCAN_INVALID: bill date in the future'; end if;
  -- Names said on another phone while this one was reading are not lost: it reads again with them.
  if coalesce(btrim(regexp_replace(v_d.scan_note,'\s+',' ','g')),'') is distinct from coalesce(btrim(regexp_replace(p_draft->>'scan_note','\s+',' ','g')),'')
  then raise exception 'DSB_SCAN_CHANGED: the names on this bill were changed meanwhile, read it again'; end if;
@@ -155,8 +159,44 @@ begin
  if v_d.status='scan' then return; end if;
  if v_d.status<>'ai_draft' or v_d.read_by is distinct from 'phone' then raise exception 'DSB_DRAFT_OPENED: this bill was opened or closed meanwhile'; end if;
  if not exists(select 1 from purchase_draft_photos where draft_id=v_d.id and deleted_at is null) then raise exception 'DSB_DRAFT_NO_PHOTO: its photo is gone, scan the bill again'; end if;
- update purchase_drafts set status='scan',read_by=null,supplier_id=null,proposed_supplier_name=null,bill_no=null,bill_date=null,printed_total_paise=null,ai_note=null
+ update purchase_drafts set status='scan',scan_since=now(),read_by=null,supplier_id=null,proposed_supplier_name=null,bill_no=null,bill_date=null,printed_total_paise=null,ai_note=null
  where id=v_d.id;
+end $$;
+
+-- Re-issued from 0112: a bill given back to Claude waits from then on, so it is not taken for one of the run before.
+create or replace function start_bill_reading(p_shop_id uuid) returns jsonb
+language plpgsql security definer set search_path=public as $$
+declare v_r bill_readers%rowtype; v_token text; v_waiting int; v_status int; v_problem text; v_started boolean:=false; v_next timestamptz;
+begin
+ if coalesce("current_role"(),'') not in ('owner','manager') then raise exception 'not permitted'; end if;
+ perform phase3_assert_shop(p_shop_id);
+ -- Two taps, or two phones: the second waits here and then finds it running.
+ select * into v_r from bill_readers where shop_id=p_shop_id and deleted_at is null for update;
+ if found then select decrypted_secret into v_token from vault.decrypted_secrets where id=v_r.secret_id; end if;
+ if v_token is null then raise exception 'DSB_READER_NOT_SET: Read now is not set up yet'; end if;
+ select count(*) into v_waiting from purchase_drafts where shop_id=p_shop_id and status='scan' and scan_problem is null and deleted_at is null;
+ if v_waiting=0 then return jsonb_build_object('state','none','waiting',0); end if;
+ -- Bills of the last start are still waiting. When only newer ones wait, that run is over.
+ if v_r.next_start_at>now() and exists(select 1 from purchase_drafts where shop_id=p_shop_id and status='scan' and scan_problem is null
+   and deleted_at is null and coalesce(scan_since,created_at)<=v_r.last_started_at) then
+   return jsonb_build_object('state','running','waiting',v_waiting,'since',v_r.last_started_at,'next',v_r.next_start_at);
+ end if;
+ if not exists(select 1 from ai_keys where shop_id=p_shop_id and revoked_at is null and deleted_at is null and expires_at>now()) then
+   v_problem:='key';
+ else
+   -- The server ends a request after 8 seconds and would forget the start: time spent waiting for another phone is taken off.
+   v_status:=dsb_start_reader(v_r.routine_id,v_token,
+     least(6500,greatest(1000,7500-extract(epoch from clock_timestamp()-statement_timestamp())*1000))::int);
+   -- 503 says "not now". Any other failure at Claude's side may have come after the start.
+   v_problem:=case when v_status between 200 and 299 then null when v_status in (401,403) then 'token' when v_status=404 then 'gone'
+     when v_status=429 then 'limit' when v_status between 400 and 499 then 'paused' when v_status=503 then 'down' else 'unknown' end;
+   v_started:=v_problem is null or v_problem='unknown';
+ end if;
+ v_next:=now()+least(4+v_waiting,20)*interval '1 minute';
+ update bill_readers set last_problem=v_problem,last_started_at=case when v_started then now() else last_started_at end,
+   next_start_at=case when v_started then v_next end where id=v_r.id;
+ return jsonb_strip_nulls(jsonb_build_object('state',case when v_started then 'started' else 'failed' end,'waiting',v_waiting,
+   'since',case when v_started then now() end,'next',case when v_started then v_next end,'problem',v_problem));
 end $$;
 
 -- Owner/manager: all the app reads bills with. The writing that became an item on a posted bill, what each item cost last from
@@ -180,7 +220,9 @@ begin
       join purchase_bills pb on pb.id=cur.id and pb.tenant_id=d.tenant_id and pb.shop_id=d.shop_id and pb.voided_at is null and pb.status='POSTED' and pb.deleted_at is null
       where d.tenant_id=v_tenant and d.shop_id=p_shop_id and d.status='posted' order by pb.business_date desc,pb.created_at desc limit 400),
     said as (select *,count(*) over(partition by bill_id) n,row_number() over(partition by bill_id order by line_no) rn,count(*) over(partition by bill_id,amount) alike from (
-      select b.bill_id,b.party_id,b.business_date,b.created_at,l.line_no,l.item_id,l.qty,l.received_qty,left(coalesce(l.source_text,l.proposed_item_name),120) txt,
+      select b.bill_id,b.party_id,b.business_date,b.created_at,l.line_no,l.item_id,l.received_qty,
+       -- Written there because nobody could read it: it says nothing about which line this became.
+       case when l.flags && array['qty_unclear','qty_from_amount'] then null else l.qty end qty,left(coalesce(l.source_text,l.proposed_item_name),120) txt,
        coalesce(l.printed_line_total_paise,round(l.qty*l.unit_price_paise)::bigint) amount
       from bill b join purchase_draft_lines l on l.draft_id=b.id and l.draft_version=b.version and l.deleted_at is null) x),
     paid as (select *,count(*) over(partition by bill_id) n,row_number() over(partition by bill_id order by line_no) rn,count(*) over(partition by bill_id,amount) alike from (
