@@ -97,17 +97,18 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
         >
           <ol>
             <li>
-              Open{' '}
+              Do this in the browser, not in the Claude app, which has no API choice. Hold{' '}
               <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer">
                 your tasks at Claude
-              </a>{' '}
-              and tap “Read waiting bill photos”, then Edit.
+              </a>
+              , tap “Open in new tab” and sign in.
             </li>
-            <li>Under the trigger tap +, choose API, then Generate token.</li>
-            <li>Copy the link and the token into these two boxes. The token is shown once.</li>
+            <li>Tap “Read waiting bill photos”, then the menu next to its name, then Edit.</li>
+            <li>In the Trigger row tap +, choose API and copy the Fire URL into the first box.</li>
+            <li>Tap Generate token and copy it into the second box. It is shown once.</li>
           </ol>
           <label>
-            Link from Claude
+            Link from Claude (Fire URL)
             <input
               name="reader-address"
               value={address}
