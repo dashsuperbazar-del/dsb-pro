@@ -52,7 +52,7 @@ test('reset empties the app; Recover brings the old data back, all or nothing', 
   await page.goto('/settings');
   const p2 = page.getByRole('region', { name: 'Reset everything' });
   // The choice was saved with the restore point and can still be changed.
-  await expect(p2.getByLabel(/Also erase the old cloud backups/)).toBeChecked();
+  await expect(p2.getByLabel(/Also erase all older cloud backups, this shop’s too/)).toBeChecked();
   await p2.getByRole('button', { name: 'Restore…' }).click();
   await p2.getByLabel('Type CONFIRM').fill('CONFIRM');
   await p2.getByLabel('Your password').fill(PASSWORD);

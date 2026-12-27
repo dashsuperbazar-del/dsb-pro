@@ -207,7 +207,7 @@ export function ShopResetPanel() {
                     }}
                   />{' '}
                   {p.eraseBackups
-                    ? 'Also erase the old cloud backups (gone forever)'
+                    ? 'Also erase all older cloud backups, this shop’s too (gone forever; one new backup is made first)'
                     : 'Old cloud backups are kept (can be restored from backups later)'}
                 </label>
               </div>
@@ -316,7 +316,8 @@ export function ShopResetPanel() {
                 checked={afterDay30 === 'erase'}
                 onChange={() => setAfterDay30('erase')}
               />{' '}
-              Erase them too: the data is gone forever, nothing can bring it back
+              Erase them too, also those of the new shop up to that day: gone forever, nothing can
+              bring them back. One new backup is made first
             </label>
             <label>
               <input
