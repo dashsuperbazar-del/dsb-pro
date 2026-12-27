@@ -34,7 +34,12 @@ const ALIKE = [
   'ao',
   'ei',
 ];
-const PAIRS = new Set(ALIKE.flatMap((g) => [...g].flatMap((a) => [...g].map((b) => a + b))));
+/** What it costs to take one letter for another, by their codes: this runs millions of times for one bill. */
+const SWAP = new Float64Array(128 * 128).fill(1);
+for (let c = 0; c < 128; c++) SWAP[c * 128 + c] = 0;
+for (const g of ALIKE)
+  for (const a of g)
+    for (const b of g) if (a !== b) SWAP[a.charCodeAt(0) * 128 + b.charCodeAt(0)] = 0.45;
 
 export const plain = (t: string) =>
   t
@@ -42,22 +47,30 @@ export const plain = (t: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
+let row = new Float64Array(64);
 /** How alike two words are, 0 to 1. */
 export function alike(a: string, b: string): number {
   if (a === b) return 1;
   if (!a || !b) return 0;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  const n = b.length;
+  if (row.length <= n) row = new Float64Array(n + 64);
+  for (let j = 0; j <= n; j++) row[j] = j;
   for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const x = a[i - 1]!;
-      const y = b[j - 1]!;
-      const swap = x === y ? 0 : PAIRS.has(x + y) ? 0.45 : 1;
-      row.push(Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + swap));
+    const x = a.charCodeAt(i - 1);
+    let corner = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const y = b.charCodeAt(j - 1);
+      const swap = x < 128 && y < 128 ? SWAP[x * 128 + y]! : x === y ? 0 : 1;
+      const above = row[j]!;
+      let least = corner + swap;
+      if (above + 1 < least) least = above + 1;
+      if (row[j - 1]! + 1 < least) least = row[j - 1]! + 1;
+      row[j] = least;
+      corner = above;
     }
-    prev = row;
   }
-  return Math.max(0, 1 - prev[b.length]! / Math.max(a.length, b.length));
+  return Math.max(0, 1 - row[n]! / Math.max(a.length, n));
 }
 
 const SIZE = /(\d+(?:\.\d+)?)\s*(kgs?|gms?|gm|g|ml|ltrs?|l)\b/i;
@@ -70,12 +83,36 @@ export function sizeIn(text: string): number | null {
 const rest = (t: string) =>
   plain(t.replace(new RegExp(SIZE, 'gi'), ' ').replace(/\b(rs|mrp)\b\.?/gi, ' '));
 
+/** The words and size of a name. The same item names are asked for on every line of a bill, so they are kept. */
+type Parts = { words: string[]; joined: string; size: number | null };
+let kept = new Map<string, Parts>();
+function partsOf(name: string): Parts {
+  let p = kept.get(name);
+  if (!p) {
+    if (kept.size > 50_000) kept = new Map();
+    const words = rest(name).split(' ').filter(Boolean);
+    kept.set(name, (p = { words, joined: words.join(''), size: sizeIn(name) }));
+  }
+  return p;
+}
+/** Two words compared before: a shop has far fewer words than items. */
+let compared = new Map<string, number>();
+function near(a: string, b: string): number {
+  const key = `${a} ${b}`;
+  let s = compared.get(key);
+  if (s === undefined) {
+    if (compared.size > 200_000) compared = new Map();
+    compared.set(key, (s = alike(a, b)));
+  }
+  return s;
+}
+
 /** How well a written name fits an item's name, 0 to 1. Short forms of a word count nearly as much as the word. */
 export function nameFit(written: string, name: string): number {
-  const w = rest(written).split(' ').filter(Boolean);
-  const n = rest(name).split(' ').filter(Boolean);
+  const { words: w, joined, size: a } = partsOf(written);
+  const { words: n, joined: other, size: b } = partsOf(name);
   if (!w.length || !n.length) return 0;
-  const whole = alike(w.join(''), n.join(''));
+  const whole = alike(joined, other);
   let sum = 0;
   let long = 0;
   const used = new Set<number>();
@@ -84,11 +121,11 @@ export function nameFit(written: string, name: string): number {
     let at = -1;
     n.forEach((y, i) => {
       if (used.has(i)) return;
-      let s = alike(x, y);
+      let s = near(x, y);
       // A figure is that figure or another one, never nearly.
       if (/^\d+$/.test(x) && /^\d+$/.test(y)) s = x === y ? 1 : 0;
       else if (x.length >= 3 && y.length > x.length)
-        s = Math.max(s, 0.92 * alike(x, y.slice(0, x.length)));
+        s = Math.max(s, 0.92 * near(x, y.slice(0, x.length)));
       if (s > best) {
         best = s;
         at = i;
@@ -100,8 +137,6 @@ export function nameFit(written: string, name: string): number {
     long += weight;
   }
   const missing = n.filter((y, i) => !used.has(i) && !/^\d+$/.test(y)).length / n.length;
-  const a = sizeIn(written);
-  const b = sizeIn(name);
   const clash = a !== null && b !== null && Math.abs(a - b) > 0.02 * b ? 0.35 : 0;
   return Math.max(0, Math.max(whole, sum / long - 0.12 * missing) - clash);
 }
