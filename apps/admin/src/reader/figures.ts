@@ -7,7 +7,16 @@ export type Figure = {
   cost: number;
   /** Not read: worked out from the quantity and the rate. */
   made?: boolean;
+  /** A total: what it looked like, where this is not its likeliest reading. */
+  saw?: number;
 };
+
+/** What a figure looked like, where the sums of the bill took another reading of it: the owner is told. */
+export const retold = (
+  f: Figure | null | undefined,
+  list: Figure[] | null | undefined,
+): { saw?: number } =>
+  f && list?.[0] && Math.abs(f.paise - list[0].paise) > 100 ? { saw: list[0].paise } : {};
 
 /** What a letter is when a figure is written there. */
 const LIKE: Record<string, string> = {
