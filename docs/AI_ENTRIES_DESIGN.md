@@ -219,6 +219,17 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   and total. More than one on the photo: the whole one is read, the others are named in the note, for a photo each.
   It needs its head or its reference: a rate with a unit stands on ordinary bills too. A credit note or a return is not read at all; it
   waits for Claude or the owner. Rows above the first or below the last line that look like goods are named in the note.
+- **A pen on real paper** (owner, 28 Dec: "unable to read files accurately"; seven bills; `reader/glued.ts`). A scribble, a circle or the word
+  "Total" touching a figure was read as part of it (₹89,28,840 for 28,840). Such a figure is cut only when the lines, read as they stand,
+  come to what is left; never by one figure alone, and not when a longer rest fits as well with a first figure lost in a line. "6D.1260",
+  "850/-3400", "4500-W", "28,840200": the count, the rate and the "=00" are taken off the amount. "28/12126" is a day (a stroke read as a 1),
+  within the last 45 days only.
+- **Count times rate by hand** ("K1>10X1210 = 12100", "3 peti … 1500/- 4500") gives quantity and rate when it gives the amount. Where it does
+  not and the total agrees with it, the amount is repaired and carries `check`. Without the total nothing is repaired.
+- **The paper beside or behind the bill**: a figure right of where the amounts end is no amount; one that nothing explains is named in the
+  note. Goods proven by count times rate are never left out so that the rest adds up.
+- **Too unclear** (`poor`): by hand, nothing adds up to a total near it and most lines are neither known goods nor proven. No draft is made;
+  the photo waits for Claude, and the screen says so. "Read here" makes the draft all the same.
 - **Squeezed print**: on a page that is otherwise read surely, a doubtful piece is read again two and three times as wide; the surer reading
   stands, for names only: a rate or an amount keeps its doubt. Handwriting is left as it is.
 - **A name not read for sure** is offered as one tap ("Find or add …"): it searches, and "+ Create" opens with the pack of the paper. It is
@@ -237,7 +248,7 @@ item (rate must fit, `check` flag, photo beside the line); a size taken as a qua
 not read (today, said in the note). Drafts only: nothing is posted, and stock and balances do not move, before the owner posts the bill.
 
 Known limits: a misread count of packs on a **new** item (4 for 8) that still gives a usual size (50 kg for 25) cannot be told from
-the paper: weight and money are right, the pack is not; not yet tried on a real phone; printed bills far better than handwriting for names; the writing on a bill read without a
+the paper: weight and money are right, the pack is not; not yet tried on a real phone; printed bills far better than handwriting for names; writing crossed out or written over is not read (it waits for Claude); the writing on a bill read without a
 signal is not learnt, and the same photos sent later could make a second draft (the duplicate-bill question covers the posting). A send that
 got no answer must be tried again or cancelled before the phone reads the photos itself. An item named like a total ("Total Mint") beside an
 unlabelled sum can still be taken for the total; the note then says that the lines do not add up.

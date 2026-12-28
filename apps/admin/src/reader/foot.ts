@@ -1,5 +1,6 @@
 import { figuresIn, plainFigure, type Figure } from './figures';
 import { alike } from './names';
+import { readFigure, THOUSANDS } from './glued';
 import type { Row } from './rows';
 import { NEAR } from './sums';
 
@@ -139,7 +140,7 @@ export function endFigure(row: Row, least = 2): Figure[] {
       continue;
     if (/.-\d/.test(w.text) && !paise) continue;
     if (paiseAt(row, i)) continue;
-    const list = figuresIn(w.piece, w.from, w.to);
+    const list = THOUSANDS.test(w.text) ? readFigure(row, i) : figuresIn(w.piece, w.from, w.to);
     if (list.length) return list;
   }
   return [];

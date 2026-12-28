@@ -153,3 +153,8 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | The update notice covered the × of a sheet on a narrow phone; tested at one size only (fresh review)                          | 12    | `quickbill-photo` spec, five sizes            |
 | 28 Dec | A deploy in the middle of a start saved the page of one version with the files of the next (fresh review)                     | 4     | `saved-app` spec                              |
 | 28 Dec | A clean-up added on top of the fix could delete files an open page needed (fresh review, second round): taken out             | 1     | do only what the fault needs                  |
+| 28 Dec | Reader by hand: a scribble, a circle or "Total" touching the figure became part of it: ₹89,28,840 for 28,840 (owner)          | 8     | `glued.test.ts`, the owner's bills            |
+| 28 Dec | Reader by hand: my random bills had neat pages only; the live version read 13 of 355 such memos right                         | 8     | `glued.test.ts`, random bills                 |
+| 28 Dec | Reader: a nonsense draft was offered where nothing on the paper was proven                                                    | 6     | `poor`, `BillScanBox.test.tsx`                |
+| 28 Dec | Money in the AI drafts list without commas: a lakh too many was easy to miss                                                  | 2     | `AiDraftsPanel.test.tsx`                      |
+| 28 Dec | My type check looked at no file (`tsc --noEmit -p .`): a wrong import passed until the build                                  | 11    | `tsc -b`, as `pnpm typecheck` does            |
