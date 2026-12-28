@@ -228,7 +228,11 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
 - **Count times rate by hand** ("K1>10X1210 = 12100", "3 peti … 1500/- 4500") gives quantity and rate when it gives the amount. Where it does
   not and the total agrees with it, the amount is repaired and carries `check`. Without the total nothing is repaired.
 - **What the sums changed is said**, on printed bills and vouchers too: "Badi: looks like ₹1,400, ₹7,400 fits the total", "The total was read as
-  ₹2,800, ₹2,300 is what the lines come to". The line also shows its strip of the photo (`check`). Not where count × rate gives it as well.
+  ₹2,800, ₹2,300 fits the rest of the bill", also for the last total behind GST, freight or a discount. The line also shows its strip of the
+  photo (`check`). Not where count × rate gives it as well. Without a total to settle it, "looks like "1-2560", taken as ₹2,560".
+- **Which figure is the amount**: the last one of the line ("Badi 12x10 120 2400"; gross, then net). Only where that comes to no total may an
+  earlier one be it that count × rate gives: the last ones are then the sum so far, or stand on the paper behind ("27 beside ₹4,500 is left out").
+- **"1,25000"** is a lakh whose second comma was not read, unless the total says 1,250.00; `check` in any case. "200g x 15" is a size and a count.
 - **The paper beside or behind the bill**: a figure right of where the amounts of that photo end is no amount; one that nothing explains is named in the
   note. Goods proven by count times rate are never left out so that the rest adds up.
 - **Too unclear** (`poor`): by hand, nothing adds up to a total near it and most lines are neither known goods nor proven. No draft is made;

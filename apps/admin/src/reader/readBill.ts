@@ -54,6 +54,8 @@ export type BillDraft = {
   poor?: true;
 };
 
+/** A figure that is no amount. */
+const bare = (paise: number) => (paise / 100).toLocaleString('en-IN');
 const rs = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const cap = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -65,7 +67,7 @@ const DAY_NAMED =
   /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
 /** What says that a day is that of a payment, an old balance, an order: not that of the bill. */
 const OTHER_DAY =
-  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|old|purana|bakaya|adv(?:ance)?|bal\w*|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
+  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|old|purana|bakaya|adv(?:ance)?|bal(?:ance)?|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
 /** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
 export function dateIn(rows: Row[], today: string): string | null {
   const now = Date.parse(today);
@@ -142,9 +144,11 @@ export function billNoIn(rows: Row[]): string | null {
       .slice(i + 1, i + 3)
       .flatMap((n) => n.words)
       .find((n) => Math.abs(n.x0 - w.x0) < h && n.piece.cy > cy && n.piece.cy < cy + h * 2.2);
-    // Not a phone number, nor the "1" of the first line.
+    // Not a phone number, nor a PIN code, a GST number, the "1" of the first line or its "12 pkt".
     if (
       under &&
+      under.piece.text.trim() === under.text &&
+      !/^(?:\d{6}|\d\d[A-Z]{5}\d{4}[A-Z\d]{4})$/i.test(under.text) &&
       /^(?=.*\d)[A-Z\d][A-Z\d/-]{1,24}$/i.test(under.text) &&
       !/^\d{9,}$/.test(under.text) &&
       !DAY_ONLY.test(under.text)
@@ -188,6 +192,8 @@ export function supplierIn(head: Row[], about: About): { id?: string; name?: str
   return {};
 }
 
+const TRADE =
+  /\b(?:trad(?:er|ing)|enterpris|agenc|stores?|bhandar|company|co|mart|distribut|sales|industr|foods?|bro(?:ther)?s|sons|marketing|udyog|suppl(?:y|ier)|wholesale|pvt|ltd|llp|products?|mills?|kirana|centre|center)/i;
 /** A name in big, clear print at the top of a printed bill is the seller's, unless it is ours. */
 function printedName(head: Row[], about: About): string | undefined {
   const own = plain(about.shopName).replaceAll(' ', '');
@@ -200,8 +206,10 @@ function printedName(head: Row[], about: About): string | undefined {
         p.sure >= 0.93 &&
         t.replace(/[^a-z]/g, '').length >= 5 &&
         !/\d{3}/.test(t) &&
-        // "Shree Ganeshaya Namah" stands above the seller.
-        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh)\b/.test(t) &&
+        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller.
+        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh|ja[iy]|om|bismillah|allah|motto|quality|servi\w+|welcome|satisfaction|thank\w*|visit|trust\w*|our)\b/.test(
+          t,
+        ) &&
         !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
         !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|dated?|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
           t,
@@ -217,7 +225,13 @@ function printedName(head: Row[], about: About): string | undefined {
   const over = new Set(head.slice(0, Math.max(0, to)).flatMap((r) => r.words.map((w) => w.piece)));
   // `list` is sorted by height: of those as big as the biggest, the uppermost.
   const above = list.filter((p) => over.has(p));
-  const seller = above.filter((p) => p.h >= above[0]!.h * 0.9).sort((a, b) => a.cy - b.cy)[0];
+  const big = above.filter((p) => p.h >= above[0]!.h * 0.9).sort((a, b) => a.cy - b.cy);
+  // Two about equally big: the one that says it is a business, else the upper one only if it is a bit bigger.
+  const seller =
+    big.length < 2
+      ? big[0]
+      : (big.find((p) => TRADE.test(p.text)) ??
+        (big[0]!.h >= Math.max(...big.slice(1).map((p) => p.h)) ? big[0] : undefined));
   if (seller && seller.h >= list[0]!.h * 0.75)
     return seller.text.trim().replace(/\s*\(\d\d-\d\d\)$/, '');
   const [first, second] = list;
@@ -663,11 +677,17 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         line.proposed_item_name = cap(said, 120);
       if (count.how === 'check') flags.push('check');
     }
-    if ((g.doubt || g.saw) && !flags.includes('check')) flags.push('check');
+    if ((g.doubt || g.saw || g.word) && !flags.includes('check')) flags.push('check');
+    const called = (item && match!.sure ? name : cap(g.name, 40)) || 'A line';
     if (g.saw)
       ofLines.push(
-        `${item && match!.sure ? name : cap(g.name, 40) || 'A line'}: looks like ${rs(g.saw)}, ${rs(g.amount ?? 0)} fits the total. Compare it with the paper`,
+        `${called}: looks like ${rs(g.saw)}, ${rs(g.amount ?? 0)} fits the total. Compare it with the paper`,
       );
+    if (g.word)
+      ofLines.push(
+        `${called}: looks like "${cap(g.word, 20)}", taken as ${rs(g.amount ?? 0)}. Compare it with the paper`,
+      );
+    if (g.left) ofLines.push(`${called}: ${bare(g.left)} beside ${rs(g.amount ?? 0)} is left out`);
     if (table && count.how === 'none' && g.qty !== null && g.rate !== null)
       ofLines.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
@@ -712,10 +732,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     notes.push(
       `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
     );
-  if (sheet.saw)
+  for (const [looked, taken] of sheet.saw ?? [])
     notes.push(
-      `The total was read as ${rs(sheet.saw)}, ${rs(sheet.total ?? sum)} is what the lines come to: compare it with the paper`,
+      `The total was read as ${rs(looked)}, ${rs(taken)} fits the rest of the bill: compare it with the paper`,
     );
+  if (sheet.left) notes.push(`${bare(sheet.left)} beside the total is left out`);
   if (sheet.taxed)
     notes.push(
       sheet.taxed === 'each'

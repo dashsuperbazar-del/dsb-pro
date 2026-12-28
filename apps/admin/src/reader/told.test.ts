@@ -86,13 +86,13 @@ describe('what the sums changed is said', () => {
       rows(['Badi 5', '1400'], ['Papad 6', '900'], ['', '2800', { sure: 0.6, or: { 1: '3' } }]),
     );
     expect(b.printed_total_paise).toBe(230000);
-    expect(b.ai_note).toMatch(/total was read as ₹2,800, ₹2,300 is what the lines come to/);
+    expect(b.ai_note).toMatch(/total was read as ₹2,800, ₹2,300 fits the rest of the bill/);
   });
 
   test('a total cut out of a longer figure', () => {
     const b = read(rows(['Badi>10X1210', '12100'], ['Papad>10X1450', '14500'], ['', '8926600']));
     expect(b.printed_total_paise).toBe(2660000);
-    expect(b.ai_note).toMatch(/total was read as ₹89,26,600, ₹26,600 is what the lines come to/);
+    expect(b.ai_note).toMatch(/total was read as ₹89,26,600, ₹26,600 fits the rest of the bill/);
   });
 
   test('an amount worked out from the count and the rate asks for a look', () => {

@@ -27,6 +27,8 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
    A new warning is a change like any other: count how often it stands on a **correct** bill (it was 1 in 13).
    "It adds up" is a reason, not a proof. Wherever the program puts another figure in place of the one it read (a cut, a repair, a
    second reading), the draft names both figures. Naming them took the silent faults on 7,500 damaged bills from 111 to 40 (live version: 280).
+   A rule taken from one real paper is tried on every other way to write a bill before it counts: `reader/ways.test.ts` holds 16 of them.
+   A repair is a change like any other: the second review found its worst fault in a repair of the first.
 
 ## The checks
 
@@ -168,3 +170,7 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | Reader: a phone number as bill number, "Shree Ganeshaya Namah" as the seller (fresh review)                                   | 8     | `told.test.ts`                                |
 | 28 Dec | A tap on "Read here" was forgotten when the bill's names changed meanwhile (fresh review)                                     | 5     | `BillScanBox.test.tsx`                        |
 | 28 Dec | My own tests of five of these passed on the faulty version too: shapes made up, not taken from the finding                    | 8     | each seen failing before it counts            |
+| 28 Dec | Reader: a repair took the pieces (120) for the amount (2,400) on "12x10 120 2400", and the gross for the net (second review)  | 8     | `ways.test.ts`, 16 layouts, live beside it    |
+| 28 Dec | Reader: "1,25000" became 1,250, "200g x 15" 200 pieces, a comma after the count part of the amount (second review)            | 7     | `layouts.test.ts`                             |
+| 28 Dec | Reader: the last total behind GST or freight, and one of two photos, was taken for another figure unsaid (second review)      | 2     | `layouts.test.ts`, every way to a total       |
+| 28 Dec | Reader: a motto as the seller, "12" of "12 pkt" or a PIN code as the bill number (second review)                              | 8     | `layouts.test.ts`                             |

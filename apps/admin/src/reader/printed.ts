@@ -513,7 +513,14 @@ export function printed(rows: Row[]): Sheet | null {
             ...retold(f, list),
           });
           // Each page has its own total.
-          if (named && before) totals.push({ paise: before + f.paise, cost: f.cost + 0.6 });
+          if (named && before) {
+            const { saw } = retold(f, list);
+            totals.push({
+              paise: before + f.paise,
+              cost: f.cost + 0.6,
+              ...(saw ? { saw: before + saw } : {}),
+            });
+          }
         }
     }
   }
@@ -558,6 +565,7 @@ export function printed(rows: Row[]): Sheet | null {
             0,
           )
       : 0;
+  const told: [number, number][] = way?.total.saw ? [[way.total.saw, way.total.paise]] : [];
   const total = billTotal(
     sum,
     way ? way.total.paise - old : null,
@@ -565,6 +573,7 @@ export function printed(rows: Row[]): Sheet | null {
     words !== null ? words * 100 : null,
     way && way.picks.length > lists.length ? itemsIn(foot) : items,
     before,
+    told,
   );
 
   // With the tax on top, the bill's total is what was paid and what the goods cost (owner, 18 Dec: costs hold the GST).
@@ -665,7 +674,8 @@ export function printed(rows: Row[]): Sheet | null {
       ...(worked ? { worked } : {}),
       ...(cell && (chosen.get(l)?.made ? chosen.get(l)!.cost >= 1 : false) ? { doubt: true } : {}),
       // Quantity × rate and the total both say so: no question.
-      ...(ways.some(near) || pack ? {} : retold(chosen.get(l), list)),
+      // The size of a pack is worked out from the amount: it says nothing about it.
+      ...(ways.some(near) && !pack ? {} : retold(chosen.get(l), list)),
       // An amount that was only worked out from them proves nothing, unless the bill then adds up.
       checked: (ways.some(near) && (read || !!way || !!withTax)) || (read && alike),
     };
@@ -697,7 +707,7 @@ export function printed(rows: Row[]): Sheet | null {
       }),
     ],
     total,
-    ...(way?.total.saw && total === way.total.paise - old ? { saw: way.total.saw } : {}),
+    ...(told.length ? { saw: told } : {}),
     ...(before ? { before } : {}),
     adds:
       total !== null && Math.abs(total - goods.reduce((n, g) => n + (g.amount ?? 0), 0)) <= NEAR,

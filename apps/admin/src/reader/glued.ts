@@ -2,7 +2,15 @@ import { figuresIn, type Figure } from './figures';
 import type { Row, Word } from './rows';
 
 /** A figure, and where in the row it was read: word `at`, from its letter `cut` on. */
-export type Seen = Figure & { at: number; cut: number; tail?: boolean };
+export type Seen = Figure & {
+  at: number;
+  cut: number;
+  tail?: boolean;
+  /** The word it was taken from, where all of it could be the figure as well. */
+  word?: string;
+  /** "1,25000": a lakh whose second comma was not read, or 1,250.00 without its dot. */
+  either?: boolean;
+};
 
 /** Part of a word: its letters from `a` up to `b`. */
 export function partOf(w: Word, a: number, b = w.text.length): Word {
@@ -62,6 +70,9 @@ const FRONT = new RegExp(`^(.*(?:[a-z][-=~.:_>]+|\\d/[-=~]+|\\d{2}[-=~]+|\\d[-=~
 /** "28,840200": what follows the thousands is "=00". */
 export const THOUSANDS = /^(\d{1,3}(?:,\d\d)*,\d{3})\d?(\d\d)$/;
 
+/** "1,25000". */
+const LAKH = /^\d,\d{5}$/;
+
 const digitsIn = (t: string) => t.replace(/\D/g, '');
 /** Where the amount stands in a word that has more in it. */
 function amountOf(text: string): { a: number; b: number; paise: number } | null {
@@ -81,8 +92,14 @@ function amountOf(text: string): { a: number; b: number; paise: number } | null 
     a = front[1]!.length;
     t = front[2]!;
   }
+  // "Rs3400": the "s" is no 5.
+  const rs = a ? null : /^\W*(?:rs\.?|₹)\s?(?=\d)/i.exec(t);
+  if (rs) {
+    a = rs[0].length;
+    t = t.slice(a);
+  }
   let paise = 0;
-  const more = THOUSANDS.exec(t);
+  const more = LAKH.test(t) ? null : THOUSANDS.exec(t);
   if (more) {
     b = a + more[1]!.length;
     paise = Number(more[2]);
@@ -102,18 +119,19 @@ export function tailsOf(f: Figure, cost: number): Figure[] {
 }
 
 /** The figure a word of a row stands for, best reading first. */
-export function readFigure(row: Row, i: number): Seen[] {
+export function readFigure(row: Row, i: number, least = 2): Seen[] {
   const w = row.words[i]!;
   // "34x325": a count and a rate.
   if (/\d\s?[x×*]\s?\d/i.test(w.text)) return [];
   const part = amountOf(w.text);
   const own = part ? partOf(w, part.a, part.b) : w;
   const digits = digitsIn(own.text).length;
-  if (digits < 2 || digits * 2 < own.text.replace(/[-=~_/.,₹]/g, '').length) return [];
+  if (digits < least || digits * 2 < own.text.replace(/[-=~_/.,₹]/g, '').length) return [];
   // "12, 980": the thousands stand in the word before.
+  const last = row.words[i - 1];
   const front =
-    digits === 3 && !part?.a
-      ? /^\D?(\d{1,3}(?:,\d\d)*),$/.exec(row.words[i - 1]?.text ?? '')?.[1]
+    digits === 3 && !part?.a && last && w.x0 - last.x1 < w.piece.h * 1.6
+      ? /^\D?(\d{1,3}(?:,\d\d)*),$/.exec(last.text)?.[1]
       : '';
   const more = (part?.paise ?? 0) + Number(digitsIn(front ?? '')) * 1e5;
   const list = figuresIn(own.piece, own.from, own.to)
@@ -124,7 +142,13 @@ export function readFigure(row: Row, i: number): Seen[] {
     list.push(...list.slice(0, 1).map((f) => ({ ...f, paise: f.paise % 1e5, cost: 1.8, at: i })));
   // "1-2560" can be 12,560 all the same: only what the lines add up to can say it.
   const whole = part && /^[\d.,=~-]+$/.test(w.text) ? figuresIn(w.piece, w.from, w.to)[0] : null;
-  if (whole && list[0] && whole.paise !== list[0].paise)
+  if (whole && list[0] && whole.paise !== list[0].paise) {
     list.splice(1, 0, { paise: whole.paise, cost: 1.8, at: i, cut: 0 });
+    return list.map((f) => ({ ...f, word: w.text }));
+  }
+  if (list[0] && LAKH.test(own.text.replace(/\W+$/, ''))) {
+    list.splice(1, 0, { ...list[0], paise: list[0].paise / 100, cost: 1 });
+    return list.map((f) => ({ ...f, word: w.text, either: true }));
+  }
   return list;
 }

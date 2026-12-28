@@ -254,6 +254,7 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher, end: number): Shee
   });
   const sum = goods.reduce((n, g) => n + (g.amount ?? 0), 0);
   const said = way?.total.paise ?? total[0]?.paise ?? null;
+  const { saw } = retold(way?.total, total);
   const no = v.ref === null ? null : REF.exec(rows[v.ref]!.text)?.[1];
   return {
     goods,
@@ -262,7 +263,7 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher, end: number): Shee
     extras,
     missed,
     total: said,
-    ...retold(way?.total, total),
+    ...(way && saw ? { saw: [[saw, way.total.paise]] } : {}),
     adds: said !== null && Math.abs(said - sum) <= NEAR,
     ...(no && /\d/.test(no) ? { no } : {}),
   };
