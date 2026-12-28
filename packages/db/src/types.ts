@@ -5765,6 +5765,10 @@ export type Database = {
         Args: { p_base64: string; p_mime: string }
         Returns: string
       }
+      dsb_client_error: {
+        Args: { p_message: string; p_sqlstate: string }
+        Returns: string
+      }
       dsb_customer_has_history: {
         Args: { p_customer_id: string }
         Returns: boolean

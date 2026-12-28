@@ -105,6 +105,7 @@ const GROUP_ORDER = [
   'pricebatch',
   'billreader',
   'ownreader',
+  'aierrmask',
 ];
 
 /**
