@@ -206,12 +206,10 @@ function printedName(head: Row[], about: About): string | undefined {
         p.sure >= 0.93 &&
         t.replace(/[^a-z]/g, '').length >= 5 &&
         !/\d{3}/.test(t) &&
-        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller; "Om Traders" is one.
-        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh|motto|satisfaction|thank\w*|visit|our)\b/.test(
+        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller.
+        !/\b(?:nama[hk]\w*|prasann\w*|motto|satisfaction|thank\w*|visit)\b|^(?:ja[iy] mata di|sh?ubh? labh)$/.test(
           t,
         ) &&
-        (TRADE.test(p.text) ||
-          !/\b(?:ja[iy]|om|bismillah|allah|quality|servi\w+|welcome|trust\w*)\b/.test(t)) &&
         !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
         !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|dated?|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
           t,
@@ -219,7 +217,16 @@ function printedName(head: Row[], about: About): string | undefined {
         !(own && alike(t.replaceAll(' ', ''), own) > 0.6)
       );
     })
-    .sort((a, b) => b.h - a.h);
+    .sort((a, b) => b.h - a.h)
+    // So may "Quality and service". "Om Traders" is a seller, and so is what is written the biggest by far: "Om Dairy".
+    .filter(
+      (p, i, all) =>
+        (!i && p.h >= 1.3 * (all[1]?.h ?? 0)) ||
+        TRADE.test(p.text) ||
+        !/\b(?:ja[iy]|om|bismillah|allah|quality|servi\w+|welcome|trust\w*|our|labh)\b/.test(
+          plain(p.text),
+        ),
+    );
   // Tally: the seller stands first, above the "Consignee" and the "Buyer".
   const to = head.findIndex((r) =>
     /^\W*(?:consignee|buyer|bill(?:ed)? to|ship(?:ped)? to)\b/i.test(r.text),
@@ -738,6 +745,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   else if (
     !table &&
     Math.abs(sum - sheet.total) === 100 &&
+    // "Round off 1" says so itself.
+    ![...sheet.extras, ...sheet.foot].some((r) =>
+      /(?:round|off|less|disc).*[^\d.,]1(?:\.00)?\W*$/i.test(r.text),
+    ) &&
     sheet.goods.every((g) => (g.amount ?? 0) % 100 === 0)
   )
     notes.push(

@@ -95,9 +95,10 @@ export const isTotal = (row: Row) => {
   );
 };
 const LAST = /\b(?:grand|g\.?\s*total|net|payable)\b/i;
-/** "C/F 629", "Brought forward 629": the sum so far, written again. No goods, and nothing of an earlier bill. */
+/** "C/F 629", "c/o 629", "Brought forward 629": the sum so far, written again. No goods, and nothing of an earlier bill. */
 export const isCarried = (row: Row) =>
-  /(?:^|\s)[bc]\s?[/.]?\s?f\b|\b(?:carried|brought)\b/i.test(row.text) && onlyFootWords(row.text);
+  /(?:^|\s)[bc]\s?(?:[/.]?\s?f|\/\s?o)\b|\b(?:carried|brought)\b/i.test(row.text) &&
+  onlyFootWords(row.text);
 /** A total of something else: of the tax, of the pieces, of what is owed altogether. */
 const OTHER =
   /\b(?:taxable|tax|[csiu]?gst|qty|quantity|items?|pcs|nos|sav\w*|old|prev\w*|bal|balance|dues?|baki|outstanding|opening|mrp|weight|wt|disc\w*)\b/i;

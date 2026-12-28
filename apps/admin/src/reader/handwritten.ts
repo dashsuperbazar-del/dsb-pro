@@ -248,10 +248,6 @@ export const isUnit = (t: string) => UNITS.test(t);
 
 const HEAD =
   /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{8}/i;
-/** Belongs to the head of the bill. "Cuttack 753001" is a PIN code; "Besan 10 121000" is a lakh. */
-const isHead = (r: Row) =>
-  HEAD.test(r.text) ||
-  (/\d{6}/.test(r.text) && r.words.filter((w) => /\d/.test(w.text)).length < 2);
 /** The likeliest readings of an amount, and those that leave out what is glued to it. */
 const few = (list: Seen[]) => [
   ...list.filter((f) => !f.tail).slice(0, 5),
@@ -525,6 +521,15 @@ function readBy(
     cut: boolean;
   };
   let best = null as Way | null;
+  /** Belongs to the head of the bill. "Cuttack 753001" and "Tel 2345678 / 2345679" do; "Besan 10  121000" is a lakh. */
+  const isHead = (r: Row) => {
+    const figures = r.words.filter((w) => /\d/.test(w.text));
+    const amongAmounts = () =>
+      figures.some((w) =>
+        cand.some((c, k) => !!c && rows[k] !== r && Math.abs(w.x1 - x1(k, c[0]!)) < wide * 0.05),
+      );
+    return HEAD.test(r.text) || (/\d{6}/.test(r.text) && (figures.length < 2 || !amongAmounts()));
+  };
   /** An amount in the same column above line `s`. */
   const above = (s: number) =>
     cand.some((c, i) => !!c && i < s && c[0]!.paise >= 1e4 && beside(i, s) && !isHead(rows[i]!));
@@ -698,6 +703,10 @@ function readBy(
       extras: rows.filter((_, i) => i >= from && i !== end && extra[i]),
       missed: rows.filter((r, i) => {
         if (loose[i] && i < end) return true;
+        // A line of another photo that has a total of its own.
+        if (i < from && rows[i]!.page !== rows[from]?.page && cand[i] && named(i) && !isHead(r))
+          return true;
+
         if (i >= end || use.includes(i) || extra[i] || total[i] || carried[i]) return false;
         // "K1 -6 Dz 1812", above the ones that add up: goods with a short name.
         const f = cand[i]?.[0];

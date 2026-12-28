@@ -486,6 +486,12 @@ describe('what a third review found', () => {
   });
   test('"Om Traders", "Quality Foods" are sellers, the address under them is not', () => {
     for (const name of [
+      'Om Dairy',
+      'Quality Bakery',
+      'Jay Maa Tarini Masala',
+      'Trust Pharma',
+      'Shubh Labh Traders',
+      'Our Mart',
       'Om Traders',
       'Jai Durga Store',
       'Jay Ambe Agency',
@@ -583,6 +589,49 @@ describe('what every way of writing against every other found', () => {
     ]);
     expect(money(b)).toEqual({ total: null, lines: [72, 420, 420, 100] });
     expect(b.ai_note).not.toMatch(/left out/);
+  });
+  test('unless the bill says so itself', () => {
+    for (const foot of ['Round off', 'Less']) {
+      const b = read([
+        ...col(250, 'Badi 2', ['601', 860]),
+        ...col(320, 'Papad 3', ['1000', 860]),
+        ...col(390, foot, ['1', 860]),
+        ...col(460, 'Total', ['1600', 860]),
+      ]);
+      expect(b.ai_note, foot).not.toMatch(/a rupee off/);
+    }
+    const gst = read([
+      ...col(250, 'Badi 2', ['17', 860]),
+      ...col(320, 'Papad 3', ['80', 860]),
+      ...col(390, 'Total', ['96', 860]),
+      ...col(460, 'GST', ['1', 860]),
+      ...col(530, 'Total', ['98', 860]),
+    ]);
+    expect(gst.ai_note).toMatch(/add up to|Not in the total/);
+  });
+  test('two photos with a total each: the goods of the first are not lost unsaid', () => {
+    const page = (names: string[], total: string) =>
+      fakePage([
+        ...names.flatMap((n, i) => row(250 + i * 70, [n, 60])),
+        ...col(250 + names.length * 70, 'Total', [total, 760]),
+      ]);
+    const b = readBill(
+      [page(['Badi 10 600', 'Papad 6 240'], '840'), page(['Suji 5 250', 'Maida 3 90', 'Poha 2 80'], '420')], // prettier-ignore
+      about,
+      none,
+    )!;
+    expect(b.ai_note).toMatch(/May be items too: Badi 10 600; Papad 6 240/);
+  });
+  test('the address and the telephone above the goods are no goods', () => {
+    for (const above of ['Bazar Cuttack 753001 Shop 12', 'Tel 2345678 / 2345679']) {
+      const b = read([
+        [above, 60, 180],
+        ...col(250, 'Badi 10', ['600', 860]),
+        ...col(320, 'Papad 6', ['240', 860]),
+        ...col(390, 'Total', ['840', 860]),
+      ]);
+      quiet(b);
+    }
   });
   test('the number of the line behind the amount is left alone', () => {
     const b = read([

@@ -180,3 +180,5 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | Reader: "Om Traders" was a prayer, "Purana Bazar" an old balance, "Page 2" goods of ₹2 (third review)                            | 8     | `layouts.test.ts`, names of real kinds        |
 | 28 Dec | Reader: a line of a lakh was taken for a PIN code and left out unsaid; also live (my mix)                                        | 9     | `layouts.test.ts`, `mixes.test.ts`            |
 | 28 Dec | Reader: a figure misread by one rupee passed as rounding on a bill in whole rupees; also live (third review)                     | 7     | `layouts.test.ts`                             |
+| 28 Dec | Reader: "Om Dairy" still lost to the address under it: my repair knew only names with a trade word (fourth review)               | 8     | `layouts.test.ts`: the biggest print by far   |
+| 28 Dec | Reader: two photos with a total each: one or two goods of the first were left out unsaid; also live (fourth review)              | 9     | `layouts.test.ts`                             |
