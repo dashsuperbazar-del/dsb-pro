@@ -53,7 +53,7 @@ describe('what the pen left beside a figure is no part of it', () => {
     // 14,500 read as 4,500, and the total would be 18,840 without its first figure.
     const b = read(rows(['K1', '12100'], ['K2 big', '4500'], ['Zutra', '2240'], ['', '128840']));
     expect(b!.ai_note).toMatch(/check every amount/);
-    expect(tailsOf({ paise: 12884000, cost: 0 }, 2).map((f) => f.paise / 100)).toEqual([8840, 840]);
+    expect(tailsOf({ paise: 12884000, cost: 0 }, 2).map((f) => f.paise / 100)).toEqual([8840]);
   });
 
   test('the count, the letters or the rate before an amount in one word', () => {
@@ -135,7 +135,7 @@ describe('count times rate', () => {
       ['6360', 760, 520],
     ]);
     expect(counts(b)).toEqual([
-      ['Oil 500 3 × 1500 peti', 3, 1500],
+      ['Oil 500 3 peti × 1500', 3, 1500],
       ['Oil 200 12 × 155', 12, 155],
     ]);
     // The count below may belong to another line.

@@ -1,4 +1,4 @@
-import { plainFigure, type Figure } from './figures';
+import { plainFigure, type Figure, retold } from './figures';
 import {
   billTotal,
   extraOf,
@@ -39,6 +39,8 @@ export type Goods = {
   checked: boolean;
   /** The amount is quantity × rate, though the bill was read otherwise. */
   doubt?: boolean;
+  /** What the amount looked like, where another reading of it makes the bill add up. */
+  saw?: number;
   /** How sure the name was read, 0 to 1. */
   sure: number;
 };
@@ -64,6 +66,8 @@ export type Sheet = {
   no?: string;
   /** Goods given back: a credit note or a return, no purchase. */
   back?: boolean;
+  /** What was read for the total, where the lines come to another reading of it, or to a part of it. */
+  saw?: number;
   /** The numbers of the other bills on the photo ('' when not read). */
   others?: string[];
 };
@@ -155,7 +159,9 @@ function pairIn(
       const left = /^(.*?)(\d+)\s?(c\/?[s5]|c1[s5]|[a-z]{0,6})\.?$/i.exec(text.slice(0, m.index));
       if (
         !left ||
-        !left[2]!.endsWith(String(qty)) ||
+        // "P1210x1240": the 12 belongs to the letter before it. "K1>12x100" is no 2 x 100.
+        (left[2] !== String(qty) &&
+          !(qty > 9 && /[a-z]$/i.test(left[1]!) && left[2]!.endsWith(String(qty)))) ||
         (left[3] && !isUnit(left[3]) && left[3].length > 3)
       )
         continue;
@@ -193,11 +199,21 @@ function rateBefore(
       name: name.join(' '),
       qty,
       rate: Number(r),
-      written: `${qty} × ${r}`,
+      written: `${qty}${unit && ` ${unit}`} × ${r}`,
       ...(here ? { unit } : { doubt: true }),
     };
   }
   return null;
+}
+
+/** "2  1250  2500": the count and the rate in columns of their own. */
+function inColumns(before: Word[], amount: number): boolean {
+  const list = before.flatMap((w) => {
+    const n = /^\W*(\d[\d,]*(?:\.\d\d?)?)(?:\/?[-=]*)$/.exec(w.text)?.[1];
+    return n ? [Number(n.replaceAll(',', ''))] : [];
+  });
+  const [a = 0, b = 0] = list.slice(-2);
+  return a > 1 && b > 1 && Math.min(a, b) <= 999 && Math.abs(a * b * 100 - amount) < 1;
 }
 
 /** What the count and the rate written before the amount come to: "10x2640", "12 peti Soap 298/-". */
@@ -225,8 +241,10 @@ const few = (list: Seen[]) => [
   ...list.filter((f) => f.tail).slice(0, 4),
 ];
 /** Adds the lines up to a total that something else was read into. Not when a longer total fits as well, with the same
- * first figure missing in one of the lines: "120" for 2,120 and 815 of "282815" for 2,815. */
-function cutTotal(lines: Seen[][], total: Seen) {
+ * first figure missing in one of the lines: "120" for 2,120 and 815 of "282815" for 2,815. Nor when its commas stand
+ * where they belong. The owner is told in any case. */
+function cutTotal(lines: Seen[][], total: Seen, text: string) {
+  if (/^\D*[1-9]\d?(?:,\d\d)*,\d{3}(?!\d)/.test(text)) return null;
   const tails = tailsOf(total, 2);
   const way = settle(lines, tails);
   if (!way) return null;
@@ -270,15 +288,15 @@ function dotted(rows: Row[], cand: (Seen[] | null)[]): boolean {
   return true;
 }
 /** "181188" among amounts of three and four figures: the "18" belongs to the quantity. */
-function widen(rows: Row[], cand: (Seen[] | null)[]) {
+function widen(rows: Row[], cand: (Seen[] | null)[], sure: boolean[]) {
   const long = (f: Figure) => String(Math.floor(f.paise / 100)).length;
   const all = cand.flatMap((c, i) => (c && !isTotal(rows[i]!) ? [long(c[0]!)] : []));
   const usual = all.sort((a, b) => a - b)[all.length >> 1] ?? 0;
-  for (const c of cand) {
+  for (const [i, c] of cand.entries()) {
     const [f] = c ?? [];
-    if (f && all.length > 2 && long(f) >= Math.max(5, usual + 2))
+    if (f && !sure[i] && all.length > 2 && long(f) >= Math.max(5, usual + 2))
       for (const t of tailsOf(f, 2))
-        c!.push({ ...t, at: f.at, cut: f.cut + long(f) - long(t), tail: true });
+        c!.push({ ...t, at: f.at, cut: f.cut + long(f) - long(t), tail: true, made: true });
   }
 }
 
@@ -288,12 +306,15 @@ export function handwritten(read: Row[], today: string): Sheet {
   const rows = read.map((r, i) => pairs?.[i]?.row ?? r);
   const cand = rows.map((r, i) => amountIn(r, today, pairs?.[i]?.paise));
   const wide = Math.max(1, ...rows.map((r) => r.right));
+  const samePage = (i: number, k: number) => rows[i]!.page === rows[k]!.page;
   const x1 = (i: number, f: Seen) => rows[i]!.words[f.at]!.x1;
   /** Where the amounts of the lines around line `i` end. */
   const ends = cand.map((_, i) => {
     const near = cand
       .flatMap((c, k) =>
-        c && k !== i && c[0]!.paise >= 1e4 ? [[Math.abs(k - i), x1(k, c[0]!)]] : [],
+        c && k !== i && samePage(i, k) && c[0]!.paise >= 1e4
+          ? [[Math.abs(k - i), x1(k, c[0]!)]]
+          : [],
       )
       .sort((a, b) => a[0]! - b[0]!)
       .slice(0, 5)
@@ -304,7 +325,11 @@ export function handwritten(read: Row[], today: string): Sheet {
   /** Count times rate gives it. */
   const proven = (i: number, f: Seen) => {
     const before = rows[i]!.words.slice(0, f.at);
-    return !!pairIn(before, f.paise) || !!rateBefore(before, f.paise, undefined);
+    return (
+      !!pairIn(before, f.paise) ||
+      !!rateBefore(before, f.paise, undefined) ||
+      inColumns(before, f.paise)
+    );
   };
   /** Right of where the amounts end: on the paper beside it. */
   const beyond = (i: number, f: Seen) => rows[i]!.words[f.at]!.x0 > ends[i]! + wide * 0.03;
@@ -316,22 +341,28 @@ export function handwritten(read: Row[], today: string): Sheet {
     if (proven(i, c[0]!)) return;
     if (
       proven(i, f!) ||
-      (beyond(i, c[0]!) && (f!.paise >= 1e4 || Math.abs(x1(i, f!) - ends[i]!) < wide * 0.1))
+      (beyond(i, c[0]!) &&
+        ((f!.paise >= 1e4 && c[0]!.paise < 1e4) || Math.abs(x1(i, f!) - ends[i]!) < wide * 0.1))
     )
       cand[i] = other;
   });
-  widen(rows, cand);
   const sure = rows.map((_, i) => !!cand[i] && proven(i, cand[i]![0]!));
+  widen(rows, cand, sure);
   // The amount is not what the count and the rate beside it give: one of the three was read wrong. The total says which.
   cand.forEach((c, i) => {
-    if (!c || sure[i]) return;
+    if (!c) return;
     const [f] = c;
+    // Three figures that agree: another reading of one of them has to have a better reason.
+    if (sure[i]) {
+      cand[i] = [f!, ...c.slice(1).map((o) => ({ ...o, cost: o.cost + 3 }))];
+      return;
+    }
     const other = products(rows[i]!.words.slice(0, f!.at)).filter((p) => p >= 1e3);
     if (other.length)
       cand[i] = [
         { ...f!, cost: f!.cost + 2 },
         ...other.map((paise) => ({ ...f!, paise, cost: 1.5, made: true })),
-        ...c.slice(1),
+        ...c.slice(1).map((o) => ({ ...o, cost: o.cost + 2 })),
       ];
   });
   const extra = rows.map(extraOf);
@@ -386,6 +417,8 @@ export function handwritten(read: Row[], today: string): Sheet {
     picks: Seen[];
     total: Figure;
     use: number[];
+    /** What the total looked like, when it is not that. */
+    saw?: number;
   };
   let best = null as Way | null;
   /** An amount in the same column above line `s`. */
@@ -415,16 +448,21 @@ export function handwritten(read: Row[], today: string): Sheet {
             ? list.map((f) => ({ ...f, paise: -f.paise }))
             : list;
         });
+        const plainly = settle(lines, few(sum.filter((f) => !f.tail)));
         // A scribble or the word "Total" beside it was read as part of it. Then every amount of the bill must be in it,
-        // read as it stands.
-        const way =
-          settle(lines, few(sum.filter((f) => !f.tail))) ??
-          (use.length > 1 && !above(s)
+        // read as it stands, and no line may be without one.
+        const cut =
+          !plainly &&
+          use.length > 1 &&
+          !above(s) &&
+          !rows.some((_, i) => i > s - 2 && i < k && !cand[i] && named(i))
             ? cutTotal(
-                lines.map((l) => l.filter((f) => !('tail' in f))),
+                lines.map((l) => l.filter((f, n) => !n || (f.made && !('tail' in f)))),
                 sum[0]!,
+                rows[k]!.words[sum[0]!.at]!.text,
               )
-            : null);
+            : null;
+        const way = plainly ?? cut;
         // Goods proven by count times rate stand above these: they are part of the bill.
         const p = sure.findLastIndex((y, i) => i < s && (y || total[i]));
         if (p >= 0 && !total[p] && !carried[p]) continue;
@@ -447,6 +485,7 @@ export function handwritten(read: Row[], today: string): Sheet {
             picks: way.picks as Seen[],
             total: way.total,
             use: [...use],
+            ...(cut ? { saw: sum[0]!.paise } : retold(way.total, sum)),
           };
       }
     }
@@ -461,12 +500,20 @@ export function handwritten(read: Row[], today: string): Sheet {
   // Lines proven by count times rate need no stray figure of the page beside them.
   if (!best && sure.includes(true)) leave(foreign, true);
   // "1.80", "3.90" among amounts of hundreds: whoever writes no paise elsewhere only let the pen touch the paper.
-  if (!best && dotted(rows, cand)) seek();
+  const asRead = [...cand];
+  if (!best && dotted(rows, cand)) {
+    seek();
+    // Without a total that agrees nothing says so: they stay as written, for the owner to look at.
+    if (!best)
+      asRead.forEach((c, i) => {
+        if (c !== cand[i]) cand[i] = c!.map((f) => ({ ...f, made: true }));
+      });
+  }
   // One line and the same figure below it is no proof: it can be a phone number written twice.
   if (best && best.use.length === 1 && !total[best.to] && cand.filter(Boolean).length > 3)
     best = null;
 
-  const make = (i: number, f: Seen | null): Goods => {
+  const make = (i: number, f: Seen | null, saw?: number): Goods => {
     const { words } = rows[i]!;
     const before = f ? words.slice(0, f.at) : words;
     if (f?.cut) before.push(partOf(words[f.at]!, 0, f.cut));
@@ -478,17 +525,25 @@ export function handwritten(read: Row[], today: string): Sheet {
       rate: null,
       unit: '',
       checked: false,
+      // An amount worked out, not read: the total agrees, the paper is to be compared all the same.
+      doubt: !!f?.made,
+      ...(saw ? { saw } : {}),
     };
     // Where the figures stand by themselves they are read as they are.
     const glued =
       /[a-z]\W*\d|\d[a-z]/i.test(goods.name) ||
       goods.middle.some((w) => /\dc\W?\w{1,2}\s?[x×]/i.test(w.text));
     const pair = f && glued ? pairIn(before, f.paise) : null;
-    // An amount worked out, not read: the total agrees, the paper is to be compared all the same.
-    if (pair) return { ...goods, ...pair, middle: [], checked: true, doubt: !!f?.made };
+    if (pair) return { ...goods, ...pair, middle: [], checked: true };
     const count = f && rateBefore(before, f.paise, rows[i + 1]);
     return count
-      ? { ...goods, ...count, middle: [], checked: true, doubt: !!(count.doubt || f?.made) }
+      ? {
+          ...goods,
+          ...count,
+          middle: [],
+          checked: true,
+          doubt: !!(count.doubt || f?.made),
+        }
       : goods;
   };
   /** Letters and a count stand before the amount. */
@@ -531,7 +586,9 @@ export function handwritten(read: Row[], today: string): Sheet {
   };
   if (best) {
     const { from, to, picks, use } = best;
-    const goods = use.flatMap((i, n) => (extra[i] ? [] : [make(i, picks[n]!)]));
+    const goods = use.flatMap((i, n) =>
+      extra[i] ? [] : [make(i, picks[n]!, retold(picks[n], cand[i]).saw)],
+    );
     // An old balance or a payment among the goods is in that total, and is no part of this bill.
     const later = use.reduce(
       (n, i, k) => (/old|paid/.test(extra[i] ?? '') ? n + picks[k]!.paise : n),
@@ -555,7 +612,10 @@ export function handwritten(read: Row[], today: string): Sheet {
       }
       between.push(i);
     }
-    return sheet(use, goods, from, end, billTotal(sum, sum, rows.slice(end + 1), null));
+    return {
+      ...sheet(use, goods, from, end, billTotal(sum, sum, rows.slice(end + 1), null)),
+      ...(best.saw ? { saw: best.saw } : {}),
+    };
   }
   // Nothing adds up. The amounts stand in one column at the right; the total is the row that says so, or the biggest
   // figure without a name, below the others.
@@ -568,6 +628,7 @@ export function handwritten(read: Row[], today: string): Sheet {
     (c, i) =>
       !!c &&
       (Math.abs(x1(i, c[0]!) - edge) < wide * 0.14 ||
+        sure[i] ||
         (c[0]!.cut > 0 && (named(i) || /^[a-z]\w?\W/i.test(rows[i]!.text)))),
   );
   let end = rows.findIndex((_, i) => inColumn[i] && i > 0 && total[i]);
@@ -596,12 +657,18 @@ export function handwritten(read: Row[], today: string): Sheet {
   rows.forEach((_, i) => {
     if (cand[i] && i > first && i < stop && !use.includes(i) && !extra[i]) loose[i] = true;
   });
-  // A lakh, and twenty times the usual line of a bill that does not add up: writing that is no amount.
+  // A lakh, and twenty times the usual line of a bill that does not add up: to be looked at. Ten lakh: no amount.
   const sizes = use.flatMap((i) => (inColumn[i] ? [cand[i]![0]!.paise] : [])).sort((a, b) => a - b);
   const most = Math.max(1e7, 20 * (sizes[sizes.length >> 1] ?? 0));
+  // Unless count times rate gives it, or the total is as big.
+  const below = end < 0 ? 0 : cand[end]![0]!.paise;
   const goods = use
     .filter((i) => !extra[i])
-    .map((i) => make(i, inColumn[i] && cand[i]![0]!.paise <= most ? cand[i]![0]! : null));
+    .map((i) => {
+      const f = inColumn[i] ? cand[i]![0]! : null;
+      if (!f || f.paise <= most || sure[i] || f.paise <= below) return make(i, f);
+      return make(i, f.paise < 1e8 ? { ...f, made: true } : null);
+    });
   const sum = goods.reduce((n, g) => n + (g.amount ?? 0), 0);
   const seen = end < 0 ? null : billTotal(sum, null, rows.slice(end), null);
   const said = seen ?? (end < 0 ? null : cand[end]![0]!.paise);

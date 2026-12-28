@@ -25,6 +25,8 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
    Two parts that hand a figure to each other (reader, draft, New Bill) need one test over **every form** it can come in, with the
    quantity in stock and the money as the answer. That test found a fault which the review of each part had missed.
    A new warning is a change like any other: count how often it stands on a **correct** bill (it was 1 in 13).
+   "It adds up" is a reason, not a proof. Wherever the program puts another figure in place of the one it read (a cut, a repair, a
+   second reading), the draft names both figures. Naming them took the silent faults on 7,500 damaged bills from 111 to 40 (live version: 280).
 
 ## The checks
 
@@ -158,3 +160,11 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | Reader: a nonsense draft was offered where nothing on the paper was proven                                                    | 6     | `poor`, `BillScanBox.test.tsx`                |
 | 28 Dec | Money in the AI drafts list without commas: a lakh too many was easy to miss                                                  | 2     | `AiDraftsPanel.test.tsx`                      |
 | 28 Dec | My type check looked at no file (`tsc --noEmit -p .`): a wrong import passed until the build                                  | 11    | `tsc -b`, as `pnpm typecheck` does            |
+| 28 Dec | Reader: a total that did not fit was cut down to the lines that were read, when a line was lost (fresh review)                | 6     | `told.test.ts`                                |
+| 28 Dec | Reader: the sums took another reading of a figure and the draft did not say so, on every kind of bill (fresh review)          | 2     | `told.test.ts`, "looks like" in the note      |
+| 28 Dec | Reader: the amounts of two photos were judged by one column, and lines of page 1 went missing (fresh review)                  | 9     | `told.test.ts`, five shifts                   |
+| 28 Dec | Reader: paise became rupees and lakhs were dropped on a bill that adds up to nothing (fresh review)                           | 7     | `told.test.ts`                                |
+| 28 Dec | Reader: the day of an old balance or a payment was taken for the day of the bill (fresh review)                               | 10    | `told.test.ts`, seven rows with a day         |
+| 28 Dec | Reader: a phone number as bill number, "Shree Ganeshaya Namah" as the seller (fresh review)                                   | 8     | `told.test.ts`                                |
+| 28 Dec | A tap on "Read here" was forgotten when the bill's names changed meanwhile (fresh review)                                     | 5     | `BillScanBox.test.tsx`                        |
+| 28 Dec | My own tests of five of these passed on the faulty version too: shapes made up, not taken from the finding                    | 8     | each seen failing before it counts            |

@@ -763,6 +763,20 @@ test('a send without an answer may have arrived: that bill is not read here too'
   online.mockRestore();
 });
 
+test('the names of a bill change while it is read after a tap: the tap still counts', async () => {
+  own.can = true;
+  own.read.mockResolvedValue({ lines: [line], ai_note: 'Total not read', poor: true });
+  api.fillBillScan.mockResolvedValueOnce('changed').mockResolvedValue('filled');
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans.mockImplementation(async () => [waits('r9')]);
+  api.sendBillScan.mockResolvedValue({ id: 'r9', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(row()?.textContent).toContain('Too unclear for the app'));
+  await act(async () => button('Read here')!.click());
+  await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(2), { timeout: 5000 });
+});
+
 test('typing here is not a bill begun in the New Bill form around it', async () => {
   const begun = vi.fn();
   host.addEventListener('input', begun);

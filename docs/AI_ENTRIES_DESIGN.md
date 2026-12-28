@@ -221,12 +221,15 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   waits for Claude or the owner. Rows above the first or below the last line that look like goods are named in the note.
 - **A pen on real paper** (owner, 28 Dec: "unable to read files accurately"; seven bills; `reader/glued.ts`). A scribble, a circle or the word
   "Total" touching a figure was read as part of it (₹89,28,840 for 28,840). Such a figure is cut only when the lines, read as they stand,
-  come to what is left; never by one figure alone, and not when a longer rest fits as well with a first figure lost in a line. "6D.1260",
+  come to what is left, at least four digits of it; never by one figure alone, never when a named line above has no amount, when its commas
+  stand where they belong, or when a longer rest fits as well with a first figure lost in a line. "6D.1260",
   "850/-3400", "4500-W", "28,840200": the count, the rate and the "=00" are taken off the amount. "28/12126" is a day (a stroke read as a 1),
   within the last 45 days only.
 - **Count times rate by hand** ("K1>10X1210 = 12100", "3 peti … 1500/- 4500") gives quantity and rate when it gives the amount. Where it does
   not and the total agrees with it, the amount is repaired and carries `check`. Without the total nothing is repaired.
-- **The paper beside or behind the bill**: a figure right of where the amounts end is no amount; one that nothing explains is named in the
+- **What the sums changed is said**, on printed bills and vouchers too: "Badi: looks like ₹1,400, ₹7,400 fits the total", "The total was read as
+  ₹2,800, ₹2,300 is what the lines come to". The line also shows its strip of the photo (`check`). Not where count × rate gives it as well.
+- **The paper beside or behind the bill**: a figure right of where the amounts of that photo end is no amount; one that nothing explains is named in the
   note. Goods proven by count times rate are never left out so that the rest adds up.
 - **Too unclear** (`poor`): by hand, nothing adds up to a total near it and most lines are neither known goods nor proven. No draft is made;
   the photo waits for Claude, and the screen says so. "Read here" makes the draft all the same.

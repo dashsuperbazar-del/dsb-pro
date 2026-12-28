@@ -1,4 +1,4 @@
-import { figuresIn, plainFigure, type Figure } from './figures';
+import { figuresIn, plainFigure, retold, type Figure } from './figures';
 import { endFigure, extraOf, isTotal, onlyFootWords } from './foot';
 import { isUnit, type Goods, type Sheet } from './handwritten';
 import { countIn, nearly, packFrom, weightUnit } from './packs';
@@ -249,6 +249,7 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher, end: number): Shee
       checked: whole,
       sure: Math.min(1, ...l.words.map((w) => w.piece.sure)),
       ...(loose || doubt ? { doubt: true } : {}),
+      ...(whole ? {} : retold(way?.picks[i], l.list)),
     };
   });
   const sum = goods.reduce((n, g) => n + (g.amount ?? 0), 0);
@@ -261,6 +262,7 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher, end: number): Shee
     extras,
     missed,
     total: said,
+    ...retold(way?.total, total),
     adds: said !== null && Math.abs(said - sum) <= NEAR,
     ...(no && /\d/.test(no) ? { no } : {}),
   };

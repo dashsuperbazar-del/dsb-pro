@@ -1,4 +1,4 @@
-import { figuresIn, plainFigure, rupeesInWords, type Figure } from './figures';
+import { figuresIn, plainFigure, rupeesInWords, retold, type Figure } from './figures';
 import {
   besideFigure,
   near as same,
@@ -504,9 +504,14 @@ export function printed(rows: Row[]): Sheet | null {
     if (figures.length > 2 && !named) continue;
     for (const w of figures.length > 2 ? figures.slice(-1) : r.words.slice(-4)) {
       if (!/\d{2}/.test(w.text) || w.text.includes('-')) continue;
-      for (const f of readings(w).slice(0, 3))
+      const list = readings(w).slice(0, 3);
+      for (const f of list)
         if (f.paise >= 100) {
-          totals.push({ paise: f.paise, cost: f.cost + (named ? 0.3 : 1.2) });
+          totals.push({
+            paise: f.paise,
+            cost: f.cost + (named ? 0.3 : 1.2),
+            ...retold(f, list),
+          });
           // Each page has its own total.
           if (named && before) totals.push({ paise: before + f.paise, cost: f.cost + 0.6 });
         }
@@ -620,7 +625,6 @@ export function printed(rows: Row[]): Sheet | null {
   const dashes = lines.some((l) => l.packed?.dash);
   const goods = lines.map((l, i): Goods => {
     const { list, tax: rate, cut, ways, read: cell, packed, ...g } = l;
-    void list;
     const read = cell && !chosen.get(l)?.made;
     const net = picked.get(l) ?? null;
     const near = (n: number) => net !== null && Math.abs(n - net) <= Math.max(50, net * 0.002);
@@ -660,6 +664,8 @@ export function printed(rows: Row[]): Sheet | null {
       ...(net !== null ? { net } : {}),
       ...(worked ? { worked } : {}),
       ...(cell && (chosen.get(l)?.made ? chosen.get(l)!.cost >= 1 : false) ? { doubt: true } : {}),
+      // Quantity × rate and the total both say so: no question.
+      ...(ways.some(near) || pack ? {} : retold(chosen.get(l), list)),
       // An amount that was only worked out from them proves nothing, unless the bill then adds up.
       checked: (ways.some(near) && (read || !!way || !!withTax)) || (read && alike),
     };
@@ -691,6 +697,7 @@ export function printed(rows: Row[]): Sheet | null {
       }),
     ],
     total,
+    ...(way?.total.saw && total === way.total.paise - old ? { saw: way.total.saw } : {}),
     ...(before ? { before } : {}),
     adds:
       total !== null && Math.abs(total - goods.reduce((n, g) => n + (g.amount ?? 0), 0)) <= NEAR,

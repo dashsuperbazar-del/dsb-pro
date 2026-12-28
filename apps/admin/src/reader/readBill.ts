@@ -65,7 +65,7 @@ const DAY_NAMED =
   /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
 /** What says that a day is that of a payment, an old balance, an order: not that of the bill. */
 const OTHER_DAY =
-  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|bal\w*|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
+  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|old|purana|bakaya|adv(?:ance)?|bal\w*|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
 /** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
 export function dateIn(rows: Row[], today: string): string | null {
   const now = Date.parse(today);
@@ -102,13 +102,25 @@ export function dateIn(rows: Row[], today: string): string | null {
   return days.size === 1 ? [...days][0]! : null;
 }
 
-/** The one day that the words of these rows can stand for. */
+/** The one day that the words of these rows can stand for. "21/12" without a year may be a plot or a page: only beside
+ * the word "Date", or in a row of its own. */
 const strokes = (rows: Row[], today: string) => {
   const days = rows
-    .filter((r) => !OTHER_DAY.test(r.text))
-    .flatMap((r) => r.words.flatMap((w) => dayOf(w.text, today, saysDate(r)) ?? []));
+    .filter((r) => !OTHER_DAY.test(r.text) && !extraOf(r) && !CASH.test(r.text))
+    .flatMap((r) => {
+      const said = saysDate(r);
+      return r.words.flatMap((w) =>
+        said ||
+        w.text.replace(/\D/g, '').length > 5 ||
+        (r.words.length === 1 && /^\W*\d\d\//.test(w.text))
+          ? (dayOf(w.text, today, said) ?? [])
+          : [],
+      );
+    });
   return new Set(days).size === 1 ? days[0]! : null;
 };
+/** "Cash 21/12": a payment. "Cash Memo": the bill. */
+const CASH = /\bcash\b(?!\s*(?:memo|bill))/i;
 
 export function billNoIn(rows: Row[]): string | null {
   for (const r of rows) {
@@ -130,7 +142,13 @@ export function billNoIn(rows: Row[]): string | null {
       .slice(i + 1, i + 3)
       .flatMap((n) => n.words)
       .find((n) => Math.abs(n.x0 - w.x0) < h && n.piece.cy > cy && n.piece.cy < cy + h * 2.2);
-    if (under && /^(?=.*\d)[A-Z\d][A-Z\d/-]{0,24}$/i.test(under.text) && !DAY_ONLY.test(under.text))
+    // Not a phone number, nor the "1" of the first line.
+    if (
+      under &&
+      /^(?=.*\d)[A-Z\d][A-Z\d/-]{1,24}$/i.test(under.text) &&
+      !/^\d{9,}$/.test(under.text) &&
+      !DAY_ONLY.test(under.text)
+    )
       return under.text;
   }
   return null;
@@ -182,6 +200,8 @@ function printedName(head: Row[], about: About): string | undefined {
         p.sure >= 0.93 &&
         t.replace(/[^a-z]/g, '').length >= 5 &&
         !/\d{3}/.test(t) &&
+        // "Shree Ganeshaya Namah" stands above the seller.
+        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh)\b/.test(t) &&
         !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
         !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|dated?|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
           t,
@@ -195,7 +215,9 @@ function printedName(head: Row[], about: About): string | undefined {
     /^\W*(?:consignee|buyer|bill(?:ed)? to|ship(?:ped)? to)\b/i.test(r.text),
   );
   const over = new Set(head.slice(0, Math.max(0, to)).flatMap((r) => r.words.map((w) => w.piece)));
-  const seller = list.filter((p) => over.has(p)).sort((a, b) => a.cy - b.cy)[0];
+  // `list` is sorted by height: of those as big as the biggest, the uppermost.
+  const above = list.filter((p) => over.has(p));
+  const seller = above.filter((p) => p.h >= above[0]!.h * 0.9).sort((a, b) => a.cy - b.cy)[0];
   if (seller && seller.h >= list[0]!.h * 0.75)
     return seller.text.trim().replace(/\s*\(\d\d-\d\d\)$/, '');
   const [first, second] = list;
@@ -227,8 +249,10 @@ const without = (t: string) => {
   return withoutCount(t);
 };
 const PRICED = /\s+\d{1,4}\s?-?\s?\d{0,3}\s*[a-z]{2,8}\.?\s+[\d.,]+\s?\/\s?[a-z]{1,8}\b.*$/i;
-/** "P1 10 × 1210", the way a line by hand is written down here once its count and rate are proven. */
-const COUNTED = /\s+\d{1,3}(?: [a-z/]{1,8})? × \d[\d.]*$/i;
+/** "P1 10 × 1210", the way a line by hand is written down here once its count and rate are proven. "P1>10X1210", the way
+ * it was before. */
+const COUNTED =
+  /(?:\s+\d{1,3}(?: [a-z/]{1,8})? × \d[\d.]*|[>+]\d{1,3}\s?(?:c\/?[s5])?\s?[x×*@]\s?\d{2,6}\W*)$/i;
 const withoutCount = (t: string) =>
   t
     .replace(/\s*[x×*=-]?\s*(?<!\d)\d+(?!\d|\s*(?:gms?|g|ml)\b)\s*[a-z]{0,4}\.?\s*-?$/i, '')
@@ -639,7 +663,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         line.proposed_item_name = cap(said, 120);
       if (count.how === 'check') flags.push('check');
     }
-    if (g.doubt && !flags.includes('check')) flags.push('check');
+    if ((g.doubt || g.saw) && !flags.includes('check')) flags.push('check');
+    if (g.saw)
+      ofLines.push(
+        `${item && match!.sure ? name : cap(g.name, 40) || 'A line'}: looks like ${rs(g.saw)}, ${rs(g.amount ?? 0)} fits the total. Compare it with the paper`,
+      );
     if (table && count.how === 'none' && g.qty !== null && g.rate !== null)
       ofLines.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
@@ -683,6 +711,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   else if (!sheet.adds)
     notes.push(
       `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
+    );
+  if (sheet.saw)
+    notes.push(
+      `The total was read as ${rs(sheet.saw)}, ${rs(sheet.total ?? sum)} is what the lines come to: compare it with the paper`,
     );
   if (sheet.taxed)
     notes.push(
@@ -729,7 +761,15 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   if (rest) notes.push(`${rest} more ${rest === 1 ? 'line' : 'lines'} to check`);
   const no = sheet.no ?? (sheet.others ? null : billNoIn(rows));
   // By hand, nothing adds up to a total near it, and most lines are neither known goods nor proven by count times rate.
-  const firm = lines.filter((l) => l.match?.sure || l.g.checked).length;
+  const firm = lines.filter(
+    (l) =>
+      l.match?.sure ||
+      l.g.checked ||
+      // The count and the rate on the paper give the amount.
+      (l.count.how !== 'worked' &&
+        l.count.rate !== null &&
+        Math.round(l.count.qty * l.count.rate) === l.g.amount),
+  ).length;
   const poor =
     !table &&
     !sheet.adds &&

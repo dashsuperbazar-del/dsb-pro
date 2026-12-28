@@ -91,11 +91,12 @@ function amountOf(text: string): { a: number; b: number; paise: number } | null 
 }
 
 /** The ways to read a figure when something before it was taken for a part of it: "8928840" for 28840. With one figure
- * too many it is not said: a "1" lost in a line and in the total would add up as well. */
+ * too many it is not said: a "1" lost in a line and in the total would add up as well. Nor below a thousand: a line of
+ * 10,000 that was not read leaves 700 of 10,700. */
 export function tailsOf(f: Figure, cost: number): Figure[] {
   const all = String(Math.floor(f.paise / 100));
   const out: Figure[] = [];
-  for (let i = 2; i <= all.length - 3; i++)
+  for (let i = 2; i <= all.length - 4; i++)
     if (all[i] !== '0') out.push({ paise: Number(all.slice(i)) * 100 + (f.paise % 100), cost });
   return out;
 }
@@ -109,9 +110,18 @@ export function readFigure(row: Row, i: number): Seen[] {
   const own = part ? partOf(w, part.a, part.b) : w;
   const digits = digitsIn(own.text).length;
   if (digits < 2 || digits * 2 < own.text.replace(/[-=~_/.,₹]/g, '').length) return [];
+  // "12, 980": the thousands stand in the word before.
+  const front =
+    digits === 3 && !part?.a
+      ? /^\D?(\d{1,3}(?:,\d\d)*),$/.exec(row.words[i - 1]?.text ?? '')?.[1]
+      : '';
+  const more = (part?.paise ?? 0) + Number(digitsIn(front ?? '')) * 1e5;
   const list = figuresIn(own.piece, own.from, own.to)
-    .filter((f) => f.paise >= 100)
-    .map((f) => ({ ...f, paise: f.paise + (part?.paise ?? 0), at: i, cut: part?.a ?? 0 }));
+    .filter((f) => f.paise >= (front ? 0 : 100))
+    .map((f) => ({ ...f, paise: f.paise + more, at: front ? i - 1 : i, cut: part?.a ?? 0 }));
+  // "Soap 12, 980": a comma behind the count, for once.
+  if (front)
+    list.push(...list.slice(0, 1).map((f) => ({ ...f, paise: f.paise % 1e5, cost: 1.8, at: i })));
   // "1-2560" can be 12,560 all the same: only what the lines add up to can say it.
   const whole = part && /^[\d.,=~-]+$/.test(w.text) ? figuresIn(w.piece, w.from, w.to)[0] : null;
   if (whole && list[0] && whole.paise !== list[0].paise)
