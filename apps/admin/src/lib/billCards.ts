@@ -14,6 +14,7 @@ import { describeItemUnits, sameUnits } from './newItem';
 import { paiseToDecimal } from './money';
 import { parsePercentBp, percentText } from './billExtras';
 import { packWords, type BillRead } from './billRead';
+import { unitWord } from './paperPacks';
 
 export { hasSizes, MAX_PACK, packOf, sentPack, sizedItem, validPack } from './packs';
 
@@ -199,7 +200,7 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
   const { read, item } = c;
   if (!read) return c;
   const { pack: was, said } = read;
-  const fits = was && item && hasSizes(item) && sameWord(item.unit2!, was.unit);
+  const fits = was && item && hasSizes(item) && unitWord(item.unit2!) === unitWord(was.unit);
   // Asked for again (a changed item): "2 CTN of 144 PC" is still that, whatever the item's own size is now. Only with
   // those figures: any others are of the size shown on the line.
   const size =
@@ -210,7 +211,7 @@ export function readInUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3):
     ...c,
     unitLevel,
     ...size,
-    ...readFigures(c),
+    ...readFigures(c, unitLevel),
     read: {
       ...read,
       state: 'placed',
@@ -225,7 +226,8 @@ const sameNumber = (a: string, b: string) =>
 function writtenInItsUnit(r: BillRead, item: Item): boolean {
   const unit = (w: string) => normalizeUnitWord(w) ?? w.trim().toLowerCase().replace(/s$/, '');
   const qty = r.billed ?? r.qty;
-  const after = [...r.text.matchAll(/(\d+(?:\.\d+)?)[\s-]*(\p{L}+)/gu)]
+  // "5-0 pkt": five, and nothing loose beside them.
+  const after = [...r.text.matchAll(/(\d+(?:\.\d+)?)(?:\s?-\s?0)?[\s-]*(\p{L}+)/gu)]
     .filter((m) => !!qty.trim() && Number(m[1]) === Number(qty) && !/^(x|rs)$/i.test(m[2]!))
     .map((m) => unit(m[2]!));
   return (
@@ -237,10 +239,34 @@ function writtenInItsUnit(r: BillRead, item: Item): boolean {
 const notInItsUnit = (r: BillRead, item: Item) =>
   !!r.otherUnit && unitChoices(item).length === 1 && !writtenInItsUnit(r, item);
 /** What goes on the line: the paper's figures, or the ones the owner said. */
-const readFigures = (c: BillCardDraft): ReturnType<typeof paperFigures> => ({
-  ...paperFigures(c.read!),
+const readFigures = (
+  c: BillCardDraft,
+  level: 1 | 2 | 3 = c.unitLevel,
+): ReturnType<typeof paperFigures> => ({
+  ...paperFigures(packOnPaper(c, level) === 'loose' ? inLoose(c.read!) : c.read!),
   ...c.read!.said,
 });
+/** The paper says what one pack holds ("10 pkt" of 50 kg). 'pack': this item is bought in packs of that unit. 'loose':
+ * this is the unit they are weighed in. */
+function packOnPaper(c: BillCardDraft, level: 1 | 2 | 3 = 1): 'pack' | 'loose' | null {
+  const holds = c.read?.typed ? undefined : c.read?.pack;
+  if (!holds || !c.item) return null;
+  if (unitWord(unitNameAt(c.item, level)) === unitWord(holds.unit)) return 'loose';
+  return level === 1 && hasSizes(c.item) && unitWord(c.item.unit2!) === unitWord(holds.unit)
+    ? 'pack'
+    : null;
+}
+/** The same goods and the same money in the loose unit: 10 packs at ₹2,775 are 500 kg at ₹55.50. */
+function inLoose(r: BillRead): Parameters<typeof paperFigures>[0] {
+  const times = (q: string) => (q ? String(Number((Number(q) * r.pack!.size).toFixed(6))) : q);
+  const each = Math.round(Number(r.price) * 100) / r.pack!.size;
+  return {
+    qty: times(r.qty),
+    ...(r.billed ? { billed: times(r.billed) } : {}),
+    price: r.price && Number.isInteger(each) ? String(each / 100) : '',
+    totalPaise: r.totalPaise,
+  };
+}
 /** An item said aloud on a line from a photo. Figures said without a unit wait for it, like the paper's: "rabbit 20 140"
  * must never become 20 cartons. */
 export function saidOnRead<T extends BillCardDraft>(
@@ -320,7 +346,10 @@ export function pickUnit<T extends BillCardDraft>(c: T, unitLevel: 1 | 2 | 3): T
 }
 /** With one unit there is nothing to ask; with more, cartons must never be taken for pieces. */
 function settleRead<T extends BillCardDraft>(c: T): T {
-  if (!asksUnit(c) || unitChoices(c.item!).length > 1) return c;
+  if (!asksUnit(c)) return c;
+  // The paper names the pack and what it holds: that is this item's big unit, or so much of its only one.
+  if (!c.read!.said && packOnPaper(c)) return readInUnit(c, 1);
+  if (unitChoices(c.item!).length > 1) return c;
   // Read in a unit this item does not have: "2 cartons at ₹1,400" must never become 2 pieces at ₹1,400.
   return notInItsUnit(c.read!, c.item!)
     ? { ...c, read: { ...c.read!, state: 'shown' } }
@@ -387,8 +416,12 @@ function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3
 export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepTyped: boolean): T {
   const p = c.proposed;
   const same = !!p && sameUnitName(item, p);
+  // Made with packs of another size than the paper's: the owner's size counts.
+  const was = c.read?.typed ? undefined : c.read?.pack;
+  const own = was && hasSizes(item) && unitWord(item.unit2!) === unitWord(was.unit);
   return settleRead({
     ...c,
+    ...(own ? { read: { ...c.read!, pack: { ...was, size: Number(item.conv1) } } } : {}),
     item,
     search: item.name,
     unitLevel: same ? p.level : 1,

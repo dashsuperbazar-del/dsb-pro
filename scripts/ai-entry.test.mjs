@@ -139,3 +139,42 @@ test('draft: a guess never travels as the item; a waiting bill is sent with the 
   assert.throws(() => body({ id: 's1', lines: [ok] }), /scan_note is needed/);
   assert.equal(body({ id: 's1', scan_note: null, lines: [ok] }).p_draft.scan_note, null);
 });
+
+test('draft: what one pack holds goes with its unit, and only on a line counted in packs', () => {
+  const line = (more) => ({
+    lines: [
+      {
+        item_id: 'a',
+        qty: 10,
+        unit_level: 1,
+        unit_price_paise: 277500,
+        proposed_item: { holds: 50, holds_unit: 'Kg' },
+        ...more,
+      },
+    ],
+  });
+  const send = (d) => buildRequest('draft', 'b.json', {}, () => JSON.stringify(d));
+  assert.doesNotThrow(() => send(line({})));
+  assert.throws(() => send(line({ proposed_item: { holds: 50 } })), /holds_unit/);
+  assert.throws(() => send(line({ proposed_item: { holds: 0, holds_unit: 'Kg' } })), /holds/);
+  // Also where the name could not be read.
+  assert.throws(
+    () => send(line({ flags: ['name_unclear'], source_text: 'SUG', proposed_item: { holds: 50 } })),
+    /holds_unit/,
+  );
+  // As text the app would leave it out, and count the item's own size.
+  assert.throws(() => send(line({ proposed_item: { holds: '50', holds_unit: 'Kg' } })), /number/);
+  // The figures on the paper say how much one holds.
+  const paper = {
+    source_text: 'SUGAR 10-0 pkt 55.50/Kg 27,750',
+    printed_line_total_paise: 2775000,
+  };
+  assert.doesNotThrow(() => send(line(paper)));
+  const five = { proposed_item: { holds: 5, holds_unit: 'Kg' } };
+  assert.throws(() => send(line({ ...paper, ...five })), /is 50 Kg/);
+  const fresh = (conv1) => ({ ...paper, item_id: undefined, proposed_item_name: 'Sugar', proposed_item: { unit1: 'Pkt', unit2: 'Kg', conv1 } }); // prettier-ignore
+  assert.throws(() => send(line(fresh(25))), /is 50 Kg/);
+  assert.doesNotThrow(() => send(line(fresh(50))));
+  // 500 kg that "hold 50" would be 25 tonnes.
+  assert.throws(() => send(line({ qty: 500, unit_level: 2 })), /unit_level 1/);
+});

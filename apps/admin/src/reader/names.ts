@@ -2,7 +2,8 @@
 export type KnownItem = {
   id: string;
   name: string;
-  units: { level: 1 | 2 | 3; name: string }[];
+  /** `holds`: how many of the next unit are in it. */
+  units: { level: 1 | 2 | 3; name: string; holds?: number }[];
   /** Other names it is called by. */
   also?: string[];
 };
@@ -192,6 +193,8 @@ export function whichItem(
   partyId: string | null,
   at: {
     rate: number | null;
+    /** What one costs on the bill in another of the item's units: a kg, where the bill counts packs. */
+    rateIn?: (item: KnownItem, level: 1 | 2 | 3) => number | null;
     amount: number | null;
     counts: number[];
     /** Counts that are only a part of the figure on the line: less likely than all of it. */
@@ -233,9 +236,10 @@ export function whichItem(
     let level: 1 | 2 | 3 | null = null;
     let last: number | null = null;
     for (const p of paid) {
+      const rate = at.rateIn?.(item, p.level) ?? at.rate;
       const d =
-        at.rate !== null
-          ? off(at.rate, p.paise)
+        rate !== null
+          ? off(rate, p.paise)
           : at.amount !== null && at.counts.length + (at.parts?.length ?? 0)
             ? Math.min(
                 ...at.counts.map((q) => off(at.amount! / q, p.paise)),

@@ -9,6 +9,7 @@ import {
   paiseAt,
   totalsOf,
 } from './foot';
+import type { Pack } from './packs';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';
 
@@ -29,6 +30,10 @@ export type Goods = {
   unit: string;
   /** The amount before tax, where the bill puts the tax on top. */
   net?: number;
+  /** Counted in packs, priced by weight. */
+  pack?: Pack;
+  /** The count and the rate as the paper writes them, when they are not in `middle`. */
+  written?: string;
   /** Quantity × rate gives the amount. */
   checked: boolean;
   /** The amount is quantity × rate, though the bill was read otherwise. */
@@ -53,6 +58,13 @@ export type Sheet = {
   adds: boolean;
   /** GST that stands beside or under the goods was put on every line: each its own rate, or one for all. */
   taxed?: number | 'each';
+  /** The rows that hold the date and the number of this bill, and the number itself, where others stand on the photo. */
+  day?: Row[];
+  no?: string;
+  /** Goods given back: a credit note or a return, no purchase. */
+  back?: boolean;
+  /** The numbers of the other bills on the photo ('' when not read). */
+  others?: string[];
 };
 
 /** The figure a line ends with: the last word that can be one. A stray mark may stand after it. */

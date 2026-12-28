@@ -60,6 +60,36 @@ const goodness = (list: Piece[]) => {
   return n ? sum / n : 0;
 };
 
+/** Surely read, for print. */
+const SURE = 0.93;
+/** Two letters together, and no figure of three digits or with a dot in it: a name, not a rate or an amount. */
+const NAME = /^(?!.*(?:\d{3}|\d[.,/]\s?\d)).*[a-z]{2}/i;
+/**
+ * A long name printed into a narrow column has letters squeezed to half their width, which the model cannot tell apart.
+ * Such a piece is read again as if it were wider. Only on a printed page, where nearly everything else is read surely:
+ * handwriting is not squeezed, and would only look surer than it is.
+ */
+export async function unsqueezed(m: Models, p: Pixels, pieces: Piece[]): Promise<Piece[]> {
+  const long = pieces.filter((x) => x.text.trim().length > 2);
+  const again = pieces.filter((x) => x.sure < SURE && x.w > x.h * 2);
+  if (!again.length || long.filter((x) => x.sure >= SURE).length < long.length * 0.6) return pieces;
+  const best = new Map<Piece, Piece>(again.map((x) => [x, x]));
+  for (const wide of [2, 3]) {
+    const left = again.filter((x) => best.get(x)!.sure < SURE);
+    const read = await readBoxes(
+      m,
+      p,
+      left.map((x) => ({ cx: x.cx, cy: x.cy, w: x.w, h: x.h, a: x.a, wide })),
+    );
+    for (const x of left) {
+      const now = read.find((r) => r.cx === x.cx && r.cy === x.cy)!;
+      // A name only: a rate or an amount that looks surer than it is would go in without a mark.
+      if (NAME.test(x.text) && now.sure > best.get(x)!.sure + 0.05) best.set(x, now);
+    }
+  }
+  return pieces.map((x) => best.get(x) ?? x);
+}
+
 /** Finds and reads all writing on one photo, whichever way it was held. */
 export async function seePage(m: Models, photo: Pixels): Promise<Page> {
   let turns = 0;
@@ -87,6 +117,8 @@ export async function seePage(m: Models, photo: Pixels): Promise<Page> {
     p = turned(p, 2);
     boxes = await findBoxes(m, p);
   }
-  const pieces = (await readBoxes(m, p, boxes)).filter((x) => x.text.trim());
+  const pieces = (await unsqueezed(m, p, await readBoxes(m, p, boxes))).filter((x) =>
+    x.text.trim(),
+  );
   return { turns, w: p.w, h: p.h, pieces };
 }

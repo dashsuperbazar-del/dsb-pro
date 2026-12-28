@@ -329,6 +329,28 @@ test('offline: Post saves the bill on this device (outbox), sends nothing now an
   expect(host.querySelector('[data-testid="offline-post"]')).toBeNull();
 });
 
+test('offline: nothing can be typed while the bill is being saved, or the emptied form would take it along', async () => {
+  let saved!: () => void;
+  offline.queuePurchaseOffline.mockReturnValueOnce(new Promise<void>((done) => (saved = done)));
+  await mountEditor();
+  await setField('select[name="partyId"]', 'p1', 'change');
+  await item(1, '2', '10');
+  await act(async () => {
+    onLine = false;
+    window.dispatchEvent(new Event('offline'));
+  });
+  const locked = () => host.querySelector('input[name="billNo"]')!.matches(':disabled');
+  expect(locked()).toBe(false);
+  await act(async () => {
+    postButton().form!.requestSubmit(postButton());
+  });
+  await vi.waitFor(() => expect(offline.queuePurchaseOffline).toHaveBeenCalledTimes(1));
+  expect(locked()).toBe(true);
+  await act(async () => saved());
+  await vi.waitFor(() => expect(host.textContent).toContain('Saved on this device — will sync'));
+  expect(locked()).toBe(false);
+});
+
 test('offline: a bill correction and an unconfirmed online bill are never queued', async () => {
   await mountEditor();
   await item(1, '1', '10');

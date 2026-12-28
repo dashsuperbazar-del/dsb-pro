@@ -11,6 +11,8 @@ import {
 import { newItemProblem } from './newItem';
 import { partyNamed } from './partyNames';
 import { packWords, readFromLine } from './billRead';
+import { hasSizes } from './packs';
+import { inPacks, unitWord } from './paperPacks';
 
 /** Paise → rupees as the New Bill form types them ("125", "12.5"); null/blank stays blank. */
 export function paiseText(p: number | null | undefined): string {
@@ -60,7 +62,10 @@ export function aiDraftToPurchaseDraft(
   now: number,
 ): PurchaseDraft {
   const notes: string[] = [];
-  const cards: BillCardDraft[] = lines.map((l) => {
+  const cards: BillCardDraft[] = lines.map((raw) => {
+    const item = raw.item_id ? (items.find((i) => i.id === raw.item_id) ?? null) : null;
+    // "10 pkt" of 50 kg: ten packs, not 500 kg.
+    const { line: l, holds, saleLevel } = inPacks(raw, item);
     // 0105: a quantity nobody could read is never filled in; the line's amount is.
     const lost = l.flags.includes('qty_unclear');
     const received =
@@ -96,14 +101,18 @@ export function aiDraftToPurchaseDraft(
     if (l.flags.includes('name_unclear')) {
       // "2 dz" on an item sold by the piece must never become 2 pieces at the dozen's rate.
       const pack = l.flags.includes('unit_unclear') || packWords(l.source_text ?? '').length > 0;
-      const read = paper(pack ? { otherUnit: true } : other);
+      const name = l.proposed_item_name?.trim();
+      const read = paper({
+        ...(pack || holds ? { otherUnit: true } : other),
+        ...(holds ? { pack: holds } : {}),
+        ...(name ? { name } : {}),
+      });
       short(`Line ${l.line_no}`);
       notes.push(
         `Line ${l.line_no} “${read.text}”: name not clear, ${says}${prices}, pick the item`,
       );
       return { item: null, search: '', unitLevel: 1, qty: '', price: '', costMode: 'unit', read };
     }
-    const item = l.item_id ? (items.find((i) => i.id === l.item_id) ?? null) : null;
     // The name is clear, the unit the quantity is in is not written: asked for, never guessed.
     if (item && l.flags.includes('unit_unclear')) {
       short(item.name);
@@ -146,9 +155,11 @@ export function aiDraftToPurchaseDraft(
       notes.push(`${name}: ${billed(` in unit ${l.unit_level}`)}${told}, enter qty and rate`);
     if (l.flags.length) notes.push(`${name}: ${l.flags.map((f) => FLAG_WORDS[f] ?? f).join(', ')}`);
     const level = (known ? l.unit_level : 1) as 1 | 2 | 3;
+    const sized =
+      !!holds && !!item && level === 1 && hasSizes(item) && unitWord(item.unit2!) === unitWord(holds.unit); // prettier-ignore
     return {
       item: unitOk ? item : null,
-      ...(unitOk ? { packOpen: true as const } : {}),
+      ...(unitOk ? (sized ? { pack: holds.size } : { packOpen: true as const }) : {}),
       search: name,
       unitLevel: level,
       // A unit the item does not have: nothing is guessed (a pack price must never become a piece price).
@@ -157,7 +168,13 @@ export function aiDraftToPurchaseDraft(
       costMode: 'unit',
       ...(known && (lost || !rate) ? paperFigures(paper()) : {}),
       ...(known && (retail || ws)
-        ? { sale: { level, ...(retail ? { retail } : {}), ...(ws ? { wsPrice: ws } : {}) } }
+        ? {
+            sale: {
+              level: saleLevel,
+              ...(retail ? { retail } : {}),
+              ...(ws ? { wsPrice: ws } : {}),
+            },
+          }
         : {}),
       ...(proposed ? { proposed } : {}),
       // Its unit is not known: the figures wait on the line for the unit, instead of hiding in the note. A

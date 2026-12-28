@@ -281,6 +281,29 @@ test('a price that is not a number is a problem, not a blank', async () => {
   expect(api.postPurchaseV2Outcome).not.toHaveBeenCalled();
 });
 
+// ₹100 for 12 pcs would be saved as ₹100 per pcs when the 12 is lost.
+test('boxes filled faster than the page is drawn keep every figure', async () => {
+  await mountEditor();
+  await fillCard(1, 'Soap');
+  await vi.waitFor(() => expect(input('Item 1 retail ₹').disabled).toBe(false));
+  const said = {
+    'Item 1 retail ₹': '10',
+    'Item 1 wholesale qty': '12',
+    'Item 1 wholesale price ₹': '96',
+    'Item 1 wholesale ₹ per ctn': '95',
+    'Item 1 retail ₹ per ctn': '118',
+  };
+  await act(async () => {
+    for (const [box, value] of Object.entries(said)) {
+      const el = input(box);
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  for (const [box, value] of Object.entries(said))
+    expect([box, input(box).value]).toEqual([box, value]);
+});
+
 test('wholesale price for N units that is not whole paise per unit is refused before posting', async () => {
   await mountEditor();
   await fillCard(1, 'Biscuit');

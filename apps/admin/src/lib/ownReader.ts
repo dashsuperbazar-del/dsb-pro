@@ -50,7 +50,8 @@ export function knownFrom(kept: Kept, items: Item[]): Known {
       name: i.name,
       units: ([1, 2, 3] as const).flatMap((level) => {
         const name = i[`unit${level}`];
-        return name ? [{ level, name }] : [];
+        const holds = level === 1 && i.unit2 && i.conv1 ? { holds: Number(i.conv1) } : {};
+        return name ? [{ level, name, ...holds }] : [];
       }),
       also: names.get(i.id) ?? [],
     })),
