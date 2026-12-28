@@ -171,4 +171,30 @@ test('quick bill posts its total to the ledger, then items are added keeping the
   await saved.click();
   await expect(detail).toContainText('Quick Oil');
   await expect(detail.locator('.bill-photo-inline').first()).toBeVisible();
+
+  // An older app still open (owner, 28 Dec): its update notice stands above an open sheet, and covers no part of it.
+  await page.route('**/version.json', (route) =>
+    route.fulfill({ json: { commit: 'b'.repeat(40) } }),
+  );
+  await page.goto('/purchases?new=1');
+  const update = page.getByRole('button', { name: 'Update now' });
+  await expect(update).toBeVisible({ timeout: 20_000 });
+  // Also on a narrow phone, with the keyboard open, and on its side.
+  for (const [width, height] of [
+    [390, 844],
+    [360, 640],
+    [320, 568],
+    [360, 380],
+    [740, 360],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const notice = (await page.locator('.app-update').boundingBox())!;
+    const sheet = (await page.locator('main.bill-sheet').boundingBox())!;
+    expect(notice.y).toBe(0);
+    expect(notice.y + notice.height, `${width}×${height}`).toBeLessThanOrEqual(sheet.y);
+    await page.getByRole('link', { name: 'Close' }).click({ trial: true });
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/update-${width}x${height}.png` });
+  }
+  await Promise.all([page.waitForEvent('load'), update.click()]);
 });
