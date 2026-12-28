@@ -146,3 +146,10 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | A credit note (goods given back) was read as a purchase                                                                       | 1     | `packs.test.ts`                               |
 | 28 Dec | A doubtful count or rate looked sure, because only the name was judged                                                        | 6     | `packs.test.ts`                               |
 | 28 Dec | The size the owner or the reader gave lost to one worked out (25 kg became 50)                                                | 2     | `paperPacks.test.ts`                          |
+| 28 Dec | The phone opened the app of 26 Dec: a copy was saved per address, and a weak signal gave the oldest (owner)                   | 1     | `saved-app` spec                              |
+| 28 Dec | "A new version is ready" stood behind an open sheet, where nobody saw it (owner's screenshot)                                 | 1     | `quickbill-photo` spec                        |
+| 28 Dec | A phone without free space showed a blank app: a file that could not be saved was not run either (fresh review)               | 1     | `saved-app` spec                              |
+| 28 Dec | My fix saved the new version only after 8 s without a tap: never, in a busy shop (fresh review)                               | 1     | `saved-app` spec                              |
+| 28 Dec | The update notice covered the × of a sheet on a narrow phone; tested at one size only (fresh review)                          | 12    | `quickbill-photo` spec, five sizes            |
+| 28 Dec | A deploy in the middle of a start saved the page of one version with the files of the next (fresh review)                     | 4     | `saved-app` spec                              |
+| 28 Dec | A clean-up added on top of the fix could delete files an open page needed (fresh review, second round): taken out             | 1     | do only what the fault needs                  |

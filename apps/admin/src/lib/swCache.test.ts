@@ -111,7 +111,7 @@ test('install writes nothing when one build file cannot be fetched', async () =>
   expect(stores.has('dsb-pro-shell-t')).toBe(false);
 });
 
-test('install fills the cache with the shell routes and every build file', async () => {
+test('install fills the cache with every build file and one page, for all addresses', async () => {
   const { listeners, stores } = boot(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === '/') return html();
@@ -121,9 +121,11 @@ test('install fills the cache with the shell routes and every build file', async
   let done: Promise<unknown> | undefined;
   listeners.install({ waitUntil: (p: Promise<unknown>) => (done = p) });
   await done;
-  const keys = [...stores.get('dsb-pro-shell-t')!.keys()];
-  expect(keys).toContain('https://shop.test/assets/rare.js');
-  expect(keys).toContain('https://shop.test/pos');
+  expect([...stores.get('dsb-pro-shell-t')!.keys()].sort()).toEqual([
+    'https://shop.test/',
+    'https://shop.test/assets/a.js',
+    'https://shop.test/assets/rare.js',
+  ]);
 });
 
 test('a page with no answer opens from the saved copy after 3 s; a late new page is kept with its files, or not at all', async () => {
@@ -150,7 +152,7 @@ test('a page with no answer opens from the saved copy after 3 s; a late new page
     return answer!;
   };
   const store = () => stores.get('dsb-pro-shell-t')!;
-  const saved = async () => store().get('https://shop.test/pos')!.clone().text();
+  const saved = async () => store().get('https://shop.test/')!.clone().text();
   // Nothing saved yet: keep waiting for the server.
   let first: Response | undefined;
   void open().then((r) => (first = r));
@@ -211,7 +213,7 @@ test('a new version saves its other screens too, and GitHub Pages addresses answ
   expect(await open()).toBe('LIVE');
   const store = stores.get('dsb-pro-shell-t')!;
   expect(store.has('https://shop.test/assets/quick-new.js')).toBe(true);
-  expect(await store.get('https://shop.test/pos')!.clone().text()).toBe('LIVE');
+  expect(await store.get('https://shop.test/')!.clone().text()).toBe('LIVE');
   // A page answered for a file in the middle of a deploy must not stay in the browser's own cache.
   expect(asked).toEqual(['/assets/a.js no-store', '/assets/quick-new.js no-store']);
   vi.useRealTimers();

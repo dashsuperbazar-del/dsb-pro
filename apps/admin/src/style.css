@@ -2279,6 +2279,24 @@ p.bill-card-new-name {
   gap: 8px;
   margin: 8px 0;
 }
+/* A sheet covers the page: the notice then stands above it, where the dimmed header is. */
+body:has(.bill-sheet, .doc-sheet, .party-sheet) .app-update {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 125;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 2px 12px;
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.app-update button {
+  flex: none;
+}
+body:has(.app-update) :is(main.bill-sheet, .doc-sheet, .party-sheet) {
+  top: max(6vh, 52px);
+}
 .bill-row-more {
   margin-left: auto;
   min-height: var(--touch);
