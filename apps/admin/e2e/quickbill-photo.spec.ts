@@ -59,6 +59,32 @@ test('quick bill posts its total to the ledger, then items are added keeping the
     mimeType: 'image/png',
     buffer: Buffer.from(image, 'base64'),
   });
+  // The buttons on the floating photo leave after 3 seconds, so the paper can be read; a tap on it brings them back.
+  await page.getByRole('button', { name: 'Show bill photo' }).click();
+  const float = page.getByRole('dialog', { name: 'Bill photo' });
+  const buttons = float.locator('.bill-float-nav');
+  const zoomIn = float.getByRole('button', { name: 'Zoom in' });
+  await expect(buttons).toHaveCSS('opacity', '1');
+  await zoomIn.click();
+  const spot = (await zoomIn.boundingBox())!;
+  await expect(buttons).toHaveCSS('opacity', '0', { timeout: 6000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/float-hidden.png` });
+  const wide = () => float.locator('img').evaluate((el) => el.getBoundingClientRect().width);
+  const before = await wide();
+  // Where + was: the first tap only shows the buttons, the second one zooms.
+  await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await expect(buttons).toHaveCSS('opacity', '1');
+  expect(await wide()).toBe(before);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/float-shown.png` });
+  await zoomIn.click();
+  expect(await wide()).toBeGreaterThan(before);
+  // With a keyboard they stay: Enter must never work a button that cannot be seen.
+  await page.keyboard.press('Tab');
+  await expect(float.getByRole('button', { name: 'Turn bill photo' })).toBeFocused();
+  await expect(buttons).toHaveClass(/quiet/, { timeout: 6000 });
+  await page.waitForTimeout(400);
+  await expect(buttons).toHaveCSS('opacity', '1');
+  await float.getByRole('button', { name: 'Hide bill photo' }).click();
   await expect(post.getByLabel('Bill attachment')).toContainText('Upload confirmed');
   await post.getByLabel('Quick bill total ₹').fill('480');
   await post.getByRole('button', { name: 'Post purchase', exact: true }).click();

@@ -3222,6 +3222,7 @@ label {
   flex-wrap: wrap;
   gap: 6px;
   pointer-events: none;
+  transition: opacity 0.2s;
 }
 .bill-float-nav button {
   min-height: 0;
@@ -3237,6 +3238,17 @@ label {
   text-shadow: 0 0 3px #000;
   pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
+}
+/* A tap where a button was goes to the photo, and brings the buttons back. */
+.bill-float-nav.quiet {
+  opacity: 0;
+}
+.bill-float-nav.quiet button {
+  pointer-events: none;
+}
+/* Never away from under a keyboard. After a tap with the finger they do leave. */
+.bill-float-nav.quiet:has(:focus-visible) {
+  opacity: 1;
 }
 /* Still see-through while pressed (a phone keeps "hover" after a tap). */
 .bill-float-nav button:hover:not(:disabled),

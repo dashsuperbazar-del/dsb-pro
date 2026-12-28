@@ -3,7 +3,8 @@ import { TurnedPhoto, usePhotoTurn } from './TurnedPhoto';
 
 // Owner, 21 Dec (old DSB `renderBillImagePeek`): while entering a bill its photos float over the form —
 // drag by the grip bar, resize from the corner, − shrinks it to a tab, ‹ › switch photos. + and − on the photo (or
-// two fingers) zoom it, ↺ turns it; a zoomed photo is moved with one finger (owner, 26 Dec). Place, size and
+// two fingers) zoom it, ↺ turns it; a zoomed photo is moved with one finger (owner, 26 Dec). The buttons leave the
+// photo after 3 seconds and come back with a tap on it, so the bill can be read (owner, 28 Dec). Place, size and
 // shrunk state are remembered on this device (convenience only; blocked storage = default).
 const KEY = 'dsb-bill-float-geom';
 type Geom = { x: number; y: number; w: number; h: number; min?: boolean };
@@ -24,6 +25,7 @@ function saveGeom(g: Geom) {
 }
 
 const MAX_ZOOM = 6;
+const BUTTONS_MS = 3000;
 
 export function BillPhotoFloat({ images }: { images: Blob[] }) {
   const [urls, setUrls] = useState<string[]>([]);
@@ -44,6 +46,16 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
       },
   );
   const [i, setI] = useState(0);
+  // Counts up with every use, so the 3 seconds start again; 0 = away.
+  const [buttons, setButtons] = useState(1);
+  const showButtons = () => setButtons((n) => n + 1);
+  const shrunk = !!g.min;
+  useEffect(showButtons, [images.length, shrunk]);
+  useEffect(() => {
+    if (!buttons || shrunk) return;
+    const t = setTimeout(() => setButtons(0), BUTTONS_MS);
+    return () => clearTimeout(t);
+  }, [buttons, shrunk]);
   // Kept inside the screen as it is now: a place remembered before the phone was turned could be out of reach.
   const [, turned] = useState(0);
   useEffect(() => {
@@ -193,6 +205,7 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
           onTouchMove={onTouch}
           onTouchEnd={onTouch}
           onTouchCancel={onTouch}
+          onClick={() => setButtons((n) => (n ? 0 : 1))}
         >
           <TurnedPhoto
             src={urls[i]!}
@@ -206,7 +219,11 @@ export function BillPhotoFloat({ images }: { images: Blob[] }) {
             {i + 1}/{urls.length}
           </span>
         )}
-        <div class="bill-float-nav">
+        <div
+          class={`bill-float-nav${buttons ? '' : ' quiet'}`}
+          onClick={showButtons}
+          onFocusIn={showButtons}
+        >
           {urls.length > 1 && (
             <button
               type="button"
