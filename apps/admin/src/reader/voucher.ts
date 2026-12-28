@@ -1,14 +1,16 @@
 import { figuresIn, plainFigure, type Figure } from './figures';
 import { endFigure, extraOf, isTotal, onlyFootWords } from './foot';
 import { isUnit, type Goods, type Sheet } from './handwritten';
-import { countIn, packFrom, weightUnit } from './packs';
+import { countIn, nearly, packFrom, weightUnit } from './packs';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';
 
 /** "55.80/Kg", "480.00/pkt": a rate and what it is for, in one word. Accounting programs print it so. */
 const RATE = /^\W{0,2}(\d[\d,]*(?:\.\d{1,3})?)\/([a-z][a-z0-9]{0,6})\W?$/i;
 /** "27-Dec-26 To Sales A/c": a voucher starts. */
-const HEAD = /\b(?:sales|purchases?|debit\s*note|credit\s*note)\W{0,2}\s*a\W?\s?c\b/i;
+const HEAD = /\b(?:sales|purchases?)\W{0,2}\s*a\W?\s?c\b/i;
+/** "By Credit Note A/c", "By Sales Return": goods that went back. */
+const BACK = /\b(?:credit\s*note|debit\s*note|(?:sales?|purchases?)\s*returns?)\b/i;
 /** "New Ref 3610  86,490.00 Dr": what the voucher comes to, and its number. */
 const REF = /\b(?:new|agst)\s*\.?\s*ref\b\.?\s*([a-z0-9][a-z0-9/-]{0,24})?/i;
 
@@ -17,6 +19,10 @@ type Line = {
   name: string;
   words: Word[];
   counted: ReturnType<typeof countIn>;
+  /** "20- 0": what is loose is written too. */
+  dash: boolean;
+  /** The count and the rate as they stand there. */
+  figures: Word[];
   unit: string;
   rate: number | null;
   per: string;
@@ -52,6 +58,10 @@ function lineOf(row: Row): Line | null {
   const apart = two && /^[-–]?\d{1,3}$/.test(one) && (/[-–]/.test(two + one) || one === '0');
   if (apart) counted = countIn(`${two.replace(/\D/g, '')}-${one.replace(/\D/g, '')}`);
   else counted = countIn(one);
+  // "90.500 Kg"
+  if (!counted && unit && /^\d{1,5}\.\d{1,3}$/.test(one))
+    counted = { count: Number(one), loose: 0 };
+  const at = to;
   if (counted) to -= apart ? 2 : 1;
   const name = words.slice(0, to);
   return {
@@ -63,6 +73,8 @@ function lineOf(row: Row): Line | null {
       .replace(/(\d) (?=(?:kgs?|gms?|g|ltrs?|l|ml)\b)/gi, '$1'),
     words: name,
     counted,
+    dash: /[-–]/.test(two && apart ? two + one : one),
+    figures: [...words.slice(to, at), words[r]!],
     unit,
     rate: plainFigure(figure!),
     per: perUnit,
@@ -75,7 +87,8 @@ type Voucher = { from: number; to: number; ref: number | null; at: number[]; hea
  * nothing on the photo looks like that. */
 export function vouchers(rows: Row[]): Sheet | null {
   const lines = rows.map(lineOf);
-  const head = rows.map((r, i) => !lines[i] && HEAD.test(r.text));
+  const back = rows.map((r, i) => !lines[i] && BACK.test(r.text));
+  const head = rows.map((r, i) => !lines[i] && (HEAD.test(r.text) || back[i]!));
   const ref = rows.map((r, i) => !lines[i] && REF.test(r.text));
   // Proof that these are goods: one of them, at least, is quantity × rate.
   const proved = (l: Line) => {
@@ -85,7 +98,8 @@ export function vouchers(rows: Row[]): Sheet | null {
       ? !!packFrom({ ...l.counted, unit: l.unit }, l.per, l.rate * 100, amount)
       : Math.abs(l.counted.count * l.rate * 100 - amount) <= Math.max(NEAR, amount * 0.002);
   };
-  if (!lines.some((l) => l && proved(l))) return null;
+  // A rate with its unit stands on other bills too: a voucher has its head or its reference.
+  if (![...head, ...ref].some(Boolean) || !lines.some((l) => l && proved(l))) return null;
 
   // A photo of a ledger can show more than one bill, and parts of others.
   const all: Voucher[] = [];
@@ -105,13 +119,19 @@ export function vouchers(rows: Row[]): Sheet | null {
       now.at.push(i);
     }
   });
-  const read = all.map((v) => one(rows, lines, v));
+  const ends = (v: Voucher) => {
+    if (v.ref !== null) return v.ref;
+    const next = rows.findIndex((_, i) => i > v.to && (head[i] || ref[i]));
+    return next < 0 ? rows.length : next;
+  };
+  const read = all.map((v) => one(rows, lines, v, ends(v)));
   // The whole one, from its head to its number; of two such, the longer one.
   const whole = (i: number) => Number(all[i]!.headed) + Number(all[i]!.ref !== null);
   const [first] = read
-    .map((s, i) => ({ s, whole: whole(i) }))
+    .map((s, i) => ({ s, whole: whole(i), gone: back[all[i]!.from]! }))
     .sort(
       (a, b) =>
+        Number(a.gone) - Number(b.gone) ||
         b.whole - a.whole ||
         b.s.goods.length - a.s.goods.length ||
         Number(b.s.adds) - Number(a.s.adds),
@@ -122,19 +142,35 @@ export function vouchers(rows: Row[]): Sheet | null {
   const top = rows.slice(0, all[0]!.from);
   return {
     ...pick,
+    ...(first!.gone ? { back: true } : {}),
     day: pick.head,
     head: [...top, ...pick.head],
     ...(others.length ? { others: others.map((s) => s.no ?? '') } : {}),
   };
 }
 
-function one(rows: Row[], lines: (Line | null)[], v: Voucher): Sheet {
+function one(rows: Row[], lines: (Line | null)[], v: Voucher, end: number): Sheet {
   const last = v.ref ?? v.to + 1;
   const right = v.at.map((i) => rows[i]!.right).sort((a, b) => a - b)[v.at.length >> 1]!;
   const wide = Math.max(1, ...rows.map((r) => r.right));
   const list: (Line & { extra?: boolean })[] = [];
   const extras: Row[] = [];
-  const missed: Row[] = [];
+  // Above the first line that could be read, or below the last: goods too, when they have a rate or an amount.
+  const under = (row: Row) => {
+    const amount = amountOf(row);
+    return !!amount && Math.abs(row.words[amount.at]!.x1 - right) < wide * 0.06;
+  };
+  const goodsToo = (row: Row) =>
+    /[a-z]{3}/i.test(row.text) &&
+    !extraOf(row) &&
+    !isTotal(row) &&
+    !onlyFootWords(row.text) &&
+    (under(row) || row.words.some((w, i) => i > 0 && RATE.test(w.text)));
+  const outside = [
+    ...rows.slice(v.headed ? v.from + 1 : v.from, v.at[0]!),
+    ...rows.slice(last, v.ref === null ? end : last),
+  ];
+  const missed: Row[] = outside.filter(goodsToo);
   for (let i = v.at[0]!; i < last; i++) {
     const row = rows[i]!;
     const l = lines[i];
@@ -149,13 +185,14 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher): Sheet {
     if (isTotal(row) || !/[a-z]{3}/i.test(row.text)) continue;
     // Its amount stands under the others: goods, whose quantity or rate was not read.
     const amount = amountOf(row);
-    const under = amount && Math.abs(row.words[amount.at]!.x1 - right) < wide * 0.06;
-    if (amount && under && !onlyFootWords(row.text))
+    if (amount && under(row) && !onlyFootWords(row.text))
       list.push({
         row,
         name: row.words.slice(0, amount.at).map((w) => w.text).join(' '),
         words: row.words.slice(0, amount.at),
         counted: null,
+        dash: false,
+        figures: [],
         unit: '',
         rate: null,
         per: '',
@@ -170,16 +207,22 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher): Sheet {
     list.map((l) => l.list.slice(0, 5)),
     total.slice(0, 4),
   );
+  const dashes = list.some((l) => l.dash);
   const goods = list.map((l, i): Goods => {
     const amount = way?.picks[i]!.paise ?? l.list[0]!.paise;
     const paise = (l.rate ?? 0) * 100;
     const weight = weightUnit(l.per);
+    const n = paise ? amount / paise : 0;
+    const fits = (q: number) => Math.abs(q * paise - amount) <= nearly(q);
+    // "90" at a rate per kg for 90 kg: the count is in kg.
+    const inIt = !l.unit && !!l.counted && !l.counted.loose && fits(l.counted.count);
     const pack =
-      l.counted && paise && weight && !weightUnit(l.unit)
+      l.counted && paise && weight && !weightUnit(l.unit) && !inIt
         ? packFrom({ ...l.counted, unit: l.unit || 'pkt' }, weight, paise, amount)
         : null;
-    const n = paise ? amount / paise : 0;
-    const fits = (q: number) => Math.abs(q * paise - amount) <= Math.max(50, amount * 0.0005);
+    // Nothing but these figures says what a pack holds. "30" among "20- 0" and "5- 0" may be "3- 0".
+    const doubt =
+      !!pack && (!l.unit || (dashes && !l.dash) || l.figures.some((w) => w.piece.sure < 0.93));
     // Priced by the pack, or a rate whose count does not give the amount.
     const whole = !pack && !!l.counted && !l.counted.loose && fits(l.counted.count);
     const loose = !pack && !!l.counted?.loose && !weight;
@@ -205,7 +248,7 @@ function one(rows: Row[], lines: (Line | null)[], v: Voucher): Sheet {
       ...(pack ? { pack } : {}),
       checked: whole,
       sure: Math.min(1, ...l.words.map((w) => w.piece.sure)),
-      ...(loose ? { doubt: true } : {}),
+      ...(loose || doubt ? { doubt: true } : {}),
     };
   });
   const sum = goods.reduce((n, g) => n + (g.amount ?? 0), 0);

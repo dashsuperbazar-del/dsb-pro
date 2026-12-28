@@ -109,12 +109,26 @@ const num = (list: Word[] | undefined, part = false): number | null => {
   return null;
 };
 /** The two units of such a line: that of the count and that of the rate. */
-function packedIn(c: Cells): { count: number; loose: number; unit: string; of: string } | null {
+type Packed = {
+  count: number;
+  loose: number;
+  unit: string;
+  of: string;
+  dash: boolean;
+  dim: boolean;
+};
+function packedIn(c: Cells): Packed | null {
   const units = (c.per ?? []).map((w) => w.text).filter(isUnit);
   const [unit, of] = [units[0], weightUnit(units.at(-1) ?? '')];
   const counted = countIn((c.qty ?? []).map((w) => w.text).join(''));
   return units.length > 1 && unit && of && !weightUnit(unit) && counted
-    ? { ...counted, unit: unit.replace(/\W/g, ''), of }
+    ? {
+        ...counted,
+        unit: unit.replace(/\W/g, ''),
+        of,
+        dash: (c.qty ?? []).some((w) => /[-–]/.test(w.text)),
+        dim: [...(c.qty ?? []), ...(c.rate ?? [])].some((w) => w.piece.sure < 0.93),
+      }
     : null;
 }
 const END =
@@ -217,7 +231,7 @@ export function printed(rows: Row[]): Sheet | null {
     ways: number[];
     read: boolean;
     /** "10-0 pkt | 55.50 | Kg": counted in packs, priced by weight. */
-    packed: { count: number; loose: number; unit: string; of: string } | null;
+    packed: Packed | null;
   };
   const lines: Line[] = [];
   const extras: Row[] = [];
@@ -603,6 +617,7 @@ export function printed(rows: Row[]): Sheet | null {
     return l.ways.some((n) => Math.abs(n - p) <= Math.max(50, p * 0.002)) ? null : p / l.ways[0];
   };
   const parts = lines.map(part);
+  const dashes = lines.some((l) => l.packed?.dash);
   const goods = lines.map((l, i): Goods => {
     const { list, tax: rate, cut, ways, read: cell, packed, ...g } = l;
     void list;
@@ -623,13 +638,20 @@ export function printed(rows: Row[]): Sheet | null {
     // What stands in the amount column is count × weight × rate: the count alone never gives it.
     const pack: Pack | null =
       packed && g.rate && net && !ways.some(near)
-        ? packFrom(packed, packed.of, g.rate * 100 * off, net)
+        ? packFrom(
+            { count: packed.count, loose: packed.loose, unit: packed.unit },
+            packed.of,
+            g.rate * 100 * off,
+            net,
+          )
         : null;
     return {
       ...g,
       ...(pack
         ? {
             pack,
+            // What a pack holds is said by nothing but these figures.
+            ...(packed!.dim || (dashes && !packed!.dash) ? { doubt: true } : {}),
             unit: pack.unit,
             written: `${pack.count}${pack.loose ? `-${pack.loose}` : ''} ${pack.unit} ${g.rate!.toFixed(2)}/${pack.of}`,
           }

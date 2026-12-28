@@ -1838,9 +1838,15 @@ export function InventoryScreen({
     : purchasePaymentType;
   const notesTooLong = purchaseNotes.trim().length > NOTES_MAX;
   const [dupChecking, setDupChecking] = useState(false);
-  // The duplicate check freezes the form so the bill that posts is exactly the one that was checked.
+  // The duplicate check and the save freeze the form: the bill that posts is exactly the one that was checked, and
+  // nothing typed meanwhile is emptied away with it.
   const editLocked =
-    purchaseLocked || contextBusy || documentBusy || !purchaseContextReady || dupChecking;
+    purchaseLocked ||
+    purchaseBusy ||
+    contextBusy ||
+    documentBusy ||
+    !purchaseContextReady ||
+    dupChecking;
   // Bill details (discount, charges, notes, photos) start closed; the summary names every value in it,
   // and a problem there opens it.
   const [detailsOpen, setDetailsOpen] = useState(false);

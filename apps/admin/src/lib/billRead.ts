@@ -1,4 +1,5 @@
 import type { AiDraftLine, Item, PhotoStrip } from '@dsb-pro/adapters';
+import { normalizeUnitWord } from '@dsb-pro/core';
 import { sameUnitAsLast, type UsualItem } from './usualItems';
 
 /**
@@ -109,20 +110,27 @@ export function readMatches(
   const out: ReadMatch[] = [];
   const guess = read.guessId ? byId.get(read.guessId) : undefined;
   if (guess) out.push({ item: guess });
-  const paise = Math.round(Number(read.price) * 100);
-  if (paise > 0) {
+  const each = Math.round(Number(read.price) * 100);
+  const { pack } = read;
+  const unit = (u: string) => normalizeUnitWord(u.trim().toLowerCase()) ?? u.trim().toLowerCase();
+  if (each > 0) {
     const near = rows
-      .map((row) => ({
-        row,
-        item: byId.get(row.itemId),
-        off: Math.abs(row.unitPricePaise - paise),
-      }))
+      .map((row) => {
+        // "10 pkt" of 50 kg at ₹2,775, and last time it was bought by the kg: ₹55.50 is what to compare.
+        const paise = pack && unit(row.unitName) === unit(pack.unit) ? each / pack.size : each;
+        return {
+          row,
+          item: byId.get(row.itemId),
+          paise,
+          off: Math.abs(row.unitPricePaise - paise),
+        };
+      })
       .filter(
         (m) =>
           m.item &&
           m.item.id !== guess?.id &&
           !onBill.has(m.item.id) &&
-          m.off <= paise * 0.05 &&
+          m.off <= m.paise * 0.05 &&
           sameUnitAsLast(m.item, m.row),
       )
       .sort((a, b) => a.off - b.off);

@@ -29,6 +29,20 @@ export const PLACEHOLDER_KEY = 'dsbai_' + '0'.repeat(64);
 //   name_unclear  no item and no name: source_text is what can be made out, strip is where it is on the photo
 //   unit_unclear  the unit of the quantity is not written and not known
 //   qty_unclear   the quantity cannot be read or worked out: send qty 1 and printed_line_total_paise
+/** "55.50/Kg" on the line: its amount ÷ that rate is how much came. */
+function weightOnPaper(l) {
+  const [, rate, of] =
+    /(\d[\d,]*(?:\.\d+)?)\s?\/\s?(kgs?|ltrs?)\b/i.exec(l.source_text ?? '') ?? [];
+  const per = Number((rate ?? '').replace(/,/g, '')) * 100;
+  const paise = l.printed_line_total_paise ?? Number(l.qty) * Number(l.unit_price_paise ?? 0);
+  return per > 0 && paise > 0 && Number(l.qty) > 0 ? { all: paise / per, of } : null;
+}
+const sameUnit = (a, b) =>
+  String(a ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/s$/, '')
+    .replace(/^ltr$/, 'l') === b.toLowerCase().replace(/s$/, '').replace(/^ltr$/, 'l');
 export function checkLines(lines) {
   (Array.isArray(lines) ? lines : []).forEach((l, i) => {
     const at = `line ${i + 1}`;
@@ -45,10 +59,33 @@ export function checkLines(lines) {
     if (flags.includes('qty_unclear') && !(Number(l.printed_line_total_paise ?? -1) >= 0))
       throw new Error(`${at}: qty_unclear needs printed_line_total_paise`);
     const { holds, holds_unit: of } = l.proposed_item ?? {};
-    if (holds !== undefined && !(holds > 0 && typeof of === 'string' && (l.unit_level ?? 1) === 1))
+    if (
+      holds !== undefined &&
+      !(
+        typeof holds === 'number' &&
+        holds > 0 &&
+        typeof of === 'string' &&
+        (l.unit_level ?? 1) === 1
+      )
+    )
       throw new Error(
-        `${at}: holds (how much one pack holds) needs holds_unit, and unit_level 1: the pack`,
+        `${at}: holds (how much one pack holds, a number) needs holds_unit, and unit_level 1: the pack`,
       );
+    const kg = weightOnPaper(l);
+    const packed = holds ?? (l.item_id ? undefined : l.proposed_item?.conv1);
+    // 1% off is a rate that was rounded; more is a pack of another size, and the stock would be wrong.
+    if (
+      kg &&
+      typeof packed === 'number' &&
+      (l.unit_level ?? 1) === 1 &&
+      !flags.includes('qty_unclear')
+    ) {
+      const each = kg.all / Number(l.qty);
+      if (sameUnit(of ?? l.proposed_item?.unit2, kg.of) && Math.abs(each - packed) > each * 0.01)
+        throw new Error(
+          `${at}: a pack holds ${packed} here, but amount ÷ rate ÷ packs is ${Number(each.toFixed(3))} ${kg.of}`,
+        );
+    }
     if (flags.includes('name_unclear')) {
       if (!String(l.source_text ?? '').trim())
         throw new Error(`${at}: name_unclear needs source_text (what can be made out)`);

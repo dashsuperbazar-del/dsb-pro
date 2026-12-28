@@ -61,6 +61,8 @@ export type Sheet = {
   /** The rows that hold the date and the number of this bill, and the number itself, where others stand on the photo. */
   day?: Row[];
   no?: string;
+  /** Goods given back: a credit note or a return, no purchase. */
+  back?: boolean;
   /** The numbers of the other bills on the photo ('' when not read). */
   others?: string[];
 };

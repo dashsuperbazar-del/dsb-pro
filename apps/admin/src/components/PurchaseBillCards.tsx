@@ -1476,7 +1476,7 @@ export function PurchaseBillCards(props: {
                   load={sale}
                   shopId={props.shopId}
                   disabled={disabled}
-                  onSale={(next) => patch(card.key, (c) => ({ ...c, sale: next }))}
+                  onSale={(edit) => patch(card.key, (c) => ({ ...c, sale: edit(c.sale) }))}
                   onLastCost={(row) =>
                     setLastCosts((o) => ({ ...o, [`${props.shopId}:${item.id}`]: row }))
                   }
@@ -1558,7 +1558,8 @@ function SalePriceBox(props: {
   load: PriceLoad | undefined;
   shopId: string;
   disabled?: boolean;
-  onSale: (sale: CardSale) => void;
+  /** From the line as it is now: two boxes can be filled before the page is drawn again. */
+  onSale: (edit: (sale: CardSale | undefined) => CardSale) => void;
   onLastCost: (row: ItemPurchasePrice) => void;
   /** 'ask': the cost changed and a new sale price is suggested; 'wait': the last cost is not known yet. */
   onPrompt: (state: CostPrompt) => void;
@@ -1621,23 +1622,32 @@ function SalePriceBox(props: {
     return Object.keys(more).length ? { ...next, more } : next;
   };
   const type = (field: 'retail' | 'wsQty' | 'wsPrice', value: string) =>
-    props.onSale(fill({ ...(card.sale ?? {}), level: f.level, [field]: value }, field));
+    props.onSale((sale) => fill({ ...sale, level: f.level, [field]: value }, field));
   // A price typed before the item's prices were read fills the bigger units once they are here.
   const ready = load?.state === 'ok';
   const wasReady = useRef(ready);
   useEffect(() => {
     const typed = card.sale;
     if (ready && !wasReady.current && typed && (typed.retail?.trim() || typed.wsPrice?.trim())) {
-      const next = fill(fill({ ...typed, level: f.level }, 'retail', true), 'wsPrice', true);
-      if (JSON.stringify(next) !== JSON.stringify({ ...typed, level: f.level })) props.onSale(next);
+      const late = (s: CardSale | undefined) =>
+        fill(fill({ ...s, level: f.level }, 'retail', true), 'wsPrice', true);
+      if (JSON.stringify(late(typed)) !== JSON.stringify({ ...typed, level: f.level }))
+        props.onSale(late);
     }
     wasReady.current = ready;
   }, [ready]);
-  const typeMore = (level: 1 | 2 | 3, key: 'retail' | 'wsPrice', value: string) => {
-    const row = { ...(card.sale?.more?.[level] ?? {}), [key]: value };
+  const typeMore = (level: 1 | 2 | 3, key: 'retail' | 'wsPrice', value: string) =>
+    props.onSale((sale) => moreWith(sale, level, key, value));
+  const moreWith = (
+    sale: CardSale | undefined,
+    level: 1 | 2 | 3,
+    key: 'retail' | 'wsPrice',
+    value: string,
+  ): CardSale => {
+    const row = { ...(sale?.more?.[level] ?? {}), [key]: value };
     if (key === 'retail') row.autoRetail = false;
     else row.autoWs = false;
-    const more = { ...(card.sale?.more ?? {}), [level]: row };
+    const more = { ...(sale?.more ?? {}), [level]: row };
     // A price typed for one unit also fills each BIGGER unit that has no price yet (same rule as the main
     // price): wholesale ₹110 per Pkt fills the ctn box with ₹660 when a ctn holds 6 Pkt.
     const kind = key === 'retail' ? 'retail' : 'wholesale';
@@ -1653,7 +1663,7 @@ function SalePriceBox(props: {
       other[auto] = big !== null;
       more[u.level] = other;
     }
-    props.onSale({ ...(card.sale ?? {}), level: f.level, more });
+    return { ...sale, level: f.level, more };
   };
   // U5: the last posted buy cost of this item, to prompt a sale price when the cost changed.
   // undefined: not answered yet (a weak signal); null: none, or it cannot be read.
@@ -1723,7 +1733,7 @@ function SalePriceBox(props: {
             key={u.level}
             aria-pressed={f.level === u.level}
             disabled={props.disabled}
-            onClick={() => f.level !== u.level && props.onSale({ level: u.level })}
+            onClick={() => f.level !== u.level && props.onSale(() => ({ level: u.level }))}
           >
             {u.name}
           </button>

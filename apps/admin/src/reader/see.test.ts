@@ -37,6 +37,14 @@ test('a doubtful piece on a printed page is read again, wider; the clear ones ar
   // Where it is on the photo stays the same.
   expect(out[3]).toMatchObject({ cx: page([...CLEAR, ['Bif gst i', 0.4]])[3]!.cx });
 });
+test('a figure is never taken from a second reading: it would look surer than it is', async () => {
+  const m = model('109.00/Kg', 1);
+  for (const t of ['218.00/Kg', '9,810.00', 'Rs 340 only']) {
+    const out = await unsqueezed(m, dots, page([...CLEAR, [t, 0.6]]));
+    expect(out[3]!.text).toBe(t);
+    expect(out[3]!.sure).toBeCloseTo(0.6);
+  }
+});
 test('no surer when stretched: it stays as it was', async () => {
   const out = await unsqueezed(model('Other', 9999), dots, page([...CLEAR, ['Bif gst i', 0.6]]));
   expect(say(out)[3]).toBe('Bif gst i');

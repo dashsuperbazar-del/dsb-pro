@@ -361,7 +361,7 @@ function countPacks(
   item: KnownItem | null,
 ): Count & { level: 1 | 2 | 3 | null; unit: string; holds: boolean } {
   const amount = g.amount ?? 0;
-  const all = p.count * p.holds + p.loose;
+  const { all } = p;
   const kg = item?.units.find((u) => weightUnit(u.name) === p.of);
   const big = item?.units[0];
   const packs =
@@ -381,7 +381,7 @@ function countPacks(
       unit: p.of,
       holds: false,
     };
-  const qty = Number((all / p.holds).toFixed(6));
+  const qty = Number((p.count + p.loose / p.holds).toFixed(6));
   const rate = amount / qty;
   return {
     qty,
@@ -415,8 +415,13 @@ function unitOf(g: Goods, count: Count): string {
 /** Puts what was read together as a draft bill. Anything not certain is flagged; nothing is ever posted from here. */
 export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
   const rows = pages.flatMap((p, i) => rowsOf(p, i)).map(withoutNoughts);
-  const list = vouchers(rows);
-  const table = list ?? printed(rows);
+  let list = vouchers(rows);
+  // Goods given back would come into stock and onto what is owed: no draft at all, Claude or the owner looks at it.
+  if (list?.back) return null;
+  let table = list ?? printed(rows);
+  // With headings it is a bill like any other, though a reference stands below it.
+  const headed = list && printed(rows);
+  if (headed && headed.goods.length > list!.goods.length) [list, table] = [null, headed];
   const sheet: Sheet = table ?? handwritten(rows);
   if (!sheet.goods.length) return null;
   const from = supplierIn(sheet.head, about);
@@ -595,7 +600,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     if (otherSize(g)) {
       const p = g.pack!;
       ofLines.push(
-        `${cap(g.name, 40)}: ${p.count} ${p.unit} is ${p.count * p.holds + p.loose} ${p.of}, ${p.holds} ${p.of} each`,
+        `${cap(g.name, 40)}: ${p.count} ${p.unit} is ${p.all} ${p.of}, ${p.holds} ${p.of} each`,
       );
     }
     if (g.free)

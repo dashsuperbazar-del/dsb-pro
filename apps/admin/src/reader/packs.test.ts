@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakePage, type Put } from './fakePage';
 import type { Known } from './names';
+import { packFrom } from './packs';
 import { readBill, type About } from './readBill';
 
 // Owner, 28 Dec: a voucher printed without headings, "20- 0 pkt" with the rate per kg. It is 20 packs of 50 kg, never
@@ -190,4 +191,109 @@ describe('a table with headings that counts in packs and prices per kg', () => {
     expect(bill.lines[0]!.proposed_item).toEqual({ unit1: 'Pkt', unit2: 'Kg', conv1: 50 });
     expect(bill.lines[1]).toMatchObject({ qty: 5, unit_price_paise: 48000 });
   });
+});
+
+// The fresh review of 28 Dec: each of these went in wrong, most of them without a word.
+describe('what a second look found', () => {
+  const G = ['27-Dec-26 To Sales A/c', 20, 60, S] as Put;
+  const one = (l: Line, end: Put[] = []) => read([G, ...goods([l], 94), ...end]).lines[0]!;
+  const ref = (total: string, y = 128): Put[] => [
+    ['New Ref 9', 90, y, S],
+    [`${total} Dr`, 330, y, S],
+  ];
+  test('one rate with its unit does not make a voucher of an ordinary bill', () => {
+    const row = (y: number, ...c: string[]) =>
+      c.map((t, k): Put => [t, [60, 420, 560, 760][k]!, y]);
+    const bill = read([
+      ...row(60, 'Item', 'Qty', 'Rate', 'Amount'),
+      ...row(110, 'Lays Chips', '20', '55.00/pkt', '1100.00'),
+      ...row(160, 'Glow Soap', '12', '30.50', '366.00'),
+      ...row(210, 'Zing Bar', '9', '29.00', '261.00'),
+      ...row(270, 'Total', '', '', '1727.00').filter((c) => c[0]),
+    ]);
+    expect(bill.lines).toHaveLength(3);
+    expect(bill.printed_total_paise).toBe(172700);
+  });
+  test('a count or a rate that was not read surely is compared with the photo', () => {
+    const dim = (cell: number, sure: number) =>
+      read([
+        G,
+        ...goods([LIST[1]!], 94).map((c, k): Put => (k === cell ? [c[0], c[1], c[2], { size: 22, sure }] : c)),
+        ...ref('9,810.00'),
+      ]).lines[0]!; // prettier-ignore
+    expect(dim(1, 0.6).flags).toContain('check');
+    expect(dim(2, 0.6).flags).toContain('check');
+    expect(dim(1, 0.97).flags).toEqual([]);
+  });
+  test('"3- 0" read as "30": the only count without its dash is compared with the photo', () => {
+    const list: Line[] = [LIST[0]!, ['Lal Masur', '30 pkt', '109.00/Kg', '9,810.00'], LIST[2]!];
+    expect(read(voucher('3', '27-Dec-26', list, TOTAL)).lines.map((l) => l.flags)).toEqual([
+      [],
+      ['check'],
+      [],
+    ]);
+  });
+  test('goods given back are no purchase: no draft, and never chosen over the bill beside it', () => {
+    const back = (y: number): Put[] => [
+      ['27-Dec-26 By Credit Note A/c', 20, y, S],
+      ...goods([LIST[1]!, LIST[2]!], y + 34),
+      ['Agst Ref CN-12', 90, y + 102, S],
+      ['12,210.00 Cr', 330, y + 102, S],
+    ];
+    expect(read(back(60))).toBeNull();
+    const both = read([...voucher('7', '27-Dec-26', [LIST[0]!], '55,800.00'), ...back(200)]);
+    expect(both.bill_no).toBe('7');
+    expect(both.lines).toHaveLength(1);
+  });
+  test('goods that were weighed keep their weight', () => {
+    // 1,999 kg, not 40 × 50
+    const l = one(['Gehu', '40- 0 pkt', '30.00/Kg', '59,970.00'], ref('59,970.00'));
+    expect(Number(l.proposed_item!.conv1) * l.qty).toBeCloseTo(1999, 1);
+    expect(l.flags).toContain('check');
+    const known: Known = { items: [{ id: 'g', name: 'Gehu', units: units('Kg') }], bought: [{ itemId: 'g', partyId: 'ram', level: 1, paise: 3000 }], written: [] }; // prettier-ignore
+    const k = read(
+      [G, ...goods([['Gehu', '20- 0 pkt', '30.00/Kg', '30,030.00']], 94), ...ref('30,030.00')],
+      known,
+    );
+    expect(k.lines[0]).toMatchObject({ item_id: 'g', qty: 1001 });
+  });
+  test('a count without its unit: 90 at a rate per kg for 90 kg is 90 kg', () => {
+    const l = one(['Lal Masur', '90', '109.00/Kg', '9,810.00'], ref('9,810.00'));
+    expect(l).toMatchObject({ qty: 90, unit_price_paise: 10900 });
+    expect(l.proposed_item).toMatchObject({ unit1: 'Kg' });
+    // 3 of what? Thirty kg in each.
+    expect(one(['Lal Masur', '3', '109.00/Kg', '9,810.00'], ref('9,810.00')).flags).toContain(
+      'check',
+    );
+  });
+  test('"90.500 Kg" is a quantity', () => {
+    const l = one(['Lal Masur', '90.500 Kg', '100.00/Kg', '9,050.00'], ref('9,050.00'));
+    expect(l).toMatchObject({
+      proposed_item_name: 'Lal Masur',
+      qty: 90.5,
+      unit_price_paise: 10000,
+    });
+    expect(l.flags).toEqual([]);
+  });
+  test('goods above the first or below the last line that could be read are named', () => {
+    const puts = voucher('3610', '27-Dec-26', LIST, TOTAL);
+    const torn = puts.filter((p) => !(p[2] === 94 && p[1] > 500)); // the amount of the first line
+    expect(read(torn).ai_note).toMatch(/May be items too: .*CHINI/);
+    const cut = [...goods(LIST, 94).filter((p) => !(p[2] === 162 && p[1] > 500)), G];
+    expect(read(cut).ai_note).toMatch(/May be items too: .*Badi Mini/);
+  });
+});
+
+test('no weight is ever rounded to whole packs', () => {
+  const wrong: string[] = [];
+  for (let count = 1; count <= 40; count++)
+    for (const size of [5, 10, 25, 26, 30, 50])
+      for (const off of [-3, -1, 0, 1, 2, 5])
+        for (const rate of [1500, 3000, 5580, 13760]) {
+          const all = count * size + off;
+          const pack = packFrom({ count, loose: 0, unit: 'pkt' }, 'kg', rate, all * rate);
+          if (pack && Math.abs(pack.all - all) > 0.01)
+            wrong.push(`${count} x ${size} ${off}: ${pack.all}`);
+        }
+  expect(wrong).toEqual([]);
 });

@@ -8,6 +8,8 @@ export type Pack = {
   /** What one pack holds, and in which unit. */
   holds: number;
   of: string;
+  /** All of it together, in that unit: goods that were weighed are not a round number of packs. */
+  all: number;
 };
 
 /** The most one pack holds. More than that is a count or a rate that was misread. */
@@ -32,17 +34,25 @@ export function packFrom(
   rate: number,
   amount: number,
 ): Pack | null {
-  const all = amount / rate - at.loose;
-  const exact = all / at.count;
-  // The rate is rounded to the paisa, so 50 kg may come out as 49.996.
-  const holds =
-    [Math.round(exact), Math.round(exact * 2) / 2, Math.round(exact * 1000) / 1000].find(
-      (h) =>
-        h > 0 &&
-        Math.abs((h * at.count + at.loose) * rate - amount) <= Math.max(100, amount * 0.001),
-    ) ?? 0;
-  return holds >= 0.01 && holds <= (MOST[of] ?? 0) ? { ...at, holds, of } : null;
+  const all = amount / rate;
+  const exact = (all - at.loose) / at.count;
+  // The rate is rounded to the paisa, so 50 kg may come out as 49.996. Not more than that: 1,999 kg are not 2,000.
+  const near = nearly(all);
+  const made = [Math.round(exact), Math.round(exact * 2) / 2].find(
+    (h) => h > 0 && Math.abs((h * at.count + at.loose) * rate - amount) <= near,
+  );
+  const holds = made ?? Math.round(exact * 1000) / 1000;
+  return holds >= 0.01 && holds <= (MOST[of] ?? 0)
+    ? {
+        ...at,
+        holds,
+        of,
+        all: made ? made * at.count + at.loose : Math.round(all * 1000) / 1000,
+      }
+    : null;
 }
+/** By how many paise an amount can differ from quantity × rate: the rate is rounded to the paisa, the amount to a rupee. */
+export const nearly = (qty: number) => Math.max(100, qty * 0.5);
 /** 50, 12.5 or 0.25 kg: a pack is made so. 28.834, 49.5 or 88 come from a figure that was misread, or from goods that were
  * weighed. */
 export const madeSo = (holds: number, of = 'kg') => {

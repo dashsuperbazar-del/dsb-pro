@@ -48,5 +48,6 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    A ledger photo can show one whole bill (from "To Sales A/c" to "New Ref 3610 86,490.00 Dr") and parts of others: read the whole one, its
    number is the one after "New Ref", and name the others in `ai_note`.
 9. Before `unreadable`, run `scans` once more: a new `note` or supplier means the owner has answered; read it again. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills
-   in one set ("Two bills in one photo, send them separately"). Unclear names are never a reason.
+   in one set ("Two bills in one photo, send them separately"), or a credit note / sales return: goods given back are no purchase ("Credit note: goods
+   returned, not a purchase"). Unclear names are never a reason.
 10. End with one line per bill: supplier, total, what the owner must pick. The owner posts it from Bills → AI bills.

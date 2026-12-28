@@ -243,16 +243,18 @@ const readFigures = (
   c: BillCardDraft,
   level: 1 | 2 | 3 = c.unitLevel,
 ): ReturnType<typeof paperFigures> => ({
-  ...paperFigures(level === 1 && packOnPaper(c) === 'loose' ? inLoose(c.read!) : c.read!),
+  ...paperFigures(packOnPaper(c, level) === 'loose' ? inLoose(c.read!) : c.read!),
   ...c.read!.said,
 });
 /** The paper says what one pack holds ("10 pkt" of 50 kg). 'pack': this item is bought in packs of that unit. 'loose':
- * it is only counted in that unit. */
-function packOnPaper(c: BillCardDraft): 'pack' | 'loose' | null {
+ * this is the unit they are weighed in. */
+function packOnPaper(c: BillCardDraft, level: 1 | 2 | 3 = 1): 'pack' | 'loose' | null {
   const holds = c.read?.typed ? undefined : c.read?.pack;
   if (!holds || !c.item) return null;
-  if (unitWord(c.item.unit1) === unitWord(holds.unit)) return 'loose';
-  return hasSizes(c.item) && unitWord(c.item.unit2!) === unitWord(holds.unit) ? 'pack' : null;
+  if (unitWord(unitNameAt(c.item, level)) === unitWord(holds.unit)) return 'loose';
+  return level === 1 && hasSizes(c.item) && unitWord(c.item.unit2!) === unitWord(holds.unit)
+    ? 'pack'
+    : null;
 }
 /** The same goods and the same money in the loose unit: 10 packs at ₹2,775 are 500 kg at ₹55.50. */
 function inLoose(r: BillRead): Parameters<typeof paperFigures>[0] {
@@ -414,8 +416,12 @@ function putItem<T extends BillCardDraft>(c: T, item: Item, unitLevel: 1 | 2 | 3
 export function withCreatedItem<T extends BillCardDraft>(c: T, item: Item, keepTyped: boolean): T {
   const p = c.proposed;
   const same = !!p && sameUnitName(item, p);
+  // Made with packs of another size than the paper's: the owner's size counts.
+  const was = c.read?.typed ? undefined : c.read?.pack;
+  const own = was && hasSizes(item) && unitWord(item.unit2!) === unitWord(was.unit);
   return settleRead({
     ...c,
+    ...(own ? { read: { ...c.read!, pack: { ...was, size: Number(item.conv1) } } } : {}),
     item,
     search: item.name,
     unitLevel: same ? p.level : 1,

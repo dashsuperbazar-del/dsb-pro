@@ -62,6 +62,8 @@ const goodness = (list: Piece[]) => {
 
 /** Surely read, for print. */
 const SURE = 0.93;
+/** Two letters together, and no figure of three digits or with a dot in it: a name, not a rate or an amount. */
+const NAME = /^(?!.*(?:\d{3}|\d[.,/]\s?\d)).*[a-z]{2}/i;
 /**
  * A long name printed into a narrow column has letters squeezed to half their width, which the model cannot tell apart.
  * Such a piece is read again as if it were wider. Only on a printed page, where nearly everything else is read surely:
@@ -81,7 +83,8 @@ export async function unsqueezed(m: Models, p: Pixels, pieces: Piece[]): Promise
     );
     for (const x of left) {
       const now = read.find((r) => r.cx === x.cx && r.cy === x.cy)!;
-      if (now.sure > best.get(x)!.sure + 0.05) best.set(x, now);
+      // A name only: a rate or an amount that looks surer than it is would go in without a mark.
+      if (NAME.test(x.text) && now.sure > best.get(x)!.sure + 0.05) best.set(x, now);
     }
   }
   return pieces.map((x) => best.get(x) ?? x);

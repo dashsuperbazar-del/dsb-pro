@@ -212,10 +212,15 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   its big unit with this size (0108). An item kept only in kg stays in kg, for the same money. Loose kg beside the packs ("2-10 pkt"): the
   whole line in kg, with `check`. A size nobody makes, or one unlike the item's own, carries `check`. The same rule runs once more when any
   draft is opened (`lib/paperPacks.ts`), so Claude's drafts and those read before this follow it. Stock in kg and the amount never change by it.
+  Weighed goods (1,999 kg in 40 packs) go in as kg, marked. The size the owner gave an item counts over the paper's. A count or a rate not
+  read for sure, a count without its unit, and "30" among "20- 0" and "5- 0" carry `check`: nothing else says what a pack holds.
+  `ai-entry.mjs` refuses a draft whose pack size contradicts amount ÷ rate ÷ packs.
 - **Ledger prints** (`reader/voucher.ts`): a voucher without headings, from "To Sales A/c" to "New Ref 3610 86,490.00 Dr", which gives number
   and total. More than one on the photo: the whole one is read, the others are named in the note, for a photo each.
+  It needs its head or its reference: a rate with a unit stands on ordinary bills too. A credit note or a return is not read at all; it
+  waits for Claude or the owner. Rows above the first or below the last line that look like goods are named in the note.
 - **Squeezed print**: on a page that is otherwise read surely, a doubtful piece is read again two and three times as wide; the surer reading
-  stands. Handwriting is left as it is.
+  stands, for names only: a rate or an amount keeps its doubt. Handwriting is left as it is.
 - **A name not read for sure** is offered as one tap ("Find or add …"): it searches, and "+ Create" opens with the pack of the paper. It is
   never picked.
 - **Order of the note**: first what is said of the bill, then of its lines, then how many more lines there are to check (1,000 letters fit).

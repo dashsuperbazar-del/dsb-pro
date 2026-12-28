@@ -22,6 +22,8 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
    got worse while 18,000 random ones got better. Then add the real layout to the generator.
    After a review, put its layouts into the generator **before** fixing them: with the ten of the third review in it, the
    random bills found seven more of the same kind.
+   Two parts that hand a figure to each other (reader, draft, New Bill) need one test over **every form** it can come in, with the
+   quantity in stock and the money as the answer. That test found a fault which the review of each part had missed.
    A new warning is a change like any other: count how often it stands on a **correct** bill (it was 1 in 13).
 
 ## The checks
@@ -136,3 +138,11 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | Reader: a ledger print without headings was read line by line but no line became an item; "New Ref 3610" became goods (owner) | 8     | `packs.test.ts`, vouchers in the random bills |
 | 28 Dec | "10-0 pkt" of 50 kg went in as 500 kg, by either reader: right in stock, but not what the bill counts (owner)                 | 2     | `paperPacks.test.ts`, `scan-bill` spec        |
 | 28 Dec | Reader: a pack weight nobody makes (28.834 kg) from a misread figure went in without a mark                                   | 6     | random vouchers, `madeSo`                     |
+| 28 Dec | New Bill: figures typed while a bill was being saved were emptied with the form (since #304; a browser test)                  | 1     | `PurchaseBillV2.test.tsx`                     |
+| 28 Dec | New Bill: prices arriving late put the older line back, so ₹100 for 12 could lose its 12                                      | 4     | `PurchaseBillSalePrices.test.tsx`             |
+| 28 Dec | An unclear line already in packs was divided once more: 10 kg in stock for 500 (fresh review)                                 | 3     | `paperPacks.test.ts`                          |
+| 28 Dec | Weighed goods rounded to whole packs (1,999 kg as 2,000), or put at the item's own pack size                                  | 6     | `packs.test.ts`                               |
+| 28 Dec | One "55.00/pkt" made an ordinary bill a ledger print, and its other lines were lost                                           | 2     | `packs.test.ts`                               |
+| 28 Dec | A credit note (goods given back) was read as a purchase                                                                       | 1     | `packs.test.ts`                               |
+| 28 Dec | A doubtful count or rate looked sure, because only the name was judged                                                        | 6     | `packs.test.ts`                               |
+| 28 Dec | The size the owner or the reader gave lost to one worked out (25 kg became 50)                                                | 2     | `paperPacks.test.ts`                          |
