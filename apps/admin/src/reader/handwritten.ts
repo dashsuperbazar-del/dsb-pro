@@ -119,6 +119,8 @@ function apart(rows: Row[]): ({ row: Row; paise: number } | null)[] | null {
   const sum = above.reduce((n, p) => n + p.whole, 0);
   if (above.length < 2 || pairs[t]!.whole < sum || pairs[t]!.whole > sum + above.length)
     return null;
+  // "54   54", "30   30": the same amount written twice, no paise.
+  if (above.filter((p) => p.whole === p.paise).length * 2 >= above.length) return null;
   return pairs;
 }
 
@@ -245,7 +247,11 @@ const UNITS =
 export const isUnit = (t: string) => UNITS.test(t);
 
 const HEAD =
-  /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{6}/i;
+  /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{8}/i;
+/** Belongs to the head of the bill. "Cuttack 753001" is a PIN code; "Besan 10 121000" is a lakh. */
+const isHead = (r: Row) =>
+  HEAD.test(r.text) ||
+  (/\d{6}/.test(r.text) && r.words.filter((w) => /\d/.test(w.text)).length < 2);
 /** The likeliest readings of an amount, and those that leave out what is glued to it. */
 const few = (list: Seen[]) => [
   ...list.filter((f) => !f.tail).slice(0, 5),
@@ -315,21 +321,29 @@ function widen(rows: Row[], cand: (Seen[] | null)[], sure: boolean[]) {
  * figure of a line: "Badi 12x10  120  2400". Only where that comes to no total may an earlier one be it: the last ones
  * are the sum so far, or stand on the paper beside the bill. */
 export function handwritten(read: Row[], today: string): Sheet {
-  const plain = readBy(read, today, false);
-  const other = plain.others ? readBy(read, today, true) : null;
-  // Without a total: every last figure is what the lines come to so far.
+  // As it is written, first: nothing else is tried where that comes to the total.
+  const asIs = readBy(read, today, {});
+  if (asIs.sheet.adds && asIs.cost === Infinity) return asIs.sheet;
+  const plain = asIs.strays ? readBy(read, today, { strays: true }) : asIs;
+  const other = plain.others ? readBy(read, today, { strays: true, inner: true }) : null;
+  // Without a total: every last figure is what the lines, or a few of them, come to so far.
   const running = plain.cost === Infinity && other?.running;
-  return other && (running || other.cost < plain.cost - 0.01) ? other.sheet : plain.sheet;
+  const best = other && (running || other.cost < plain.cost - 0.01) ? other : plain;
+  return asIs.cost < Infinity && asIs.cost <= best.cost + 0.01 ? asIs.sheet : best.sheet;
 }
+/** What is counted, not sold: "Page 2", "Bill No 5", "Bags 4". */
+const COUNTED_ROW =
+  /^(?:\W|\b(?:pages?|bill|memo|book|slip|invoice|challan|order|token|shop|sl|sr|no|nos|number|of|total|bags?|box(?:es)?|cartons?|ctns?|items?|pkts?|packets?|nags?|pieces|pcs|parcels?|bundles?|qty)\b)+[1-9]\W*$/i;
 
-/** `inner`: an earlier figure of the line that count times rate gives, or that ends where the amounts do, is the amount.
+/** `strays`: a small last figure behind the amounts is left out, `strays` in the answer: one was seen.
+ * `inner`: an earlier figure of the line that count times rate gives, or that ends where the amounts do, is the amount.
  * `others`: there are such lines. `running`: the last figures of them all are the sum so far. `cost`: how unlikely the
  * readings are that add up to the total. */
 function readBy(
   read: Row[],
   today: string,
-  inner: boolean,
-): { sheet: Sheet; cost: number; others: boolean; running?: boolean } {
+  drop: { strays?: boolean; inner?: boolean },
+): { sheet: Sheet; cost: number; others: boolean; strays: boolean; running?: boolean } {
   const pairs = apart(read);
   const rows = read.map((r, i) => pairs?.[i]?.row ?? r);
   const cand = rows.map((r, i) => amountIn(r, today, pairs?.[i]?.paise));
@@ -366,16 +380,20 @@ function readBy(
   /** The last figures of lines whose amount is one before them. */
   const dropped: (number | undefined)[] = [];
   let others = false;
+  let strays = false;
   cand.forEach((c, i) => {
     // "Toffee 1    5": one digit is an amount where the amounts stand.
     const { words } = rows[i]!;
     const digit = (k: number) =>
       /^[1-9]$/.test(words[k]?.text ?? '') ? readFigure(rows[i]!, k, 1) : [];
-    const w = words.at(-1)!;
-    const lone = !c || w.x1 - x1(i, c[0]!) > wide * 0.1 ? digit(words.length - 1) : [];
+    // "Hing 1x8    8  (3)": the number of the line.
+    const at = words.findLastIndex((x) => !/^\(\d\)$/.test(x.text));
+    const w = words[Math.max(0, at)]!;
+    const lone = !c || w.x1 - x1(i, c[0]!) > wide * 0.1 ? digit(at) : [];
     if (
       lone.length &&
       /[a-z]{3}/i.test(rows[i]!.text) &&
+      !COUNTED_ROW.test(rows[i]!.text) &&
       cand.some(
         (o, k) =>
           !!o &&
@@ -401,24 +419,37 @@ function readBy(
     const stray = (off || given) && f!.paise >= 1e4 && last < 1e4 && last * 2 < f!.paise;
     const may = given || (off && Math.abs(x1(i, f!) - ends[i]!) < wide * 0.1);
     if (may && !stray) others = true;
-    if (!stray && !(inner && may)) return;
+    if (stray) strays = true;
+    if (stray ? !drop.strays : !(drop.inner && may)) return;
     cand[i] = other;
     dropped[i] = last;
   });
   // The figures that were left out say nothing about where the amounts end.
   if (dropped.length) ends = endsNow();
-  /** Those of them that are not the sum so far. */
+  /** Those of them that are not the sum so far, or that of the lines since the last one. */
   const leftOut = (use: number[], amounts: number[]) => {
     let run = 0;
+    let group = 0;
     const out = new Map<number, number>();
     use.forEach((i, k) => {
       run += amounts[k]!;
-      if (dropped[i] && Math.abs(dropped[i] - run) > NEAR) out.set(i, dropped[i]);
+      group += amounts[k]!;
+      const last = dropped[i];
+      if (!last) return;
+      if (Math.min(Math.abs(last - run), Math.abs(last - group)) > NEAR && last !== amounts[k])
+        out.set(i, last);
+      group = 0;
     });
     return out;
   };
   const sure = rows.map((_, i) => !!cand[i] && proven(i, cand[i]![0]!));
   widen(rows, cand, sure);
+  const worked = cand.map((c, i) =>
+    c && !sure[i] ? products(rows[i]!.words.slice(0, c[0]!.at)).filter((p) => p >= 1e3) : [],
+  );
+  // "2@18  34", "10@95  903", "5@12  57": net amounts. Then they are not what count times rate gives.
+  const net = worked.filter((w) => w.length).length;
+  const nets = net > 1 && net > sure.filter(Boolean).length;
   // The amount is not what the count and the rate beside it give: one of the three was read wrong. The total says which.
   cand.forEach((c, i) => {
     if (!c) return;
@@ -428,7 +459,7 @@ function readBy(
       cand[i] = [f!, ...c.slice(1).map((o) => ({ ...o, cost: o.cost + 3 }))];
       return;
     }
-    const other = products(rows[i]!.words.slice(0, f!.at)).filter((p) => p >= 1e3);
+    const other = nets ? [] : worked[i]!;
     if (other.length)
       cand[i] = [
         { ...f!, cost: f!.cost + 2 },
@@ -496,9 +527,10 @@ function readBy(
   let best = null as Way | null;
   /** An amount in the same column above line `s`. */
   const above = (s: number) =>
-    cand.some(
-      (c, i) => !!c && i < s && c[0]!.paise >= 1e4 && beside(i, s) && !HEAD.test(rows[i]!.text),
-    );
+    cand.some((c, i) => !!c && i < s && c[0]!.paise >= 1e4 && beside(i, s) && !isHead(rows[i]!));
+  /** Named goods with an amount in the same column stand above line `s`. */
+  const dittoAbove = (s: number) =>
+    cand.some((c, i) => !!c && i < s && !extra[i] && !total[i] && named(i) && beside(i, s));
   const seek = () => {
     for (let k = 1; k < rows.length; k++) {
       const sum = cand[k];
@@ -541,6 +573,8 @@ function readBy(
         if (p >= 0 && !total[p] && !carried[p]) continue;
         if (!way || !use.some((i) => !extra[i] && (sure[i] || /[a-z]{2}/i.test(rows[i]!.text))))
           continue;
+        // "21600  268880" and "Total 268880" under other lines like it: the sum so far, not one line and its total.
+        if (use.length === 1 && above(s) && dittoAbove(s)) continue;
         // One line and its total: when they differ, either of the two can be the wrong one.
         if (way.total.cost > 3 || (use.length === 1 && way.cost > 2)) continue;
         // Goods go on below a sum without a word: the sum so far, also when a figure above it was read wrongly first.
@@ -582,6 +616,21 @@ function readBy(
       asRead.forEach((c, i) => {
         if (c !== cand[i]) cand[i] = c!.map((f) => ({ ...f, made: true }));
       });
+  }
+  // "8@210  1764", "Total 1680", "GST 84", "Total 1764": the lines as they are written come to a total further down.
+  if (best) {
+    const { use, picks, to } = best as Way;
+    const written = use.reduce((n, i) => n + (extra[i] ? 0 : cand[i]![0]!.paise), 0);
+    // Only an amount that was worked out: one that can be read so is no invention.
+    const other = picks.some((f, n) => {
+      const list = cand[use[n]!]!;
+      return f.paise !== list[0]!.paise && !list.some((o) => !o.made && o.paise === f.paise);
+    });
+    if (
+      other &&
+      total.some((t, k) => t && k > to && Math.abs((cand[k]?.[0]!.paise ?? 0) - written) <= NEAR)
+    )
+      best = null;
   }
   // One line and the same figure below it is no proof: it can be a phone number written twice.
   if (best && best.use.length === 1 && !total[best.to] && cand.filter(Boolean).length > 3)
@@ -635,7 +684,7 @@ function readBy(
     return (
       /[a-z]/i.test(before.join('')) &&
       /\d/.test(before.slice(1).join('') || before[0]!.slice(2)) &&
-      !HEAD.test(r.text)
+      !isHead(r)
     );
   };
   const sheet = (use: number[], goods: Goods[], from: number, end: number, sum: number | null) => {
@@ -655,13 +704,13 @@ function readBy(
         if (f && i < from && counted(r, f) && (beside(i, end) || f.cut > 0)) return true;
         if (!/[a-z]{3}/i.test(r.text)) return false;
         // More lines with an amount in the same column, above the ones that add up.
-        if (i < from && beside(i, end) && !HEAD.test(r.text)) return true;
+        if (i < from && beside(i, end) && !isHead(r)) return true;
         // Where the lines add up, a name alone is the rest of the one above it.
         const counts = r.words.filter((w) => /\d/.test(w.text)).length;
         if (adds && !(best?.cut && i === from - 1))
-          return named(i) && (i > from || (i === from - 1 && counts > 1 && !HEAD.test(r.text)));
+          return named(i) && (i > from || (i === from - 1 && counts > 1 && !isHead(r)));
         // Right above the first line there may be one whose amount could not be read, or the date and the number.
-        return i > from || (i === from - 1 && !HEAD.test(r.text));
+        return i > from || (i === from - 1 && !isHead(r));
       }),
       total: sum,
       adds,
@@ -713,6 +762,7 @@ function readBy(
     return {
       cost: best.cost,
       others,
+      strays,
       sheet: {
         ...sheet(use, goods, from, end, bill),
         ...(saw.length ? { saw } : {}),
@@ -789,6 +839,7 @@ function readBy(
   return {
     cost: Infinity,
     others,
+    strays,
     running: !left.size && use.some((i) => dropped[i]),
     sheet: {
       ...sheet(use, goods, first < 0 ? rows.length : first, stop, wrong ? null : said),

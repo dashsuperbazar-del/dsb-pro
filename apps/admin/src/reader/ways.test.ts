@@ -44,6 +44,14 @@ const ways: Record<string, (l: Of) => Line> = {
     words: [[`${name} ${q}x${r}`, 60], [q * r, 640, 'to'], end(Math.round(q * r * 0.95))],
     amount: Math.round(q * r * 0.95),
   }),
+  'net, then with the GST': ({ name, q, r }) => ({
+    words: [[`${name} ${q}x${r}`, 60], [q * r, 640, 'to'], end(Math.round(q * r * 1.05))],
+    amount: Math.round(q * r * 1.05),
+  }),
+  'boxes × pieces, the pieces, a small amount': ({ name, q, r, pack }) => ({
+    words: [[`${name} ${q}x${pack}`, 60], [q * pack, 560, 'to'], end(20 + (r % 80))],
+    amount: 20 + (r % 80),
+  }),
   'gross, a discount, net': ({ name, q, r }) => ({
     words: [
       [`${name} ${q}x${r}`, 60],
@@ -144,6 +152,8 @@ test.each(Object.keys(ways))('%s', (way) => {
     }
     const sum = amounts.reduce((a, b) => a + b, 0);
     const { rows, total } = feet[n % feet.length]!(sum);
+    // Without a total nobody can say whether the 32 of "12x10  120  32" is the amount: it is named, not taken.
+    if (way.endsWith('a small amount') && !rows.length) continue;
     // Under the last of the figures that go on in every line.
     const right = way.startsWith('the sum') ? 900 : 860;
     rows.forEach(([t, v], i) => {

@@ -67,7 +67,7 @@ const DAY_NAMED =
   /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
 /** What says that a day is that of a payment, an old balance, an order: not that of the bill. */
 const OTHER_DAY =
-  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|old|purana|bakaya|adv(?:ance)?|bal(?:ance)?|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
+  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|(?:old|purana)\s+(?:bal\w*|baki|bill|due|khata|hisab|udhar|total|am(?:oun)?t)|bakaya|adv(?:ance)?|bal(?:ance)?|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
 /** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
 export function dateIn(rows: Row[], today: string): string | null {
   const now = Date.parse(today);
@@ -193,7 +193,7 @@ export function supplierIn(head: Row[], about: About): { id?: string; name?: str
 }
 
 const TRADE =
-  /\b(?:trad(?:er|ing)|enterpris|agenc|stores?|bhandar|company|co|mart|distribut|sales|industr|foods?|bro(?:ther)?s|sons|marketing|udyog|suppl(?:y|ier)|wholesale|pvt|ltd|llp|products?|mills?|kirana|centre|center)/i;
+  /\b(?:trad(?:er|ing)|enterpris|agenc|stores?|bhandar|company|co|mart|distribut|sales|industr|foods?|bro(?:ther)?s|sons|marketing|udyog|suppl(?:y|ier)|wholesale|pvt|ltd|llp|products?|mills?|kirana|centre|center|services\b)/i;
 /** A name in big, clear print at the top of a printed bill is the seller's, unless it is ours. */
 function printedName(head: Row[], about: About): string | undefined {
   const own = plain(about.shopName).replaceAll(' ', '');
@@ -206,10 +206,12 @@ function printedName(head: Row[], about: About): string | undefined {
         p.sure >= 0.93 &&
         t.replace(/[^a-z]/g, '').length >= 5 &&
         !/\d{3}/.test(t) &&
-        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller.
-        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh|ja[iy]|om|bismillah|allah|motto|quality|servi\w+|welcome|satisfaction|thank\w*|visit|trust\w*|our)\b/.test(
+        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller; "Om Traders" is one.
+        !/\b(?:nama[hk]\w*|prasann\w*|sh?ubh? labh|motto|satisfaction|thank\w*|visit|our)\b/.test(
           t,
         ) &&
+        (TRADE.test(p.text) ||
+          !/\b(?:ja[iy]|om|bismillah|allah|quality|servi\w+|welcome|trust\w*)\b/.test(t)) &&
         !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
         !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|dated?|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
           t,
@@ -732,6 +734,16 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     notes.push(
       `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
     );
+  // A rupee more or less is rounding only where there are paise to round.
+  else if (
+    !table &&
+    Math.abs(sum - sheet.total) === 100 &&
+    sheet.goods.every((g) => (g.amount ?? 0) % 100 === 0)
+  )
+    notes.push(
+      `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}: one of the figures may be a rupee off`,
+    );
+
   for (const [looked, taken] of sheet.saw ?? [])
     notes.push(
       `The total was read as ${rs(looked)}, ${rs(taken)} fits the rest of the bill: compare it with the paper`,

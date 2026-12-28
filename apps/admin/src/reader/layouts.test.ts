@@ -416,3 +416,181 @@ test('who a printed bill is from: no motto, and nobody when two names are as big
   expect(from(['Zutra Enterprises', 26], ['Purani Haveli', 26])).toBe('Zutra Enterprises');
   expect(from(['Purani Haveli', 25], ['Zutra Brijlal', 26])).toBeUndefined();
 });
+
+describe('what a third review found', () => {
+  const col = (y: number, name: string, ...c: [text: string, right: number][]): Put[] =>
+    row(y, [name, 60], ...c.map(([t, x]): [string, number] => [t, x - t.length * 16.5]));
+  const under = (y: number, t: string, v: string, right = 860): Put[] =>
+    row(y, [t, 380], [v, right - v.length * 16.5]);
+  test('GST on every line, then the sum, the GST and the total', () => {
+    const b = read([
+      ...col(250, 'Badi 10x60', ['600', 640], ['630', 860]),
+      ...col(320, 'Papad 10x100', ['1000', 640], ['1050', 860]),
+      ...col(390, 'Hing 5x40', ['200', 640], ['210', 860]),
+      ...under(460, 'Total', '1800'),
+      ...under(530, 'GST', '90'),
+      ...under(600, 'Total', '1890'),
+    ]);
+    expect(money(b)).toEqual({ total: 1890, lines: [630, 1050, 210] });
+    quiet(b);
+  });
+  test('the discount taken off on every line, then the sum, "Less" and the total', () => {
+    const b = read([
+      ...col(250, 'Badi 10x60', ['600', 640], ['570', 860]),
+      ...col(320, 'Papad 10x100', ['1000', 640], ['950', 860]),
+      ...col(390, 'Hing 5x40', ['200', 640], ['190', 860]),
+      ...under(460, 'Total', '1800'),
+      ...under(530, 'Less', '90'),
+      ...under(600, 'Total', '1710'),
+    ]);
+    expect(money(b)).toEqual({ total: 1710, lines: [570, 950, 190] });
+    quiet(b);
+  });
+  test('a small amount behind the pieces is the amount', () => {
+    const one = read([
+      ...col(250, 'Toffee 12x10', ['120', 560], ['48', 860]),
+      ...col(320, 'Badi 10x60', ['600', 860]),
+      ...col(390, 'Papad 10x100', ['1000', 860]),
+      ...under(460, 'Total', '1648'),
+    ]);
+    expect(money(one)).toEqual({ total: 1648, lines: [48, 600, 1000] });
+    quiet(one);
+    const all = read([
+      ...col(250, 'Pen 5x100', ['500', 560], ['95', 860]),
+      ...col(320, 'Pencil 10x20', ['200', 560], ['80', 860]),
+      ...under(390, 'Total', '175'),
+    ]);
+    expect(money(all)).toEqual({ total: 175, lines: [95, 80] });
+    quiet(all);
+  });
+  test('"Page 2", "Bill No 5", "Bags 4" are no goods', () => {
+    const goods = [
+      ...col(250, 'Badi 10x60', ['600', 860]),
+      ...col(320, 'Papad 10x100', ['1000', 860]),
+    ];
+    for (const [w, n] of [
+      ['Page', '2'],
+      ['Bill No', '5'],
+      ['Memo No', '7'],
+      ['Book No', '3'],
+    ] as const)
+      // prettier-ignore
+      for (const total of [true, false])
+        expect(
+          money(read([...row(160, [w, 600], [n, 843.5]), ...goods, ...(total ? under(390, 'Total', '1600') : [])])).lines, // prettier-ignore
+          `${w} ${n} ${total}`,
+        ).toEqual([600, 1000]);
+    expect(
+      money(read([...goods, ...col(390, 'Bags', ['4', 860]), ...under(460, 'Total', '1600')])),
+    ).toEqual({ total: 1600, lines: [600, 1000] });
+  });
+  test('"Om Traders", "Quality Foods" are sellers, the address under them is not', () => {
+    for (const name of [
+      'Om Traders',
+      'Jai Durga Store',
+      'Jay Ambe Agency',
+      'Quality Foods',
+      'Zutra Services',
+      'Trust Mart',
+      'Allah Baksh and Sons',
+    ])
+      // prettier-ignore
+      expect(
+        readBill(
+          [
+            fakePage([
+              [name, 60, 60, { size: 30 }],
+              ['Main Market Cuttack', 60, 100, { size: 18 }],
+              ...row(180, ['Description', 60], ['Qty', 420], ['Rate', 540], ['Amount', 760]),
+              ...row(230, ['Badi Masala', 60], ['5', 420], ['200.00', 540], ['1000.00', 760]),
+              ...row(290, ['Total', 420], ['1000.00', 760]),
+            ]),
+          ],
+          { ...about, supplierName: null },
+          none,
+        )!.proposed_supplier_name,
+      ).toBe(name);
+  });
+  test('the date beside "Purana Bazar", never that of an old balance', () => {
+    const day = (...head: Put[]) =>
+      readBill(
+        [
+          fakePage([
+            ...head,
+            ...col(250, 'Badi 10x60', ['600', 860]),
+            ...under(320, 'Total', '600'),
+          ]),
+        ],
+        about,
+        none,
+      )!.bill_date;
+    expect(day(['Purana Bazar Cuttack', 60, 60], ['Date 27/12/26', 600, 60])).toBe('2026-12-27');
+    expect(day(['Old Market Road Date 27/12/26', 60, 60])).toBe('2026-12-27');
+    expect(day(['Old bal 12/11/26', 60, 60])).toBeUndefined();
+  });
+});
+
+describe('what every way of writing against every other found', () => {
+  const col = (y: number, name: string, ...c: [text: string, right: number, more?: Put[3]][]) =>
+    row(
+      y,
+      [name, 60],
+      ...c.map(([t, x, m]): [string, number, Put[3]?] => [t, x - t.length * 16.5, m]),
+    );
+  test('a line of a lakh is no PIN code: none is lost beside the sum so far', () => {
+    const b = read([
+      ...col(250, 'Rin Bar 20', ['121000', 800], ['121000', 970]),
+      ...col(320, 'Poha Thick 20', ['121000', 800], ['242000', 970]),
+      ...col(390, 'Arhar Dal 4', ['5280', 800], ['247280', 970]),
+      ...col(460, 'Total', ['247280', 800]),
+    ]);
+    // Not one line of 2,47,280 that seems to be the whole bill.
+    expect(b.lines).toHaveLength(3);
+  });
+  test('"54   54" is an amount written twice, not ₹54.54', () => {
+    const b = read([
+      ...col(250, 'Hing 100g x 3', ['54', 640], ['54', 800]),
+      ...col(320, 'Suji 50g x 3', ['30', 640], ['30', 800]),
+      ...col(390, 'Total', ['84', 640], ['84', 800]),
+    ]);
+    expect(money(b)).toEqual({ total: 84, lines: [54, 30] });
+  });
+  test('net amounts: one of them read wrong is not put right by count times rate', () => {
+    const b = read([
+      ...col(250, 'Poha 3@8', ['23', 800]),
+      ...col(320, 'Harpic 4@18', ['68', 800]),
+      ...col(390, 'Maida 2@12', ['28', 800, or(1, '3')]),
+      ...col(460, 'Dettol 10@9', ['86', 800]),
+      ...col(530, 'Total', ['200', 800]),
+    ]);
+    expect(money(b)).toEqual({ total: 200, lines: [23, 68, 23, 86] });
+    expect(b.ai_note).toMatch(/looks like ₹28, ₹23 fits the total/);
+  });
+  test('one rupee off among whole rupees is said', () => {
+    const b = read([
+      ...col(250, 'Badi 2', ['441', 860]),
+      ...col(320, 'Papad 3', ['72', 860]),
+      ...col(390, 'Total', ['512', 860]),
+    ]);
+    expect(b.ai_note).toMatch(/add up to ₹513 but the bill says ₹512: .* a rupee off/);
+  });
+  test('sums of a few lines each, beside the last of them, are no amounts', () => {
+    const b = read([
+      ...col(250, 'Dhoop 6x12', ['72', 640]),
+      ...col(320, 'Elaichi 2x210', ['420', 640], ['492', 860]),
+      ...col(390, 'Maida 12x35', ['420', 640]),
+      ...col(460, 'Sabun 10x10', ['100', 640], ['520', 860]),
+    ]);
+    expect(money(b)).toEqual({ total: null, lines: [72, 420, 420, 100] });
+    expect(b.ai_note).not.toMatch(/left out/);
+  });
+  test('the number of the line behind the amount is left alone', () => {
+    const b = read([
+      ...col(250, 'Badi 12x4', ['48', 860], ['(1)', 950]),
+      ...col(320, 'Hing 1x8', ['8', 860], ['(2)', 950]),
+      ...col(390, 'Dhoop 3x12', ['36', 860], ['(3)', 950]),
+      ...col(460, 'Total', ['92', 860]),
+    ]);
+    expect(money(b)).toEqual({ total: 92, lines: [48, 8, 36] });
+  });
+});
