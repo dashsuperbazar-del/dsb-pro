@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { BillDocumentPreview } from './BillDocumentPreview';
@@ -145,4 +145,74 @@ test('owner, 26 Dec: ↺ turns one photo a quarter at a time, in the form and th
   await turn();
   await turn();
   expect(img().style.transform).toBe('');
+});
+
+describe('the buttons on the photo leave after 3 seconds (owner, 28 Dec)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const hidden = () => host.querySelector('.bill-float-nav')!.classList.contains('quiet');
+  const wait = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  const tap = (el: Element) =>
+    act(async () => void el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  const photo = () => host.querySelector('.bill-float-img img')!;
+  const show = (n = 1) =>
+    act(async () => render(<BillPhotoFloat images={BLOBS.slice(0, n)} />, host));
+  const BLOBS = [new Blob(['a']), new Blob(['b'])];
+
+  test('gone after 3 seconds, back with a tap on the photo, gone again', async () => {
+    await show();
+    await wait(2900);
+    expect(hidden()).toBe(false);
+    await wait(200);
+    expect(hidden()).toBe(true);
+    await tap(photo());
+    expect(hidden()).toBe(false);
+    await wait(3100);
+    expect(hidden()).toBe(true);
+  });
+  test('a tap on the photo puts them away at once as well', async () => {
+    await show();
+    await tap(photo());
+    expect(hidden()).toBe(true);
+  });
+  test('they stay while they are used: 3 seconds from the last tap', async () => {
+    await show();
+    for (let n = 0; n < 3; n++) {
+      await wait(2000);
+      await tap(q(n % 2 ? 'Turn bill photo' : 'Zoom in'));
+    }
+    await wait(2900);
+    expect(hidden()).toBe(false);
+    await wait(200);
+    expect(hidden()).toBe(true);
+  });
+  test('another photo, or the window opened again from its tab, shows them once more', async () => {
+    await show();
+    await wait(3100);
+    await show(2);
+    expect(hidden()).toBe(false);
+    await wait(3100);
+    expect(host.textContent).toContain('1/2');
+    await tap(q('Hide bill photo'));
+    await wait(5000);
+    await tap(q('Show bill photo'));
+    expect(hidden()).toBe(false);
+    await wait(3100);
+    expect(hidden()).toBe(true);
+  });
+  test('typing in the bill, which draws the page again, does not bring them back', async () => {
+    const same = BLOBS.slice(0, 1);
+    await act(async () => render(<BillPhotoFloat images={same} />, host));
+    await wait(3100);
+    await act(async () => render(<BillPhotoFloat images={[...same]} />, host));
+    expect(hidden()).toBe(true);
+  });
+  test('reached with the keyboard while hidden, they are there', async () => {
+    await show();
+    await wait(3100);
+    await act(
+      async () => void q('Zoom in').dispatchEvent(new FocusEvent('focusin', { bubbles: true })),
+    );
+    expect(hidden()).toBe(false);
+  });
 });
