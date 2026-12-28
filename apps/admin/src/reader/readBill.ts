@@ -2,8 +2,10 @@ import { extraOf, itemsIn, lastFigure, later, maybeGoods, withoutNoughts } from 
 import { handwritten, isUnit, numbersIn, type Goods, type Sheet } from './handwritten';
 import { alike, plain, sizeIn, whichItem, type Known, type KnownItem, type Match } from './names';
 import { printed } from './printed';
+import { likeItsPack, madeSo, weightUnit, type Pack } from './packs';
 import { rowsOf, type Row } from './rows';
 import type { Page } from './see';
+import { vouchers } from './voucher';
 
 export type Party = { id: string; name: string; gstin: string | null };
 export type About = {
@@ -181,7 +183,14 @@ const levelOf = (item: KnownItem, unit: string) =>
   unit ? (item.units.find((u) => unitKey(u.name) === unitKey(unit))?.level ?? null) : null;
 
 /** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
-const without = (t: string) =>
+const without = (t: string) => {
+  // "CHINI 50KG 10-0 pkt 55.50/Kg"
+  const name = t.replace(PRICED, '');
+  if (name !== t) return name.trim();
+  return withoutCount(t);
+};
+const PRICED = /\s+\d{1,4}\s?-?\s?\d{0,3}\s*[a-z]{2,8}\.?\s+[\d.,]+\s?\/\s?[a-z]{1,8}\b.*$/i;
+const withoutCount = (t: string) =>
   t
     .replace(/\s*[x×*=-]?\s*(?<!\d)\d+(?!\d|\s*(?:gms?|g|ml)\b)\s*[a-z]{0,4}\.?\s*-?$/i, '')
     .trim() || t;
@@ -344,6 +353,54 @@ function countInTable(g: Goods, rate: number | null, last: number | null): Count
   return { qty: 1, rate: null, how: 'none' };
 }
 
+/** "20-0 pkt at 55.80/Kg" for one item: in packs where it is bought in packs of that unit, else in kg. A new item gets
+ * both units. What is loose beside the packs is only whole in kg. */
+function countPacks(
+  g: Goods,
+  p: Pack,
+  item: KnownItem | null,
+): Count & { level: 1 | 2 | 3 | null; unit: string; holds: boolean } {
+  const amount = g.amount ?? 0;
+  const all = p.count * p.holds + p.loose;
+  const kg = item?.units.find((u) => weightUnit(u.name) === p.of);
+  const big = item?.units[0];
+  const packs =
+    kg?.level === 2 &&
+    !weightUnit(big!.name) &&
+    likeItsPack(unitKey(big!.name) === unitKey(p.unit), big!.holds, p.holds);
+  // Another size than its bags have: a new size, or a count that was misread.
+  const other = packs && !!big!.holds && Math.abs(big!.holds - p.holds) > p.holds * 0.02;
+  const how = p.loose || other || otherSize(g) || !madeSo(p.holds, p.of) ? 'check' : 'sure';
+  const loose = item ? !!kg && (!packs || p.loose > 0) : p.loose > 0;
+  if (loose)
+    return {
+      qty: all,
+      rate: Math.round(g.rate! * 100),
+      how,
+      level: kg?.level ?? 2,
+      unit: p.of,
+      holds: false,
+    };
+  const qty = Number((all / p.holds).toFixed(6));
+  const rate = amount / qty;
+  return {
+    qty,
+    rate: Number.isInteger(rate) ? rate : null,
+    how,
+    level: packs || !item ? 1 : null,
+    unit: p.unit,
+    holds: packs || !item,
+  };
+}
+/** "Atta 5kg", and a pack of it weighs 25 kg. */
+const otherSize = (g: Goods): boolean => {
+  const size = sizeIn(g.name);
+  if (!g.pack || size === null) return false;
+  const holds = g.pack.holds * (/^(?:kg|l)$/.test(g.pack.of) ? 1000 : 1);
+  return Math.abs(holds - size) > size * 0.005;
+};
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** The unit of the quantity. "50 kg 2 bag", "50 kg x2": that of the 2, never that of the size. */
 function unitOf(g: Goods, count: Count): string {
   if (g.unit) return g.unit;
@@ -358,11 +415,12 @@ function unitOf(g: Goods, count: Count): string {
 /** Puts what was read together as a draft bill. Anything not certain is flagged; nothing is ever posted from here. */
 export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
   const rows = pages.flatMap((p, i) => rowsOf(p, i)).map(withoutNoughts);
-  const table = printed(rows);
+  const list = vouchers(rows);
+  const table = list ?? printed(rows);
   const sheet: Sheet = table ?? handwritten(rows);
   if (!sheet.goods.length) return null;
   const from = supplierIn(sheet.head, about);
-  if (!from.id && !from.name && table) from.name = printedName(sheet.head, about);
+  if (!from.id && !from.name && table && !list) from.name = printedName(sheet.head, about);
   const party = from.id ?? null;
   /** About the bill, and about single lines: those come last, a long bill can have many. */
   const notes: string[] = [];
@@ -383,7 +441,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const letters = /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ?? '';
     const only =
       !letters || (sizeIn(g.name) !== null && !plain(g.name.replace(/\d+\s*[a-z]+/gi, '')).length);
-    let text = [g.name, ...g.middle.map((w) => w.text)].join(' ').trim();
+    let text = [g.name, ...g.middle.map((w) => w.text), g.written ?? ''].join(' ').trim();
     // A line with nothing but a size goes on with the name above it.
     // An amount and nothing else: what it is for is asked, it is not the item above once more.
     if (!table && !text) text = g.row.text;
@@ -391,12 +449,22 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     else if (letters) brand = letters;
     // The owner's names, in the order of the bill, when there is one for every line.
     const told = said.length === sheet.goods.length ? said[i]! : null;
-    const rate = g.rate !== null ? Math.round(g.rate * 100) : null;
+    const { pack } = g;
+    const rate =
+      pack && g.amount
+        ? g.amount / (pack.count + pack.loose / pack.holds)
+        : g.rate !== null
+          ? Math.round(g.rate * 100)
+          : null;
     const paper =
       g.unit || (numbersIn(g.middle).findLast((n) => !SIZE_UNIT.test(n.unit))?.unit ?? '');
     const seen = {
       // With the tax, like the costs it is compared with.
-      rate: rate !== null && g.net && g.amount ? rate * (g.amount / g.net) : rate,
+      rate: rate !== null && !pack && g.net && g.amount ? rate * (g.amount / g.net) : rate,
+      rateIn: (item: KnownItem, level: 1 | 2 | 3) =>
+        pack && weightUnit(item.units.find((u) => u.level === level)?.name ?? '') === pack.of
+          ? (g.rate! * 100 * g.amount!) / (g.net ?? g.amount!)
+          : null,
       amount: g.amount,
       counts: table ? (g.qty ? [g.qty] : []) : countsIn(g).whole,
       parts: table ? [] : countsIn(g).parts,
@@ -408,7 +476,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const match = whichItem(learnt, name, party, told ? { ...seen, sure: 1 } : seen);
     const item = known.items.find((k) => k.id === match?.itemId) ?? null;
     const last = match?.sure ? match.last : null;
-    const count = table ? countInTable(g, rate, last) : countOf(g, last);
+    const count = pack
+      ? countPacks(g, pack, match?.sure ? item : null)
+      : table
+        ? countInTable(g, rate, last)
+        : countOf(g, last);
     return { g, text, match, count, item };
   });
   // The same item twice on one bill is nearly always a wrong match: only the better one stands.
@@ -418,10 +490,15 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     if (twin && twin.match!.score >= l.match.score) l.match = { ...l.match, sure: false };
   }
 
-  const out = lines.map(({ g, text, match, count, item }, i): DraftLine => {
+  const out = lines.map(({ g, text, match, count: first, item }, i): DraftLine => {
+    // Again: which item it is may have changed.
+    const packed = g.pack ? countPacks(g, g.pack, match?.sure ? item : null) : null;
+    const count = packed ?? first;
     const page = pages[g.row.page]!;
     const flags: string[] = [];
-    const unit = unitOf(g, count);
+    const unit = packed?.unit ?? unitOf(g, count);
+    /** What one pack holds, for an item that has its own units already. */
+    const holds = packed?.holds ? { holds: g.pack!.holds, holds_unit: capital(g.pack!.of) } : null;
     const at = (v: number, whole: number) =>
       Math.round(Math.min(100, Math.max(0, (v / whole) * 100)) * 100) / 100;
     const pad = (g.row.right - g.row.left) * 0.02;
@@ -454,7 +531,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const name = item?.name ?? `Line ${i + 1}`;
     if (item && match!.sure) {
       line.item_id = item.id;
-      const written = levelOf(item, unit);
+      const written = packed?.level ?? levelOf(item, unit);
+      if (holds) line.proposed_item = holds;
       const each = g.amount !== null && count.how !== 'none' ? g.amount / line.qty : null;
       const usual = each !== null && match!.last ? Math.abs(each / match!.last - 1) : null;
       // Its price is that of another unit: one of the two was misread.
@@ -491,12 +569,22 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       /[a-z]{3}/i.test(g.name)
     ) {
       line.proposed_item_name = cap(g.name, 120);
-      if (unit) line.proposed_item = { unit1: unitKey(unit) };
-      if (count.how === 'check') flags.push('check');
+      if (packed) {
+        const { unit: pkt, of, holds: conv1 } = g.pack!;
+        line.unit_level = packed.level!;
+        line.proposed_item = { unit1: capital(unitKey(pkt)), unit2: capital(of), conv1 };
+      } else if (unit) line.proposed_item = { unit1: capital(unitKey(unit)) };
+      // "Baci" for "Badi" was read at 0.96: a new name is there to stay, so its piece of the photo stands beside it.
+      if (count.how === 'check' || g.sure < 0.97) flags.push('check');
     } else {
       flags.push('name_unclear');
       if (item && match!.score >= 0.5) line.item_id = item.id;
-      if (unit || count.unitDoubt) flags.push('unit_unclear');
+      if (holds) line.proposed_item = holds;
+      else if (unit || count.unitDoubt) flags.push('unit_unclear');
+      // Not sure enough to be a new item's name, but enough to search with.
+      const said = table ? g.name : g.name.replace(/[^a-z]+$/i, '');
+      if (g.sure >= (table ? 0.6 : 0.85) && /^[a-z][a-z.]{2}/i.test(said))
+        line.proposed_item_name = cap(said, 120);
       if (count.how === 'check') flags.push('check');
     }
     if (g.doubt && !flags.includes('check')) flags.push('check');
@@ -504,6 +592,12 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       ofLines.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
       );
+    if (otherSize(g)) {
+      const p = g.pack!;
+      ofLines.push(
+        `${cap(g.name, 40)}: ${p.count} ${p.unit} is ${p.count * p.holds + p.loose} ${p.of}, ${p.holds} ${p.of} each`,
+      );
+    }
     if (g.free)
       ofLines.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} and ${g.free} free, entered as ${line.qty} for ${rs(g.amount ?? 0)}`,
@@ -512,7 +606,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   });
 
   const day =
-    dateIn(sheet.head, about.today) ??
+    dateIn(sheet.day ?? sheet.head, about.today) ??
     dateIn(sheet.foot, about.today) ??
     // Only at the head of a further page.
     dateIn(
@@ -521,6 +615,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     );
   const sum = sheet.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
   if (!from.id && !from.name) notes.unshift('Supplier not read, pick who the bill is from');
+  if (sheet.others)
+    notes.unshift(
+      `The photo shows more than one bill. Only ${sheet.no ? `no. ${sheet.no}` : 'one'} is entered, scan the others one by one${sheet.others.some(Boolean) ? `: ${sheet.others.filter(Boolean).join(', ')}` : ''}`,
+    );
   if (!day) notes.push("Date not read, today's date is filled in");
   if (sheet.total === null) notes.push(`Total not read, the lines add up to ${rs(sum)}`);
   else if (!sheet.adds)
@@ -570,7 +668,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   const rest = fit < 0 ? 0 : ofLines.length - fit;
   notes.push(...ofLines.slice(0, ofLines.length - rest));
   if (rest) notes.push(`${rest} more ${rest === 1 ? 'line' : 'lines'} to check`);
-  const no = billNoIn(rows);
+  const no = sheet.no ?? (sheet.others ? null : billNoIn(rows));
   return {
     ...(from.id
       ? { supplier_id: from.id }

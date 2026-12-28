@@ -23,6 +23,12 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    sent as `qty: 1` with `printed_line_total_paise` and the flag `qty_unclear`. A rate you cannot read is amount ÷ quantity; without
    an amount send `unit_price_paise: 0`, it is asked for. What still does not add up: keep what is
    written, flag it, say so in `ai_note`.
+   **Count in the packs the bill counts in, never in kg** (owner, 28 Dec). "SUGAR 50KG 10-0 pkt 55.50/Kg 27,750" is 10 packs of 50 kg at
+   ₹2,775: `qty: 10`, `unit_price_paise` = amount ÷ 10, the pack as `unit_level: 1`. What one pack holds = amount ÷ rate ÷ packs. A new
+   item: `proposed_item: {"unit1": "Pkt", "unit2": "Kg", "conv1": 50}`, with the pack's word as written. A catalog item kept in packs and
+   kg: add `proposed_item: {"holds": 50, "holds_unit": "Kg"}`, also when that is another size than its own. A catalog item kept only in kg
+   stays in kg. "10-5 pkt" is 10 packs and 5 kg loose: that line in kg, flag `check`. Cartons of pieces the same way.
+   Keep the count and the rate in `source_text` as written ("SUGAR 50KG 10-0 pkt 55.50/Kg").
 6. Then each name, in this order, stopping at the first that settles it:
    a. the owner's `note`: item names in the order of the bill, top to bottom. Same count as the lines: line by line. Another count:
    only where the writing or the rate agrees;
@@ -39,6 +45,8 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
 8. Write the draft JSON with `"id": "<scan id>"` (NOT client_id) and `"scan_note"`: the bill's `note` exactly as `scans` listed it, or null.
    Send it with `draft <file>`. "the owner changed the names": run `scans` again and read the bill with the new names. It fills that same bill;
    the photos are already on it, so do not run `photo`. Copy numbers exactly; money in paise.
+   A ledger photo can show one whole bill (from "To Sales A/c" to "New Ref 3610 86,490.00 Dr") and parts of others: read the whole one, its
+   number is the one after "New Ref", and name the others in `ai_note`.
 9. Before `unreadable`, run `scans` once more: a new `note` or supplier means the owner has answered; read it again. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills
    in one set ("Two bills in one photo, send them separately"). Unclear names are never a reason.
 10. End with one line per bill: supplier, total, what the owner must pick. The owner posts it from Bills → AI bills.

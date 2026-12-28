@@ -54,6 +54,8 @@ export function BillReadLine(props: {
   onBill: ReadonlySet<string>;
   disabled?: boolean;
   onPick: (match: ReadMatch) => void;
+  /** Puts the name as read into the name box: the items like it, and "+ Create". */
+  onName: (name: string) => void;
 }) {
   const { card, n } = props;
   const read = card.read!;
@@ -77,6 +79,7 @@ export function BillReadLine(props: {
         <strong>{says}</strong>
         <small class="muted">
           {read.typed ? 'You had typed' : 'On the bill'}: “{read.text}”
+          {read.pack && !read.typed ? ` · ${read.pack.size} ${read.pack.unit} in each` : ''}
           {read.workedOut ? ' · quantity worked out from the amount' : ''}
         </small>
       </p>
@@ -106,6 +109,13 @@ export function BillReadLine(props: {
               )}
             </button>
           ))}
+        </div>
+      )}
+      {!card.item && !card.search.trim() && read.name && (
+        <div class="bill-card-like">
+          <button type="button" disabled={props.disabled} onClick={() => props.onName(read.name!)}>
+            Find or add “{read.name}”
+          </button>
         </div>
       )}
       {asksUnit(card) && (

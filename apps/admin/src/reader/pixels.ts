@@ -1,7 +1,15 @@
 /** A picture as plain numbers: 4 per dot (red, green, blue, unused), row by row. */
 export type Pixels = { w: number; h: number; data: Uint8ClampedArray };
 /** A piece of writing: its middle, its size along and across the text, and its slope (radians, down to the right is +). */
-export type Box = { cx: number; cy: number; w: number; h: number; a: number };
+export type Box = {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  a: number;
+  /** How many times wider than it is the reader gets to see it. */
+  wide?: number;
+};
 
 /** Turned a quarter `turns` times, clockwise. */
 export function turned(p: Pixels, turns: number): Pixels {
@@ -81,7 +89,8 @@ function at(p: Pixels, x: number, y: number): [number, number, number] {
 
 export const LINE = 48;
 /** How wide a piece is when it is 48 dots high. */
-export const lineWidth = (b: Box) => Math.max(16, Math.min(1600, Math.ceil((b.w / b.h) * LINE)));
+export const lineWidth = (b: Box) =>
+  Math.max(16, Math.min(1600, Math.ceil((b.w / b.h) * LINE * (b.wide ?? 1))));
 
 /** One piece of writing, straightened, written into a batch of pieces `width` wide. The rest stays 0, as in training. */
 export function forReading(p: Pixels, b: Box, out: Float32Array, n: number, width: number): void {

@@ -82,6 +82,7 @@ import { ShelfCountBox } from './ShelfCountBox';
 import { VoiceEntryButton } from './VoiceEntryButton';
 import { CostDerivation } from './CostDerivation';
 import { BillReadLine } from './BillReadLine';
+import { packName } from '../lib/paperPacks';
 import { CartonSizeChips } from './CartonSizeChips';
 import { suggestedPrice, type CartonSizes } from '../lib/cartonSizes';
 import { boughtPer } from '../lib/priceHistory';
@@ -329,9 +330,15 @@ export function PurchaseBillCards(props: {
       }));
   }
   function openForm(card: BillCard) {
+    // The paper names the pack, and may say what it holds: "10 pkt" of 50 kg.
+    const { pack, text, typed } = card.read ?? {};
+    const units =
+      text && !typed
+        ? { unit1: packName(text), ...(pack ? { unit2: pack.unit, conv1: String(pack.size) } : {}) }
+        : {};
     setNewForms((forms) => ({
       ...forms,
-      [card.key]: blankForm(card),
+      [card.key]: { ...blankForm(card), ...units },
     }));
     setFocusKey(`${card.key}|unit1`);
   }
@@ -1012,6 +1019,7 @@ export function PurchaseBillCards(props: {
                     return m.row && asksUnit(chosen) ? readInUnit(chosen, m.row.unitLevel) : chosen;
                   })
                 }
+                onName={(name) => patch(card.key, (c) => ({ ...c, search: name }))}
               />
             )}
             {newForm && !item && (

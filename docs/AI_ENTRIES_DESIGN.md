@@ -100,7 +100,8 @@ Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key 
    printed_total_paise, paid_cash_marked, ai_note, lines with item_id or proposed_item_name, unit_level, qty, unit_price_paise,
    printed_line_total_paise, source_text, confidence, flags, received_qty, proposed_item {retail_paise,
    wholesale_paise}; a NEW item also needs its units there, biggest first: {unit1, unit2, conv1 = unit2 per unit1,
-   unit3, conv2 = unit3 per unit2}, with unit_level = the unit the bill's qty and rate are in. The script refuses a
+   unit3, conv2 = unit3 per unit2}, with unit_level = the unit the bill's qty and rate are in. On a line of a known item, `holds` + `holds_unit`: how much one
+   big unit holds on this bill (0108 sizes), so the size is not asked. The script refuses a
    new item without them: with them the owner saves all new items in one tap, nothing is typed again) and `node scripts/ai-entry.mjs draft bill.json`, then `photo <draft-id> bill.jpg` (MIG 0098,
    jpeg/png/webp ≤ 4 MB, kept in `purchase_draft_photos`; opening the draft copies it into New Bill as a normal bill
    photo that uploads when the bill posts). Re-sending the same client_id returns the first draft UNCHANGED: to correct a draft send `"id"` (from the first reply or `mine`) instead of client_id; only drafts not yet opened by the owner can be changed.
@@ -206,6 +207,17 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   hundred is seen as one. A quantity is proved by the usual price only when no other quantity fits better and the price moved by at most
   2%; else the line carries `check`.
 - **Paise** behind a dash ("263-00") or in a column of their own are paise. A date beside a payment or an old balance is not the bill's.
+- **Packs are counted as packs** (owner, 28 Dec: "10 pkt 50kg each, you typed 500 kg directly"). "10-0 pkt" at "55.50/Kg" for 27,750.00 is 10
+  packs at ₹2,775 holding 50 kg: the size is amount ÷ rate ÷ packs (`reader/packs.ts`). A new item gets both units (Pkt + Kg), a known one
+  its big unit with this size (0108). An item kept only in kg stays in kg, for the same money. Loose kg beside the packs ("2-10 pkt"): the
+  whole line in kg, with `check`. A size nobody makes, or one unlike the item's own, carries `check`. The same rule runs once more when any
+  draft is opened (`lib/paperPacks.ts`), so Claude's drafts and those read before this follow it. Stock in kg and the amount never change by it.
+- **Ledger prints** (`reader/voucher.ts`): a voucher without headings, from "To Sales A/c" to "New Ref 3610 86,490.00 Dr", which gives number
+  and total. More than one on the photo: the whole one is read, the others are named in the note, for a photo each.
+- **Squeezed print**: on a page that is otherwise read surely, a doubtful piece is read again two and three times as wide; the surer reading
+  stands. Handwriting is left as it is.
+- **A name not read for sure** is offered as one tap ("Find or add …"): it searches, and "+ Create" opens with the pack of the paper. It is
+  never picked.
 - **Order of the note**: first what is said of the bill, then of its lines, then how many more lines there are to check (1,000 letters fit).
 - **Where the bill ends**: at a total with nothing but its own rows below. A page total, "C/F" or a sum without a word goes on when goods
   follow. A bare figure between two sums is a line of its own that asks what it is for; it never takes the name above it. The head
@@ -219,7 +231,8 @@ Silent corruption first: a wrong digit that still adds up (the rate is compared 
 item (rate must fit, `check` flag, photo beside the line); a size taken as a quantity ("400g" stays in the name); free goods missed; a date
 not read (today, said in the note). Drafts only: nothing is posted, and stock and balances do not move, before the owner posts the bill.
 
-Known limits: not yet tried on a real phone; printed bills far better than handwriting for names; the writing on a bill read without a
+Known limits: a misread count of packs on a **new** item (4 for 8) that still gives a usual size (50 kg for 25) cannot be told from
+the paper: weight and money are right, the pack is not; not yet tried on a real phone; printed bills far better than handwriting for names; the writing on a bill read without a
 signal is not learnt, and the same photos sent later could make a second draft (the duplicate-bill question covers the posting). A send that
 got no answer must be tried again or cancelled before the phone reads the photos itself. An item named like a total ("Total Mint") beside an
 unlabelled sum can still be taken for the total; the note then says that the lines do not add up.

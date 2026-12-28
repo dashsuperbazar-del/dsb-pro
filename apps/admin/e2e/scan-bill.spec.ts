@@ -463,3 +463,87 @@ test('the app reads a bill itself: asked once, remembered the next time, also wi
       ]),
     );
 });
+
+/** One voucher as an accounting program shows it in a ledger: no headings, "20- 0 pkt" at a rate for a kg. */
+const ledger = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1100;
+    c.height = 420;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 1100, 420);
+    ctx.fillStyle = '#111';
+    ctx.font = '24px sans-serif';
+    const put = (y: number, ...cells: [string, number][]) =>
+      cells.forEach(([t, x]) => ctx.fillText(t, x, y));
+    put(50, ['27-Dec-26', 20], ['To Sales A/c', 170], ['Sales', 640], ['3610', 760], ['47,840.00', 880]); // prettier-ignore
+    put(110, ['CHINI STAR 50KG', 170], ['10- 0 pkt', 450], ['55.50/Kg', 590], ['27,750.00', 730]);
+    put(160, ['Chana Desi', 170], ['5- 0 pkt', 450], ['83.00/Kg', 590], ['12,450.00', 730]);
+    put(210, ['Badi Mini', 170], ['4- 0 pkt', 450], ['1910.00/pkt', 580], ['7,640.00', 730]);
+    put(270, ['New Ref 3610', 170], ['47,840.00 Dr', 450]);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+
+test('goods counted in packs and priced by the kg go in as packs, whoever read the bill', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const { staff } = await newShop(page);
+  const id = crypto.randomUUID();
+  await staff('rpc/create_item_v2', {
+    p_item_id: id,
+    p_client_id: id,
+    p_item: { name: 'Chana Desi', unit1: 'Bag', unit2: 'Kg', conv1: 50, tax_rate_bp: 0 },
+  });
+  const box = page.getByRole('region', { name: 'Scan bill' });
+  const drafts = page.getByRole('group', { name: 'AI drafts' });
+  await page.goto('/purchases');
+  await page.getByRole('link', { name: /Scan · AI bills/ }).click();
+  await expect(box.getByRole('button', { name: '📷 Scan bill' })).toBeEnabled();
+  await box.getByLabel('Bill photos').setInputFiles({
+    name: 'bill.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(await ledger(page), 'base64'),
+  });
+  await box.getByLabel('Who is this bill from?').fill('Grain House');
+  await box.getByRole('button', { name: 'Send this bill (1 page)' }).click();
+  await drafts.getByRole('button', { name: 'Open in New Bill' }).click({ timeout: 90000 });
+
+  const line = (n: number) => page.getByRole('region', { name: `Item ${n}`, exact: true });
+  // Three lines: the head of the voucher and its number are no goods.
+  await expect(line(3)).toBeVisible();
+  await expect(line(4)).toHaveCount(0);
+  await expect(page.getByLabel('Item 1 name', { exact: true })).toHaveValue('CHINI STAR 50KG');
+  await expect(line(1).getByLabel('Item 1 quantity')).toHaveValue('10');
+  const shot = async (name: string) => {
+    if (!process.env.SHOTS) return;
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const n of [1, 2, 3])
+      await line(n).screenshot({ path: `${process.env.SHOTS}/${name}-${n}.png` });
+  };
+  await shot('packs');
+  // This item is kept in bags of 50 kg; these hold 30.
+  await expect(line(2).getByLabel('Item 2 quantity')).toHaveValue('5');
+  await expect(line(2)).toContainText('30 Kg');
+  await page.getByRole('button', { name: '+ Add Grain House' }).click();
+  for (const n of [1, 3])
+    await line(n)
+      .getByRole('button', { name: /Save item/ })
+      .click();
+  await shot('packs-saved');
+  await page.getByRole('button', { name: 'Post purchase', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Purchase posted (3 items)' }),
+  ).toBeVisible();
+  // Ten packs of 50 kg, five of 30, four that are only counted; the money is the bill's.
+  expect(
+    await staff(
+      'purchase_bill_items?select=qty,unit_level,unit_name_snapshot,conv1_snapshot,line_total_paise&order=line_no',
+    ),
+  ).toEqual([
+    { qty: 10, unit_level: 1, unit_name_snapshot: 'Pkt', conv1_snapshot: 50, line_total_paise: 2775000 }, // prettier-ignore
+    { qty: 5, unit_level: 1, unit_name_snapshot: 'Bag', conv1_snapshot: 30, line_total_paise: 1245000 }, // prettier-ignore
+    { qty: 4, unit_level: 1, unit_name_snapshot: 'Pkt', conv1_snapshot: null, line_total_paise: 764000 }, // prettier-ignore
+  ]);
+});

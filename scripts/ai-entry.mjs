@@ -44,6 +44,11 @@ export function checkLines(lines) {
     // 0 is a real amount: a free sample.
     if (flags.includes('qty_unclear') && !(Number(l.printed_line_total_paise ?? -1) >= 0))
       throw new Error(`${at}: qty_unclear needs printed_line_total_paise`);
+    const { holds, holds_unit: of } = l.proposed_item ?? {};
+    if (holds !== undefined && !(holds > 0 && typeof of === 'string' && (l.unit_level ?? 1) === 1))
+      throw new Error(
+        `${at}: holds (how much one pack holds) needs holds_unit, and unit_level 1: the pack`,
+      );
     if (flags.includes('name_unclear')) {
       if (!String(l.source_text ?? '').trim())
         throw new Error(`${at}: name_unclear needs source_text (what can be made out)`);

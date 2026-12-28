@@ -292,3 +292,53 @@ test('a likely item says which carton its last rate was for', async () => {
   );
   expect(button('Toy 80').textContent).toContain('last ₹138.00 / Ctn of 144');
 });
+
+// Owner, 28 Dec: "10 pkt 50kg each, you typed 500 kg directly"; "able to read items but unable to add them as items".
+const packs = {
+  text: 'DESI CHNA 10 pkt 55.50/kg',
+  qty: '10',
+  price: '2775',
+  totalPaise: 2775000,
+  otherUnit: true,
+  pack: { size: 50, unit: 'Kg' },
+  name: 'DESI CHNA',
+};
+test('a name not read for sure is one tap away from its item, and the packs of the paper go on the line', async () => {
+  const chana = {
+    id: 'ch', name: 'Desi Chna Big', unit1: 'Bag', unit2: 'Kg', conv1: 30,
+  } as unknown as Item; // prettier-ignore
+  await mount([unclear(packs)], undefined, [piece, carton, chana]);
+  expect(host.textContent).toContain('10 × ₹2775');
+  expect(host.textContent).toContain('50 Kg in each');
+  expect(cards[0]!.item).toBeNull();
+  await tap('Find or add “DESI CHNA”');
+  await tap('Desi Chna Big');
+  expect(cards[0]).toMatchObject({ qty: '10', price: '2775', unitLevel: 1, pack: 50 });
+  expect(billFromCards(cards).lines).toHaveLength(1);
+});
+test('a new item from such a line opens with the pack and what it holds', async () => {
+  const made: unknown[] = [];
+  await act(async () =>
+    render(
+      <PurchaseBillCards
+        cards={[unclear(packs)].map((c) => ({ ...c, search: 'Desi Chana' }))}
+        items={[piece]}
+        onChange={() => undefined}
+        shopId="shop"
+        parties={[]}
+        canSeePrices
+        onMessage={() => undefined}
+        photoScope="scope:"
+        findBarcode={async () => null}
+        onCreateItem={async (i: unknown) => {
+          made.push(i);
+          return null as never;
+        }}
+      />,
+      host,
+    ),
+  );
+  await tap('+ Create');
+  const field = (k: string) => host.querySelector<HTMLInputElement>(`[data-field="${k}"]`)!.value;
+  expect([field('unit1'), field('unit2'), field('conv1')]).toEqual(['Pkt', 'Kg', '50']);
+});

@@ -90,46 +90,49 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When | Fault                                                                                                                 | Check | Now caught by                               |
-| ---- | --------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------- |
-| #303 | Stock of items that had left a billing group was missing from its total                                               | 9     | `itemGroups` tests                          |
-| #302 | A second carton size's price was compared with the cost of another size                                               | 7     | `remaining_carton_price.sql`                |
-| #304 | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                                                 | 2     | `DuplicateBillSheet.test.tsx`               |
-| #304 | No photo for a possible duplicate still waiting on the phone                                                          | 1     | `DuplicateBillSheet.test.tsx`               |
-| #304 | "NOBILL" compared as if it were a bill number (found by the owner)                                                    | 8     | `duplicateBill` tests                       |
-| #304 | GitHub's formatting check failed on a document left out of the local check                                            | 11    | the first line of "Before every push"       |
-| #304 | A quick bill left its date, discount and extra charge for the next bill                                               | 1     | `PurchaseBillFastPost.test.tsx`             |
-| #304 | POS: a sold bill left its customer, a held bill its typed payment, for the next one                                   | 1     | `pos-sale-pricing`, `pos-cart` specs        |
-| #304 | "5 Kg of 1000": a weight was named like a carton                                                                      | 2     | `packs.test.ts`                             |
-| #304 | Batch entry named one carton size, its draft opened in another                                                        | 2     | the label no longer names a size            |
-| 0112 | "Claude is reading" came back for a bill nobody had started                                                           | 1     | `BillScanBox.test.tsx`                      |
-| 0112 | Started without the AI key it needs; promised the 4-hour check with that task switched off                            | 6     | `remaining_bill_reader.sql`, `billReading`  |
-| 0112 | Refused by live: Supabase puts the `http` extension in its own place, the test server did not                         | 11    | the upgrade rehearsal under the live rule   |
-| #306 | The live check of the API asked nobody: its address is no secret here, the fallback was left out                      | 11    | `live-extension-rules.test.mjs`             |
-| #305 | The setup steps were never walked on a phone: the link opens the Claude app, which has no API choice                  | 12    | `BillReaderPanel.test.tsx`                  |
-| all  | Offline errors promised a later sync of something that was never queued                                               | 6     | `errors.test.ts`                            |
-| 0113 | Reader: GST, freight and an old balance taken as goods or as the total; real items dropped as if they were totals     | 7     | `reader/bills.test.ts`                      |
-| 0113 | Reader: a quantity the bill's own sum disproves went in without a word, and was learnt                                | 7     | `bills.test.ts`, `remaining_own_reader.sql` |
-| 0113 | Reader: a line it could not read vanished; a unit the item lacks became pieces                                        | 6     | `bills.test.ts`, `billRead.test.ts`         |
-| 0113 | A send without an answer was called "not sent", and the phone could read the same bill twice                          | 6     | `BillScanBox.test.tsx`                      |
-| 0113 | Costs kept for the reader stayed on the phone of a person who may no longer see them                                  | 4     | `sync.test.ts`                              |
-| 0113 | A slow phone filled a bill that had been given back; "started" was shown for the reading before                       | 5     | `remaining_own_reader.sql`                  |
-| 0113 | Reader: only the total names I had thought of; "Bill Amount" lost the GST, "Bakaya" went into the total               | 8     | `bills.test.ts`, second review              |
-| 0113 | Reader: page 2, a sum partway down and a "C/F" ended the bill; the goods below were lost                              | 9     | `bills.test.ts`, second review              |
-| 0113 | Reader: a figure worked out from quantity × rate was then taken as proof of that same quantity                        | 7     | `Figure.made`, `bills.test.ts`              |
-| 0113 | Reader: a look-alike item or another unit went in without a mark; the note told of GST that was not added             | 12    | `bills.test.ts`                             |
-| 0113 | A supplier chosen on another phone while the bill was being read was overlooked                                       | 5     | `remaining_own_reader.sql`                  |
-| 0113 | Reader: a fix for made-up bills made two real ones worse (amounts off the photo, a figure between two sums)           | 7     | the real bills run after every change       |
-| 0113 | Reader: a lower total after a rebate or a return was ignored; only the words I had thought of were a discount         | 8     | `bills.test.ts`, third review               |
-| 0113 | Reader: names printed above their figures (till roll) moved down by one line, each to the wrong item                  | 8     | `bills.test.ts`, third review               |
-| 0113 | Reader: another line's GST "proved" a misread quantity                                                                | 7     | `bills.test.ts`, third review               |
-| 0113 | Reader: the head of photo 2 became an item of ₹2 crore; an amount without a name was dropped as a sum                 | 9     | `bills.test.ts`, third review               |
-| 0113 | Reader: the warnings on the bill were cut off behind those on its lines; 200 rows took 7 seconds                      | 11    | `bills.test.ts`, third review               |
-| 0113 | Reader: a line whose name was not read proposed a new item called "."                                                 | 8     | random bills with a name left out           |
-| 0113 | Reader: a rate for a hundred made the amounts and the total a hundred times too big: a guess at a figure was "proved" | 7     | `bills.test.ts`, fourth review              |
-| 0113 | Reader: "MRP 30", "HSN 2501" or "GST 5%" beside the figures became the name of a new item                             | 8     | `bills.test.ts`, fourth review              |
-| 0113 | Reader: the total on one row with a count ("Total 22 PCS 679"), as every Tally bill has it, was passed over           | 8     | `bills.test.ts`, fourth review              |
-| 0113 | Reader: "263-00" by hand was ₹26,300; paise in a column of their own were the amount                                  | 2     | `bills.test.ts`, fourth review              |
-| 0113 | Reader: 39 at about the usual price was "proved" where 40 gave it exactly                                             | 7     | `bills.test.ts`, fourth review              |
-| 0113 | Reader: the date of a payment or an old balance became the date of the bill                                           | 10    | `bills.test.ts`, fourth review              |
-| 0113 | Reader: a warning I had just added stood on correct bills too (tax summary, the time of the day)                      | 12    | `bills.test.ts`, fourth review              |
+| When   | Fault                                                                                                                         | Check | Now caught by                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------- |
+| #303   | Stock of items that had left a billing group was missing from its total                                                       | 9     | `itemGroups` tests                            |
+| #302   | A second carton size's price was compared with the cost of another size                                                       | 7     | `remaining_carton_price.sql`                  |
+| #304   | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                                                         | 2     | `DuplicateBillSheet.test.tsx`                 |
+| #304   | No photo for a possible duplicate still waiting on the phone                                                                  | 1     | `DuplicateBillSheet.test.tsx`                 |
+| #304   | "NOBILL" compared as if it were a bill number (found by the owner)                                                            | 8     | `duplicateBill` tests                         |
+| #304   | GitHub's formatting check failed on a document left out of the local check                                                    | 11    | the first line of "Before every push"         |
+| #304   | A quick bill left its date, discount and extra charge for the next bill                                                       | 1     | `PurchaseBillFastPost.test.tsx`               |
+| #304   | POS: a sold bill left its customer, a held bill its typed payment, for the next one                                           | 1     | `pos-sale-pricing`, `pos-cart` specs          |
+| #304   | "5 Kg of 1000": a weight was named like a carton                                                                              | 2     | `packs.test.ts`                               |
+| #304   | Batch entry named one carton size, its draft opened in another                                                                | 2     | the label no longer names a size              |
+| 0112   | "Claude is reading" came back for a bill nobody had started                                                                   | 1     | `BillScanBox.test.tsx`                        |
+| 0112   | Started without the AI key it needs; promised the 4-hour check with that task switched off                                    | 6     | `remaining_bill_reader.sql`, `billReading`    |
+| 0112   | Refused by live: Supabase puts the `http` extension in its own place, the test server did not                                 | 11    | the upgrade rehearsal under the live rule     |
+| #306   | The live check of the API asked nobody: its address is no secret here, the fallback was left out                              | 11    | `live-extension-rules.test.mjs`               |
+| #305   | The setup steps were never walked on a phone: the link opens the Claude app, which has no API choice                          | 12    | `BillReaderPanel.test.tsx`                    |
+| all    | Offline errors promised a later sync of something that was never queued                                                       | 6     | `errors.test.ts`                              |
+| 0113   | Reader: GST, freight and an old balance taken as goods or as the total; real items dropped as if they were totals             | 7     | `reader/bills.test.ts`                        |
+| 0113   | Reader: a quantity the bill's own sum disproves went in without a word, and was learnt                                        | 7     | `bills.test.ts`, `remaining_own_reader.sql`   |
+| 0113   | Reader: a line it could not read vanished; a unit the item lacks became pieces                                                | 6     | `bills.test.ts`, `billRead.test.ts`           |
+| 0113   | A send without an answer was called "not sent", and the phone could read the same bill twice                                  | 6     | `BillScanBox.test.tsx`                        |
+| 0113   | Costs kept for the reader stayed on the phone of a person who may no longer see them                                          | 4     | `sync.test.ts`                                |
+| 0113   | A slow phone filled a bill that had been given back; "started" was shown for the reading before                               | 5     | `remaining_own_reader.sql`                    |
+| 0113   | Reader: only the total names I had thought of; "Bill Amount" lost the GST, "Bakaya" went into the total                       | 8     | `bills.test.ts`, second review                |
+| 0113   | Reader: page 2, a sum partway down and a "C/F" ended the bill; the goods below were lost                                      | 9     | `bills.test.ts`, second review                |
+| 0113   | Reader: a figure worked out from quantity × rate was then taken as proof of that same quantity                                | 7     | `Figure.made`, `bills.test.ts`                |
+| 0113   | Reader: a look-alike item or another unit went in without a mark; the note told of GST that was not added                     | 12    | `bills.test.ts`                               |
+| 0113   | A supplier chosen on another phone while the bill was being read was overlooked                                               | 5     | `remaining_own_reader.sql`                    |
+| 0113   | Reader: a fix for made-up bills made two real ones worse (amounts off the photo, a figure between two sums)                   | 7     | the real bills run after every change         |
+| 0113   | Reader: a lower total after a rebate or a return was ignored; only the words I had thought of were a discount                 | 8     | `bills.test.ts`, third review                 |
+| 0113   | Reader: names printed above their figures (till roll) moved down by one line, each to the wrong item                          | 8     | `bills.test.ts`, third review                 |
+| 0113   | Reader: another line's GST "proved" a misread quantity                                                                        | 7     | `bills.test.ts`, third review                 |
+| 0113   | Reader: the head of photo 2 became an item of ₹2 crore; an amount without a name was dropped as a sum                         | 9     | `bills.test.ts`, third review                 |
+| 0113   | Reader: the warnings on the bill were cut off behind those on its lines; 200 rows took 7 seconds                              | 11    | `bills.test.ts`, third review                 |
+| 0113   | Reader: a line whose name was not read proposed a new item called "."                                                         | 8     | random bills with a name left out             |
+| 0113   | Reader: a rate for a hundred made the amounts and the total a hundred times too big: a guess at a figure was "proved"         | 7     | `bills.test.ts`, fourth review                |
+| 0113   | Reader: "MRP 30", "HSN 2501" or "GST 5%" beside the figures became the name of a new item                                     | 8     | `bills.test.ts`, fourth review                |
+| 0113   | Reader: the total on one row with a count ("Total 22 PCS 679"), as every Tally bill has it, was passed over                   | 8     | `bills.test.ts`, fourth review                |
+| 0113   | Reader: "263-00" by hand was ₹26,300; paise in a column of their own were the amount                                          | 2     | `bills.test.ts`, fourth review                |
+| 0113   | Reader: 39 at about the usual price was "proved" where 40 gave it exactly                                                     | 7     | `bills.test.ts`, fourth review                |
+| 0113   | Reader: the date of a payment or an old balance became the date of the bill                                                   | 10    | `bills.test.ts`, fourth review                |
+| 0113   | Reader: a warning I had just added stood on correct bills too (tax summary, the time of the day)                              | 12    | `bills.test.ts`, fourth review                |
+| 28 Dec | Reader: a ledger print without headings was read line by line but no line became an item; "New Ref 3610" became goods (owner) | 8     | `packs.test.ts`, vouchers in the random bills |
+| 28 Dec | "10-0 pkt" of 50 kg went in as 500 kg, by either reader: right in stock, but not what the bill counts (owner)                 | 2     | `paperPacks.test.ts`, `scan-bill` spec        |
+| 28 Dec | Reader: a pack weight nobody makes (28.834 kg) from a misread figure went in without a mark                                   | 6     | random vouchers, `madeSo`                     |
