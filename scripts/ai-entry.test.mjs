@@ -164,6 +164,16 @@ test('draft: what one pack holds goes with its unit, and only on a line counted 
   );
   // As text the app would leave it out, and count the item's own size.
   assert.throws(() => send(line({ proposed_item: { holds: '50', holds_unit: 'Kg' } })), /number/);
+  // A rounded rate gives another amount than the paper's: 3 x 116.67 is 350.01.
+  const rated = (qty, unit_price_paise, printed_line_total_paise) =>
+    line({ proposed_item: undefined, qty, unit_price_paise, printed_line_total_paise });
+  assert.throws(() => send(rated(3, 11667, 35000)), /350\.01, not 350: .*unit_price_paise 0/);
+  assert.throws(() => send(rated(1000, 333, 333300)), /send unit_price_paise 0/);
+  assert.doesNotThrow(() => send(rated(3, 0, 35000)));
+  assert.doesNotThrow(() => send(rated(12, 5250, 63000)));
+  assert.doesNotThrow(() => send(rated(2.5, 333, 833)));
+  // What the bill itself has wrong (a discount, a slip) stays as it is written, for the owner.
+  assert.doesNotThrow(() => send(rated(10, 10000, 95000)));
   // The figures on the paper say how much one holds.
   const paper = {
     source_text: 'SUGAR 10-0 pkt 55.50/Kg 27,750',

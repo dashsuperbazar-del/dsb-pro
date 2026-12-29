@@ -2512,11 +2512,44 @@ if [[ "$ownreader" != '0' && "$billreader" != '2' && ! ( "$ownreader" == '1' && 
  echo 'Own reader (0113) appears ahead of completed billreader. Refusing migration.' >&2; exit 1
 fi
 
+aierrmask_probe=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -F' ' <<'SQL'
+do $$ begin
+ create temp table _aierrmask_receipt (present boolean);
+ if to_regclass('public.app_migration_receipts') is not null then
+   insert into _aierrmask_receipt select exists(select 1 from public.app_migration_receipts where version='0114');
+ else insert into _aierrmask_receipt values(false); end if;
+end $$;
+select (select present from _aierrmask_receipt),
+ (select count(*) from (values
+   ((select count(*) from unnest(array['dsb_client_error(text,text)','dsb_draft_text(jsonb,text,text,integer)','dsb_draft_number(jsonb,text,text,numeric,numeric,integer,boolean)','dsb_draft_id(jsonb,text,text)','dsb_draft_day(jsonb,text)','dsb_draft_yes(jsonb,text)']) f
+     where to_regprocedure('public.'||f) is not null and not coalesce(has_function_privilege('anon',to_regprocedure('public.'||f),'execute'),false) and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.'||f),'execute'),false))=6),
+   ((select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' and p.proname in ('ai_catalog','ai_draft_photo','ai_draft_upsert','ai_drafts_mine','ai_hint_save','ai_learned','ai_suppliers','ai_scans','ai_scan_photo','ai_scan_problem') and position('dsb_client_error' in p.prosrc)>0)=10),
+   ((select count(*) from (values ('dsb_draft_lines','dsb_draft_number'),('ai_draft_upsert','dsb_draft_day'),('set_sale_prices','dsb_client_error'),('dsb_ai_auth','dsb_client_error')) w(f,has)
+     where exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=w.f and position(w.has in p.prosrc)>0))=4)
+ ) p(ok) where ok);
+SQL
+)
+read -r aierrmask_receipt aierrmask_anchors <<<"$(tail -n 1 <<<"$aierrmask_probe")"
+case "$aierrmask_receipt:$aierrmask_anchors" in
+ f:0) aierrmask=0; needs_aierrmask=true ;;
+ f:3) aierrmask=1; needs_aierrmask=true ;;
+ t:3) aierrmask=2; needs_aierrmask=false ;;
+ *) echo "AI RPC error masking (0114) partial/drift state ($aierrmask_receipt/$aierrmask_anchors). Refusing migration." >&2; exit 1 ;;
+esac
+if [[ "$aierrmask" == '2' ]]; then
+ aierrmask_expected=$(sha256sum "$repo_root/supabase/migrations/0114_ai_error_mask.sql" | cut -d' ' -f1)
+ aierrmask_recorded=$(psql "$database_url" -X -v ON_ERROR_STOP=1 -At -c "select checksum_sha256 from public.app_migration_receipts where version='0114'")
+ [[ "$aierrmask_expected" == "$aierrmask_recorded" ]] || { echo '0114 receipt checksum mismatch. Refusing migration.' >&2; exit 1; }
+fi
+if [[ "$aierrmask" != '0' && "$ownreader" != '2' && ! ( "$aierrmask" == '1' && "$ownreader" == '1' ) ]]; then
+ echo 'AI RPC error masking (0114) appears ahead of completed ownreader. Refusing migration.' >&2; exit 1
+fi
+
 emit_state() {
   local needs_foundation=$1 needs_hardening=$2 needs_phase65=$3 needs_batcha=$4 needs_batchb=$5 needs_p1=$6 needs_p2=$7 needs_c0=$8 needs_c1=$9 needs_c2=${10} needs_c3=${11} needs_c3b=${12} needs_r0=${13} needs_d1=${14} needs_r0b=${15} needs_o1=${16} needs_o2=${17} needs_d2b=${18} needs_d3a=${19}
   local needs_upgrade=true
   if [[ "$needs_foundation:$needs_hardening:$needs_phase65:$needs_batcha:$needs_batchb:$needs_p1:$needs_p2:$needs_c0:$needs_c1:$needs_c2:$needs_c3:$needs_c3b:$needs_r0:$needs_d1:$needs_r0b:$needs_o1:$needs_o2:$needs_d2b:$needs_d3a" == "false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false:false" ]]; then
-    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" && "$needs_billnames" == "false" && "$needs_itemedit" == "false" && "$needs_stockvalue" == "false" && "$needs_cartonsize" == "false" && "$needs_cartonprice" == "false" && "$needs_billinggroup" == "false" && "$needs_pricebatch" == "false" && "$needs_billreader" == "false" && "$needs_ownreader" == "false" ]]; then needs_upgrade=false; fi
+    if [[ "$needs_billdocs" == "false" && "$needs_partyarchive" == "false" && "$needs_profit" == "false" && "$needs_supplierschedule" == "false" && "$needs_partymerge" == "false" && "$needs_itemindex" == "false" && "$needs_billextras" == "false" && "$needs_salepricing" == "false" && "$needs_billedit" == "false" && "$needs_remarks" == "false" && "$needs_remarksfix" == "false" && "$needs_billcode" == "false" && "$needs_backlog" == "false" && "$needs_offlineitems" == "false" && "$needs_offlinebillchange" == "false" && "$needs_itemnamelock" == "false" && "$needs_offlinesupplierpay" == "false" && "$needs_supplierbillsearch" == "false" && "$needs_shopcontact" == "false" && "$needs_storefront" == "false" && "$needs_publiccatalog" == "false" && "$needs_orders" == "false" && "$needs_orderfulfil" == "false" && "$needs_storefrontupi" == "false" && "$needs_storefrontux" == "false" && "$needs_orderadjust" == "false" && "$needs_itemrestore" == "false" && "$needs_shopreset" == "false" && "$needs_saleheldstock" == "false" && "$needs_pricecheck" == "false" && "$needs_costignore" == "false" && "$needs_staffnoprice" == "false" && "$needs_dpdperase" == "false" && "$needs_expiry" == "false" && "$needs_gstr1" == "false" && "$needs_repack" == "false" && "$needs_quickbill" == "false" && "$needs_quickedit" == "false" && "$needs_itemalias" == "false" && "$needs_aientries" == "false" && "$needs_aiphoto" == "false" && "$needs_ailearn" == "false" && "$needs_ailearnedit" == "false" && "$needs_repackfifo" == "false" && "$needs_stockclose" == "false" && "$needs_dbguard" == "false" && "$needs_billscan" == "false" && "$needs_billnames" == "false" && "$needs_itemedit" == "false" && "$needs_stockvalue" == "false" && "$needs_cartonsize" == "false" && "$needs_cartonprice" == "false" && "$needs_billinggroup" == "false" && "$needs_pricebatch" == "false" && "$needs_billreader" == "false" && "$needs_ownreader" == "false" && "$needs_aierrmask" == "false" ]]; then needs_upgrade=false; fi
   fi
   printf 'observed_state=%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n' "$foundation" "$hardening" "$phase65" "$batcha" "$batchb" "$p1" "$p2" "$c0" "$c1" "$c2" "$c3" "$c3b" "$r0" "$d1" "$r0b" "$o1" "$o2" "$d2b" "$d3a"
   printf 'needs_upgrade=%s\n' "$needs_upgrade"
@@ -2651,6 +2684,8 @@ emit_state() {
   printf 'needs_billreader=%s\n' "$needs_billreader"
   printf 'ownreader_state=%s\n' "$ownreader"
   printf 'needs_ownreader=%s\n' "$needs_ownreader"
+  printf 'aierrmask_state=%s\n' "$aierrmask"
+  printf 'needs_aierrmask=%s\n' "$needs_aierrmask"
 }
 
 # Legacy (0030-0043) classification is unchanged from before Packet P1: the

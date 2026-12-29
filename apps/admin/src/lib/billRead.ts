@@ -98,7 +98,7 @@ export function validRead(r: unknown): boolean {
 export type ReadMatch = { item: Item; row?: UsualItem };
 /**
  * Items to offer for an unclear name: the reader's guess, then what this supplier sold before at nearly the same rate
- * (the figures can be read, so the rate is the best clue). Nothing is chosen here.
+ * (the figures can be read, so the rate is the best clue; no rate: the amount for what was billed). Nothing is chosen here.
  */
 export function readMatches(
   read: BillRead,
@@ -110,10 +110,12 @@ export function readMatches(
   const out: ReadMatch[] = [];
   const guess = read.guessId ? byId.get(read.guessId) : undefined;
   if (guess) out.push({ item: guess });
-  const each = Math.round(Number(read.price) * 100);
+  const each =
+    Math.round(Number(read.price) * 100) ||
+    Math.round((read.totalPaise ?? 0) / Number(read.billed ?? read.qty));
   const { pack } = read;
   const unit = (u: string) => normalizeUnitWord(u.trim().toLowerCase()) ?? u.trim().toLowerCase();
-  if (each > 0) {
+  if (each > 0 && each < Infinity) {
     const near = rows
       .map((row) => {
         // "10 pkt" of 50 kg at ₹2,775, and last time it was bought by the kg: ₹55.50 is what to compare.

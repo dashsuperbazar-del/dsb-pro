@@ -5765,9 +5765,18 @@ export type Database = {
         Args: { p_base64: string; p_mime: string }
         Returns: string
       }
+      dsb_client_error: {
+        Args: { p_message: string; p_sqlstate: string }
+        Returns: string
+      }
       dsb_customer_has_history: {
         Args: { p_customer_id: string }
         Returns: boolean
+      }
+      dsb_draft_day: { Args: { p_from: Json; p_key: string }; Returns: string }
+      dsb_draft_id: {
+        Args: { p_at: string; p_from: Json; p_key: string }
+        Returns: string
       }
       dsb_draft_lines: {
         Args: {
@@ -5778,6 +5787,23 @@ export type Database = {
         }
         Returns: undefined
       }
+      dsb_draft_number: {
+        Args: {
+          p_at: string
+          p_from: Json
+          p_key: string
+          p_max: number
+          p_min: number
+          p_need: boolean
+          p_scale: number
+        }
+        Returns: number
+      }
+      dsb_draft_text: {
+        Args: { p_at: string; p_from: Json; p_key: string; p_max: number }
+        Returns: string
+      }
+      dsb_draft_yes: { Args: { p_from: Json; p_key: string }; Returns: boolean }
       dsb_lock_request: {
         Args: { p_client_id: string; p_operation: string; p_tenant: string }
         Returns: undefined
