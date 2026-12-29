@@ -22,6 +22,11 @@ function registerServiceWorker() {
         encodeURIComponent(import.meta.env.VITE_APP_VERSION ?? 'dev'),
       { scope: import.meta.env.BASE_URL },
     )
+    .then(() => navigator.serviceWorker.ready)
+    // A page still loading at the moment the first worker takes over is missed by it for good: it asks again.
+    .then((r) => {
+      if (!navigator.serviceWorker.controller) r.active?.postMessage('claim');
+    })
     .catch((error) => console.warn('service worker registration failed', error));
 }
 if ('serviceWorker' in navigator) {

@@ -192,3 +192,4 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 29 Dec | The repaired skill sent every line that does not add up as the amount only: a misread digit left no trace                        | 8     | `read-bills` step 5, `ai-entry.test.mjs`           |
 | 29 Dec | No rate, no items offered for an unclear name (live for the phone's reader too)                                                  | 2     | `billRead.test.ts`                                 |
 | 29 Dec | My repair of that offered every item when the quantity was 0                                                                     | 8     | `billRead.test.ts`, before the push                |
+| 29 Dec | First open on a phone: a page still loading as the offline worker took over was missed for good (CI, a red test)                 | 5     | `first-open.spec.ts`, `swCache.test.ts`            |

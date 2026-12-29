@@ -34,7 +34,7 @@ function boot(fetchImpl: (req: Request) => Promise<Response>) {
     registration: { scope: 'https://shop.test/' },
     addEventListener: (type: string, fn: Listener) => (listeners[type] = fn),
     skipWaiting: async () => undefined,
-    clients: { claim: async () => undefined },
+    clients: { claim: vi.fn(async () => undefined) },
   };
   new Function('self', 'caches', 'fetch', 'URL', 'Request', 'Response', source)(
     self,
@@ -44,7 +44,7 @@ function boot(fetchImpl: (req: Request) => Promise<Response>) {
     Request,
     Response,
   );
-  return { listeners, stores };
+  return { listeners, stores, claim: self.clients.claim };
 }
 const html = (body = '<script src="/assets/a.js"></script>') =>
   new Response(body, { headers: { 'content-type': 'text/html' } });
@@ -234,4 +234,12 @@ test('0113: a new file of the bill reader takes the place of the old one, whatev
     'read-DBSNxJkt.onnx',
     'find-Ab_dM-xy.onnx',
   ]);
+});
+
+test('a page the worker missed when it took over is taken when it asks', () => {
+  const { listeners, claim } = boot(async () => js());
+  listeners.message({ data: 'other', waitUntil: () => undefined });
+  expect(claim).not.toHaveBeenCalled();
+  listeners.message({ data: 'claim', waitUntil: () => undefined });
+  expect(claim).toHaveBeenCalledOnce();
 });
