@@ -75,13 +75,9 @@ select throws_like($$select set_sale_prices(pg_temp.id('shop'),'[]')$$,'%DSB_INV
 select throws_like($$select set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d'),pg_temp.p('b','retail',2,1,'d')))$$,'%DSB_INVALID_PRICES%','one id for two prices');
 select throws_like($$select set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d1'),pg_temp.p('b','retail',2,1,'d2')-'client_id'))$$,'%DSB_INVALID_PRICES%','a price without an id');
 select throws_ok($$select set_sale_prices(pg_temp.id('othershop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d3')))$$,null,null,'the shop of another business');
--- F1 (CWE-209): a raw data/constraint error on one line is masked, never the Postgres internals.
-select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,99999999999999999999,'leak')))->'leak'->>'error',
- 'DSB_INTERNAL: something went wrong, please try again','an out-of-range price is refused without leaking the bigint type');
--- but an intentional per-line message still reaches the caller (billSalePrices.isPermanentPriceError matches on it).
-select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','mrp',2,500,'keep')))->'keep'->>'error',
- 'invalid price','an intentional per-line message still reaches the client');
-
+-- 0114: a price that can never be saved is refused as such, so the app stops offering to send it again.
+select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,99999999999999999999,'leak')))->'leak'->>'error','invalid price','a price too large for any bill');
+select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','mrp',2,500,'keep')))->'keep'->>'error','invalid price','a kind that is no sale price');
 reset role;
 insert into tenant_users(tenant_id,user_id,role,shop_ids,status,client_id) values(pg_temp.id('tenant'),'bb110000-0000-0000-0000-000000000002','cashier',array[pg_temp.id('shop')],'active','pb-cash');
 set role authenticated; select pg_temp.act('2');

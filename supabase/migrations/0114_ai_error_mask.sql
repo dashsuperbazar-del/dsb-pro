@@ -1,23 +1,79 @@
--- 0114 (group: aierrmask) — AI RPC error masking (security fix F1, CWE-209).
--- The seven AI-key RPCs (ai_catalog, ai_draft_photo, ai_draft_upsert, ai_drafts_mine, ai_hint_save,
--- ai_learned, ai_suppliers) caught `when others` and returned left(SQLERRM,300) to the caller, leaking
--- raw Postgres error text (column/constraint names, type-cast detail) to any holder of a valid AI key.
--- Intentional user-facing validation errors are raised as 'DSB_...'; those stay. Everything else is an
--- internal fault: it is logged server-side and the caller gets a single generic message.
--- Forward-only: each function is re-created verbatim from its live definition with only the handler changed.
+-- 0114 aierrmask: the AI key gets no text of the database's own (names of columns and rules, CWE-209), and what is wrong with
+-- a draft is said in plain words instead: the line, the field and the value that was sent.
+--  1. Every field of a draft is checked before it is written (dsb_draft_*). Claude corrects its draft by these words: a bill
+--     whose fault it cannot see stays unread.
+--  2. Whatever is not foreseen goes through dsb_client_error: the log gets the text, the caller a code and whether to try again.
+--  3. A bill date is YYYY-MM-DD only. This server puts the month first, so "05/12/2026" was kept as 12 May without a word.
+--  4. set_sale_prices: a price that can never be saved is an 'invalid price', which the app does not offer to send again.
+-- No table, column or row changes. The functions are those of 0097-0113 with only these lines changed.
 
-create or replace function dsb_client_error(p_sqlstate text, p_message text) returns text
-language plpgsql
-set search_path = public as $dce$
+create or replace function dsb_client_error(p_sqlstate text,p_message text) returns text
+language plpgsql set search_path=public as $$
 begin
-  if left(coalesce(p_message, ''), 4) = 'DSB_' then
-    return left(p_message, 300);
-  end if;
-  raise log 'dsb internal error in AI RPC: sqlstate=% message=%', p_sqlstate, coalesce(p_message, '');
-  return 'DSB_INTERNAL: something went wrong, please try again';
-end
-$dce$;
-revoke all on function dsb_client_error(text, text) from public, anon, authenticated;
+ if left(p_message,4)='DSB_' then return left(p_message,300); end if;
+ raise log 'dsb_client_error: sqlstate=% message=%',p_sqlstate,left(p_message,500);
+ -- Two at once, a lock, a time limit, no room: the same request can pass the next time.
+ if left(p_sqlstate,2) in ('40','53','55','57') or p_sqlstate='23505' then return 'DSB_BUSY: the server was busy, please try again'; end if;
+ return 'DSB_INTERNAL: the server could not do this (code '||coalesce(p_sqlstate,'unknown')||'), please try again later';
+end $$;
+
+-- One field of a draft each. p_at says where it stands ('line 2: ' or nothing). Absent, null and blank are the same: null.
+create or replace function dsb_draft_text(p_from jsonb,p_key text,p_at text,p_max int) returns text
+language plpgsql immutable set search_path=public as $$
+declare v text:=nullif(btrim(p_from->>p_key),'');
+begin
+ if jsonb_typeof(p_from->p_key) in ('object','array') then raise exception 'DSB_AI_INVALID: % must be text',p_at||p_key; end if;
+ if char_length(v)>p_max then raise exception 'DSB_AI_INVALID: % has % characters, at most %',p_at||p_key,char_length(v),p_max; end if;
+ return v;
+end $$;
+
+-- p_scale: decimals that are kept. 0 = a whole number, and then nothing is rounded here: the reader is asked to.
+create or replace function dsb_draft_number(p_from jsonb,p_key text,p_at text,p_min numeric,p_max numeric,p_scale int,p_need boolean) returns numeric
+language plpgsql immutable set search_path=public as $$
+declare v text:=nullif(btrim(p_from->>p_key),''); n numeric;
+begin
+ if v is null then
+   if p_need then raise exception 'DSB_AI_INVALID: % is missing',p_at||p_key; end if;
+   return null;
+ end if;
+ if char_length(v)>60 or v !~ '^-?[0-9]+([.][0-9]+)?$' then raise exception 'DSB_AI_INVALID: % must be a plain number, not "%"',p_at||p_key,left(v,30); end if;
+ n:=v::numeric;
+ if p_scale=0 and n<>trunc(n) then
+   if p_key='unit_price_paise' then
+     raise exception 'DSB_AI_INVALID: % must be whole paise, not %: round it, the amount stays in printed_line_total_paise',p_at||p_key,v;
+   end if;
+   raise exception 'DSB_AI_INVALID: % must be a whole number, not %',p_at||p_key,v;
+ end if;
+ if round(n,p_scale) not between p_min and p_max then raise exception 'DSB_AI_INVALID: % must be % to %, not %',p_at||p_key,p_min,p_max,v; end if;
+ return round(n,p_scale);
+end $$;
+
+create or replace function dsb_draft_id(p_from jsonb,p_key text,p_at text) returns uuid
+language plpgsql immutable set search_path=public as $$
+declare v text:=nullif(btrim(p_from->>p_key),'');
+begin
+ if v !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then raise exception 'DSB_AI_INVALID: % is not an id from the lists: "%"',p_at||p_key,left(v,30); end if;
+ return v::uuid;
+end $$;
+
+create or replace function dsb_draft_day(p_from jsonb,p_key text) returns date
+language plpgsql stable set search_path=public as $$
+declare v text:=nullif(btrim(p_from->>p_key),''); d date;
+begin
+ if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'DSB_AI_INVALID: % must be YYYY-MM-DD, not "%"',p_key,left(v,30); end if;
+ begin d:=v::date;
+ exception when data_exception then raise exception 'DSB_AI_INVALID: % is not a real day: %',p_key,v; end;
+ if d<date '2000-01-01' then raise exception 'DSB_AI_INVALID: % is before 2000: %',p_key,v; end if;
+ return d;
+end $$;
+
+create or replace function dsb_draft_yes(p_from jsonb,p_key text) returns boolean
+language plpgsql immutable set search_path=public as $$
+declare v text:=lower(coalesce(nullif(btrim(p_from->>p_key),''),'false'));
+begin
+ if v not in ('true','false') then raise exception 'DSB_AI_INVALID: % must be true or false, not "%"',p_key,left(v,30); end if;
+ return v='true';
+end $$;
 
 -- re-created: ai_catalog (handler -> dsb_client_error)
 CREATE OR REPLACE FUNCTION public.ai_catalog(p_q text)
@@ -69,7 +125,8 @@ begin
  if v_d.status<>'ai_draft' then raise exception 'DSB_AI_INVALID: the owner has already opened this draft'; end if;
  if p_mime is null or p_mime not in ('image/jpeg','image/png','image/webp') then raise exception 'DSB_AI_INVALID: photo must be jpeg, png or webp'; end if;
  if p_base64 is null or char_length(p_base64)>5400000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
- v_bytes:=decode(p_base64,'base64');
+ begin v_bytes:=decode(p_base64,'base64');
+ exception when data_exception then raise exception 'DSB_AI_INVALID: the photo is not valid base64'; end;
  if octet_length(v_bytes) not between 1 and 4000000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
  -- The bytes must really be the declared image type (magic numbers), not text or a script.
  if not ((p_mime='image/jpeg' and substring(v_bytes from 1 for 3)='\xffd8ff'::bytea)
@@ -108,7 +165,7 @@ CREATE OR REPLACE FUNCTION public.ai_draft_upsert(p_draft jsonb)
  SET search_path TO 'public'
 AS $function$
 declare v_key ai_keys%rowtype; v_d purchase_drafts%rowtype; v_id uuid; v_client text; v_supplier uuid; v_lines jsonb;
- v_ver int; v_name text; v_party uuid;
+ v_ver int; v_name text; v_party uuid; v_no text; v_day date; v_total bigint; v_paid boolean; v_note text;
 begin
  v_key:=dsb_ai_auth('ai_draft_upsert');
  begin
@@ -116,13 +173,17 @@ begin
  v_lines:=p_draft->'lines';
  if v_lines is null or jsonb_typeof(v_lines)<>'array' or jsonb_array_length(v_lines) not between 1 and 200
  then raise exception 'DSB_AI_INVALID: 1 to 200 lines'; end if;
- v_supplier:=nullif(p_draft->>'supplier_id','')::uuid;
+ v_supplier:=dsb_draft_id(p_draft,'supplier_id','');
  if v_supplier is not null and not exists(select 1 from parties where id=v_supplier and tenant_id=v_key.tenant_id and deleted_at is null)
  then raise exception 'DSB_AI_INVALID: supplier not found'; end if;
- v_name:=nullif(btrim(p_draft->>'proposed_supplier_name'),'');
- if (p_draft->>'bill_date')::date>current_date+1 then raise exception 'DSB_AI_INVALID: bill date in the future'; end if;
+ v_name:=dsb_draft_text(p_draft,'proposed_supplier_name','',120);
+ v_no:=dsb_draft_text(p_draft,'bill_no','',60); v_note:=dsb_draft_text(p_draft,'ai_note','',1000);
+ v_total:=dsb_draft_number(p_draft,'printed_total_paise','',0,100000000000,0,false); v_paid:=dsb_draft_yes(p_draft,'paid_cash_marked');
+ v_day:=dsb_draft_day(p_draft,'bill_date');
+ if v_day>current_date+1 then raise exception 'DSB_AI_INVALID: bill date in the future'; end if;
 
- if nullif(p_draft->>'id','') is null then
+ v_id:=dsb_draft_id(p_draft,'id','');
+ if v_id is null then
    v_client:=btrim(coalesce(p_draft->>'client_id',''));
    if char_length(v_client) not between 1 and 100 then raise exception 'DSB_AI_INVALID: client_id required'; end if;
    select * into v_d from purchase_drafts where tenant_id=v_key.tenant_id and client_id='ai:'||v_key.id||':'||v_client;
@@ -132,11 +193,10 @@ begin
    insert into purchase_drafts(tenant_id,shop_id,ai_key_id,supplier_id,proposed_supplier_name,bill_no,bill_date,printed_total_paise,
      paid_cash_marked,ai_note,read_by,client_id)
    values (v_key.tenant_id,v_key.shop_id,v_key.id,v_supplier,v_name,
-     nullif(btrim(p_draft->>'bill_no'),''),(p_draft->>'bill_date')::date,(p_draft->>'printed_total_paise')::bigint,
-     coalesce((p_draft->>'paid_cash_marked')::boolean,false),nullif(btrim(p_draft->>'ai_note'),''),'claude','ai:'||v_key.id||':'||v_client)
+     v_no,v_day,v_total,v_paid,v_note,'claude','ai:'||v_key.id||':'||v_client)
    returning id,version into v_id,v_ver;
  else
-   select * into v_d from purchase_drafts where id=(p_draft->>'id')::uuid and tenant_id=v_key.tenant_id and shop_id=v_key.shop_id
+   select * into v_d from purchase_drafts where id=v_id and tenant_id=v_key.tenant_id and shop_id=v_key.shop_id
     and (ai_key_id=v_key.id or status='scan') for update;
    if not found then raise exception 'DSB_AI_INVALID: draft not found'; end if;
    if v_d.status not in ('ai_draft','scan') then raise exception 'DSB_AI_DRAFT_LOCKED: the owner is reviewing or has closed this draft'; end if;
@@ -150,8 +210,7 @@ begin
    then v_supplier:=v_party;
    elsif v_d.scan_supplier_name is not null then v_supplier:=null; v_name:=v_d.scan_supplier_name; end if;
    update purchase_drafts set version=v_ver,status='ai_draft',ai_key_id=v_key.id,read_by='claude',scan_problem=null,supplier_id=v_supplier,proposed_supplier_name=v_name,
-     bill_no=nullif(btrim(p_draft->>'bill_no'),''),bill_date=(p_draft->>'bill_date')::date,printed_total_paise=(p_draft->>'printed_total_paise')::bigint,
-     paid_cash_marked=coalesce((p_draft->>'paid_cash_marked')::boolean,false),ai_note=nullif(btrim(p_draft->>'ai_note'),'')
+     bill_no=v_no,bill_date=v_day,printed_total_paise=v_total,paid_cash_marked=v_paid,ai_note=v_note
    where id=v_id;
  end if;
 
@@ -311,46 +370,49 @@ end $function$
 
 ;
 
--- re-created: dsb_draft_lines (adds a plain DSB_ message for a line with no item name; constraint stays as backstop)
+-- re-created: dsb_draft_lines (every field checked by name; the table's own rules stay behind it)
 CREATE OR REPLACE FUNCTION public.dsb_draft_lines(p_tenant uuid, p_draft_id uuid, p_version integer, p_lines jsonb)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_l jsonb; v_n int:=0; v_item uuid; v_flags text[]; v_new jsonb; v_strip jsonb;
+declare v_l jsonb; v_n int:=0; v_at text; v_item uuid; v_name text; v_flags text[]; v_new jsonb; v_strip jsonb;
 begin
  for v_l in select e from jsonb_array_elements(p_lines) e loop
-   v_n:=v_n+1;
+   v_n:=v_n+1; v_at:='line '||v_n||': ';
    if jsonb_typeof(v_l)<>'object' then raise exception 'DSB_AI_INVALID: line % must be an object',v_n; end if;
-   v_item:=nullif(v_l->>'item_id','')::uuid;
+   v_item:=dsb_draft_id(v_l,'item_id',v_at);
    if v_item is not null and not exists(select 1 from items where id=v_item and tenant_id=p_tenant and deleted_at is null)
    then raise exception 'DSB_AI_INVALID: line % item not found',v_n; end if;
-   select coalesce(array_agg(left(f,40)),'{}') into v_flags from jsonb_array_elements_text(coalesce(v_l->'flags','[]'::jsonb)) f;
-   -- F1: a line with no item name is a validation error, told plainly (mirrors purchase_draft_lines_check).
-   if v_item is null and nullif(btrim(v_l->>'proposed_item_name'),'') is null and not ('name_unclear'=any(v_flags))
-   then raise exception 'DSB_AI_INVALID: line % has no item name',v_n; end if;
+   if coalesce(jsonb_typeof(v_l->'flags'),'null') not in ('array','null') then raise exception 'DSB_AI_INVALID: %flags must be a list',v_at; end if;
+   select coalesce(array_agg(left(f,40)),'{}') into v_flags from jsonb_array_elements_text(coalesce(nullif(v_l->'flags','null'),'[]'::jsonb)) f;
+   if cardinality(v_flags)>10 then raise exception 'DSB_AI_INVALID: %at most 10 flags, not %',v_at,cardinality(v_flags); end if;
+   v_name:=dsb_draft_text(v_l,'proposed_item_name',v_at,120);
+   if v_item is null and v_name is null and not ('name_unclear'=any(v_flags)) then raise exception 'DSB_AI_INVALID: line % has no item name',v_n; end if;
    v_new:=case when jsonb_typeof(v_l->'proposed_item')='object' then v_l->'proposed_item' end;
    -- An unclear name is never an item on the bill: the reader's best guess is only offered to the owner.
    if 'name_unclear'=any(v_flags) and v_item is not null then
      v_new:=coalesce(v_new,'{}'::jsonb)||jsonb_build_object('guess_item_id',v_item); v_item:=null;
    end if;
+   if pg_column_size(v_new)>2000 then raise exception 'DSB_AI_INVALID: %proposed_item is too large',v_at; end if;
    -- Where the line is on the photo: these numbers and nothing else. A wrong one is left out, never a refusal.
    v_strip:=case when dsb_photo_strip_ok(v_l->'strip') then jsonb_build_object('page',(v_l->'strip'->>'page')::numeric::int,
      'top',round((v_l->'strip'->>'top')::numeric,2),'bottom',round((v_l->'strip'->>'bottom')::numeric,2))
      ||dsb_photo_strip_more(v_l->'strip') end;
    insert into purchase_draft_lines(tenant_id,draft_id,draft_version,line_no,item_id,proposed_item_name,unit_level,qty,unit_price_paise,
      printed_line_total_paise,source_text,confidence,flags,received_qty,proposed_item,photo_strip)
-   values (p_tenant,p_draft_id,p_version,v_n,v_item,nullif(btrim(v_l->>'proposed_item_name'),''),coalesce((v_l->>'unit_level')::smallint,1),
-     (v_l->>'qty')::numeric,(v_l->>'unit_price_paise')::bigint,(v_l->>'printed_line_total_paise')::bigint,
-     left(v_l->>'source_text',200),(v_l->>'confidence')::smallint,v_flags,
-     (v_l->>'received_qty')::numeric,v_new,v_strip);
+   values (p_tenant,p_draft_id,p_version,v_n,v_item,v_name,coalesce(dsb_draft_number(v_l,'unit_level',v_at,1,3,0,false),1),
+     dsb_draft_number(v_l,'qty',v_at,0.000001,1000000,6,true),dsb_draft_number(v_l,'unit_price_paise',v_at,0,10000000000,0,true),
+     dsb_draft_number(v_l,'printed_line_total_paise',v_at,0,100000000000,0,false),
+     left(v_l->>'source_text',200),dsb_draft_number(v_l,'confidence',v_at,0,100,0,false),v_flags,
+     dsb_draft_number(v_l,'received_qty',v_at,0,1000000,6,false),v_new,v_strip);
  end loop;
 end $function$
 
 ;
 
--- re-created: set_sale_prices (F1 extension: mask data/constraint errors; keep intentional messages the client classifier matches)
+-- re-created: set_sale_prices (the app reads 'invalid price', 'item not in tenant', 'not permitted' and DSB_INVALID_PACK as final)
 CREATE OR REPLACE FUNCTION public.set_sale_prices(p_shop_id uuid, p_prices jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -386,8 +448,10 @@ begin
    exception
      -- Only a refusal of this one price. A lock, a time limit or a lost connection fails the whole request, and the
      -- same ids are sent again.
-     when raise_exception then v_error:=sqlerrm; -- F1: intentional messages (incl. ones billSalePrices.isPermanentPriceError matches) pass through
-     when data_exception or integrity_constraint_violation then v_error:=dsb_client_error(sqlstate,sqlerrm); -- F1: mask raw Postgres internals (CWE-209)
+     when raise_exception then v_error:=sqlerrm;
+     -- A figure that is none, or too large for any price: sending it again changes nothing.
+     when data_exception then v_error:='invalid price';
+     when integrity_constraint_violation then v_error:=dsb_client_error(sqlstate,sqlerrm);
    end;
    v_out:=v_out||jsonb_build_object(v_row.e->>'client_id',jsonb_strip_nulls(jsonb_build_object('id',v_id,'error',v_error)));
  end loop;
@@ -396,3 +460,9 @@ end $function$
 
 ;
 
+do $$ declare f text; begin
+ foreach f in array array['dsb_client_error(text,text)','dsb_draft_text(jsonb,text,text,int)','dsb_draft_number(jsonb,text,text,numeric,numeric,int,boolean)',
+   'dsb_draft_id(jsonb,text,text)','dsb_draft_day(jsonb,text)','dsb_draft_yes(jsonb,text)'] loop
+   execute format('revoke all on function %s from public,anon,authenticated',f);
+ end loop;
+end $$;

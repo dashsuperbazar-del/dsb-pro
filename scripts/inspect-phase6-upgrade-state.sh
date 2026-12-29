@@ -2521,16 +2521,19 @@ do $$ begin
 end $$;
 select (select present from _aierrmask_receipt),
  (select count(*) from (values
-   (to_regprocedure('public.dsb_client_error(text,text)') is not null and not coalesce(has_function_privilege('anon',to_regprocedure('public.dsb_client_error(text,text)'),'execute'),false)),
-   ((select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' and p.proname in ('ai_catalog','ai_draft_photo','ai_draft_upsert','ai_drafts_mine','ai_hint_save','ai_learned','ai_suppliers') and position('dsb_client_error' in p.prosrc)>0)=7)
+   ((select count(*) from unnest(array['dsb_client_error(text,text)','dsb_draft_text(jsonb,text,text,integer)','dsb_draft_number(jsonb,text,text,numeric,numeric,integer,boolean)','dsb_draft_id(jsonb,text,text)','dsb_draft_day(jsonb,text)','dsb_draft_yes(jsonb,text)']) f
+     where to_regprocedure('public.'||f) is not null and not coalesce(has_function_privilege('anon',to_regprocedure('public.'||f),'execute'),false) and not coalesce(has_function_privilege('authenticated',to_regprocedure('public.'||f),'execute'),false))=6),
+   ((select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' and p.proname in ('ai_catalog','ai_draft_photo','ai_draft_upsert','ai_drafts_mine','ai_hint_save','ai_learned','ai_suppliers') and position('dsb_client_error' in p.prosrc)>0)=7),
+   ((select count(*) from (values ('dsb_draft_lines','dsb_draft_number'),('ai_draft_upsert','dsb_draft_day'),('set_sale_prices','dsb_client_error')) w(f,has)
+     where exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=w.f and position(w.has in p.prosrc)>0))=3)
  ) p(ok) where ok);
 SQL
 )
 read -r aierrmask_receipt aierrmask_anchors <<<"$(tail -n 1 <<<"$aierrmask_probe")"
 case "$aierrmask_receipt:$aierrmask_anchors" in
  f:0) aierrmask=0; needs_aierrmask=true ;;
- f:2) aierrmask=1; needs_aierrmask=true ;;
- t:2) aierrmask=2; needs_aierrmask=false ;;
+ f:3) aierrmask=1; needs_aierrmask=true ;;
+ t:3) aierrmask=2; needs_aierrmask=false ;;
  *) echo "AI RPC error masking (0114) partial/drift state ($aierrmask_receipt/$aierrmask_anchors). Refusing migration." >&2; exit 1 ;;
 esac
 if [[ "$aierrmask" == '2' ]]; then

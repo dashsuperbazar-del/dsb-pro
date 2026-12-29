@@ -60,6 +60,7 @@ sale is posted. One request at a time, or a lock, or a request id that makes the
 
 **6. When it fails (8).** Cut the connection before, during and after the send. Saved but not refreshed must not read
 as "not saved". "Could not read" must not read as "there is none". No failure is silent, and a retry never doubles.
+Before a message is hidden or reworded, list who acts on it, a program or Claude too: they still need the line, the field and whether to try again.
 List what the feature needs to work (a key, another task, a setting) and switch each one off. A message is tied to the
 record it speaks of and goes with it; it promises only what still works in that state.
 
@@ -74,7 +75,7 @@ a size inside a name. Wrong input is refused where it is typed, before anything 
 members that still count, an empty list.
 
 **10. Dates (4).** The shop's day, not the phone's; a phone with a wrong clock; a backdated bill; "as of" a past day;
-an app left open over midnight.
+an app left open over midnight. A date that arrives as text is taken in one form only: the server reads 05/12 as 12 May.
 
 **11. Build and size (10, with speed).** The built app, not only the source: size limits, stubs, styles on a 360 px
 phone (look at every changed screen), print, an index for every new lookup, 10,000 items.
@@ -182,3 +183,6 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 28 Dec | Reader: a figure misread by one rupee passed as rounding on a bill in whole rupees; also live (third review)                     | 7     | `layouts.test.ts`                             |
 | 28 Dec | Reader: "Om Dairy" still lost to the address under it: my repair knew only names with a trade word (fourth review)               | 8     | `layouts.test.ts`: the biggest print by far   |
 | 28 Dec | Reader: two photos with a total each: one or two goods of the first were left out unsaid; also live (fourth review)              | 9     | `layouts.test.ts`                             |
+| 29 Dec | Hiding the database's error text also hid from Claude what was wrong with its draft: the bill would have stayed unread (#313)    | 6     | `remaining_ai_error_mask.sql`                 |
+| 29 Dec | A bill date sent as 05/12/2026 was kept as 12 May, unsaid; also live (my comparison with live)                                   | 10    | `remaining_ai_error_mask.sql`                 |
+| 29 Dec | A rate sent as 14000.0 was refused as no number; also live (my comparison with live)                                             | 8     | `remaining_ai_error_mask.sql`                 |

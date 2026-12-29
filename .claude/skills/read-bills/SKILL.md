@@ -44,7 +44,10 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    page listed), in % of the page's height, so the owner sees the handwriting beside the question.
 8. Write the draft JSON with `"id": "<scan id>"` (NOT client_id) and `"scan_note"`: the bill's `note` exactly as `scans` listed it, or null.
    Send it with `draft <file>`. "the owner changed the names": run `scans` again and read the bill with the new names. It fills that same bill;
-   the photos are already on it, so do not run `photo`. Copy numbers exactly; money in paise.
+   the photos are already on it, so do not run `photo`. Copy numbers exactly; money in whole paise (round a rate you worked out),
+   `bill_date` as YYYY-MM-DD.
+   A refused draft names the line and the field ("line 2: qty is missing"): correct that and send it again. `DSB_BUSY`: send the same again.
+   `DSB_INTERNAL` twice: leave the bill waiting, go on with the next one and say so at the end; never `unreadable`.
    A ledger photo can show one whole bill (from "To Sales A/c" to "New Ref 3610 86,490.00 Dr") and parts of others: read the whole one, its
    number is the one after "New Ref", and name the others in `ai_note`.
 9. Before `unreadable`, run `scans` once more: a new `note` or supplier means the owner has answered; read it again. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills
