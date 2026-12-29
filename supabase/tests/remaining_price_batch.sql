@@ -1,7 +1,7 @@
 -- 0111 pricebatch: the sale prices of a purchase bill in one request; each is saved or refused by itself.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(28);
 insert into auth.users(id) values ('bb110000-0000-0000-0000-000000000001'),('bb110000-0000-0000-0000-000000000002'),('bb110000-0000-0000-0000-000000000003');
 create function pg_temp.act(p_user text) returns void language sql as
  $$ select set_config('request.jwt.claims',json_build_object('sub','bb110000-0000-0000-0000-00000000000'||p_user,'role','authenticated')::text,true) $$;
@@ -75,6 +75,11 @@ select throws_like($$select set_sale_prices(pg_temp.id('shop'),'[]')$$,'%DSB_INV
 select throws_like($$select set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d'),pg_temp.p('b','retail',2,1,'d')))$$,'%DSB_INVALID_PRICES%','one id for two prices');
 select throws_like($$select set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d1'),pg_temp.p('b','retail',2,1,'d2')-'client_id'))$$,'%DSB_INVALID_PRICES%','a price without an id');
 select throws_ok($$select set_sale_prices(pg_temp.id('othershop'),jsonb_build_array(pg_temp.p('a','retail',2,1,'d3')))$$,null,null,'the shop of another business');
+reset role;
+alter table item_prices add constraint zz_not_this check (price_paise<>77777) not valid;
+set local role authenticated;
+select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,77777,'rule')))->'rule'->>'error','DSB_INTERNAL: the server could not do this (code 23514), please try again later','a rule of the table is not told');
+select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,500,'unit')||'{"unit_level":null}'))->'unit'->>'error','invalid price','a price for no unit');
 -- 0114: a price that can never be saved is refused as such, so the app stops offering to send it again.
 select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','retail',2,99999999999999999999,'leak')))->'leak'->>'error','invalid price','a price too large for any bill');
 select is(set_sale_prices(pg_temp.id('shop'),jsonb_build_array(pg_temp.p('a','mrp',2,500,'keep')))->'keep'->>'error','invalid price','a kind that is no sale price');

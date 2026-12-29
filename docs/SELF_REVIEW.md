@@ -99,90 +99,93 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 
 ## What slipped through
 
-| When   | Fault                                                                                                                            | Check | Now caught by                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------- |
-| #303   | Stock of items that had left a billing group was missing from its total                                                          | 9     | `itemGroups` tests                            |
-| #302   | A second carton size's price was compared with the cost of another size                                                          | 7     | `remaining_carton_price.sql`                  |
-| #304   | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                                                            | 2     | `DuplicateBillSheet.test.tsx`                 |
-| #304   | No photo for a possible duplicate still waiting on the phone                                                                     | 1     | `DuplicateBillSheet.test.tsx`                 |
-| #304   | "NOBILL" compared as if it were a bill number (found by the owner)                                                               | 8     | `duplicateBill` tests                         |
-| #304   | GitHub's formatting check failed on a document left out of the local check                                                       | 11    | the first line of "Before every push"         |
-| #304   | A quick bill left its date, discount and extra charge for the next bill                                                          | 1     | `PurchaseBillFastPost.test.tsx`               |
-| #304   | POS: a sold bill left its customer, a held bill its typed payment, for the next one                                              | 1     | `pos-sale-pricing`, `pos-cart` specs          |
-| #304   | "5 Kg of 1000": a weight was named like a carton                                                                                 | 2     | `packs.test.ts`                               |
-| #304   | Batch entry named one carton size, its draft opened in another                                                                   | 2     | the label no longer names a size              |
-| 0112   | "Claude is reading" came back for a bill nobody had started                                                                      | 1     | `BillScanBox.test.tsx`                        |
-| 0112   | Started without the AI key it needs; promised the 4-hour check with that task switched off                                       | 6     | `remaining_bill_reader.sql`, `billReading`    |
-| 0112   | Refused by live: Supabase puts the `http` extension in its own place, the test server did not                                    | 11    | the upgrade rehearsal under the live rule     |
-| #306   | The live check of the API asked nobody: its address is no secret here, the fallback was left out                                 | 11    | `live-extension-rules.test.mjs`               |
-| #305   | The setup steps were never walked on a phone: the link opens the Claude app, which has no API choice                             | 12    | `BillReaderPanel.test.tsx`                    |
-| all    | Offline errors promised a later sync of something that was never queued                                                          | 6     | `errors.test.ts`                              |
-| 0113   | Reader: GST, freight and an old balance taken as goods or as the total; real items dropped as if they were totals                | 7     | `reader/bills.test.ts`                        |
-| 0113   | Reader: a quantity the bill's own sum disproves went in without a word, and was learnt                                           | 7     | `bills.test.ts`, `remaining_own_reader.sql`   |
-| 0113   | Reader: a line it could not read vanished; a unit the item lacks became pieces                                                   | 6     | `bills.test.ts`, `billRead.test.ts`           |
-| 0113   | A send without an answer was called "not sent", and the phone could read the same bill twice                                     | 6     | `BillScanBox.test.tsx`                        |
-| 0113   | Costs kept for the reader stayed on the phone of a person who may no longer see them                                             | 4     | `sync.test.ts`                                |
-| 0113   | A slow phone filled a bill that had been given back; "started" was shown for the reading before                                  | 5     | `remaining_own_reader.sql`                    |
-| 0113   | Reader: only the total names I had thought of; "Bill Amount" lost the GST, "Bakaya" went into the total                          | 8     | `bills.test.ts`, second review                |
-| 0113   | Reader: page 2, a sum partway down and a "C/F" ended the bill; the goods below were lost                                         | 9     | `bills.test.ts`, second review                |
-| 0113   | Reader: a figure worked out from quantity × rate was then taken as proof of that same quantity                                   | 7     | `Figure.made`, `bills.test.ts`                |
-| 0113   | Reader: a look-alike item or another unit went in without a mark; the note told of GST that was not added                        | 12    | `bills.test.ts`                               |
-| 0113   | A supplier chosen on another phone while the bill was being read was overlooked                                                  | 5     | `remaining_own_reader.sql`                    |
-| 0113   | Reader: a fix for made-up bills made two real ones worse (amounts off the photo, a figure between two sums)                      | 7     | the real bills run after every change         |
-| 0113   | Reader: a lower total after a rebate or a return was ignored; only the words I had thought of were a discount                    | 8     | `bills.test.ts`, third review                 |
-| 0113   | Reader: names printed above their figures (till roll) moved down by one line, each to the wrong item                             | 8     | `bills.test.ts`, third review                 |
-| 0113   | Reader: another line's GST "proved" a misread quantity                                                                           | 7     | `bills.test.ts`, third review                 |
-| 0113   | Reader: the head of photo 2 became an item of ₹2 crore; an amount without a name was dropped as a sum                            | 9     | `bills.test.ts`, third review                 |
-| 0113   | Reader: the warnings on the bill were cut off behind those on its lines; 200 rows took 7 seconds                                 | 11    | `bills.test.ts`, third review                 |
-| 0113   | Reader: a line whose name was not read proposed a new item called "."                                                            | 8     | random bills with a name left out             |
-| 0113   | Reader: a rate for a hundred made the amounts and the total a hundred times too big: a guess at a figure was "proved"            | 7     | `bills.test.ts`, fourth review                |
-| 0113   | Reader: "MRP 30", "HSN 2501" or "GST 5%" beside the figures became the name of a new item                                        | 8     | `bills.test.ts`, fourth review                |
-| 0113   | Reader: the total on one row with a count ("Total 22 PCS 679"), as every Tally bill has it, was passed over                      | 8     | `bills.test.ts`, fourth review                |
-| 0113   | Reader: "263-00" by hand was ₹26,300; paise in a column of their own were the amount                                             | 2     | `bills.test.ts`, fourth review                |
-| 0113   | Reader: 39 at about the usual price was "proved" where 40 gave it exactly                                                        | 7     | `bills.test.ts`, fourth review                |
-| 0113   | Reader: the date of a payment or an old balance became the date of the bill                                                      | 10    | `bills.test.ts`, fourth review                |
-| 0113   | Reader: a warning I had just added stood on correct bills too (tax summary, the time of the day)                                 | 12    | `bills.test.ts`, fourth review                |
-| 28 Dec | Reader: a ledger print without headings was read line by line but no line became an item; "New Ref 3610" became goods (owner)    | 8     | `packs.test.ts`, vouchers in the random bills |
-| 28 Dec | "10-0 pkt" of 50 kg went in as 500 kg, by either reader: right in stock, but not what the bill counts (owner)                    | 2     | `paperPacks.test.ts`, `scan-bill` spec        |
-| 28 Dec | Reader: a pack weight nobody makes (28.834 kg) from a misread figure went in without a mark                                      | 6     | random vouchers, `madeSo`                     |
-| 28 Dec | New Bill: figures typed while a bill was being saved were emptied with the form (since #304; a browser test)                     | 1     | `PurchaseBillV2.test.tsx`                     |
-| 28 Dec | New Bill: prices arriving late put the older line back, so ₹100 for 12 could lose its 12                                         | 4     | `PurchaseBillSalePrices.test.tsx`             |
-| 28 Dec | An unclear line already in packs was divided once more: 10 kg in stock for 500 (fresh review)                                    | 3     | `paperPacks.test.ts`                          |
-| 28 Dec | Weighed goods rounded to whole packs (1,999 kg as 2,000), or put at the item's own pack size                                     | 6     | `packs.test.ts`                               |
-| 28 Dec | One "55.00/pkt" made an ordinary bill a ledger print, and its other lines were lost                                              | 2     | `packs.test.ts`                               |
-| 28 Dec | A credit note (goods given back) was read as a purchase                                                                          | 1     | `packs.test.ts`                               |
-| 28 Dec | A doubtful count or rate looked sure, because only the name was judged                                                           | 6     | `packs.test.ts`                               |
-| 28 Dec | The size the owner or the reader gave lost to one worked out (25 kg became 50)                                                   | 2     | `paperPacks.test.ts`                          |
-| 28 Dec | The phone opened the app of 26 Dec: a copy was saved per address, and a weak signal gave the oldest (owner)                      | 1     | `saved-app` spec                              |
-| 28 Dec | "A new version is ready" stood behind an open sheet, where nobody saw it (owner's screenshot)                                    | 1     | `quickbill-photo` spec                        |
-| 28 Dec | A phone without free space showed a blank app: a file that could not be saved was not run either (fresh review)                  | 1     | `saved-app` spec                              |
-| 28 Dec | My fix saved the new version only after 8 s without a tap: never, in a busy shop (fresh review)                                  | 1     | `saved-app` spec                              |
-| 28 Dec | The update notice covered the × of a sheet on a narrow phone; tested at one size only (fresh review)                             | 12    | `quickbill-photo` spec, five sizes            |
-| 28 Dec | A deploy in the middle of a start saved the page of one version with the files of the next (fresh review)                        | 4     | `saved-app` spec                              |
-| 28 Dec | A clean-up added on top of the fix could delete files an open page needed (fresh review, second round): taken out                | 1     | do only what the fault needs                  |
-| 28 Dec | Reader by hand: a scribble, a circle or "Total" touching the figure became part of it: ₹89,28,840 for 28,840 (owner)             | 8     | `glued.test.ts`, the owner's bills            |
-| 28 Dec | Reader by hand: my random bills had neat pages only; the live version read 13 of 355 such memos right                            | 8     | `glued.test.ts`, random bills                 |
-| 28 Dec | Reader: a nonsense draft was offered where nothing on the paper was proven                                                       | 6     | `poor`, `BillScanBox.test.tsx`                |
-| 28 Dec | Money in the AI drafts list without commas: a lakh too many was easy to miss                                                     | 2     | `AiDraftsPanel.test.tsx`                      |
-| 28 Dec | My type check looked at no file (`tsc --noEmit -p .`): a wrong import passed until the build                                     | 11    | `tsc -b`, as `pnpm typecheck` does            |
-| 28 Dec | Reader: a total that did not fit was cut down to the lines that were read, when a line was lost (fresh review)                   | 6     | `told.test.ts`                                |
-| 28 Dec | Reader: the sums took another reading of a figure and the draft did not say so, on every kind of bill (fresh review)             | 2     | `told.test.ts`, "looks like" in the note      |
-| 28 Dec | Reader: the amounts of two photos were judged by one column, and lines of page 1 went missing (fresh review)                     | 9     | `told.test.ts`, five shifts                   |
-| 28 Dec | Reader: paise became rupees and lakhs were dropped on a bill that adds up to nothing (fresh review)                              | 7     | `told.test.ts`                                |
-| 28 Dec | Reader: the day of an old balance or a payment was taken for the day of the bill (fresh review)                                  | 10    | `told.test.ts`, seven rows with a day         |
-| 28 Dec | Reader: a phone number as bill number, "Shree Ganeshaya Namah" as the seller (fresh review)                                      | 8     | `told.test.ts`                                |
-| 28 Dec | A tap on "Read here" was forgotten when the bill's names changed meanwhile (fresh review)                                        | 5     | `BillScanBox.test.tsx`                        |
-| 28 Dec | My own tests of five of these passed on the faulty version too: shapes made up, not taken from the finding                       | 8     | each seen failing before it counts            |
-| 28 Dec | Reader: a repair took the pieces (120) for the amount (2,400) on "12x10 120 2400", and the gross for the net (second review)     | 8     | `ways.test.ts`, 16 layouts, live beside it    |
-| 28 Dec | Reader: "1,25000" became 1,250, "200g x 15" 200 pieces, a comma after the count part of the amount (second review)               | 7     | `layouts.test.ts`                             |
-| 28 Dec | Reader: the last total behind GST or freight, and one of two photos, was taken for another figure unsaid (second review)         | 2     | `layouts.test.ts`, every way to a total       |
-| 28 Dec | Reader: a motto as the seller, "12" of "12 pkt" or a PIN code as the bill number (second review)                                 | 8     | `layouts.test.ts`                             |
-| 28 Dec | Reader: GST on every line, or a small amount behind the pieces: the figure before it was taken, live had it right (third review) | 8     | `layouts.test.ts`, `mixes.test.ts`            |
-| 28 Dec | Reader: "Om Traders" was a prayer, "Purana Bazar" an old balance, "Page 2" goods of ₹2 (third review)                            | 8     | `layouts.test.ts`, names of real kinds        |
-| 28 Dec | Reader: a line of a lakh was taken for a PIN code and left out unsaid; also live (my mix)                                        | 9     | `layouts.test.ts`, `mixes.test.ts`            |
-| 28 Dec | Reader: a figure misread by one rupee passed as rounding on a bill in whole rupees; also live (third review)                     | 7     | `layouts.test.ts`                             |
-| 28 Dec | Reader: "Om Dairy" still lost to the address under it: my repair knew only names with a trade word (fourth review)               | 8     | `layouts.test.ts`: the biggest print by far   |
-| 28 Dec | Reader: two photos with a total each: one or two goods of the first were left out unsaid; also live (fourth review)              | 9     | `layouts.test.ts`                             |
-| 29 Dec | Hiding the database's error text also hid from Claude what was wrong with its draft: the bill would have stayed unread (#313)    | 6     | `remaining_ai_error_mask.sql`                 |
-| 29 Dec | A bill date sent as 05/12/2026 was kept as 12 May, unsaid; also live (my comparison with live)                                   | 10    | `remaining_ai_error_mask.sql`                 |
-| 29 Dec | A rate sent as 14000.0 was refused as no number; also live (my comparison with live)                                             | 8     | `remaining_ai_error_mask.sql`                 |
+| When   | Fault                                                                                                                            | Check | Now caught by                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- | ----- | -------------------------------------------------- |
+| #303   | Stock of items that had left a billing group was missing from its total                                                          | 9     | `itemGroups` tests                                 |
+| #302   | A second carton size's price was compared with the cost of another size                                                          | 7     | `remaining_carton_price.sql`                       |
+| #304   | 2 CTN of 120 looked equal to 2 CTN of 144 in the duplicate comparison                                                            | 2     | `DuplicateBillSheet.test.tsx`                      |
+| #304   | No photo for a possible duplicate still waiting on the phone                                                                     | 1     | `DuplicateBillSheet.test.tsx`                      |
+| #304   | "NOBILL" compared as if it were a bill number (found by the owner)                                                               | 8     | `duplicateBill` tests                              |
+| #304   | GitHub's formatting check failed on a document left out of the local check                                                       | 11    | the first line of "Before every push"              |
+| #304   | A quick bill left its date, discount and extra charge for the next bill                                                          | 1     | `PurchaseBillFastPost.test.tsx`                    |
+| #304   | POS: a sold bill left its customer, a held bill its typed payment, for the next one                                              | 1     | `pos-sale-pricing`, `pos-cart` specs               |
+| #304   | "5 Kg of 1000": a weight was named like a carton                                                                                 | 2     | `packs.test.ts`                                    |
+| #304   | Batch entry named one carton size, its draft opened in another                                                                   | 2     | the label no longer names a size                   |
+| 0112   | "Claude is reading" came back for a bill nobody had started                                                                      | 1     | `BillScanBox.test.tsx`                             |
+| 0112   | Started without the AI key it needs; promised the 4-hour check with that task switched off                                       | 6     | `remaining_bill_reader.sql`, `billReading`         |
+| 0112   | Refused by live: Supabase puts the `http` extension in its own place, the test server did not                                    | 11    | the upgrade rehearsal under the live rule          |
+| #306   | The live check of the API asked nobody: its address is no secret here, the fallback was left out                                 | 11    | `live-extension-rules.test.mjs`                    |
+| #305   | The setup steps were never walked on a phone: the link opens the Claude app, which has no API choice                             | 12    | `BillReaderPanel.test.tsx`                         |
+| all    | Offline errors promised a later sync of something that was never queued                                                          | 6     | `errors.test.ts`                                   |
+| 0113   | Reader: GST, freight and an old balance taken as goods or as the total; real items dropped as if they were totals                | 7     | `reader/bills.test.ts`                             |
+| 0113   | Reader: a quantity the bill's own sum disproves went in without a word, and was learnt                                           | 7     | `bills.test.ts`, `remaining_own_reader.sql`        |
+| 0113   | Reader: a line it could not read vanished; a unit the item lacks became pieces                                                   | 6     | `bills.test.ts`, `billRead.test.ts`                |
+| 0113   | A send without an answer was called "not sent", and the phone could read the same bill twice                                     | 6     | `BillScanBox.test.tsx`                             |
+| 0113   | Costs kept for the reader stayed on the phone of a person who may no longer see them                                             | 4     | `sync.test.ts`                                     |
+| 0113   | A slow phone filled a bill that had been given back; "started" was shown for the reading before                                  | 5     | `remaining_own_reader.sql`                         |
+| 0113   | Reader: only the total names I had thought of; "Bill Amount" lost the GST, "Bakaya" went into the total                          | 8     | `bills.test.ts`, second review                     |
+| 0113   | Reader: page 2, a sum partway down and a "C/F" ended the bill; the goods below were lost                                         | 9     | `bills.test.ts`, second review                     |
+| 0113   | Reader: a figure worked out from quantity × rate was then taken as proof of that same quantity                                   | 7     | `Figure.made`, `bills.test.ts`                     |
+| 0113   | Reader: a look-alike item or another unit went in without a mark; the note told of GST that was not added                        | 12    | `bills.test.ts`                                    |
+| 0113   | A supplier chosen on another phone while the bill was being read was overlooked                                                  | 5     | `remaining_own_reader.sql`                         |
+| 0113   | Reader: a fix for made-up bills made two real ones worse (amounts off the photo, a figure between two sums)                      | 7     | the real bills run after every change              |
+| 0113   | Reader: a lower total after a rebate or a return was ignored; only the words I had thought of were a discount                    | 8     | `bills.test.ts`, third review                      |
+| 0113   | Reader: names printed above their figures (till roll) moved down by one line, each to the wrong item                             | 8     | `bills.test.ts`, third review                      |
+| 0113   | Reader: another line's GST "proved" a misread quantity                                                                           | 7     | `bills.test.ts`, third review                      |
+| 0113   | Reader: the head of photo 2 became an item of ₹2 crore; an amount without a name was dropped as a sum                            | 9     | `bills.test.ts`, third review                      |
+| 0113   | Reader: the warnings on the bill were cut off behind those on its lines; 200 rows took 7 seconds                                 | 11    | `bills.test.ts`, third review                      |
+| 0113   | Reader: a line whose name was not read proposed a new item called "."                                                            | 8     | random bills with a name left out                  |
+| 0113   | Reader: a rate for a hundred made the amounts and the total a hundred times too big: a guess at a figure was "proved"            | 7     | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: "MRP 30", "HSN 2501" or "GST 5%" beside the figures became the name of a new item                                        | 8     | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: the total on one row with a count ("Total 22 PCS 679"), as every Tally bill has it, was passed over                      | 8     | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: "263-00" by hand was ₹26,300; paise in a column of their own were the amount                                             | 2     | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: 39 at about the usual price was "proved" where 40 gave it exactly                                                        | 7     | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: the date of a payment or an old balance became the date of the bill                                                      | 10    | `bills.test.ts`, fourth review                     |
+| 0113   | Reader: a warning I had just added stood on correct bills too (tax summary, the time of the day)                                 | 12    | `bills.test.ts`, fourth review                     |
+| 28 Dec | Reader: a ledger print without headings was read line by line but no line became an item; "New Ref 3610" became goods (owner)    | 8     | `packs.test.ts`, vouchers in the random bills      |
+| 28 Dec | "10-0 pkt" of 50 kg went in as 500 kg, by either reader: right in stock, but not what the bill counts (owner)                    | 2     | `paperPacks.test.ts`, `scan-bill` spec             |
+| 28 Dec | Reader: a pack weight nobody makes (28.834 kg) from a misread figure went in without a mark                                      | 6     | random vouchers, `madeSo`                          |
+| 28 Dec | New Bill: figures typed while a bill was being saved were emptied with the form (since #304; a browser test)                     | 1     | `PurchaseBillV2.test.tsx`                          |
+| 28 Dec | New Bill: prices arriving late put the older line back, so ₹100 for 12 could lose its 12                                         | 4     | `PurchaseBillSalePrices.test.tsx`                  |
+| 28 Dec | An unclear line already in packs was divided once more: 10 kg in stock for 500 (fresh review)                                    | 3     | `paperPacks.test.ts`                               |
+| 28 Dec | Weighed goods rounded to whole packs (1,999 kg as 2,000), or put at the item's own pack size                                     | 6     | `packs.test.ts`                                    |
+| 28 Dec | One "55.00/pkt" made an ordinary bill a ledger print, and its other lines were lost                                              | 2     | `packs.test.ts`                                    |
+| 28 Dec | A credit note (goods given back) was read as a purchase                                                                          | 1     | `packs.test.ts`                                    |
+| 28 Dec | A doubtful count or rate looked sure, because only the name was judged                                                           | 6     | `packs.test.ts`                                    |
+| 28 Dec | The size the owner or the reader gave lost to one worked out (25 kg became 50)                                                   | 2     | `paperPacks.test.ts`                               |
+| 28 Dec | The phone opened the app of 26 Dec: a copy was saved per address, and a weak signal gave the oldest (owner)                      | 1     | `saved-app` spec                                   |
+| 28 Dec | "A new version is ready" stood behind an open sheet, where nobody saw it (owner's screenshot)                                    | 1     | `quickbill-photo` spec                             |
+| 28 Dec | A phone without free space showed a blank app: a file that could not be saved was not run either (fresh review)                  | 1     | `saved-app` spec                                   |
+| 28 Dec | My fix saved the new version only after 8 s without a tap: never, in a busy shop (fresh review)                                  | 1     | `saved-app` spec                                   |
+| 28 Dec | The update notice covered the × of a sheet on a narrow phone; tested at one size only (fresh review)                             | 12    | `quickbill-photo` spec, five sizes                 |
+| 28 Dec | A deploy in the middle of a start saved the page of one version with the files of the next (fresh review)                        | 4     | `saved-app` spec                                   |
+| 28 Dec | A clean-up added on top of the fix could delete files an open page needed (fresh review, second round): taken out                | 1     | do only what the fault needs                       |
+| 28 Dec | Reader by hand: a scribble, a circle or "Total" touching the figure became part of it: ₹89,28,840 for 28,840 (owner)             | 8     | `glued.test.ts`, the owner's bills                 |
+| 28 Dec | Reader by hand: my random bills had neat pages only; the live version read 13 of 355 such memos right                            | 8     | `glued.test.ts`, random bills                      |
+| 28 Dec | Reader: a nonsense draft was offered where nothing on the paper was proven                                                       | 6     | `poor`, `BillScanBox.test.tsx`                     |
+| 28 Dec | Money in the AI drafts list without commas: a lakh too many was easy to miss                                                     | 2     | `AiDraftsPanel.test.tsx`                           |
+| 28 Dec | My type check looked at no file (`tsc --noEmit -p .`): a wrong import passed until the build                                     | 11    | `tsc -b`, as `pnpm typecheck` does                 |
+| 28 Dec | Reader: a total that did not fit was cut down to the lines that were read, when a line was lost (fresh review)                   | 6     | `told.test.ts`                                     |
+| 28 Dec | Reader: the sums took another reading of a figure and the draft did not say so, on every kind of bill (fresh review)             | 2     | `told.test.ts`, "looks like" in the note           |
+| 28 Dec | Reader: the amounts of two photos were judged by one column, and lines of page 1 went missing (fresh review)                     | 9     | `told.test.ts`, five shifts                        |
+| 28 Dec | Reader: paise became rupees and lakhs were dropped on a bill that adds up to nothing (fresh review)                              | 7     | `told.test.ts`                                     |
+| 28 Dec | Reader: the day of an old balance or a payment was taken for the day of the bill (fresh review)                                  | 10    | `told.test.ts`, seven rows with a day              |
+| 28 Dec | Reader: a phone number as bill number, "Shree Ganeshaya Namah" as the seller (fresh review)                                      | 8     | `told.test.ts`                                     |
+| 28 Dec | A tap on "Read here" was forgotten when the bill's names changed meanwhile (fresh review)                                        | 5     | `BillScanBox.test.tsx`                             |
+| 28 Dec | My own tests of five of these passed on the faulty version too: shapes made up, not taken from the finding                       | 8     | each seen failing before it counts                 |
+| 28 Dec | Reader: a repair took the pieces (120) for the amount (2,400) on "12x10 120 2400", and the gross for the net (second review)     | 8     | `ways.test.ts`, 16 layouts, live beside it         |
+| 28 Dec | Reader: "1,25000" became 1,250, "200g x 15" 200 pieces, a comma after the count part of the amount (second review)               | 7     | `layouts.test.ts`                                  |
+| 28 Dec | Reader: the last total behind GST or freight, and one of two photos, was taken for another figure unsaid (second review)         | 2     | `layouts.test.ts`, every way to a total            |
+| 28 Dec | Reader: a motto as the seller, "12" of "12 pkt" or a PIN code as the bill number (second review)                                 | 8     | `layouts.test.ts`                                  |
+| 28 Dec | Reader: GST on every line, or a small amount behind the pieces: the figure before it was taken, live had it right (third review) | 8     | `layouts.test.ts`, `mixes.test.ts`                 |
+| 28 Dec | Reader: "Om Traders" was a prayer, "Purana Bazar" an old balance, "Page 2" goods of ₹2 (third review)                            | 8     | `layouts.test.ts`, names of real kinds             |
+| 28 Dec | Reader: a line of a lakh was taken for a PIN code and left out unsaid; also live (my mix)                                        | 9     | `layouts.test.ts`, `mixes.test.ts`                 |
+| 28 Dec | Reader: a figure misread by one rupee passed as rounding on a bill in whole rupees; also live (third review)                     | 7     | `layouts.test.ts`                                  |
+| 28 Dec | Reader: "Om Dairy" still lost to the address under it: my repair knew only names with a trade word (fourth review)               | 8     | `layouts.test.ts`: the biggest print by far        |
+| 28 Dec | Reader: two photos with a total each: one or two goods of the first were left out unsaid; also live (fourth review)              | 9     | `layouts.test.ts`                                  |
+| 29 Dec | Hiding the database's error text also hid from Claude what was wrong with its draft: the bill would have stayed unread (#313)    | 6     | `remaining_ai_error_mask.sql`                      |
+| 29 Dec | A bill date sent as 05/12/2026 was kept as 12 May, unsaid; also live (my comparison with live)                                   | 10    | `remaining_ai_error_mask.sql`                      |
+| 29 Dec | The new text told Claude to round a rate; the app multiplies it: 1000 for 3,333.00 became 3,330.00 (fresh review)                | 7     | `ai-entry.test.mjs`, `remaining_ai_error_mask.sql` |
+| 29 Dec | The way every photographed bill goes was rewritten without a test: 12 breaks on purpose passed (fresh review)                    | 1     | "every field as it was sent", 17 breaks            |
+| 29 Dec | "No database text" was claimed for ten functions, three had no handler: my search looked for one word (fresh review)             | 12    | a broken table under each of the ten               |
+| 29 Dec | "No other function reads such a date": three posting functions do; my pattern missed the nullif (fresh review)                   | 12    | follow-up in STATE.md                              |

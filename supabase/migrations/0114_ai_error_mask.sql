@@ -1,8 +1,8 @@
--- 0114 aierrmask: the AI key gets no text of the database's own (names of columns and rules, CWE-209), and what is wrong with
--- a draft is said in plain words instead: the line, the field and the value that was sent.
+-- 0114 aierrmask: the functions of the AI key hand on no error text of the database's own (names of columns and rules, CWE-209),
+-- and what is wrong with a draft is said in plain words instead: the line, the field and the value that was sent.
 --  1. Every field of a draft is checked before it is written (dsb_draft_*). Claude corrects its draft by these words: a bill
 --     whose fault it cannot see stays unread.
---  2. Whatever is not foreseen goes through dsb_client_error: the log gets the text, the caller a code and whether to try again.
+--  2. Whatever is not foreseen in any of the ten goes through dsb_client_error: the log gets the text, the caller a code.
 --  3. A bill date is YYYY-MM-DD only. This server puts the month first, so "05/12/2026" was kept as 12 May without a word.
 --  4. set_sale_prices: a price that can never be saved is an 'invalid price', which the app does not offer to send again.
 -- No table, column or row changes. The functions are those of 0097-0113 with only these lines changed.
@@ -12,8 +12,8 @@ language plpgsql set search_path=public as $$
 begin
  if left(p_message,4)='DSB_' then return left(p_message,300); end if;
  raise log 'dsb_client_error: sqlstate=% message=%',p_sqlstate,left(p_message,500);
- -- Two at once, a lock, a time limit, no room: the same request can pass the next time.
- if left(p_sqlstate,2) in ('40','53','55','57') or p_sqlstate='23505' then return 'DSB_BUSY: the server was busy, please try again'; end if;
+ -- Two at once, a lock, no room: the same request can pass the next time. (A time limit is never caught: it ends the call.)
+ if left(p_sqlstate,2) in ('40','53','55') or p_sqlstate='23505' then return 'DSB_BUSY: the server was busy, please try again'; end if;
  return 'DSB_INTERNAL: the server could not do this (code '||coalesce(p_sqlstate,'unknown')||'), please try again later';
 end $$;
 
@@ -40,9 +40,10 @@ begin
  n:=v::numeric;
  if p_scale=0 and n<>trunc(n) then
    if p_key='unit_price_paise' then
-     raise exception 'DSB_AI_INVALID: % must be whole paise, not %: round it, the amount stays in printed_line_total_paise',p_at||p_key,v;
-   end if;
-   raise exception 'DSB_AI_INVALID: % must be a whole number, not %',p_at||p_key,v;
+     -- Never "round it": quantity x a rounded rate is another amount than the one on the paper.
+     raise exception 'DSB_AI_INVALID: % must be whole paise (Rs 116.67 is 11667), not %; when qty x rate is not exactly the amount, send 0 and the amount in printed_line_total_paise',p_at||p_key,v;
+   elsif p_key like '%paise' then raise exception 'DSB_AI_INVALID: % must be whole paise (Rs 116.67 is 11667), not %',p_at||p_key,v; end if;
+   raise exception 'DSB_AI_INVALID: % must be a whole number, % to %, not %',p_at||p_key,p_min,p_max,v;
  end if;
  if round(n,p_scale) not between p_min and p_max then raise exception 'DSB_AI_INVALID: % must be % to %, not %',p_at||p_key,p_min,p_max,v; end if;
  return round(n,p_scale);
@@ -124,7 +125,8 @@ begin
  if not found then raise exception 'DSB_AI_INVALID: draft not found'; end if;
  if v_d.status<>'ai_draft' then raise exception 'DSB_AI_INVALID: the owner has already opened this draft'; end if;
  if p_mime is null or p_mime not in ('image/jpeg','image/png','image/webp') then raise exception 'DSB_AI_INVALID: photo must be jpeg, png or webp'; end if;
- if p_base64 is null or char_length(p_base64)>5400000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
+ if coalesce(p_base64,'')='' then raise exception 'DSB_AI_INVALID: the photo is empty'; end if;
+ if char_length(p_base64)>5400000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
  begin v_bytes:=decode(p_base64,'base64');
  exception when data_exception then raise exception 'DSB_AI_INVALID: the photo is not valid base64'; end;
  if octet_length(v_bytes) not between 1 and 4000000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
@@ -185,7 +187,7 @@ begin
  v_id:=dsb_draft_id(p_draft,'id','');
  if v_id is null then
    v_client:=btrim(coalesce(p_draft->>'client_id',''));
-   if char_length(v_client) not between 1 and 100 then raise exception 'DSB_AI_INVALID: client_id required'; end if;
+   if char_length(v_client) not between 1 and 100 then raise exception 'DSB_AI_INVALID: client_id must be 1 to 100 characters'; end if;
    select * into v_d from purchase_drafts where tenant_id=v_key.tenant_id and client_id='ai:'||v_key.id||':'||v_client;
    if found then return jsonb_build_object('id',v_d.id,'version',v_d.version); end if;
    if (select count(*) from purchase_drafts where ai_key_id=v_key.id and created_at>now()-interval '1 day')>=200
@@ -234,7 +236,7 @@ declare v_key ai_keys%rowtype;
 begin
  v_key:=dsb_ai_auth('ai_drafts_mine');
  begin
- if p_status is not null and p_status not in ('ai_draft','in_review','posted','rejected') then raise exception 'DSB_AI_INVALID: status'; end if;
+ if p_status is not null and p_status not in ('ai_draft','in_review','posted','rejected') then raise exception 'DSB_AI_INVALID: status is ai_draft, in_review, posted or rejected'; end if;
  return coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'version',d.version,'billNo',d.bill_no,
    'billDate',d.bill_date,'supplierId',d.supplier_id,'printedTotalPaise',d.printed_total_paise::text,'reviewNote',d.review_note,
    'lines',(select jsonb_agg(jsonb_build_object('lineNo',l.line_no,'itemId',l.item_id,'proposedItemName',l.proposed_item_name,
@@ -370,6 +372,74 @@ end $function$
 
 ;
 
+-- re-created: ai_scans (had no handler)
+CREATE OR REPLACE FUNCTION public.ai_scans()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_key ai_keys%rowtype; v_out jsonb;
+begin
+ v_key:=dsb_ai_auth('ai_scans');
+ begin
+ select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'sent_at',s.created_at,'supplier_id',p.id,'supplier',coalesce(p.name,s.scan_supplier_name),'note',s.scan_note,'pages',
+   (select coalesce(jsonb_agg(f.id order by f.page),'[]') from purchase_draft_photos f where f.draft_id=s.id and f.deleted_at is null)) order by s.created_at,s.id),'[]')
+  into v_out from (select id,created_at,scan_supplier_id,scan_supplier_name,scan_note from purchase_drafts where tenant_id=v_key.tenant_id and shop_id=v_key.shop_id
+   and status='scan' and scan_problem is null and deleted_at is null order by created_at,id limit 20) s
+   left join parties p on p.id=dsb_party_canonical(s.scan_supplier_id) and p.tenant_id=v_key.tenant_id and p.deleted_at is null;
+ return v_out;
+ exception when others then
+   return jsonb_build_object('error',dsb_client_error(sqlstate,sqlerrm));
+ end;
+end $function$
+
+;
+
+-- re-created: ai_scan_photo (had no handler)
+CREATE OR REPLACE FUNCTION public.ai_scan_photo(p_photo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_key ai_keys%rowtype; v_p purchase_draft_photos%rowtype;
+begin
+ v_key:=dsb_ai_auth('ai_scan_photo');
+ begin
+ select p.* into v_p from purchase_draft_photos p join purchase_drafts d on d.id=p.draft_id
+  where p.id=p_photo_id and p.deleted_at is null and d.tenant_id=v_key.tenant_id and d.shop_id=v_key.shop_id and d.status='scan' and d.deleted_at is null;
+ if not found then return jsonb_build_object('error','DSB_AI_INVALID: this photo is not waiting to be read'); end if;
+ return jsonb_build_object('mime',v_p.mime,'page',v_p.page,'data',encode(v_p.bytes,'base64'));
+ exception when others then
+   return jsonb_build_object('error',dsb_client_error(sqlstate,sqlerrm));
+ end;
+end $function$
+
+;
+
+-- re-created: ai_scan_problem (had no handler)
+CREATE OR REPLACE FUNCTION public.ai_scan_problem(p_draft_id uuid, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_key ai_keys%rowtype;
+begin
+ v_key:=dsb_ai_auth('ai_scan_problem');
+ begin
+ if char_length(btrim(coalesce(p_reason,''))) not between 1 and 300 then return jsonb_build_object('error','DSB_AI_INVALID: say why in 1 to 300 characters'); end if;
+ update purchase_drafts set scan_problem=btrim(p_reason) where id=p_draft_id and tenant_id=v_key.tenant_id and shop_id=v_key.shop_id and status='scan' and deleted_at is null;
+ if not found then return jsonb_build_object('error','DSB_AI_INVALID: this bill is not waiting to be read'); end if;
+ return jsonb_build_object('id',p_draft_id);
+ exception when others then
+   return jsonb_build_object('error',dsb_client_error(sqlstate,sqlerrm));
+ end;
+end $function$
+
+;
+
 -- re-created: dsb_draft_lines (every field checked by name; the table's own rules stay behind it)
 CREATE OR REPLACE FUNCTION public.dsb_draft_lines(p_tenant uuid, p_draft_id uuid, p_version integer, p_lines jsonb)
  RETURNS void
@@ -386,11 +456,12 @@ begin
    if v_item is not null and not exists(select 1 from items where id=v_item and tenant_id=p_tenant and deleted_at is null)
    then raise exception 'DSB_AI_INVALID: line % item not found',v_n; end if;
    if coalesce(jsonb_typeof(v_l->'flags'),'null') not in ('array','null') then raise exception 'DSB_AI_INVALID: %flags must be a list',v_at; end if;
-   select coalesce(array_agg(left(f,40)),'{}') into v_flags from jsonb_array_elements_text(coalesce(nullif(v_l->'flags','null'),'[]'::jsonb)) f;
+   select coalesce(array_agg(left(f,40)),'{}') into v_flags from jsonb_array_elements_text(coalesce(nullif(v_l->'flags','null'),'[]'::jsonb)) f where f is not null;
    if cardinality(v_flags)>10 then raise exception 'DSB_AI_INVALID: %at most 10 flags, not %',v_at,cardinality(v_flags); end if;
    v_name:=dsb_draft_text(v_l,'proposed_item_name',v_at,120);
    if v_item is null and v_name is null and not ('name_unclear'=any(v_flags)) then raise exception 'DSB_AI_INVALID: line % has no item name',v_n; end if;
-   v_new:=case when jsonb_typeof(v_l->'proposed_item')='object' then v_l->'proposed_item' end;
+   if coalesce(jsonb_typeof(v_l->'proposed_item'),'null') not in ('object','null') then raise exception 'DSB_AI_INVALID: %proposed_item must be an object',v_at; end if;
+   v_new:=nullif(v_l->'proposed_item','null');
    -- An unclear name is never an item on the bill: the reader's best guess is only offered to the owner.
    if 'name_unclear'=any(v_flags) and v_item is not null then
      v_new:=coalesce(v_new,'{}'::jsonb)||jsonb_build_object('guess_item_id',v_item); v_item:=null;
@@ -449,8 +520,8 @@ begin
      -- Only a refusal of this one price. A lock, a time limit or a lost connection fails the whole request, and the
      -- same ids are sent again.
      when raise_exception then v_error:=sqlerrm;
-     -- A figure that is none, or too large for any price: sending it again changes nothing.
-     when data_exception then v_error:='invalid price';
+     -- A figure that is none, missing, or too large for any price: sending it again changes nothing.
+     when data_exception or not_null_violation then v_error:='invalid price';
      when integrity_constraint_violation then v_error:=dsb_client_error(sqlstate,sqlerrm);
    end;
    v_out:=v_out||jsonb_build_object(v_row.e->>'client_id',jsonb_strip_nulls(jsonb_build_object('id',v_id,'error',v_error)));
