@@ -186,6 +186,9 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 29 Dec | Hiding the database's error text also hid from Claude what was wrong with its draft: the bill would have stayed unread (#313)    | 6     | `remaining_ai_error_mask.sql`                      |
 | 29 Dec | A bill date sent as 05/12/2026 was kept as 12 May, unsaid; also live (my comparison with live)                                   | 10    | `remaining_ai_error_mask.sql`                      |
 | 29 Dec | The new text told Claude to round a rate; the app multiplies it: 1000 for 3,333.00 became 3,330.00 (fresh review)                | 7     | `ai-entry.test.mjs`, `remaining_ai_error_mask.sql` |
-| 29 Dec | The way every photographed bill goes was rewritten without a test: 12 breaks on purpose passed (fresh review)                    | 1     | "every field as it was sent", 17 breaks            |
+| 29 Dec | The way every photographed bill goes was rewritten without a test: 12 breaks on purpose passed (fresh review)                    | 1     | "every field as it was sent", 21 breaks            |
 | 29 Dec | "No database text" was claimed for ten functions, three had no handler: my search looked for one word (fresh review)             | 12    | a broken table under each of the ten               |
 | 29 Dec | "No other function reads such a date": three posting functions do; my pattern missed the nullif (fresh review)                   | 12    | follow-up in STATE.md                              |
+| 29 Dec | The repaired skill sent every line that does not add up as the amount only: a misread digit left no trace                        | 8     | `read-bills` step 5, `ai-entry.test.mjs`           |
+| 29 Dec | No rate, no items offered for an unclear name (live for the phone's reader too)                                                  | 2     | `billRead.test.ts`                                 |
+| 29 Dec | My repair of that offered every item when the quantity was 0                                                                     | 8     | `billRead.test.ts`, before the push                |

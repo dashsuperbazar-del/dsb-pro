@@ -58,12 +58,13 @@ export function checkLines(lines) {
     // 0 is a real amount: a free sample.
     if (flags.includes('qty_unclear') && !(Number(l.printed_line_total_paise ?? -1) >= 0))
       throw new Error(`${at}: qty_unclear needs printed_line_total_paise`);
-    // A rate rounded to whole paise is not the paper's: the app would multiply it, 1000 x 3.33 for 3,333.00.
+    // A rate rounded to whole paise is not the paper's: the app would multiply it, 1000 x 3.33 for 3,333.00. On cheap goods a
+    // misread digit makes as small a gap.
     const [qty, rate, amount] = [l.qty, l.unit_price_paise, l.printed_line_total_paise].map(Number);
     if (rate > 0 && amount > 0 && qty > 0 && Math.round(qty * rate) !== amount) {
       if (Math.abs(qty * rate - amount) <= qty / 2 + 0.5)
         throw new Error(
-          `${at}: ${l.qty} x ${rate / 100} is ${(qty * rate) / 100}, not ${amount / 100}: a rounded rate; send unit_price_paise 0, the amount counts`,
+          `${at}: ${l.qty} x ${rate / 100} is ${(qty * rate) / 100}, not ${amount / 100}: look at both again; if the amount is as written, send unit_price_paise 0: the amount counts`,
         );
     }
     const { holds, holds_unit: of } = l.proposed_item ?? {};

@@ -2,7 +2,8 @@
 -- and what is wrong with a draft is said in plain words instead: the line, the field and the value that was sent.
 --  1. Every field of a draft is checked before it is written (dsb_draft_*). Claude corrects its draft by these words: a bill
 --     whose fault it cannot see stays unread.
---  2. Whatever is not foreseen in any of the ten goes through dsb_client_error: the log gets the text, the caller a code.
+--  2. Whatever is not foreseen, in the check of the key or in any of the ten, goes through dsb_client_error: the log gets the
+--     text, the caller a code.
 --  3. A bill date is YYYY-MM-DD only. This server puts the month first, so "05/12/2026" was kept as 12 May without a word.
 --  4. set_sale_prices: a price that can never be saved is an 'invalid price', which the app does not offer to send again.
 -- No table, column or row changes. The functions are those of 0097-0113 with only these lines changed.
@@ -76,6 +77,36 @@ begin
  return v='true';
 end $$;
 
+-- re-created: dsb_ai_auth (it stands before the handler of each of the ten; the same words, and no others)
+CREATE OR REPLACE FUNCTION public.dsb_ai_auth(p_fn text)
+ RETURNS ai_keys
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_raw text; v_key ai_keys%rowtype;
+begin
+ begin
+ if auth.uid() is not null then raise exception 'DSB_AI_KEY_INVALID: AI calls do not use a staff login'; end if;
+ begin v_raw:=nullif(current_setting('request.headers',true),'')::jsonb->>'x-dsb-ai-key';
+ exception when others then v_raw:=null; end;
+ if v_raw is null or v_raw !~ '^dsbai_[0-9a-f]{64}$' then raise exception 'DSB_AI_KEY_INVALID: missing or bad AI key'; end if;
+ select * into v_key from ai_keys where key_hash=encode(extensions.digest(v_raw,'sha256'),'hex') for update;
+ if not found or v_key.revoked_at is not null or v_key.expires_at<=now() or v_key.deleted_at is not null
+ then raise exception 'DSB_AI_KEY_INVALID: AI key unknown, revoked or expired'; end if;
+ if not exists(select 1 from tenants t where t.id=v_key.tenant_id and t.status='active')
+ then raise exception 'DSB_AI_KEY_INVALID: shop not active'; end if;
+ if (select count(*) from ai_calls where key_id=v_key.id and created_at>now()-interval '1 minute')>=60
+ then raise exception 'DSB_AI_RATE_LIMIT: too many calls, wait a minute'; end if;
+ insert into ai_calls(tenant_id,key_id,fn) values (v_key.tenant_id,v_key.id,p_fn);
+ update ai_keys set last_used_at=now() where id=v_key.id;
+ return v_key;
+ exception when others then raise exception '%',dsb_client_error(sqlstate,sqlerrm);
+ end;
+end $function$
+
+;
+
 -- re-created: ai_catalog (handler -> dsb_client_error)
 CREATE OR REPLACE FUNCTION public.ai_catalog(p_q text)
  RETURNS jsonb
@@ -125,11 +156,11 @@ begin
  if not found then raise exception 'DSB_AI_INVALID: draft not found'; end if;
  if v_d.status<>'ai_draft' then raise exception 'DSB_AI_INVALID: the owner has already opened this draft'; end if;
  if p_mime is null or p_mime not in ('image/jpeg','image/png','image/webp') then raise exception 'DSB_AI_INVALID: photo must be jpeg, png or webp'; end if;
- if coalesce(p_base64,'')='' then raise exception 'DSB_AI_INVALID: the photo is empty'; end if;
  if char_length(p_base64)>5400000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
  begin v_bytes:=decode(p_base64,'base64');
  exception when data_exception then raise exception 'DSB_AI_INVALID: the photo is not valid base64'; end;
- if octet_length(v_bytes) not between 1 and 4000000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
+ if coalesce(octet_length(v_bytes),0)=0 then raise exception 'DSB_AI_INVALID: the photo is empty'; end if;
+ if octet_length(v_bytes)>4000000 then raise exception 'DSB_AI_INVALID: photo too large (4 MB)'; end if;
  -- The bytes must really be the declared image type (magic numbers), not text or a script.
  if not ((p_mime='image/jpeg' and substring(v_bytes from 1 for 3)='\xffd8ff'::bytea)
       or (p_mime='image/png' and substring(v_bytes from 1 for 8)='\x89504e470d0a1a0a'::bytea)

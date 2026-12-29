@@ -342,7 +342,18 @@ describe('what is offered for an unclear name', () => {
     expect(readMatches(read, [row({ unitPricePaise: 15000 })], [carton], new Set())).toEqual([]);
     expect(readMatches(read, [row({})], [], new Set())).toEqual([]);
     expect(readMatches(read, [row({ unitName: 'Dozen' })], [carton], new Set())).toEqual([]);
-    expect(readMatches({ ...read, price: '' }, [row({})], [carton], new Set())).toEqual([]);
+    const none = { ...read, price: '', totalPaise: null };
+    expect(readMatches(none, [row({})], [carton], new Set())).toEqual([]);
+  });
+  it('without a rate, by what the amount makes for each one billed', () => {
+    const got = (r: Partial<BillRead>) =>
+      readMatches({ ...read, price: '', ...r }, [row({})], [carton], new Set()).length;
+    expect(got({})).toBe(1);
+    expect(got({ qty: '15', billed: '20' })).toBe(1);
+    expect(got({ totalPaise: 380000 })).toBe(0);
+    expect(got({ qty: '' })).toBe(0);
+    expect(got({ qty: '0' })).toBe(0);
+    expect(got({ totalPaise: 0 })).toBe(0);
   });
   it('a damaged saved line is refused', () => {
     expect(validRead(undefined)).toBe(true);

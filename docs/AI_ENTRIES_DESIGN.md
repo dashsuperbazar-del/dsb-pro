@@ -106,7 +106,7 @@ Owner-only approval; ₹1 tolerance; all supplier errors flagged for owner; key 
    jpeg/png/webp ≤ 4 MB, kept in `purchase_draft_photos`; opening the draft copies it into New Bill as a normal bill
    photo that uploads when the bill posts). Re-sending the same client_id returns the first draft UNCHANGED: to correct a draft send `"id"` (from the first reply or `mine`) instead of client_id; only drafts not yet opened by the owner can be changed.
    A refused draft (MIG 0114) says what to correct: `DSB_AI_INVALID: line 2: qty is missing`. Money in whole paise, `bill_date` as YYYY-MM-DD, ids from
-   the lists, texts up to their limit. A rate that does not give the amount exactly is sent as 0 with `printed_line_total_paise`: New Bill takes the amount. `DSB_BUSY`: send the same again. `DSB_INTERNAL ... (code 23514)`: not foreseen, the text is in the database log only.
+   the lists, texts up to their limit. A rate that only rounding keeps from the amount is sent as 0 with `printed_line_total_paise`: New Bill takes the amount. `DSB_BUSY`: send the same again. `DSB_INTERNAL ... (code 23514)`: not foreseen, the text is in the database log only.
    3a. Learning (MIG 0099): before matching, `learned "<supplier text>"` (blank when the name is hidden) gives the
    owner's hints (supplier + written → means) and what recent posted drafts became (bill text → party, written line
    → item, with the recorded unit, pack conversion, qty and rate, bill no. and total vs what the AI read, plus every

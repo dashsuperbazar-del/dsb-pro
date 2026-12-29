@@ -20,10 +20,10 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
 4. `learned "<supplier>"` (blank when there is none): what the owner corrected before and what this supplier's bills became.
 5. Numbers first, names after. Quantity × rate = amount on each line, and the lines = the bill total (₹1 tolerance). Use that to
    read an unclear digit: a quantity from amount ÷ rate gets the flag `qty_from_amount`; one that cannot be worked out is
-   sent as `qty: 1` with `printed_line_total_paise` and the flag `qty_unclear`. `unit_price_paise` is whole paise, and only a rate that gives
-   the amount exactly: 3 for 350.00 is no 116.67. Else, or when the rate cannot be read, send `unit_price_paise: 0` with `printed_line_total_paise`:
-   the app takes the amount and works out the rate. Without an amount it is asked for. What still does not add up: keep what is
-   written, flag it, say so in `ai_note`.
+   sent as `qty: 1` with `printed_line_total_paise` and the flag `qty_unclear`. `unit_price_paise` is whole paise. When the rate cannot be
+   read, or only rounding keeps quantity × rate from the amount (3 for 350.00: 116.67 makes 350.01), send `unit_price_paise: 0` with
+   `printed_line_total_paise`: the app takes the amount and works out the rate. Without an amount it is asked for. A bigger gap is no rounding
+   (a misread digit, a discount, free goods): keep both as written, flag `check`, say so in `ai_note`.
    **Count in the packs the bill counts in, never in kg** (owner, 28 Dec). "SUGAR 50KG 10-0 pkt 55.50/Kg 27,750" is 10 packs of 50 kg at
    ₹2,775: `qty: 10`, `unit_price_paise` = amount ÷ 10 (0 when that is not whole paise), the pack as `unit_level: 1`. What one pack holds = amount ÷ rate ÷ packs. A new
    item: `proposed_item: {"unit1": "Pkt", "unit2": "Kg", "conv1": 50}`, with the pack's word as written. A catalog item kept in packs and
@@ -49,7 +49,7 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
    `bill_date` as YYYY-MM-DD.
    A refused draft names the line and the field ("line 2: qty is missing"): correct that and send it again. `DSB_BUSY`, HTTP 500 or
    no answer: send the same again.
-   `DSB_INTERNAL` twice: leave the bill waiting, go on with the next one and say so at the end; never `unreadable`.
+   `DSB_INTERNAL`, or no answer, twice: leave the bill waiting, go on with the next one and say so at the end; never `unreadable`.
    A ledger photo can show one whole bill (from "To Sales A/c" to "New Ref 3610 86,490.00 Dr") and parts of others: read the whole one, its
    number is the one after "New Ref", and name the others in `ai_note`.
 9. Before `unreadable`, run `scans` once more: a new `note` or supplier means the owner has answered; read it again. `unreadable` is only for a photo with nothing to work on: blank, too blurred to read the amounts, not a bill, or two different bills

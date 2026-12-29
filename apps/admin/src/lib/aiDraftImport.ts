@@ -91,7 +91,10 @@ export function aiDraftToPurchaseDraft(
     const prices = `${retail ? `, sale price ₹${retail}` : ''}${ws ? `, wholesale ₹${ws}` : ''}`;
     const short = (name: string) => {
       if (received != null)
-        notes.push(`${name}: billed ${qtyText(l.qty)}, received ${qtyText(received)}`);
+        // Without a rate the amount for all of them would stand nowhere: it is not the amount for what came.
+        notes.push(
+          `${name}: billed ${qtyText(l.qty)}${!rate && l.printed_line_total_paise ? ` for ₹${paiseText(l.printed_line_total_paise)}` : ''}, received ${qtyText(received)}`,
+        );
       else if (lost && l.received_qty != null)
         notes.push(`${name}: received ${qtyText(l.received_qty)}`);
     };

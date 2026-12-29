@@ -1,7 +1,7 @@
 -- 0114 aierrmask: what is wrong with a draft is said in plain words, line and field; the database's own words never leave it.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(66);
+select plan(75);
 
 insert into auth.users(id) values ('c1000000-0000-0000-0000-000000000001');
 create function pg_temp.ai(p_key text) returns void language sql as
@@ -24,6 +24,7 @@ set role authenticated;
 select create_tenant('Other Co','other-co','Other Shop','other-tenant');
 insert into parties(tenant_id,name,client_id) values (current_tenant_id(),'Theirs','other-seller');
 select set_config('m.other',(select id::text from parties where client_id='other-seller'),false);
+select set_config('m.key2',(create_ai_key((select id from shops where tenant_id=current_tenant_id() limit 1))->>'key'),false);
 reset role;
 
 -- Who may call what
@@ -42,7 +43,7 @@ select is(dsb_client_error('23514','new row for relation "x" violates check cons
   'DSB_INTERNAL: the server could not do this (code 23514), please try again later','the database''s do not: only a code');
 select is(dsb_client_error(s,'deadlock detected'),'DSB_BUSY: the server was busy, please try again','worth sending again: '||s)
  from unnest(array['40001','40P01','55P03','53300','23505']) s;
-select ok((select prosrc ~ 'raise log' from pg_proc where oid='dsb_client_error(text,text)'::regprocedure),'the text itself goes to the log');
+select ok((select prosrc ~ 'raise log [^;]*p_sqlstate[^;]*p_message' from pg_proc where oid='dsb_client_error(text,text)'::regprocedure),'the text itself goes to the log');
 select is(dsb_client_error(null,null),'DSB_INTERNAL: the server could not do this (code unknown), please try again later','nothing known is still an answer');
 
 -- Every mistake a reader can make, by the name of the field
@@ -90,13 +91,14 @@ select is(pg_temp.send(pg_temp.head(w::jsonb)),'DSB_AI_INVALID: '||says,'bill: '
  ('{"bill_date":"05/12/2026"}','bill_date must be YYYY-MM-DD, not "05/12/2026"'),
  ('{"bill_date":"-infinity"}','bill_date must be YYYY-MM-DD, not "-infinity"'),
  ('{"bill_date":"2026-11-31"}','bill_date is not a real day: 2026-11-31'),
- ('{"bill_date":"2099-01-01"}','bill date in the future'),
  ('{"bill_date":"0026-12-27"}','bill_date is before 2000: 0026-12-27'),
  ('{"printed_total_paise":"20,100"}','printed_total_paise must be a plain number, not "20,100"'),
  ('{"paid_cash_marked":"maybe"}','paid_cash_marked must be true or false, not "maybe"'),
  ('{"supplier_id":"Ram"}','supplier_id is not an id from the lists: "Ram"'),
  ('{"id":"7"}','id is not an id from the lists: "7"'),
  ('{"bill_no":{"no":7}}','bill_no must be text')) t(w,says);
+select is(pg_temp.send(pg_temp.head(jsonb_build_object('bill_date',current_date+2))),'DSB_AI_INVALID: bill date in the future','bill: the day after tomorrow');
+select ok(pg_temp.send(pg_temp.head(jsonb_build_object('bill_date',current_date+1))) like 'saved %','bill: tomorrow, which is today in India before half past five');
 select is(pg_temp.send(pg_temp.head(jsonb_build_object('ai_note',repeat('n',1001)))),'DSB_AI_INVALID: ai_note has 1001 characters, at most 1000','bill: a long note');
 
 -- Nothing else is refused, and nothing is changed on the way in
@@ -105,6 +107,16 @@ select ok(pg_temp.send('{"client_id":"good","bill_no":4711,"bill_date":"2026-12-
 select is((select jsonb_build_array(d.bill_no,d.bill_date,d.printed_total_paise,d.paid_cash_marked,d.ai_note,l.qty,l.unit_price_paise,l.printed_line_total_paise,l.unit_level,l.flags,l.confidence)
    from purchase_drafts d join purchase_draft_lines l on l.draft_id=d.id where d.client_id like 'ai:%:good'),
   '["4711","2026-12-05",2333300,true,"a note",2.500000,14000,35000,1,[],null]'::jsonb,'is kept as it was sent');
+
+-- A waiting photo is for the key of its own shop
+select set_config('m.page',ai_scans()->0->'pages'->>0,false);
+select ok(ai_scan_photo(current_setting('m.page')::uuid)->>'data' is not null,'the photo for its own shop');
+select pg_temp.ai(current_setting('m.key2'));
+select is(ai_scan_photo(current_setting('m.page')::uuid),'{"error":"DSB_AI_INVALID: this photo is not waiting to be read"}'::jsonb,'none for another''s key');
+select is(ai_scan_problem(current_setting('m.scan')::uuid,'x'),'{"error":"DSB_AI_INVALID: this bill is not waiting to be read"}'::jsonb,'nor may it mark the bill');
+select pg_temp.ai(current_setting('m.key'));
+select is(ai_scan_problem(current_setting('m.scan')::uuid,'  Too dark ')->>'id',current_setting('m.scan'),'its own may');
+select is((select scan_problem from purchase_drafts where id=current_setting('m.scan')::uuid),'Too dark','in its own words');
 
 -- The way every photographed bill goes: it fills the waiting bill, and corrects it later
 create function pg_temp.kept() returns jsonb language sql as $$ select jsonb_build_array(d.status,d.version,d.supplier_id=current_setting('m.party')::uuid,d.bill_no,d.bill_date,d.printed_total_paise,d.paid_cash_marked,d.ai_note,
@@ -160,7 +172,7 @@ end $$;
 select is(pg_temp.others(),'81 tried','junk into every other function of the AI key');
 
 -- A photo that is none
-select is(ai_draft_photo((select id from purchase_drafts where client_id like 'ai:%:good'),'image/png','')->>'error','DSB_AI_INVALID: the photo is empty','an empty photo');
+select is(ai_draft_photo((select id from purchase_drafts where client_id like 'ai:%:good'),'image/png',b)->>'error','DSB_AI_INVALID: the photo is empty','an empty photo') from unnest(array['',' ',null]) b;
 select is(ai_draft_photo((select id from purchase_drafts where client_id like 'ai:%:good'),'image/png','***')->>'error','DSB_AI_INVALID: the photo is not valid base64','a photo that is no base64');
 
 -- A fault nobody foresaw, in each of the ten: a table that is not as they know it
@@ -182,6 +194,16 @@ alter table items rename column deleted_at to zz; alter table parties rename col
 select pg_temp.broken() as said \gset
 rollback to savepoint whole;
 select is(:'said'::text,'10 say only a code','a fault nobody foresaw');
+
+-- Nor in the check of the key, which comes before them
+create function pg_temp.before() returns text language plpgsql as $$
+declare d text; begin perform ai_scans(); return 'nothing raised';
+exception when others then get stacked diagnostics d=pg_exception_detail; return sqlerrm||'|'||coalesce(d,''); end $$;
+savepoint whole;
+alter table ai_calls add constraint zz_not_this check (fn<>'ai_scans') not valid;
+select pg_temp.before() as said \gset
+rollback to savepoint whole;
+select is(:'said'::text,'DSB_INTERNAL: the server could not do this (code 23514), please try again later|','a fault in the check of the key');
 
 select finish();
 rollback;

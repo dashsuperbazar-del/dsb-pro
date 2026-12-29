@@ -62,6 +62,11 @@ describe('aiDraftToPurchaseDraft', () => {
     const d = aiDraftToPurchaseDraft(draft, [line({ received_qty: 2 })], [item], [party], 't', 1);
     expect(d.cards?.[0].qty).toBe('2');
     expect(d.aiNote).toContain('billed 3, received 2');
+    // The amount is for all three: with no rate it goes in no box, so it is said.
+    const paid = { received_qty: 2, unit_price_paise: 0, printed_line_total_paise: 35000 };
+    const none = aiDraftToPurchaseDraft(draft, [line(paid)], [item], [party], 't', 1);
+    expect(none.cards?.[0]).toMatchObject({ qty: '2', price: '' });
+    expect(none.aiNote).toContain('billed 3 for ₹350, received 2');
   });
   it('leaves unknown items unpicked with the bill wording; prices of an unknown unit are told', () => {
     const d = aiDraftToPurchaseDraft(
