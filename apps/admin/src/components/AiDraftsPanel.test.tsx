@@ -96,7 +96,7 @@ const button = (name: string) =>
 test('0113: a bill the app read badly goes back to Claude, after a question; one Claude read does not', async () => {
   api.listBillScans.mockResolvedValue([]);
   api.listAiDrafts.mockResolvedValue([
-    { id: 'd1', status: 'ai_draft', bill_no: '1', read_by: 'phone' },
+    { id: 'd1', status: 'ai_draft', bill_no: '1', read_by: 'phone', printed_total_paise: 12045000 },
     { id: 'd2', status: 'ai_draft', bill_no: '2', read_by: 'claude' },
     { id: 'd3', status: 'in_review', bill_no: '3', read_by: 'phone' },
   ]);
@@ -104,6 +104,8 @@ test('0113: a bill the app read badly goes back to Claude, after a question; one
   await act(async () => render(<AiDraftsPanel {...props} />, host));
   await vi.waitFor(() => expect(host.textContent).toContain('AI drafts (3)'));
   expect(host.textContent!.match(/· read by the app/g)).toHaveLength(2);
+  // The way the rest of the app writes money: a lakh too many is seen at once.
+  expect(host.textContent).toContain('· ₹1,20,450.00');
   // Not Claude's own, and not one that is being entered already.
   expect(host.textContent!.match(/Let Claude read it/g)).toHaveLength(1);
   window.confirm = vi.fn(() => false);

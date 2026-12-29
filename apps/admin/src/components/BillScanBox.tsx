@@ -505,7 +505,7 @@ export function BillScanBox(props: {
                 <button
                   type="button"
                   disabled={hold}
-                  onClick={() => void readScan(props.reader, s)}
+                  onClick={() => void readScan(props.reader, s, true)}
                 >
                   Read here
                 </button>

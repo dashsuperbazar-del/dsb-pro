@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { toRupeeString } from '@dsb-pro/core';
 import {
   findBillForDraft,
   linkAiDraft,
@@ -16,7 +17,7 @@ import {
 import { aiPhotoToBillDocument, keepBillPhoto, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { getOfflineRuntimeIdentity } from '../lib/offlineSync';
 import { readUnsent } from '../lib/ownReader';
-import { aiDraftToPurchaseDraft, paiseText } from '../lib/aiDraftImport';
+import { aiDraftToPurchaseDraft } from '../lib/aiDraftImport';
 import { confirmDiscard } from '../lib/dirtyGuard';
 import { BillScanBox } from './BillScanBox';
 import { partyNamed } from '../lib/partyNames';
@@ -282,7 +283,7 @@ export function AiDraftsPanel(props: {
                     ? 'supplier not in your list'
                     : 'no supplier')}{' '}
               · {d.bill_no || 'no bill no.'} · {d.bill_date ?? 'no date'}
-              {d.printed_total_paise != null ? ` · ₹${paiseText(d.printed_total_paise)}` : ''}
+              {d.printed_total_paise != null ? ` · ${toRupeeString(d.printed_total_paise)}` : ''}
               {d.read_by === 'phone' && <small class="muted"> · read by the app</small>}
             </span>
             <button

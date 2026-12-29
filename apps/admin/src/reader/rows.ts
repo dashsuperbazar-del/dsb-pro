@@ -1,7 +1,16 @@
 import type { Page, Piece } from './see';
 
 /** One word of a line, and where it is on the upright photo. */
-export type Word = { text: string; x0: number; x1: number; piece: Piece; from: number; to: number };
+export type Word = {
+  text: string;
+  x0: number;
+  x1: number;
+  piece: Piece;
+  from: number;
+  to: number;
+  /** Its first letter in the text of the piece. */
+  first: number;
+};
 /** One written line of the bill. `top` to `right` are its edges on the upright photo. */
 export type Row = {
   page: number;
@@ -18,22 +27,31 @@ function wordsOf(piece: Piece): Word[] {
   const left = piece.cx - (piece.w / 2) * Math.cos(piece.a);
   const wide = piece.w * Math.cos(piece.a);
   const re = /[^\s|]+/g;
-  // "255.00KG": a figure and its unit, written together.
+  // "255.00KG": a figure and its unit, written together. "Total28,840": the word and the figure.
   for (const m of piece.text.matchAll(re)) {
-    const parts = /^(\d[\d.,]*)([a-zA-Z]{2,})\.?$/.exec(m[0]);
+    const parts =
+      /^(\d[\d.,]*)([a-zA-Z]{2,})\.?$/.exec(m[0]) ?? /^(\w*total\W?)(\d.*)$/i.exec(m[0]);
     let i = m.index;
-    for (const text of parts ? [parts[1]!, parts[2]!] : [m[0]]) {
+    const [one, two] = parts ? [parts[1]!, parts[2]!] : [m[0], ''];
+    // Where one word goes on into the other they are cut between the two letters: the "l" of "Total900" is no 1.
+    const cut = two ? (piece.at[i + one.length - 1]! + piece.at[i + one.length]!) / 2 : 0;
+    for (const text of two ? [one, two] : [one]) {
+      const first = i;
       const a = piece.at[i] ?? 0;
       const b = piece.at[i + text.length - 1] ?? 1;
       i += text.length;
       const half = 0.5 / Math.max(1, piece.text.length);
+      const from = Math.max(0, Math.floor(a * piece.steps) - 2);
+      const to = Math.min(piece.steps, Math.ceil(b * piece.steps) + 2);
+      const at = Math.round(cut * piece.steps);
       out.push({
         text,
+        first,
         x0: left + Math.max(0, a - half) * wide,
         x1: left + Math.min(1, b + half) * wide,
         piece,
-        from: Math.max(0, Math.floor(a * piece.steps) - 2),
-        to: Math.min(piece.steps, Math.ceil(b * piece.steps) + 2),
+        from: two && first > m.index ? at : from,
+        to: two && first === m.index ? at : to,
       });
     }
   }
@@ -42,24 +60,22 @@ function wordsOf(piece: Piece): Word[] {
 
 const middle = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;
 
+const SIDE = 0.25;
 /** The pieces of a page as lines, top to bottom. Paper curls and photos lean, so each line is followed by its own slope. */
 export function rowsOf(page: Page, n: number): Row[] {
   const list = [...page.pieces].sort((a, b) => a.cx - b.cx);
   const tall = middle(list.map((p) => p.h));
-  // Only longer pieces say how the lines lean; the five nearest above and below count. Worked out once for each piece.
-  const long = list.filter((p) => p.w > p.h * 2).sort((a, b) => a.cy - b.cy);
+  // Only longer pieces say how the lines lean; the five nearest count, those beside it less than those above and below:
+  // curled paper leans one way at the left and another at the right. Worked out once for each piece.
+  const long = list.filter((p) => p.w > p.h * 2);
   const slopes = new Map(
     list.map((at) => {
-      let to = long.findIndex((p) => p.cy >= at.cy);
-      if (to < 0) to = long.length;
-      let from = to;
-      while (to - from < 5 && (from > 0 || to < long.length)) {
-        const up = from > 0 ? at.cy - long[from - 1]!.cy : Infinity;
-        const down = to < long.length ? long[to]!.cy - at.cy : Infinity;
-        if (up <= down) from--;
-        else to++;
-      }
-      return [at, Math.tan(middle(long.slice(from, to).map((p) => p.a)))];
+      const far = (p: Piece) => Math.abs(p.cy - at.cy) + Math.abs(p.cx - at.cx) * SIDE;
+      const near = long
+        .map((p) => ({ a: p.a, d: far(p) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 5);
+      return [at, Math.tan(middle(near.map((p) => p.a)))];
     }),
   );
   const slope = (at: Piece) => slopes.get(at)!;

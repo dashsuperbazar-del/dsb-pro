@@ -172,9 +172,17 @@ export function readItHere(scanId: string, photos?: Blob[]) {
 export const readsItself = (s: BillScan) =>
   canRead() && !s.scan_problem && !doing[s.id] && (tries()[s.id] ?? MOST) < MOST;
 
-/** Reads one waiting bill here and fills its draft. True when its draft is there now, whoever read it. */
-export async function readScan(shop: ReaderShop, s: BillScan): Promise<boolean> {
+/** The bills the owner wants read here, however unclear. */
+const tapped = new Set<string>();
+
+/**
+ * Reads one waiting bill here and fills its draft. True when its draft is there now, whoever read it. Writing it could
+ * hardly read waits for Claude, unless the owner tapped to have it read here (`anyway`).
+ */
+export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): Promise<boolean> {
   if (doing[s.id]?.busy) return false;
+  // Also when its names were changed meanwhile, and it is read once more.
+  if (anyway) tapped.add(s.id);
   const say = (says: string) => tell(s.id, { says, busy: true });
   say('Reading here…');
   setTries(s.id, (tries()[s.id] ?? 0) + 1);
@@ -194,8 +202,16 @@ export async function readScan(shop: ReaderShop, s: BillScan): Promise<boolean> 
       stays('The app found no item lines on it. Let Claude read it, or enter it by hand.');
       return false;
     }
+    const { poor, ...draft } = bill;
+    if (poor && !tapped.has(s.id)) {
+      setTries(s.id, MOST);
+      stays(
+        'Too unclear for the app, so it waits for Claude. Read here makes a draft of it anyway.',
+      );
+      return false;
+    }
     const became = await fillBillScan(s.id, {
-      ...bill,
+      ...draft,
       scan_note: s.scan_note,
       scan_supplier_id: s.scan_supplier_id,
       scan_supplier_name: s.scan_supplier_name,

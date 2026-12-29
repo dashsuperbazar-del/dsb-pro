@@ -1,5 +1,6 @@
 import { figuresIn, plainFigure, type Figure } from './figures';
 import { alike } from './names';
+import { readFigure, THOUSANDS } from './glued';
 import type { Row } from './rows';
 import { NEAR } from './sums';
 
@@ -94,9 +95,10 @@ export const isTotal = (row: Row) => {
   );
 };
 const LAST = /\b(?:grand|g\.?\s*total|net|payable)\b/i;
-/** "C/F 629", "Brought forward 629": the sum so far, written again. No goods, and nothing of an earlier bill. */
+/** "C/F 629", "c/o 629", "Brought forward 629": the sum so far, written again. No goods, and nothing of an earlier bill. */
 export const isCarried = (row: Row) =>
-  /(?:^|\s)[bc]\s?[/.]?\s?f\b|\b(?:carried|brought)\b/i.test(row.text) && onlyFootWords(row.text);
+  /(?:^|\s)[bc]\s?(?:[/.]?\s?f|\/\s?o)\b|\b(?:carried|brought)\b/i.test(row.text) &&
+  onlyFootWords(row.text);
 /** A total of something else: of the tax, of the pieces, of what is owed altogether. */
 const OTHER =
   /\b(?:taxable|tax|[csiu]?gst|qty|quantity|items?|pcs|nos|sav\w*|old|prev\w*|bal|balance|dues?|baki|outstanding|opening|mrp|weight|wt|disc\w*)\b/i;
@@ -139,7 +141,10 @@ export function endFigure(row: Row, least = 2): Figure[] {
       continue;
     if (/.-\d/.test(w.text) && !paise) continue;
     if (paiseAt(row, i)) continue;
-    const list = figuresIn(w.piece, w.from, w.to);
+    const list =
+      THOUSANDS.test(w.text) || /^\W*rs\W?\d/i.test(w.text)
+        ? readFigure(row, i)
+        : figuresIn(w.piece, w.from, w.to);
     if (list.length) return list;
   }
   return [];
@@ -202,7 +207,7 @@ const ofBill = (use: Item[]) => use.filter((i) => !later(i)).reduce((n, i) => n 
  * discount, and then the total: it is that one the shop owes, whatever word stands beside it. An old balance or a
  * payment is not part of the bill.
  * `settled`: the total the lines agree with. `words`: the total in words, in paise. `before`: what the earlier pages come
- * to, each with a total of its own.
+ * to, each with a total of its own. `told`: gets what a total looked like and what it was taken for, where they differ.
  */
 export function billTotal(
   sum: number,
@@ -211,6 +216,7 @@ export function billTotal(
   words: number | null,
   items: Item[] = itemsIn(rows),
   before = 0,
+  told: [number, number][] = [],
 ): number | null {
   const own = settled ?? sum;
   // "Total 4571.00 274.26 274.26 548.52": the last row of a tax summary, the bill is not in it.
@@ -238,6 +244,9 @@ export function billTotal(
   if (settled !== null && explain(said - settled, items)?.some(later)) return found;
   return named.map((t) => t.list[0]!.paise).find((p) => near(p, said)) ?? said;
 
+  function tell(list: Figure[], taken: number) {
+    if (!near(list[0]!.paise, taken)) told.push([list[0]!.paise, taken]);
+  }
   /** The lines add up to `goods`: the lowest row that what is written between them leads to. */
   function from(goods: number): number {
     /** The last figure is what the goods add up to. */
@@ -246,22 +255,34 @@ export function billTotal(
       const value = t.list[0]!.paise;
       // A doubtful figure that may be the one already known is that one. A total that says it ends the search: what
       // stands above it ("Gross Total", with the discount) is not the bill.
-      if (
-        t.list.some((f) => f.cost < 2 && (near(f.paise, goods) || near(f.paise, goods - before)))
-      ) {
-        if (t.named) break;
+      // Not where what is written between them leads to it as it was read.
+      const plain = explain(value - goods, items) ? t.list.slice(0, 1) : t.list;
+      const known = plain.find(
+        (f) => f.cost < 2 && (near(f.paise, goods) || near(f.paise, goods - before)),
+      );
+      if (known) {
+        if (t.named) {
+          tell(t.list, known.paise);
+          break;
+        }
         ends = true;
         continue;
       }
       for (const f of t.list.filter((f) => f.cost < 2).slice(0, 3)) {
         const use = explain(f.paise - goods, items);
-        if (use) return use.some(later) ? goods + ofBill(use) : f.paise;
+        if (use) {
+          tell(t.list, f.paise);
+          return use.some(later) ? goods + ofBill(use) : f.paise;
+        }
         // "Puja Offer 32.00" between them: a word nobody thought of, but its figure is what is missing.
         for (const row of t.other ? [] : oddRows(rows)) {
           const by = endFigure(row)[0]!.paise;
           const rest = f.paise - goods - (f.paise < goods ? -by : by);
           const more = near(rest, 0) ? [] : explain(rest, items);
-          if (more && !more.some(later)) return f.paise;
+          if (more && !more.some(later)) {
+            tell(t.list, f.paise);
+            return f.paise;
+          }
         }
       }
       // Something is missing between the goods and this total: it stands, and the lines do not add up to it.

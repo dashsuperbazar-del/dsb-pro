@@ -664,6 +664,27 @@ test('no lines found: it says so, waits for Claude, and is not tried again and a
   await vi.waitFor(() => expect(own.read).toHaveBeenCalledTimes(2));
 });
 
+test('writing it can hardly read waits for Claude; a tap makes a draft of it all the same', async () => {
+  own.can = true;
+  own.read.mockResolvedValue({ lines: [], ai_note: 'Total not read', poor: true });
+  api.fillBillScan.mockResolvedValue('filled');
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans.mockResolvedValue([waits('r4')]);
+  api.sendBillScan.mockResolvedValue({ id: 'r4', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(row()?.textContent).toContain('Too unclear for the app'));
+  expect(button('⚡ Ask Claude')).toBeDefined();
+  await look();
+  expect(own.read).toHaveBeenCalledTimes(1);
+  expect(api.fillBillScan).not.toHaveBeenCalled();
+  await act(async () => button('Read here')!.click());
+  await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(1));
+  expect(api.fillBillScan.mock.calls[0]![1]).toMatchObject({ ai_note: 'Total not read' });
+  // The server knows nothing of it.
+  expect(api.fillBillScan.mock.calls[0]![1]).not.toHaveProperty('poor');
+});
+
 test('a phone that dies while reading tries twice, never for ever', async () => {
   own.can = true;
   // As left behind by an app that was closed in the middle of its first and its second try.
@@ -740,6 +761,20 @@ test('a send without an answer may have arrived: that bill is not read here too'
   await press('Send this bill (1 page)');
   expect(button('No signal?')).toBeDefined();
   online.mockRestore();
+});
+
+test('the names of a bill change while it is read after a tap: the tap still counts', async () => {
+  own.can = true;
+  own.read.mockResolvedValue({ lines: [line], ai_note: 'Total not read', poor: true });
+  api.fillBillScan.mockResolvedValueOnce('changed').mockResolvedValue('filled');
+  await mount();
+  await pick(photo('one'));
+  api.listBillScans.mockImplementation(async () => [waits('r9')]);
+  api.sendBillScan.mockResolvedValue({ id: 'r9', status: 'scan', match: 'none' });
+  await press('Send this bill (1 page)');
+  await vi.waitFor(() => expect(row()?.textContent).toContain('Too unclear for the app'));
+  await act(async () => button('Read here')!.click());
+  await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(2), { timeout: 5000 });
 });
 
 test('typing here is not a bill begun in the New Bill form around it', async () => {

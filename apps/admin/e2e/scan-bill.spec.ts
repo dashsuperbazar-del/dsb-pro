@@ -380,7 +380,7 @@ test('the app reads a bill itself: asked once, remembered the next time, also wi
   await box.getByLabel('Who is this bill from?').fill('Toy House');
   await send.click();
   await expect(drafts.getByText('· read by the app')).toBeVisible({ timeout: 90000 });
-  await expect(drafts).toContainText('₹1460');
+  await expect(drafts).toContainText('₹1,460.00');
   expect(ai('scans')).toEqual([]);
   await drafts.getByRole('button', { name: 'Open in New Bill' }).click();
   const line = (n: number) => page.getByRole('region', { name: `Item ${n}`, exact: true });

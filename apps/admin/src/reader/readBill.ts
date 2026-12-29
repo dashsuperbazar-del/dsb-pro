@@ -1,4 +1,5 @@
 import { extraOf, itemsIn, lastFigure, later, maybeGoods, withoutNoughts } from './foot';
+import { dayOf, saysDate } from './glued';
 import { handwritten, isUnit, numbersIn, type Goods, type Sheet } from './handwritten';
 import { alike, plain, sizeIn, whichItem, type Known, type KnownItem, type Match } from './names';
 import { printed } from './printed';
@@ -49,8 +50,12 @@ export type BillDraft = {
   printed_total_paise?: number;
   ai_note?: string;
   lines: DraftLine[];
+  /** Hardly anything on it could be read or proven: worth a better reader than this one. */
+  poor?: true;
 };
 
+/** A figure that is no amount. */
+const bare = (paise: number) => (paise / 100).toLocaleString('en-IN');
 const rs = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const cap = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -60,6 +65,9 @@ const DAY = /(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{4}|\d{2})(?!\d)/
 /** "20-Dec-26", "20th December 2026": printed bills write it so. */
 const DAY_NAMED =
   /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]{0,2}(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']{0,2}(\d{4}|\d{2})(?!\d)/gi;
+/** What says that a day is that of a payment, an old balance, an order: not that of the bill. */
+const OTHER_DAY =
+  /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|(?:old|purana)\s+(?:bal\w*|baki|bill|due|khata|hisab|udhar|total|am(?:oun)?t)|bakaya|adv(?:ance)?|bal(?:ance)?|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i;
 /** The date on the bill: beside the word if there is one, never a day to come or more than a year ago. */
 export function dateIn(rows: Row[], today: string): string | null {
   const now = Date.parse(today);
@@ -86,9 +94,7 @@ export function dateIn(rows: Row[], today: string): string | null {
         before = no[1]! + before;
       if (
         // The date of a payment or of an old balance is not that of the bill.
-        /due|exp|mfg|dob|order|\b(?:paid|payments?|jama|rec(?:eive)?d|ch(?:e)?q(?:ue)?|last|prev\w*|bal\w*|baki|upi|neft|as\s+on)\b|\bp\.?\s?o\b|challan|deliver|despatch|dispatch|\back|\b(?:l\.?r|r\.?r|ref|valid|print|e-?way)\b/i.test(
-          before,
-        )
+        OTHER_DAY.test(before)
       )
         continue;
       found.push({ day, near: /da?te?d?\b/i.test(before) });
@@ -98,6 +104,26 @@ export function dateIn(rows: Row[], today: string): string | null {
   return days.size === 1 ? [...days][0]! : null;
 }
 
+/** The one day that the words of these rows can stand for. "21/12" without a year may be a plot or a page: only beside
+ * the word "Date", or in a row of its own. */
+const strokes = (rows: Row[], today: string) => {
+  const days = rows
+    .filter((r) => !OTHER_DAY.test(r.text) && !extraOf(r) && !CASH.test(r.text))
+    .flatMap((r) => {
+      const said = saysDate(r);
+      return r.words.flatMap((w) =>
+        said ||
+        w.text.replace(/\D/g, '').length > 5 ||
+        (r.words.length === 1 && /^\W*\d\d\//.test(w.text))
+          ? (dayOf(w.text, today, said) ?? [])
+          : [],
+      );
+    });
+  return new Set(days).size === 1 ? days[0]! : null;
+};
+/** "Cash 21/12": a payment. "Cash Memo": the bill. */
+const CASH = /\bcash\b(?!\s*(?:memo|bill))/i;
+
 export function billNoIn(rows: Row[]): string | null {
   for (const r of rows) {
     const m =
@@ -106,8 +132,33 @@ export function billNoIn(rows: Row[]): string | null {
       );
     if (m && /\d/.test(m[1]!) && !/^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(m[1]!)) return m[1]!;
   }
+  // Tally writes it below its heading: the word that starts right under "Invoice No.".
+  for (const [i, r] of rows.entries()) {
+    const k = r.words.findIndex(
+      (w, k) => /^(?:invoice|inv|bill)$/i.test(w.text) && /^no\b/i.test(r.words[k + 1]?.text ?? ''),
+    );
+    const w = r.words[k];
+    if (!w || /way$/i.test(r.words[k - 1]?.text ?? '')) continue;
+    const { h, cy } = w.piece;
+    const under = rows
+      .slice(i + 1, i + 3)
+      .flatMap((n) => n.words)
+      .find((n) => Math.abs(n.x0 - w.x0) < h && n.piece.cy > cy && n.piece.cy < cy + h * 2.2);
+    // Not a phone number, nor a PIN code, a GST number, the "1" of the first line or its "12 pkt".
+    if (
+      under &&
+      under.piece.text.trim() === under.text &&
+      !/^(?:\d{6}|\d\d[A-Z]{5}\d{4}[A-Z\d]{4})$/i.test(under.text) &&
+      /^(?=.*\d)[A-Z\d][A-Z\d/-]{1,24}$/i.test(under.text) &&
+      !/^\d{9,}$/.test(under.text) &&
+      !DAY_ONLY.test(under.text)
+    )
+      return under.text;
+  }
   return null;
 }
+/** "23-Dec-26", "28/12/26". */
+const DAY_ONLY = /^\d{1,2}[-/][a-z\d]{1,9}[-/]\d{2,4}$/i;
 
 const GSTIN = /\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]/g;
 /** Who the bill is from. The shop itself is on it too, as the buyer. */
@@ -141,6 +192,8 @@ export function supplierIn(head: Row[], about: About): { id?: string; name?: str
   return {};
 }
 
+const TRADE =
+  /\b(?:trad(?:er|ing)|enterpris|agenc|stores?|bhandar|company|co|mart|distribut|sales|industr|foods?|bro(?:ther)?s|sons|marketing|udyog|suppl(?:y|ier)|wholesale|pvt|ltd|llp|products?|mills?|kirana|centre|center|services\b)/i;
 /** A name in big, clear print at the top of a printed bill is the seller's, unless it is ours. */
 function printedName(head: Row[], about: About): string | undefined {
   const own = plain(about.shopName).replaceAll(' ', '');
@@ -153,14 +206,43 @@ function printedName(head: Row[], about: About): string | undefined {
         p.sure >= 0.93 &&
         t.replace(/[^a-z]/g, '').length >= 5 &&
         !/\d{3}/.test(t) &&
+        // "Shree Ganeshaya Namah", "Quality is our motto" stand above the seller.
+        !/\b(?:nama[hk]\w*|prasann\w*|motto|satisfaction|thank\w*|visit)\b|^(?:ja[iy] mata di|sh?ubh? labh)$/.test(
+          t,
+        ) &&
         !/^(m s|to|buyer|bill to|consignee)\b/.test(t) &&
-        !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|date|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
+        !/\b(invoice|tax|original|duplicate|copy|cash|credit|memo|gst\w*|phone|mob\w*|buyer|dated?|no|email|orissa|odisha|state|road|dist|delivery|note|order|despatch\w*|terms|ref\w*|sales|man)\b/.test(
           t,
         ) &&
         !(own && alike(t.replaceAll(' ', ''), own) > 0.6)
       );
     })
-    .sort((a, b) => b.h - a.h);
+    .sort((a, b) => b.h - a.h)
+    // So may "Quality and service". "Om Traders" is a seller, and so is what is written the biggest by far: "Om Dairy".
+    .filter(
+      (p, i, all) =>
+        (!i && p.h >= 1.3 * (all[1]?.h ?? 0)) ||
+        TRADE.test(p.text) ||
+        !/\b(?:ja[iy]|om|bismillah|allah|quality|servi\w+|welcome|trust\w*|our|labh)\b/.test(
+          plain(p.text),
+        ),
+    );
+  // Tally: the seller stands first, above the "Consignee" and the "Buyer".
+  const to = head.findIndex((r) =>
+    /^\W*(?:consignee|buyer|bill(?:ed)? to|ship(?:ped)? to)\b/i.test(r.text),
+  );
+  const over = new Set(head.slice(0, Math.max(0, to)).flatMap((r) => r.words.map((w) => w.piece)));
+  // `list` is sorted by height: of those as big as the biggest, the uppermost.
+  const above = list.filter((p) => over.has(p));
+  const big = above.filter((p) => p.h >= above[0]!.h * 0.9).sort((a, b) => a.cy - b.cy);
+  // Two about equally big: the one that says it is a business, else the upper one only if it is a bit bigger.
+  const seller =
+    big.length < 2
+      ? big[0]
+      : (big.find((p) => TRADE.test(p.text)) ??
+        (big[0]!.h >= Math.max(...big.slice(1).map((p) => p.h)) ? big[0] : undefined));
+  if (seller && seller.h >= list[0]!.h * 0.75)
+    return seller.text.trim().replace(/\s*\(\d\d-\d\d\)$/, '');
   const [first, second] = list;
   return first && (!second || first.h >= second.h * 1.15) ? first.text.trim() : undefined;
 }
@@ -170,7 +252,7 @@ const SAME: Record<string, string> = {
   packets: 'pkt', pack: 'pkt', packs: 'pkt', dz: 'dozen', dzn: 'dozen', doz: 'dozen', dozens: 'dozen', ctns: 'ctn',
   carton: 'ctn', cartons: 'ctn', cases: 'case', bx: 'box', boxes: 'box', bags: 'bag', bundles: 'bundle', bdl: 'bundle',
   jars: 'jar', sets: 'set', tins: 'tin', btls: 'bottle', btl: 'bottle', bottles: 'bottle', strips: 'strip', piece: 'pc',
-  pieces: 'pc',
+  pieces: 'pc', ps: 'pc',
 }; // prettier-ignore
 const unitKey = (t: string) => {
   const u = t.toLowerCase().replace(/[^a-z]/g, '');
@@ -185,11 +267,15 @@ const levelOf = (item: KnownItem, unit: string) =>
 /** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
 const without = (t: string) => {
   // "CHINI 50KG 10-0 pkt 55.50/Kg"
-  const name = t.replace(PRICED, '');
+  const name = t.replace(PRICED, '').replace(COUNTED, '');
   if (name !== t) return name.trim();
   return withoutCount(t);
 };
 const PRICED = /\s+\d{1,4}\s?-?\s?\d{0,3}\s*[a-z]{2,8}\.?\s+[\d.,]+\s?\/\s?[a-z]{1,8}\b.*$/i;
+/** "P1 10 × 1210", the way a line by hand is written down here once its count and rate are proven. "P1>10X1210", the way
+ * it was before. */
+const COUNTED =
+  /(?:\s+\d{1,3}(?: [a-z/]{1,8})? × \d[\d.]*|[>+]\d{1,3}\s?(?:c\/?[s5])?\s?[x×*@]\s?\d{2,6}\W*)$/i;
 const withoutCount = (t: string) =>
   t
     .replace(/\s*[x×*=-]?\s*(?<!\d)\d+(?!\d|\s*(?:gms?|g|ml)\b)\s*[a-z]{0,4}\.?\s*-?$/i, '')
@@ -227,6 +313,7 @@ const SIZE_UNIT = /^(kgs?|gms?|g|ml|ltrs?|l)$/i;
 /** The quantity of a handwritten line. `last` is what one unit of this item cost before. */
 function countOf(g: Goods, last: number | null): Count {
   const amount = g.amount ?? 0;
+  if (g.checked) return { qty: g.qty!, rate: Math.round(g.rate! * 100), how: 'sure' };
   const nums = numbersIn(g.middle).filter((n) => !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name));
   const fits = (paise: number) => Math.abs(paise - amount) <= Math.max(50, amount * 0.002);
   if (amount > 0) {
@@ -422,7 +509,13 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   // With headings it is a bill like any other, though a reference stands below it.
   const headed = list && printed(rows);
   if (headed && headed.goods.length > list!.goods.length) [list, table] = [null, headed];
-  const sheet: Sheet = table ?? handwritten(rows);
+  // A cash memo with printed headings, filled in by hand: the writing keeps to no column, what it adds up to counts.
+  const priced = table?.goods.filter((g) => g.amount !== null) ?? [];
+  if (table && !list && !table.adds && priced.every((g) => g.sure < 0.93)) {
+    const byHand = handwritten(rows, about.today);
+    if (byHand.adds && byHand.goods.length >= Math.max(2, priced.length)) table = null;
+  }
+  const sheet: Sheet = table ?? handwritten(rows, about.today);
   if (!sheet.goods.length) return null;
   const from = supplierIn(sheet.head, about);
   if (!from.id && !from.name && table && !list) from.name = printedName(sheet.head, about);
@@ -445,7 +538,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const g = table ? read : { ...read, name: tidy(read.name) };
     const letters = /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ?? '';
     const only =
-      !letters || (sizeIn(g.name) !== null && !plain(g.name.replace(/\d+\s*[a-z]+/gi, '')).length);
+      (!letters && !(g.checked && /[a-z]/i.test(g.name))) ||
+      (sizeIn(g.name) !== null && !plain(g.name.replace(/\d+\s*[a-z]+/gi, '')).length);
     let text = [g.name, ...g.middle.map((w) => w.text), g.written ?? ''].join(' ').trim();
     // A line with nothing but a size goes on with the name above it.
     // An amount and nothing else: what it is for is asked, it is not the item above once more.
@@ -471,8 +565,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
           ? (g.rate! * 100 * g.amount!) / (g.net ?? g.amount!)
           : null,
       amount: g.amount,
-      counts: table ? (g.qty ? [g.qty] : []) : countsIn(g).whole,
-      parts: table ? [] : countsIn(g).parts,
+      counts: table || g.checked ? (g.qty ? [g.qty] : []) : countsIn(g).whole,
+      parts: table || g.checked ? [] : countsIn(g).parts,
       sure: g.sure,
       unit: (item: KnownItem) => levelOf(item, paper),
     };
@@ -592,7 +686,17 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         line.proposed_item_name = cap(said, 120);
       if (count.how === 'check') flags.push('check');
     }
-    if (g.doubt && !flags.includes('check')) flags.push('check');
+    if ((g.doubt || g.saw || g.word) && !flags.includes('check')) flags.push('check');
+    const called = (item && match!.sure ? name : cap(g.name, 40)) || 'A line';
+    if (g.saw)
+      ofLines.push(
+        `${called}: looks like ${rs(g.saw)}, ${rs(g.amount ?? 0)} fits the total. Compare it with the paper`,
+      );
+    if (g.word)
+      ofLines.push(
+        `${called}: looks like "${cap(g.word, 20)}", taken as ${rs(g.amount ?? 0)}. Compare it with the paper`,
+      );
+    if (g.left) ofLines.push(`${called}: ${bare(g.left)} beside ${rs(g.amount ?? 0)} is left out`);
     if (table && count.how === 'none' && g.qty !== null && g.rate !== null)
       ofLines.push(
         `${item && match!.sure ? name : cap(g.name, 40)}: ${g.qty} × ₹${g.rate} is not ${rs(g.net ?? g.amount ?? 0)}, check the quantity`,
@@ -617,7 +721,14 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     dateIn(
       rows.filter((r) => /\bda?te?d?\b/i.test(r.text)),
       about.today,
-    );
+    ) ??
+    // "28/12", or with its strokes read as ones.
+    (table
+      ? null
+      : strokes(
+          rows.filter((r) => !sheet.goods.some((g) => g.row === r)),
+          about.today,
+        ));
   const sum = sheet.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
   if (!from.id && !from.name) notes.unshift('Supplier not read, pick who the bill is from');
   if (sheet.others)
@@ -630,6 +741,25 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     notes.push(
       `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}, check every amount`,
     );
+  // A rupee more or less is rounding only where there are paise to round.
+  else if (
+    !table &&
+    Math.abs(sum - sheet.total) === 100 &&
+    // "Round off 1" says so itself.
+    ![...sheet.extras, ...sheet.foot].some((r) =>
+      /(?:round|off|less|disc).*[^\d.,]1(?:\.00)?\W*$/i.test(r.text),
+    ) &&
+    sheet.goods.every((g) => (g.amount ?? 0) % 100 === 0)
+  )
+    notes.push(
+      `The lines add up to ${rs(sum)} but the bill says ${rs(sheet.total)}: one of the figures may be a rupee off`,
+    );
+
+  for (const [looked, taken] of sheet.saw ?? [])
+    notes.push(
+      `The total was read as ${rs(looked)}, ${rs(taken)} fits the rest of the bill: compare it with the paper`,
+    );
+  if (sheet.left) notes.push(`${bare(sheet.left)} beside the total is left out`);
   if (sheet.taxed)
     notes.push(
       sheet.taxed === 'each'
@@ -674,6 +804,22 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   notes.push(...ofLines.slice(0, ofLines.length - rest));
   if (rest) notes.push(`${rest} more ${rest === 1 ? 'line' : 'lines'} to check`);
   const no = sheet.no ?? (sheet.others ? null : billNoIn(rows));
+  // By hand, nothing adds up to a total near it, and most lines are neither known goods nor proven by count times rate.
+  const firm = lines.filter(
+    (l) =>
+      l.match?.sure ||
+      l.g.checked ||
+      // The count and the rate on the paper give the amount.
+      (l.count.how !== 'worked' &&
+        l.count.rate !== null &&
+        Math.round(l.count.qty * l.count.rate) === l.g.amount),
+  ).length;
+  const poor =
+    !table &&
+    !sheet.adds &&
+    lines.length > 2 &&
+    firm * 2 < lines.length &&
+    (sheet.total === null || Math.abs(sheet.total - sum) > sheet.total / 4);
   return {
     ...(from.id
       ? { supplier_id: from.id }
@@ -685,5 +831,6 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     ...(sheet.total !== null ? { printed_total_paise: sheet.total } : {}),
     ai_note: cap(notes.join('. '), 1000),
     lines: out,
+    ...(poor ? { poor } : {}),
   };
 }
