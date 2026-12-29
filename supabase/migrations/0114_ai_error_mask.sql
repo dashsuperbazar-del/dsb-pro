@@ -350,3 +350,49 @@ end $function$
 
 ;
 
+-- re-created: set_sale_prices (F1 extension: mask data/constraint errors; keep intentional messages the client classifier matches)
+CREATE OR REPLACE FUNCTION public.set_sale_prices(p_shop_id uuid, p_prices jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_out jsonb:='{}'::jsonb; v_row record; v_id uuid; v_error text;
+begin
+ if not has_perm('MANAGE_MASTER_DATA') then raise exception 'not permitted'; end if;
+ perform phase3_assert_shop(p_shop_id);
+ if p_prices is null or jsonb_typeof(p_prices)<>'array' or jsonb_array_length(p_prices) not between 1 and 1200 then
+   raise exception 'DSB_INVALID_PRICES: 1 to 1200 prices';
+ end if;
+ if exists(select 1 from jsonb_array_elements(p_prices) e where jsonb_typeof(e)<>'object' or coalesce(btrim(e->>'client_id'),'')='')
+   or (select count(distinct e->>'client_id') from jsonb_array_elements(p_prices) e)<>jsonb_array_length(p_prices) then
+   raise exception 'DSB_INVALID_PRICES: every price needs its own client_id';
+ end if;
+ for v_row in select e from jsonb_array_elements(p_prices) e
+   order by e->>'item_id',e->>'kind',e->>'unit_level',e->>'pack',e->>'client_id' loop
+   v_id:=null; v_error:=null;
+   begin
+     -- MRP and cost are not sale prices.
+     if coalesce(v_row.e->>'kind','') not in ('retail','wholesale') or coalesce((v_row.e->>'price_paise')::bigint,0)<=0 then
+       raise exception 'invalid price';
+     end if;
+     if v_row.e->>'pack' is null then
+       v_id:=set_item_price((v_row.e->>'item_id')::uuid,p_shop_id,v_row.e->>'kind',(v_row.e->>'unit_level')::smallint,
+         (v_row.e->>'price_paise')::bigint,v_row.e->>'client_id');
+     else
+       v_id:=set_carton_price(p_shop_id,(v_row.e->>'item_id')::uuid,v_row.e->>'kind',(v_row.e->>'pack')::numeric,
+         (v_row.e->>'price_paise')::bigint,v_row.e->>'client_id');
+     end if;
+   exception
+     -- Only a refusal of this one price. A lock, a time limit or a lost connection fails the whole request, and the
+     -- same ids are sent again.
+     when raise_exception then v_error:=sqlerrm; -- F1: intentional messages (incl. ones billSalePrices.isPermanentPriceError matches) pass through
+     when data_exception or integrity_constraint_violation then v_error:=dsb_client_error(sqlstate,sqlerrm); -- F1: mask raw Postgres internals (CWE-209)
+   end;
+   v_out:=v_out||jsonb_build_object(v_row.e->>'client_id',jsonb_strip_nulls(jsonb_build_object('id',v_id,'error',v_error)));
+ end loop;
+ return v_out;
+end $function$
+
+;
+
