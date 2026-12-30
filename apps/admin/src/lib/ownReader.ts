@@ -14,7 +14,6 @@ import {
 } from '@dsb-pro/adapters';
 import { canRead, readOnPhone, type BillDraft, type Known, type Progress } from '../reader';
 import { base64Bytes } from './aiDraftPhoto';
-import { crash } from './crash';
 import { keepReaderMemory, keptReaderMemory } from './offlineSync';
 
 export { canRead };
@@ -105,26 +104,6 @@ const why = (e: unknown) =>
       ? 'this phone stopped the reading, it may be short of memory'
       : (e as Error).message;
 
-// The phone closes an app that needs too much memory without a word. A mark left standing says it was reading then (0115);
-// the owner may also have closed it.
-const READING = 'dsb-reading';
-function mark(on: boolean) {
-  try {
-    if (on) localStorage.setItem(READING, '1');
-    else localStorage.removeItem(READING);
-  } catch {
-    // Then only this one hint is missing.
-  }
-}
-try {
-  if (localStorage.getItem(READING)) {
-    mark(false);
-    crash('closed');
-  }
-} catch {
-  // As above.
-}
-
 type Said = { supplierId: string | null; supplierName: string | null; note: string | null };
 async function read(shop: ReaderShop, said: Said, photos: Blob[], tell: (says: string) => void) {
   tell('Reading here…');
@@ -135,14 +114,14 @@ async function read(shop: ReaderShop, said: Said, photos: Blob[], tell: (says: s
     shopName: kept.shopName,
     parties: shop.parties.map((p) => ({ id: p.id, name: p.name, gstin: p.gstin })),
   };
-  mark(true);
+  globalThis.dsbCrash?.reading(true);
   try {
     return await readOnPhone(photos, about, knownFrom(kept, shop.items), (p) => tell(step(p)));
   } catch (e) {
-    crash('reader', e);
+    globalThis.dsbCrash?.('reader', e);
     throw e;
   } finally {
-    mark(false);
+    globalThis.dsbCrash?.reading(false);
   }
 }
 

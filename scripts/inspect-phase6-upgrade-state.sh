@@ -2554,11 +2554,13 @@ do $$ begin
 end $$;
 select (select present from _crashlog_receipt),
  (select count(*) from (values
-   (exists(select 1 from pg_class c where c.oid=to_regclass('public.crash_reports') and c.relrowsecurity and not has_table_privilege('anon',c.oid,'select')
+   (exists(select 1 from pg_class c where c.oid=to_regclass('public.crash_reports') and c.relrowsecurity and has_table_privilege('authenticated',c.oid,'select') and not has_table_privilege('anon',c.oid,'select')
      and not has_table_privilege('authenticated',c.oid,'insert') and not has_table_privilege('authenticated',c.oid,'update') and not has_table_privilege('authenticated',c.oid,'delete'))),
-   (exists(select 1 from pg_policies where schemaname='public' and tablename='crash_reports' and policyname='crash_reports_read' and position('current_tenant_id' in qual)>0)
-     and to_regclass('public.crash_reports_newest') is not null),
-   (exists(select 1 from pg_proc p where p.oid=to_regprocedure('public.report_crashes(jsonb)') and p.prosecdef and not has_function_privilege('anon',p.oid,'execute')
+   (exists(select 1 from pg_policies where schemaname='public' and tablename='crash_reports' and policyname='crash_reports_read' and cmd='SELECT'
+       and qual like '((tenant_id = current_tenant_id()) AND %' and position('current_role' in qual)>0 and position('happened_at >' in qual)>0 and position(' OR ' in qual)=0)
+     and (select count(*) from pg_policies where schemaname='public' and tablename='crash_reports')=1 and to_regclass('public.crash_reports_newest') is not null),
+   (exists(select 1 from pg_proc p where p.oid=to_regprocedure('public.dsb_crash_number(text,integer,integer)') and not has_function_privilege('anon',p.oid,'execute') and not has_function_privilege('authenticated',p.oid,'execute'))
+     and exists(select 1 from pg_proc p where p.oid=to_regprocedure('public.report_crashes(jsonb)') and p.prosecdef and not has_function_privilege('anon',p.oid,'execute')
      and has_function_privilege('authenticated',p.oid,'execute'))),
    (exists(select 1 from pg_proc p where p.oid=to_regprocedure('public.ai_crash_reports(integer)') and p.prosecdef and position('dsb_ai_auth' in p.prosrc)>0
      and has_function_privilege('anon',p.oid,'execute') and not has_function_privilege('authenticated',p.oid,'execute')))

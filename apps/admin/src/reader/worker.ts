@@ -179,7 +179,7 @@ self_.onmessage = (e) => {
   const failed = (id?: number) => (err: unknown) =>
     self_.postMessage({
       failed: err instanceof Error ? err.message : String(err),
-      stack: (err as Error | undefined)?.stack,
+      stack: `${(err as Error | undefined)?.name}\n${(err as Error | undefined)?.stack}`,
       ...(id === undefined ? {} : { id }),
     });
   if (ask.do === 'piece')

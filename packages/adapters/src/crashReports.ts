@@ -1,6 +1,6 @@
 import { getSupabaseClient } from './client';
 
-/** 0115: what broke on a phone. No names, amounts or words of a bill; the server refuses anything but this form. */
+/** 0115: what broke on a phone. No names, amounts or words of a bill: `crashSend.ts` lets none through. */
 export type CrashReport = {
   id: string;
   kind: string;

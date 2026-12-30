@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import '../quickBill.css';
 // Quick Bill (owner decisions 4 Dec 2026). A calculator-fast way to BUILD a bill; it never posts a sale.
 // Each of Bill 1/2/3 is a held cart tagged 'quick', saved on this device on every change (and when the app is
@@ -416,7 +417,7 @@ export function QuickBillScreen() {
       setErr('');
       setMsg(`Saved: "${l.name}" now means ${l.itemName}.`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errorSays(e));
     }
   }
   function addQuick(ev?: Event, textIn?: string) {

@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
@@ -17,6 +19,15 @@ const commit = resolveCommit(process.env.GITHUB_SHA, () =>
   }),
 );
 const builtAt = new Date().toISOString();
+
+// The first script of all (0115): it notes what breaks, so it may not be one of the app's own files. Without its comments,
+// and hashed like the others: a phone never goes on with an old one.
+const crashJs = readFileSync(new URL('./crash.js', import.meta.url), 'utf8').replace(
+  /^\s*(?:\/\/.*|\/\*.*\*\/)?\n?/gm,
+  '',
+);
+const crashHash = createHash('sha256').update(crashJs).digest('base64url').slice(0, 8);
+const crashFile = `assets/crash-${crashHash}.js`;
 
 // The bill reader (its thread, its models and the program that runs them, ~14 MB) is downloaded only by a phone that
 // reads a bill. It lies in its own folder: not in the shell the service worker stores at install, nor in its size limit.
@@ -46,6 +57,19 @@ export default defineConfig({
   plugins: [
     preact(),
     {
+      name: 'dsb-crash-js',
+      transformIndexHtml: (_html, { bundle }) => [
+        {
+          tag: 'script',
+          attrs: { src: base + (bundle ? crashFile : 'crash.js'), 'data-version': commit },
+          injectTo: 'head-prepend',
+        },
+      ],
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: crashFile, source: crashJs });
+      },
+    },
+    {
       name: 'dsb-version-json',
       apply: 'build',
       generateBundle(_options, bundle) {
@@ -60,7 +84,7 @@ export default defineConfig({
           type: 'asset',
           fileName: 'precache.json',
           source: JSON.stringify(
-            Object.keys(bundle)
+            [...new Set([crashFile, ...Object.keys(bundle)])]
               .filter((f) => /\.(js|css)$/.test(f) && !f.startsWith('reader/'))
               .sort(),
           ),

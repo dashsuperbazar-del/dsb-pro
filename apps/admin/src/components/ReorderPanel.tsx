@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { withGroupStock } from '../lib/itemGroups';
 import { useState } from 'preact/hooks';
 import { getItemSalesReport, getShopSettings, listItems, listStock } from '@dsb-pro/adapters';
@@ -60,7 +61,7 @@ export function ReorderPanel({ shop, businessDate }: { shop: string; businessDat
       setShopName(settings?.name ?? '');
       setMsg(r.length ? '' : 'Nothing needs reordering for that cover.');
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     }
   }
 

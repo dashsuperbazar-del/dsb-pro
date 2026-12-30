@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { ReorderPanel } from '../components/ReorderPanel';
 import { Gstr1Panel } from '../components/Gstr1Panel';
 import { formatQuantity } from '@dsb-pro/core';
@@ -142,7 +143,7 @@ export function ReportsScreen() {
       setMsg('');
     } catch (e) {
       setProfit(null);
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     } finally {
       setProfitBusy(false);
     }

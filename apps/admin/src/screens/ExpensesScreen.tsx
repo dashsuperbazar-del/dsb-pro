@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   getDayBook,
@@ -128,7 +129,7 @@ export function ExpensesScreen() {
     try {
       savePendingIntent(pendingKey(shop), { req, clientId }, { retry: isRetry });
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
       return;
     }
     setBusy(true);

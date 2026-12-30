@@ -3,7 +3,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { lazyScreen } from './lazyScreen';
-import { crashesHere } from './crash';
 
 const host = document.createElement('div');
 document.body.append(host);
@@ -49,15 +48,18 @@ test('offline: first failure offers Try again, a second failure asks to reload',
   expect(host.textContent).toContain('needs the latest version');
 });
 
-test('a page that does not open is reported (0115), one that is only not here yet is not', async () => {
-  localStorage.clear();
-  const Screen = lazyScreen(() => Promise.reject(new TypeError('Failed to fetch')));
-  setOnline(false);
+test('a page that does not open is reported (0115), and shown the same without crash.js', async () => {
+  setOnline(true);
+  const crash = vi.fn();
+  vi.stubGlobal('dsbCrash', crash);
+  const why = new TypeError('Failed to fetch dynamically imported module');
+  const Screen = lazyScreen(() => Promise.reject(why));
   await act(async () => render(<Screen />, host));
   await flush();
-  expect(crashesHere()).toEqual([]);
-  setOnline(true);
-  await act(async () => button('Try again').click());
+  expect(crash.mock.calls).toEqual([['load', why]]);
+  vi.stubGlobal('dsbCrash', undefined);
+  act(() => render(null, host));
+  await act(async () => render(<Screen />, host));
   await flush();
-  expect(crashesHere()).toMatchObject([{ kind: 'load', text: 'TypeError: Failed to fetch' }]);
+  expect(host.textContent).toContain('needs the latest version');
 });

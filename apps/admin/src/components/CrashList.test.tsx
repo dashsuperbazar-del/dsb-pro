@@ -39,7 +39,7 @@ test('says what broke, where and on which phone, and copies the rest for Claude'
   vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
   await show();
   const rows = [...host.querySelectorAll('li')].map((l) => l.textContent);
-  expect(rows[0]).toContain('Something broke (3 times)');
+  expect(rows[0]).toContain('The app broke (3 times)');
   expect(rows[0]).toContain('Stock close');
   expect(rows[0]).toContain('Android 14 Chrome 131');
   expect(rows[1]).toContain('The app closed while it read a bill');

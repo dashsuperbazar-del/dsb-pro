@@ -1,4 +1,3 @@
-import './lib/crashWatch';
 import { render } from 'preact';
 import { App } from './App';
 import './tokens.css';
@@ -49,6 +48,16 @@ if ('serviceWorker' in navigator) {
     window.setTimeout(go, 1500);
   }
 }
+
+// 0115: what crash.js noted is sent from here, not by a page: also when the first page is what broke.
+let soon: ReturnType<typeof setTimeout>;
+addEventListener('dsb-crashes', () => {
+  clearTimeout(soon);
+  soon = setTimeout(
+    () => void import('./rareScreens').then((m) => m.sendCrashes()).catch(() => undefined),
+    3000,
+  );
+});
 
 render(<App />, document.getElementById('app')!);
 // Drop the static first-paint shell (index.html) now that the real header is on screen.

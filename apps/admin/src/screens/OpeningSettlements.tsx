@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getSettlementOptions,
@@ -77,7 +78,7 @@ export function OpeningSettlements(props: {
     try {
       savePendingIntent(key, cur, { retry: pending !== null });
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
       return;
     }
     setPending(cur);

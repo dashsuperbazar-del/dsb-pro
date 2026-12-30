@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 const { Client } = pg;
-const connectionString = process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const connectionString =
+  process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const ownerId = randomUUID();
 const slug = `stock-recovery-${randomUUID()}`;
 
@@ -38,7 +39,10 @@ try {
   await admin.query('insert into auth.users(id) values($1)', [ownerId]);
   await admin.query('begin');
   await asAuthenticated(admin);
-  await admin.query("select create_tenant('Stock Recovery Race',$1,'Main Shop',$2)", [slug, `tenant-${randomUUID()}`]);
+  await admin.query("select create_tenant('Stock Recovery Race',$1,'Main Shop',$2)", [
+    slug,
+    `tenant-${randomUUID()}`,
+  ]);
   const ids = await admin.query(`
     select current_tenant_id() as tenant_id,
            (select id from shops where tenant_id=current_tenant_id() and is_default limit 1) as shop_id
@@ -83,7 +87,9 @@ try {
     ),
   ]);
   if (!results.every((result) => result.ok)) {
-    throw new Error(`concurrent recovery and authorized sale must both succeed: ${JSON.stringify(results)}`);
+    throw new Error(
+      `concurrent recovery and authorized sale must both succeed: ${JSON.stringify(results)}`,
+    );
   }
 
   const proof = await admin.query(
@@ -98,7 +104,9 @@ try {
     throw new Error(`serialized projection lost or duplicated a movement: ${JSON.stringify(row)}`);
   }
 
-  console.log('negative-stock recovery concurrency: +2 purchase and authorized -1 sale serialized from -3 to exactly -2 with both ledger movements preserved');
+  console.log(
+    'negative-stock recovery concurrency: +2 purchase and authorized -1 sale serialized from -3 to exactly -2 with both ledger movements preserved',
+  );
 } finally {
   await admin.end();
 }

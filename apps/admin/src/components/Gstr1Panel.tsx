@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getGstr1Filings,
@@ -49,7 +50,7 @@ export function Gstr1Panel(props: { shop: string; businessDate: string; isOwner:
       setReport(buildGstr1(lines, s.gstin));
     } catch (e) {
       setReport(null);
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     } finally {
       setBusy(false);
     }
@@ -77,7 +78,7 @@ export function Gstr1Panel(props: { shop: string; businessDate: string; isOwner:
       setMsg(`${period} marked filed. Any later change to that month will be flagged here.`);
       await refreshFilings();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     }
   }
 

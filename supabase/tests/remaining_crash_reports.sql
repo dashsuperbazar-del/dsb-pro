@@ -1,7 +1,7 @@
 -- 0115 crashlog: what broke on a phone, kept 30 days; no names, amounts or words of a bill; nobody reads another shop's.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(50);
+select plan(65);
 
 insert into auth.users(id) select ('c5000000-0000-0000-0000-00000000000'||n)::uuid from generate_series(1,5) n;
 create function pg_temp.as_user(n int) returns void language sql as
@@ -44,7 +44,10 @@ select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001')),1,
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001','{"times":9}')),0,'the same report sent again is not a second one');
 select is((select count(*) from crash_reports),0::bigint,'a cashier does not read them');
 reset role;
-select is((select times from crash_reports where id='d5000000-0000-0000-0000-000000000001'),2,'and the first one stays as it was');
+select is((select times from crash_reports where id='d5000000-0000-0000-0000-000000000001'),9,'but it carries the higher count');
+select pg_temp.as_user(3); set role authenticated;
+select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001','{"times":3,"what":"RangeError"}')),0,'an older answer that comes late'); reset role;
+select is((select times||what from crash_reports where id='d5000000-0000-0000-0000-000000000001'),'9TypeError; Cannot read properties of undefined','lowers nothing and changes nothing');
 select ok((select created_by is null from crash_reports where id='d5000000-0000-0000-0000-000000000001'),'who held the phone is not kept');
 select ok((select happened_at between now()-interval '121 seconds' and now()-interval '119 seconds' from crash_reports where id='d5000000-0000-0000-0000-000000000001'),'the time is the server''s, less how long ago');
 
@@ -58,7 +61,8 @@ select pg_temp.as_user(4); set role authenticated;
 select is((select count(*) from crash_reports),1::bigint,'the manager reads it'); reset role;
 select pg_temp.as_user(2); set role authenticated;
 select is((select count(*) from crash_reports),0::bigint,'another business does not');
-select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001')),0,'nor writes over it with the same id'); reset role;
+select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001','{"times":99}')),0,'nor writes over it with the same id'); reset role;
+select is((select times from crash_reports where id='d5000000-0000-0000-0000-000000000001'),9,'not even its count');
 select pg_temp.as_user(5); set role authenticated;
 select throws_ok($$select report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000009'))$$,'P0001','not permitted','a login without a shop cannot report'); reset role;
 
@@ -68,31 +72,47 @@ select throws_ok($$select report_crashes('{}'::jsonb)$$,'P0001','invalid reports
 select throws_ok($$select report_crashes(null)$$,'P0001','invalid reports','not nothing');
 select throws_ok($$select report_crashes((select jsonb_agg(1) from generate_series(1,21)))$$,'P0001','invalid reports','at most 20 at a time');
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a1',x)),0,'refused: '||x::text) from unnest(array[
- '{"id":"x"}','{"id":null}','{"kind":"other"}','{"kind":null}','{"what":"राम का बिल"}','{"what":"total ₹500"}','{"place":"a (b)"}','{"page":"/join/Abc123"}','{"page":"purchases?x=1"}',
+ '{"id":"x"}','{"id":null}','{"kind":"other"}','{"kind":null}','{"what":"राम का बिल"}','{"what":"total ₹500"}','{"place":"a (b)"}','{"place":"please call 9812345678"}','{"place":"index.js:1"}','{"place":"index.js:1:2 and more"}','{"page":"/join/Abc123"}','{"page":"purchases?x=1"}',
  '{"version":"<b>"}','{"phone":"a,b"}']::jsonb[]) x;
+select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a5','{"kind":"shown","place":""}')),1,'a fault that was only shown, without a place');
 select is(report_crashes('[1,null,"x",[]]'::jsonb||pg_temp.one('d5000000-0000-0000-0000-0000000000a2')),1,'the good one among bad ones is kept');
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a3','{"times":"many","ago":"-5","what":null,"place":null}')),1,'an odd number does not lose the report');
 select ok((select times=1 and happened_at=now() and what='' from crash_reports where id='d5000000-0000-0000-0000-0000000000a3'),'it counts as once, now');
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a4',jsonb_build_object('ago',999999999999999,'times',999999999999))),1,'nor does a huge one');
+reset role;
 select ok((select times=1000 and happened_at=now()-interval '30 days' from crash_reports where id='d5000000-0000-0000-0000-0000000000a4'),'both have a limit');
 reset role;
 
--- 100 a day for one shop
+-- 100 a day for one shop; what is over it stays on the phone
+create function pg_temp.many(n int) returns jsonb language sql volatile as $$ select jsonb_agg(pg_temp.one(gen_random_uuid()::text)->0) from generate_series(1,n) $$;
 select pg_temp.as_user(1); set role authenticated;
-select is((select sum(report_crashes((select jsonb_agg(pg_temp.one(gen_random_uuid()::text)->0) from generate_series(1,20) where g>0))) from generate_series(1,6) g),96::bigint,'a phone that breaks all the time fills up 100 a day, no more');
+select is((select sum(report_crashes(pg_temp.many(20))) from generate_series(1,4) g),80::bigint,'eighty more in a day');
+select throws_ok($$select report_crashes(pg_temp.many(17))$$,'P0001','enough reports for today','over 100 all are refused, so the phone keeps them');
+select is((select count(*) from crash_reports),84::bigint,'none of them came in');
+select is(report_crashes(pg_temp.many(16)),16,'up to 100 they do');
+select throws_ok($$select report_crashes(pg_temp.many(1))$$,'P0001','enough reports for today','not one more');
+select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001','{"times":64}')),0,'a known one still gets its count');
 reset role;
+select is((select times from crash_reports where id='d5000000-0000-0000-0000-000000000001'),64,'it did');
 
--- 30 days
-update crash_reports set created_at=now()-interval '31 days' where id='d5000000-0000-0000-0000-0000000000a2';
+-- 30 days from when it happened, however late it came
+update crash_reports set happened_at=now()-interval '31 days' where id='d5000000-0000-0000-0000-0000000000a2';
 select pg_temp.as_user(1); set role authenticated;
 select is((select count(*) from crash_reports where id='d5000000-0000-0000-0000-0000000000a2'),0::bigint,'after 30 days it is not shown');
+reset role; select pg_temp.ai(current_setting('c.key')); set role anon;
+select is((select count(*) from jsonb_array_elements(ai_crash_reports(30)) x where (x->>'at')::timestamptz<now()-interval '30 days'),0::bigint,'nor told to Claude, though it came today');
+reset role;
+update crash_reports set happened_at=now()-interval '3 days',created_at=now()+interval '1 second',phone='late one' where id='d5000000-0000-0000-0000-0000000000a5';
+select pg_temp.ai(current_setting('c.key')); set role anon;
+select is((select count(*) from jsonb_array_elements(ai_crash_reports(1)) x where x->>'phone'='late one'),1::bigint,'one that waited three days for a signal is new to Claude');
+reset role; select pg_temp.as_user(1); set role authenticated;
 select report_crashes('[]'); reset role;
 select is((select count(*) from crash_reports where id='d5000000-0000-0000-0000-0000000000a2'),0::bigint,'and gone with the next report');
 
 -- Claude
 select pg_temp.ai(current_setting('c.key')); set role anon;
 select is(jsonb_array_length(ai_crash_reports(30)),50,'Claude reads the newest 50');
-select is((select string_agg(k,',' order by k) from jsonb_object_keys(ai_crash_reports(30)->0) k),'at,kind,page,phone,place,times,version,what','and only what the owner was told');
+select is((select string_agg(k,',' order by k) from jsonb_object_keys(ai_crash_reports(30)->0) k),'arrived,at,kind,page,phone,place,times,version,what','and only what the owner was told');
 select pg_temp.ai(current_setting('c.key2'));
 select is(ai_crash_reports(30),'[]'::jsonb,'another shop''s key reads none of them');
 select pg_temp.ai('dsbai_'||repeat('0',64));

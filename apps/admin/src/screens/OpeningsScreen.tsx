@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getCurrentMembership,
@@ -113,7 +114,7 @@ export function OpeningsScreen() {
     try {
       savePendingIntent(key(shop), cur, { retry: pending !== null });
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
       return;
     }
     setPending(cur);

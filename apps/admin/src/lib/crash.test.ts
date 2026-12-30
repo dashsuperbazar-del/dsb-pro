@@ -1,16 +1,30 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Crash } from './crash';
 
 const send = vi.hoisted(() => vi.fn<(reports: unknown[]) => Promise<void>>(async () => undefined));
 vi.mock('@dsb-pro/adapters', () => ({ reportCrashes: send }));
 
-const load = async () => {
+const code = readFileSync(`${process.cwd()}/crash.js`, 'utf8');
+let heard: [string, EventListener, unknown?][] = [];
+/** A start of the app: index.html runs crash.js, and the sender is new. */
+const load = async (version = '8de889a') => {
+  heard.forEach((h) => removeEventListener(...(h as [string, EventListener])));
+  heard = [];
+  Object.defineProperty(document, 'currentScript', {
+    configurable: true,
+    value: { src: `${location.origin}/assets/crash-AbCdEf12.js`, dataset: { version } },
+  });
+  new Function('addEventListener', code)((...h: [string, EventListener]) => {
+    heard.push(h);
+    addEventListener(...h);
+  });
   vi.resetModules();
-  const a = await import('./crash');
   const b = await import('./crashSend');
-  await import('./crashWatch');
-  return { ...a, ...b, sendCrashes: () => b.startCrashReports(a.CRASHES, a.crashesHere) };
+  return { ...b, crash: globalThis.dsbCrash! };
 };
+const crashesHere = () => JSON.parse(localStorage.getItem('dsb-crashes') ?? '[]') as Crash[];
 type Sent = Record<string, unknown>;
 const sent = () => send.mock.calls.flatMap((c) => c[0]) as Sent[];
 const at = (file: string, line = 1, col = 2345) =>
@@ -52,14 +66,15 @@ describe('0115 what leaves the phone', () => {
       what: 'TypeError; Cannot read properties of undefined',
       place: 'index-AbC_1-23.js:1:2345 workScreens-Zz.js:2:9',
       page: '/purchases',
-      version: 'dev',
+      version: '8de889a',
       times: 1,
       ago: 0,
     });
     expect(Object.keys(sent()[0]!).sort()).toEqual(
       ['ago', 'id', 'kind', 'page', 'phone', 'place', 'times', 'version', 'what'].sort(),
     );
-    expect(localStorage.getItem('dsb-crashes')).toBe('[]');
+    await sendCrashes();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('never a name, an amount, a word of a bill or a key', async () => {
@@ -157,17 +172,16 @@ describe('0115 what leaves the phone', () => {
 
 describe('0115 what is worth a report', () => {
   test('not an addition to the browser, not a lost signal, not one of long ago', async () => {
-    const { crash, sendCrashes, crashesHere } = await load();
+    const { crash, sendCrashes } = await load();
     crash('page', broke('TypeError', 'x is null', '  at chrome-extension://abc/content.js:1:2'));
-    crash('background', broke('TypeError', 'Failed to fetch', at('index-a.js')));
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now - 31 * 86400_000);
     crash('page', broke('TypeError', 'x is null', at('index-a.js')));
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    expect(crashesHere()).toHaveLength(3);
+    expect(crashesHere()).toHaveLength(2);
     await sendCrashes();
     expect(send).not.toHaveBeenCalled();
-    expect(crashesHere()).toEqual([]);
+    expect(crashesHere().filter((c) => !c.sent)).toEqual([]);
   });
 
   test('a page that could not be loaded, and what stopped the bill reader', async () => {
@@ -181,7 +195,7 @@ describe('0115 what is worth a report', () => {
     crash('closed');
     await sendCrashes();
     expect(sent().map((r) => [r.kind, r.what])).toEqual([
-      ['load', 'TypeError; Failed to fetch; dynamically imported module'],
+      ['load', 'TypeError; Failed to fetch; imported module'],
       ['reader', 'stopped'],
       ['reader', 'RangeError; allocation failed'],
       ['closed', ''],
@@ -189,30 +203,207 @@ describe('0115 what is worth a report', () => {
   });
 
   test('the browser tells: an error of ours, a promise nobody waited for; not its own remarks', async () => {
-    const { crashesHere } = await load();
+    await load();
     dispatchEvent(new ErrorEvent('error', { error: broke('TypeError', 'x is null') }));
     dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop completed' }));
     dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: broke('Error', 'b') }));
     expect(crashesHere().map((c) => c.kind)).toEqual(['page', 'background']);
   });
 
-  test('the same one again is counted, ten different ones are kept, and a flood stops', async () => {
-    const { crash, crashesHere } = await load();
+  test('a file of the app that does not come, with a signal', async () => {
+    await load();
+    const script = document.createElement('script');
+    Object.defineProperty(script, 'src', { value: 'https://x/assets/index-AbCdEf12.js' });
+    const photo = document.createElement('img');
+    document.body.append(script, photo);
+    photo.dispatchEvent(new Event('error'));
+    online(false);
+    script.dispatchEvent(new Event('error'));
+    expect(crashesHere()).toEqual([]);
+    online(true);
+    script.dispatchEvent(new Event('error'));
+    const { sendCrashes } = await import('./crashSend');
+    await sendCrashes();
+    expect(sent()).toMatchObject([{ kind: 'load', place: 'index-AbCdEf12.js:1:1' }]);
+  });
+
+  test('a lost signal, as each browser words it, neither counts nor pushes out what broke', async () => {
+    const { crash } = await load();
+    const lost = [
+      ['TypeError', 'Failed to fetch'],
+      ['TypeError', 'Load failed'],
+      ['TypeError', 'NetworkError when attempting to fetch resource.'],
+      ['TypeError', 'network error'],
+      ['TypeError', 'The network connection was lost.'],
+      ['TypeError', 'The Internet connection appears to be offline.'],
+      ['TypeError', 'The request timed out.'],
+      ['TimeoutError', 'signal timed out'],
+      ['AbortError', 'signal is aborted without reason'],
+    ] as const;
+    for (let i = 0; i < 10; i++)
+      for (const [n, m] of lost)
+        for (const k of ['background', 'page', 'shown'] as const) crash(k, broke(n, m));
+    expect(crashesHere()).toEqual([]);
+    crash('page', broke('TypeError', 'x is null', at('a.js')));
+    expect(crashesHere()).toHaveLength(1);
+    // Asked for with a signal, a page or the reader's own files must come.
+    for (const e of [
+      broke('TypeError', 'Failed to fetch dynamically imported module: https://x/y.js'),
+      broke('TypeError', 'Importing a module script failed.'),
+      broke('TypeError', 'error loading dynamically imported module: https://x/y.js'),
+      broke('Error', 'download'),
+    ]) {
+      const before = crashesHere().length;
+      online(false);
+      crash('load', e);
+      crash('reader', e);
+      expect(crashesHere()).toHaveLength(before);
+      online(true);
+      crash('load', e);
+      expect(crashesHere()).toHaveLength(before + 1);
+    }
+  });
+
+  test('the same one again is one report with a count, told at 2, 4, 8 … times', async () => {
+    const { crash, sendCrashes } = await load();
+    const e = () => broke('TypeError', 'x is null', at('a.js'));
+    for (let i = 0; i < 20; i++) {
+      crash('page', e());
+      await sendCrashes();
+    }
+    expect(crashesHere()).toMatchObject([{ times: 20, sent: 16 }]);
+    expect(sent().map((r) => r.times)).toEqual([1, 2, 4, 8, 16]);
+    expect(new Set(sent().map((r) => r.id)).size).toBe(1);
+    // Another version of the app, or another page, is another report; so is the next day.
+    const next = await load('9ffffff');
+    next.crash('page', e());
+    history.replaceState(null, '', '/devices');
+    next.crash('page', e());
+    expect(crashesHere()).toHaveLength(3);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 25 * 3600_000);
+    next.crash('page', e());
+    expect(crashesHere()).toHaveLength(4);
+    await next.sendCrashes();
+    // What was sent more than a day ago is forgotten.
+    expect(crashesHere()).toHaveLength(1);
+  });
+
+  test('one error that is shown twice and thrown on is one', async () => {
+    const { crash } = await load();
     const e = broke('TypeError', 'x is null', at('a.js'));
+    crash('shown', e);
+    crash('shown', e);
     crash('page', e);
-    crash('page', e);
-    expect(crashesHere()).toMatchObject([{ times: 2 }]);
+    expect(crashesHere()).toMatchObject([{ kind: 'shown', times: 1 }]);
+    // Words, or nothing, have no identity: the same again is another.
+    crash('background', 'words');
+    crash('background', 'words');
+    expect(crashesHere()[1]).toMatchObject({ times: 2 });
+  });
+
+  test('the first ten stay until they are sent, and a flood stops for an hour', async () => {
+    const { crash, sendCrashes } = await load();
     for (let i = 0; i < 12; i++) crash('page', broke('TypeError', `${i}`));
+    expect(
+      crashesHere()
+        .map((c) => c.text.slice(-1))
+        .join(''),
+    ).toBe('0123456789');
+    await sendCrashes();
+    crash('page', broke('TypeError', 'new'));
     expect(crashesHere()).toHaveLength(10);
-    const set = vi.spyOn(Storage.prototype, 'setItem');
-    for (let i = 0; i < 100; i++) crash('page', e);
-    expect(set.mock.calls.length).toBeLessThan(40);
+    expect(crashesHere().at(-1)!.text).toBe('TypeError: new');
+    for (let i = 0; i < 100; i++) crash('page', broke('TypeError', 'new'));
+    expect(crashesHere().at(-1)!.times).toBe(28);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 3601_000);
+    crash('page', broke('TypeError', 'new'));
+    expect(crashesHere().at(-1)!.times).toBe(29);
+  });
+
+  test('the phone closed the app while it read a bill: told at the next start, as it was then', async () => {
+    const held: { name: string }[] = [];
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        query: async () => ({ held: [...held] }),
+        request: async (name: string, _: object, run: () => Promise<void>) => {
+          held.push({ name });
+          await run();
+          held.pop();
+        },
+      },
+    });
+    const settled = () => new Promise((r) => setTimeout(r));
+    // Read to the end: nothing.
+    let app = await load();
+    app.crash.reading(true);
+    app.crash.reading(false);
+    await settled();
+    expect(held).toEqual([]);
+    await load();
+    await settled();
+    expect(crashesHere()).toEqual([]);
+    // Another window opens while this one reads: nothing, and the mark stays.
+    app = await load();
+    app.crash.reading(true);
+    history.replaceState(null, '', '/');
+    await load('9ffffff');
+    await settled();
+    expect(crashesHere()).toEqual([]);
+    // Closed by the phone: no lock any more.
+    held.length = 0;
+    const at = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(at + 3600_000);
+    await load('9ffffff');
+    await settled();
+    expect(crashesHere()).toMatchObject([
+      { kind: 'closed', page: 'purchases', version: '8de889a', times: 1 },
+    ]);
+    expect(crashesHere()[0]!.at).toBeLessThan(at + 1000);
+    await load('9ffffff');
+    await settled();
+    expect(crashesHere()).toMatchObject([{ times: 1 }]);
+    delete (navigator as { locks?: unknown }).locks;
+  });
+
+  test('one of two days ago that is noted while others are sent still goes; a build without a version', async () => {
+    const { crash, sendCrashes } = await load('');
+    crash('page', broke('TypeError', 'one', at('a.js')));
+    send.mockImplementationOnce(async () => {
+      crash('closed', null, {
+        page: 'ai-bills',
+        version: '8de889a',
+        at: Date.now() - 48 * 3600_000,
+      });
+    });
+    await sendCrashes();
+    await sendCrashes();
+    expect(sent()).toMatchObject([
+      { kind: 'page', version: 'dev' },
+      { kind: 'closed', version: '8de889a', ago: 172800 },
+    ]);
+    expect(crashesHere()).toHaveLength(1);
+  });
+
+  test('the kinds of error of the store on the phone, an iPhone short of memory, our own sentence', async () => {
+    const { crash, sendCrashes } = await load();
+    crash('page', broke('DatabaseClosedError', 'Database has been closed'));
+    crash('page', broke('Error', 'Offline cache did not start in time.'));
+    crash('reader', Object.assign(new Error('Out of memory'), { stack: 'RangeError\nx@y' }));
+    await sendCrashes();
+    expect(sent().map((r) => r.what)).toEqual([
+      'DatabaseClosedError',
+      'did not start in time',
+      'Out of memory; RangeError',
+    ]);
   });
 });
 
 describe('0115 when it cannot be sent', () => {
   test('without a signal, or refused, it waits; sent once, it is forgotten; a newer one stays', async () => {
-    const { crash, sendCrashes, crashesHere } = await load();
+    const { crash, sendCrashes } = await load();
     crash('page', broke('TypeError', 'one', at('a.js')));
     online(false);
     await sendCrashes();
@@ -230,30 +421,26 @@ describe('0115 when it cannot be sent', () => {
     await sendCrashes();
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![0]).toMatchObject([{ id }]);
-    expect(crashesHere()).toMatchObject([{ text: 'TypeError: two' }]);
+    expect(crashesHere().filter((c) => !c.sent)).toMatchObject([{ text: 'TypeError: two' }]);
   });
 
-  test('sends by itself soon after, and when the signal is back', async () => {
-    vi.useFakeTimers();
-    const { crash, sendCrashes } = await load();
-    online(false);
-    await sendCrashes();
-    crash('page', broke('TypeError', 'one', at('a.js')));
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(send).not.toHaveBeenCalled();
-    online(true);
+  test('the app is told at its start, at a new one and when the signal is back (main.tsx sends)', async () => {
+    const { crash } = await load();
+    const told = vi.fn();
+    heard.push(['dsb-crashes', told]);
+    addEventListener('dsb-crashes', told);
+    dispatchEvent(new Event('load'));
     dispatchEvent(new Event('online'));
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(send).toHaveBeenCalledTimes(1);
-    // With a signal nothing else has to happen.
-    crash('page', broke('TypeError', 'two', at('a.js')));
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(send).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
+    expect(told).not.toHaveBeenCalled();
+    crash('page', broke('TypeError', 'one', at('a.js')));
+    expect(told).toHaveBeenCalledTimes(1);
+    dispatchEvent(new Event('load'));
+    dispatchEvent(new Event('online'));
+    expect(told).toHaveBeenCalledTimes(3);
   });
 
   test('a phone without room, or with something else under that name, goes on', async () => {
-    const { crash, sendCrashes, crashesHere } = await load();
+    const { crash, sendCrashes } = await load();
     localStorage.setItem('dsb-crashes', '{broken');
     crash('page', broke('TypeError', 'one', at('a.js')));
     expect(crashesHere()).toHaveLength(1);

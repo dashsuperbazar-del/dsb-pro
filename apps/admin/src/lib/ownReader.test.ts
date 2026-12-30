@@ -154,27 +154,20 @@ test('a bill by hand with one piece short: the stock and the money of New Bill a
   expect(made.aiNote).toMatch(/billed 24.*received 23/);
 });
 
-test('0115: what stops the reading is reported, and so is an app that was closed while it read', async () => {
-  const { crashesHere } = await import('./crash');
-  localStorage.clear();
+test('0115: what stops the reading is reported, and the mark goes when it ends, well or not', async () => {
+  const crash = Object.assign(vi.fn(), { reading: vi.fn() });
+  vi.stubGlobal('dsbCrash', crash);
+  const why = new Error('stopped');
   read.mockImplementationOnce(async () => {
-    expect(localStorage.getItem('dsb-reading')).toBe('1');
-    throw Object.assign(new Error('stopped'), { stack: 'at x' });
+    expect(crash.reading.mock.calls).toEqual([[true]]);
+    throw why;
   });
   await expect(readUnsent(shop, said, [], () => undefined)).rejects.toThrow('short of memory');
-  expect(crashesHere()).toMatchObject([{ kind: 'reader', text: 'Error: stopped', stack: 'at x' }]);
-  expect(localStorage.getItem('dsb-reading')).toBeNull();
-  // Read to the end: nothing to tell at the next start.
-  localStorage.clear();
+  expect(crash.mock.calls).toEqual([['reader', why]]);
+  expect(crash.reading.mock.calls).toEqual([[true], [false]]);
   read.mockResolvedValueOnce(null);
   await readUnsent(shop, said, [], () => undefined);
-  vi.resetModules();
-  await import('./ownReader');
-  expect(crashesHere()).toEqual([]);
-  // The phone closed the app in the middle.
-  localStorage.setItem('dsb-reading', '1');
-  vi.resetModules();
-  await import('./ownReader');
-  expect(crashesHere()).toMatchObject([{ kind: 'closed', times: 1 }]);
-  expect(localStorage.getItem('dsb-reading')).toBeNull();
+  expect(crash).toHaveBeenCalledTimes(1);
+  expect(crash.reading.mock.calls.slice(2)).toEqual([[true], [false]]);
+  vi.unstubAllGlobals();
 });

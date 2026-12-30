@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useState } from 'preact/hooks';
 import { removeItemAlias, type ItemAlias } from '@dsb-pro/adapters';
 
@@ -29,7 +30,7 @@ export function SavedNames({
       await removeItemAlias(a.id);
       onRemoved(a.id);
     } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
+      const m = errorSays(e);
       // already forgotten (e.g. on another phone): same result for this list
       if (/not found/i.test(m)) onRemoved(a.id);
       else setErr(m);

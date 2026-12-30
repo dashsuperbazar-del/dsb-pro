@@ -1,3 +1,4 @@
+import { errorSays } from './lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   checkInvariants,
@@ -91,7 +92,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
       .then(setBackup)
       .catch((e: unknown) => {
         setBackup(null);
-        setBackupError(e instanceof Error ? e.message : String(e));
+        setBackupError(errorSays(e));
       });
     void checkInvariants()
       .then((raw) => {
@@ -105,7 +106,7 @@ export function HealthPanel(props: { canAdjustStock?: boolean; quiet?: boolean }
       })
       .catch((e: unknown) => {
         setIntegrity(null);
-        setIntegrityError(e instanceof Error ? e.message : String(e));
+        setIntegrityError(errorSays(e));
       });
   }, [checksReady]);
   const backupAgeMs = backup?.finished_at

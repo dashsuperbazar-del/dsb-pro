@@ -4,8 +4,9 @@ import { useLoad } from '../lib/useLoad';
 import { whenText } from '../lib/dayText';
 
 const KIND: Record<string, string> = {
-  page: 'Something broke',
-  background: 'Something broke in the background',
+  page: 'The app broke',
+  background: 'The app broke',
+  shown: 'Something did not work',
   load: 'A page did not open',
   reader: 'Bill reading stopped',
   closed: 'The app closed while it read a bill',
@@ -42,7 +43,7 @@ export function CrashList() {
             <li key={c.id}>
               <span>
                 <strong>
-                  {KIND[c.kind] ?? KIND.page}
+                  {KIND[c.kind]}
                   {c.times > 1 && ` (${c.times} times)`}
                 </strong>
                 <small class="muted">

@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useRef, useState } from 'preact/hooks';
 import { postRepack, type Item } from '@dsb-pro/adapters';
 import { realItems } from '../lib/itemGroups';
@@ -49,7 +50,7 @@ export function RepackForm({ bulk, items, shopId }: { bulk: Item; items: Item[];
       setNote('');
       setMsg(`Done: ${p} ${baseUnit(packed)} of ${packed.name} added.`);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
     } finally {
       setBusy(false);
     }

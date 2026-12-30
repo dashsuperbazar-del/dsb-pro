@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getDefaultShopId,
@@ -135,7 +136,7 @@ export function StockAdjustScreen() {
     try {
       savePendingIntent(pendingKey(shop), { req, clientId }, { retry: isRetry });
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
       setBusy(false);
       return;
     }

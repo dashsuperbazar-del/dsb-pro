@@ -22,4 +22,4 @@ export { DayBookScreen, ProfitScreen } from './screens/DayBookScreen';
 export { SignupScreen } from './screens/SignupScreen';
 export { JoinInviteScreen } from './screens/JoinInviteScreen';
 // Not a page: it sends the crash reports (0115). A file of its own would make the first download 2 KB bigger.
-export { startCrashReports } from './lib/crashSend';
+export { sendCrashes } from './lib/crashSend';

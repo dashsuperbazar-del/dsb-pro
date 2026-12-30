@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { SalesOverview } from '../components/SalesOverview';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -297,7 +298,7 @@ export function SalesHistoryScreen() {
       const result = compareLegacyDsbDayToPro(parsed, reportDate, report);
       setLegacy({ result, file: file.name, totals: report });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
     }
   }
 

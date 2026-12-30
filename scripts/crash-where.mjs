@@ -4,7 +4,7 @@
 //   node scripts/crash-where.mjs "index-7gRXEeSW.js:1:20481 posPicker-CE2c8Yi5.js:2:311"
 // Builds the checked-out version again, with source maps, into a folder of its own that is deleted afterwards.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -34,14 +34,16 @@ try {
       stdio: 'inherit',
       env: {
         ...process.env,
-        VITE_APP_VERSION: head,
+        GITHUB_SHA: head,
         VITE_SUPABASE_URL: DEFAULT_URL,
         VITE_SUPABASE_ANON_KEY: DEFAULT_ANON,
       },
     },
   );
   const files = ['assets', 'reader'].flatMap((d) =>
-    readdirSync(join(out, d)).map((f) => [f, join(out, d, f)]),
+    readdirSync(join(out, d))
+      .filter((f) => existsSync(join(out, d, `${f}.map`)))
+      .map((f) => [f, join(out, d, f)]),
   );
   for (const [asked, name, line, column] of places) {
     const file = asked.split(':')[0];
@@ -57,7 +59,11 @@ try {
         Number(column) - 1,
       );
       const from = at.originalSource
-        ? relative(join(admin, '../..'), resolve(dirname(path), at.originalSource))
+        ? relative(join(admin, '../..'), resolve(dirname(path), at.originalSource)).replace(
+            // The reader is built by itself: its files count from another folder.
+            /^(?:\.\.\/)+src\//,
+            'apps/admin/src/',
+          )
         : 'no line of ours';
       console.log(
         `${asked}  ->  ${from}:${(at.originalLine ?? 0) + 1}${at.name ? ` (${at.name})` : ''}${f === file ? '' : `  [taken from ${f}]`}`,

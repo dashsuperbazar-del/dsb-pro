@@ -16,8 +16,8 @@ import { gzipSync } from 'node:zlib';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const assets = join(root, 'apps', 'admin', 'dist', 'assets');
-const LIMIT = 220 * 1024; // initial, 220 KiB (lowered from 260 on 9 Nov 2026 after Inventory/Suppliers moved to the workScreens chunk)
-const TOTAL_LIMIT = 450 * 1024; // every JS/CSS file (precached at install); 440 → 450 on 26 Dec 2026 (Read now, 0112)
+const LIMIT = 222 * 1024; // 220 → 222 on 30 Dec 2026: crash.js (0115), the first script of all; initial, 220 KiB (lowered from 260 on 9 Nov 2026 after Inventory/Suppliers moved to the workScreens chunk)
+const TOTAL_LIMIT = 452 * 1024; // 450 → 452 on 30 Dec 2026: the same (0115); every JS/CSS file (precached at install); 440 → 450 on 26 Dec 2026 (Read now, 0112)
 
 if (!existsSync(assets)) {
   console.error(`check-bundle-size: ${assets} does not exist — run the build first.`);

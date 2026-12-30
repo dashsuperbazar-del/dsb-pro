@@ -132,7 +132,7 @@ jobs:
           psql "${{ secrets.SUPABASE_DB_URL }}" -X -v ON_ERROR_STOP=1 <<'SQL'
           do $$ declare n bigint; begin
             if to_regclass('public.crash_reports') is null then return; end if;
-            execute 'delete from public.crash_reports where created_at<=now()-interval ''30 days''';
+            execute 'delete from public.crash_reports where happened_at<=now()-interval ''30 days''';
             get diagnostics n = row_count;
             raise notice 'crash reports erased: %', n;
           end $$;

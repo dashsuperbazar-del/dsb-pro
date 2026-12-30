@@ -33,7 +33,6 @@ import { Awning } from './components/Logo';
 import { loadShopProfile, readCachedShopName } from './lib/shopProfile';
 import { appRoute } from './lib/paths';
 import { lazyScreen } from './lib/lazyScreen';
-import { CRASHES, crashesHere } from './lib/crash';
 
 // Rarely used screens load on demand (D2 bundle room); the service worker precaches their chunks.
 const CalculatorScreen = lazyScreen(() =>
@@ -127,10 +126,7 @@ export function App() {
       'requestIdleCallback' in window ? window.requestIdleCallback(cb) : setTimeout(cb, 1500);
     idle(() => {
       void import('./workScreens').catch(() => undefined);
-      // With them comes what sends the crash reports: those of the last visit go now (0115).
-      void import('./rareScreens')
-        .then((m) => m.startCrashReports(CRASHES, crashesHere))
-        .catch(() => undefined);
+      void import('./rareScreens').catch(() => undefined);
     });
   }, [active]);
   const testMode = import.meta.env.VITE_TEST_MODE === 'phase4-shop-test';

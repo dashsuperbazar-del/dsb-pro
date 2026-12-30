@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   getDefaultShopId,
@@ -135,7 +136,7 @@ export function StockCloseScreen() {
         setDate(await ask(() => getShopBusinessDate(s)));
         await load(s);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorSays(e));
       }
     })();
   }, []);
@@ -243,7 +244,7 @@ export function StockCloseScreen() {
     setTakings('');
     setNotes('');
   }
-  const failed = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const failed = (e: unknown) => setError(errorSays(e));
 
   async function send(req: Frozen) {
     setBusy(true);
@@ -252,7 +253,7 @@ export function StockCloseScreen() {
       savePendingIntent(pendingKey(shop), req);
     } catch (e) {
       setBusy(false);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
       return;
     }
     setFrozen(req);

@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   confirmOwnerPassword,
@@ -116,7 +117,7 @@ export function ShopResetPanel() {
       setPre(p);
       setPoints(list);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
     }
     try {
       // Entries still on this phone would be lost by a reset, so "not known" blocks it like a real count.
@@ -142,7 +143,7 @@ export function ShopResetPanel() {
       setBackup('saved');
       setNote('Backup saved to this phone (ZIP: all records as JSON + CSV, invoices as PDF).');
     } catch (e) {
-      setError(`Backup failed: ${e instanceof Error ? e.message : String(e)}`);
+      setError(`Backup failed: ${errorSays(e)}`);
     }
   }
 
@@ -160,7 +161,7 @@ export function ShopResetPanel() {
       await client.auth.refreshSession().catch(() => undefined);
       window.location.href = appRoute.home;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
       setBusy(false);
     }
   }
@@ -201,9 +202,7 @@ export function ShopResetPanel() {
                             v.map((x) => (x.id === p.id ? { ...x, eraseBackups: erase } : x)),
                           ),
                         )
-                        .catch((err: unknown) =>
-                          setError(err instanceof Error ? err.message : String(err)),
-                        );
+                        .catch((err: unknown) => setError(errorSays(err)));
                     }}
                   />{' '}
                   {p.eraseBackups

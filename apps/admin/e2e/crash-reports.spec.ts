@@ -25,7 +25,9 @@ test('what breaks on the phone is on the Devices page, without the words of the 
   await page.evaluate(() => {
     const e = new TypeError("Cannot read properties of undefined (reading 'Ramesh 4,500')");
     e.stack = `TypeError: Ramesh 4,500\n    at udhaar (${location.origin}/assets/index-AbCdEf12.js:1:2345)`;
-    dispatchEvent(new ErrorEvent('error', { error: e, message: e.message }));
+    setTimeout(() => {
+      throw e;
+    });
   });
   expect(sent).toEqual([]);
   await page.goto('/');
@@ -35,6 +37,10 @@ test('what breaks on the phone is on the Devices page, without the words of the 
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toContain('index-AbCdEf12.js:1:2345');
   expect(sent[0]).not.toMatch(/Ramesh|4,500|udhaar|Crash Shop/);
+  // The true version: the live build has no name for it but this one, and without it a place says nothing.
+  const { commit } = await (await page.request.get('/version.json')).json();
+  expect(commit).toMatch(/^[0-9a-f]{40}$/);
+  expect(sent[0]).toContain(`"version":"${commit}"`);
 
   // A page whose file does not come, with a signal.
   await page.route('**/assets/workScreens-*.js', (r) => r.abort());
@@ -48,13 +54,40 @@ test('what breaks on the phone is on the Devices page, without the words of the 
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list.getByRole('listitem').first()).toContainText('A page did not open');
   await expect(list.getByRole('listitem').first()).toContainText('Suppliers');
-  await expect(list.getByRole('listitem').last()).toContainText('Something broke');
+  await expect(list.getByRole('listitem').last()).toContainText('The app broke');
   await expect(list).not.toContainText('Ramesh');
   if (process.env.SHOT) {
     await page.setViewportSize({ width: 360, height: 740 });
     await list.scrollIntoViewIfNeeded();
     await page.screenshot({ path: process.env.SHOT, fullPage: true });
   }
-  // Sent once: nothing is left on the phone.
-  expect(await page.evaluate(() => localStorage.getItem('dsb-crashes'))).toBe('[]');
+  // Sent once: another start tells nothing new.
+  await page.reload();
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await page.waitForTimeout(4000);
+  expect(sent).toHaveLength(2);
+
+  // The review of 30 Dec: the app does not open at all. A page that breaks at the start, and a file that does not come.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('broken'))
+      Date.prototype.toLocaleDateString = Intl.DateTimeFormat.prototype.format = () => {
+        throw new TypeError('x is not a function');
+      };
+  });
+  await page.evaluate(() => sessionStorage.setItem('broken', '1'));
+  await page.goto('/');
+  await expect.poll(() => sent.length, { timeout: 15000 }).toBe(3);
+  expect(sent[2]).toMatch(/"kind":"(page|background)"/);
+  expect(sent[2]).toMatch(/"what":"TypeError; is not a function"/);
+  await page.evaluate(() => sessionStorage.removeItem('broken'));
+  await page.route('**/assets/posPicker-*.js', (r) => r.abort());
+  await page.goto('/');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('dsb-crashes')))
+    .toContain('"load"');
+  expect(sent).toHaveLength(3);
+  await page.unroute('**/assets/posPicker-*.js');
+  await page.goto('/');
+  await expect.poll(() => sent.length, { timeout: 15000 }).toBe(4);
+  expect(sent[3]).toMatch(/"kind":"load".*"place":"index-[\w-]+\.js:1:1"/);
 });
