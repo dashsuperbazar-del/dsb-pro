@@ -77,13 +77,13 @@ const list = (lines: [string, number][], known: Known) => {
 };
 
 describe('one line written in many ways', () => {
-  const known = shop([['Tiffin xl', pkt, 48], ['Dal 5/-', pkt, 45], ['Dal', kg, 90], ['5 Star', pc, 4.5], ['5 Star 20', pc, 18], ['Atta 5kg', pkt, 230], ['5 Star gold', pc, 6], ['Mug box 5', pc, 60], ['555 bidi', pc, 18]]); // prettier-ignore
+  const known = shop([['Tiffin xl', pkt, 47], ['Dal 5/-', pkt, 45], ['Dal', kg, 90], ['5 Star', pc, 4.5], ['5 Star 20', pc, 18], ['Atta 5kg', pkt, 230], ['5 Star gold', pc, 6], ['Mug box 5', pc, 60], ['555 bidi', pc, 18]]); // prettier-ignore
   const all = (item: string, qty: number, amount: number, texts: string[], flags = '') => {
     for (const text of texts) expect([text, ...read(text, amount, known)]).toEqual([text, item, qty, 1, flags]); // prettier-ignore
   };
 
   test('the count in front of the name', () => {
-    all('Tiffin xl', 24, 1152, ['24 pkt Tiffin xl', '24pkt Tiffin xl', '24 Tiffin xl', '24 pkt Tiffin xl 48', '24 Tiffin xl x 48', '24 Tiffin xl @48', '24 Tiffin xl 48/-']); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['24 pkt Tiffin xl', '24pkt Tiffin xl', '24 Tiffin xl', '24 pkt Tiffin xl 47', '24 Tiffin xl x 47', '24 Tiffin xl @47', '24 Tiffin xl 47/-']); // prettier-ignore
   });
   test('and the name ends in a figure or begins with one', () => {
     all('Dal 5/-', 12, 540, [
@@ -102,18 +102,18 @@ describe('one line written in many ways', () => {
     // Five kilos is the size here.
     all('Atta 5kg', 10, 2300, ['5 kg Atta 10', '5 kg Atta 10 x 230']);
     // Two figures give the amount: the one in front is no count.
-    all('Tiffin xl', 24, 1152, ['6 Tiffin xl 24 x 48'], 'check');
+    all('Tiffin xl', 24, 1128, ['6 Tiffin xl 24 x 47'], 'check');
   });
   test('words that say what a figure is', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl qty 24 rate 48', 'Tiffin xl qty:24 rate:48', 'Tiffin xl Qty 24 Rate 48/-', 'Tiffin xl 24 pkt Rs 48', 'Tiffin xl 24 Rs.48', 'Tiffin xl 24 pkt 48 each']); // prettier-ignore
-    all('Tiffin xl', 24, 1152, ['Tiffin xl 24 x 50 less 4%', 'Tiffin xl 24 x 50 disc 4 %'], 'check'); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['Tiffin xl qty 24 rate 47', 'Tiffin xl qty:24 rate:47', 'Tiffin xl Qty 24 Rate 47/-', 'Tiffin xl 24 pkt Rs 47', 'Tiffin xl 24 Rs.47', 'Tiffin xl 24 pkt 47 each']); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['Tiffin xl 24 x 50 less 6%', 'Tiffin xl 24 x 50 disc 6 %'], 'check'); // prettier-ignore
   });
   test('the rate first', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl 48/- x 24']);
-    all('Tiffin xl', 24, 1152, ['Tiffin xl 48 @ 24'], 'check');
+    all('Tiffin xl', 24, 1128, ['Tiffin xl 47/- x 24']);
+    all('Tiffin xl', 24, 1128, ['Tiffin xl 47 @ 24'], 'check');
   });
   test('a discount on these goods alone, with its word', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl 24 x 50 disc 4%', 'Tiffin xl 24 x 50 Disc. 4 %', 'Tiffin xl 24 pkt 50 discount 4%'], 'check'); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['Tiffin xl 24 x 50 disc 6%', 'Tiffin xl 24 x 50 Disc. 6 %', 'Tiffin xl 24 pkt 50 discount 6%'], 'check'); // prettier-ignore
     // That of the whole bill is no goods.
     for (const text of [
       'Disc 4%',
@@ -125,30 +125,30 @@ describe('one line written in many ways', () => {
       expect([text, bill(text, 46, known).lines.length]).toEqual([text, 2]);
   });
   test('the unit in front of its figure', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl pkt 24', 'Tiffin xl pkt-24', 'Tiffin xl pkt:24', 'Tiffin xl pkt 24 48']); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['Tiffin xl pkt 24', 'Tiffin xl pkt-24', 'Tiffin xl pkt:24', 'Tiffin xl pkt 24 47']); // prettier-ignore
     // A box may be a part of the name.
     all('Mug box 5', 6, 360, ['Mug box 5 - 6']);
   });
   test('brackets around the count', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl (24 pkt)', 'Tiffin xl (24) x 48', 'Tiffin xl (24 x 48)']); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['Tiffin xl (24 pkt)', 'Tiffin xl (24) x 47', 'Tiffin xl (24 x 47)']); // prettier-ignore
   });
   test('free goods without a unit', () => {
-    all('Tiffin xl', 24, 1152, ['Tiffin xl 24+2', 'Tiffin xl 24 +2'], 'qty_from_amount,check');
+    all('Tiffin xl', 24, 1128, ['Tiffin xl 24+2', 'Tiffin xl 24 +2'], 'qty_from_amount,check');
   });
   test('the number of the line', () => {
-    all('Tiffin xl', 24, 1152, ['4. Tiffin xl 24', '4) Tiffin xl 24', '4 . Tiffin xl 24', '4.Tiffin xl 24', '(4) Tiffin xl 24']); // prettier-ignore
+    all('Tiffin xl', 24, 1128, ['4. Tiffin xl 24', '4) Tiffin xl 24', '4 . Tiffin xl 24', '4.Tiffin xl 24', '(4) Tiffin xl 24']); // prettier-ignore
   });
   test('free goods are told, not counted', () => {
     for (const text of [
       'Tiffin xl 24+2 pkt',
       'Tiffin xl 24 + 2 pkt',
       'Tiffin xl 24 +2pkt',
-      'Tiffin xl 24+2pkt x 48',
-      'Tiffin xl 24+2 x 48',
+      'Tiffin xl 24+2pkt x 47',
+      'Tiffin xl 24+2 x 47',
       'Tiffin xl 24 pkt +2',
     ]) {
       // prettier-ignore
-      const b = bill(text, 1152, known);
+      const b = bill(text, 1128, known);
       const l = b.lines[1]!;
       expect([text, l.item_id, l.qty, l.flags]).toEqual([text, 'Tiffin xl', 24, ['check']]);
       expect(b.ai_note).toMatch(/\+2 stands behind the count and is not entered/);
@@ -173,15 +173,15 @@ test('"Rs 5" with a figure behind it is of the name', () => {
 });
 
 describe('a column that numbers the lines', () => {
-  const known = shop([['Tiffin xl', pkt, 48], ['Sonal soap', pc, 9], ['Haldi gol', kg, 200], ['Mug', pc, 30], ['Mug 3', pc, 40]]); // prettier-ignore
+  const known = shop([['Tiffin xl', pkt, 47], ['Sonal soap', pc, 9], ['Haldi gol', kg, 200], ['Mug', pc, 30], ['Mug 3', pc, 40]]); // prettier-ignore
   test('is no count', () => {
     expect(
-      list([['1 Tiffin xl 24', 1152], ['2 Sonal soap 10', 90], ['3 Mug 4 x 30', 120], ['4 Haldi gol 2 kg', 400]], known), // prettier-ignore
+      list([['1 Tiffin xl 24', 1128], ['2 Sonal soap 10', 90], ['3 Mug 4 x 30', 120], ['4 Haldi gol 2 kg', 400]], known), // prettier-ignore
     ).toEqual([['Tiffin xl', 24, ''], ['Sonal soap', 10, ''], ['Mug', 4, ''], ['Haldi gol', 2, '']]); // prettier-ignore
   });
   test('and counts that go up by themselves are counts', () => {
     expect(
-      list([['3 Tiffin xl', 144], ['5 Sonal soap', 45], ['2 Mug', 60], ['4 Haldi gol', 800]], known), // prettier-ignore
+      list([['3 Tiffin xl', 141], ['5 Sonal soap', 45], ['2 Mug', 60], ['4 Haldi gol', 800]], known), // prettier-ignore
     ).toEqual([['Tiffin xl', 3, ''], ['Sonal soap', 5, ''], ['Mug', 2, ''], ['Haldi gol', 4, '']]); // prettier-ignore
   });
 });
