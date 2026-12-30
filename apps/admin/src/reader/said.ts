@@ -61,6 +61,8 @@ export function countSaid(before: Word[], amount: number): Said | null {
         SHAPES.find(([, shape]) => shape.test(letters))?.[0] ?? (plain(letters) ? letters : null);
       const qty = Number(digits.replace(/l/gi, '1'));
       if (!unit || !qty) return [];
+      // "Mug 20 6" is six of the "Mug 20": only behind a dash may a 6 be the kg.
+      if (/^\d+$/.test(letters) && !/[-=~–:]/.test(gap)) return [];
       // Without a dash or a space "Tide2p" and "Ariel1c5" are no counts.
       if (!gap && (unit !== 'Dz' || letters.length < 2)) return [];
       const clear = plain(letters);

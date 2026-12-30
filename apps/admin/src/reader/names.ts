@@ -86,7 +86,7 @@ const PARTS: Record<string, number> = { '1/2': 0.5, '½': 0.5, '1/4': 0.25, '¼'
 /** "1/2 kg", "1 1/2 kg" and "1½ kg" as 0.5, 1.5 and 1.5: only before a unit, "Pin 1/2 - 24" is a name. */
 export const inTenths = (t: string) =>
   t.replace(
-    /(?<![\d./])(?:(\d{1,2})\s?)??(1\/2|1\/4|3\/4|[½¼¾])(?=\s?(?:kgs?|kilos?|gm|g|ltrs?|l|dz|doz|dozens?|dn|dzn)\b)/gi,
+    /(?<![\d./])(?:(\d{1,2})[\s.]?)??(1\/2|1\/4|3\/4|[½¼¾])(?=\s?(?:kgs?|kilos?|gm|g|ltrs?|l|dz|doz|dozens?|dn|dzn|pett?i|ctns?|cartons?|cases?|box|bags?|bori)\b)/gi,
     (_all, whole: string | undefined, part: string) => `${Number(whole ?? 0) + PARTS[part]!}`,
   );
 /** "Oil 1/2 ltr 12" as "Oil 12". */
@@ -195,10 +195,10 @@ function sameName(a: string, b: string): boolean {
   // "pila" is no "nila".
   return !left(x.words, y.words, 0.8).length && !left(y.words, x.words, 0.8).length;
 }
-/** The same for two names that are letter for letter the same, with the same size or none. Nothing for a very short one. */
+/** The same for two names that are letter for letter the same, with the same size or none. Nothing without letters. */
 export function keyOf(name: string): string | null {
   const { joined, size } = partsOf(name);
-  return joined.length < 4 ? null : `${joined} ${size}`;
+  return joined.length < 2 ? null : `${joined} ${size}`;
 }
 /** "Good Day Cashew" and "Good Day Butter": each has a word that the other one lacks. */
 function otherKind(a: string, b: string): boolean {
@@ -362,7 +362,8 @@ export function whichItem(
   // What this writing meant the last times comes before an item that is only called so.
   const taught = key ? list.filter((o) => keyOf(learned.get(o.itemId)?.text ?? '') === key) : [];
   // "Soap Rs 10" and "Soap 10/-", "Dahi 500g" and "Dahi 500ml": the one that is written letter for letter.
-  const is = (n: string) => plain(n).replaceAll(' ', '') === text.replaceAll(' ', '');
+  const tight = (n: string) => plain(inTenths(n)).replaceAll(' ', '');
+  const is = (n: string) => tight(n) === tight(written);
   const letters = same.filter((o) => [byId.get(o.itemId)!].some((i) => [i.name, ...(i.also ?? [])].some(is))); // prettier-ignore
   const all = taught.filter((o) => is(learned.get(o.itemId)!.text));
   const cut = (o: { itemId: string }) => learned.get(o.itemId)!.cut;

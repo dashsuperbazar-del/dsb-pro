@@ -8,6 +8,7 @@ const isName = (w: Word | undefined) => !!w && /^\W*[a-z]{2}/i.test(w.text) && !
 /** A size, or a word that many a thing is called by: "Tiffin box 5", "Tape no 2". */
 const OF_NAME =
   /^(?:kgs?|kilos?|gms?|g|ltrs?|l|ml|p|no|box|bags?|jars?|sets?|tins?|cases?|packs?|bottles?|strips?)\W*$/i;
+const MARK = /^[x×*@]$/i;
 const money = (w: Word) => {
   const [, figure] = /(\d+(?:[.,]\d+)?)\W*$/.exec(w.text) ?? [];
   if (!figure) return null;
@@ -17,12 +18,16 @@ const money = (w: Word) => {
 
 /** What stands before the amount, with the words that only say what a figure is taken out and the figures in the order the
  * rest of the reader knows: "4. Soap qty 24 rate 45", "Soap pcs 24 45 each" and "Soap 24 pcs Rs 45" are "Soap 24 45/-". */
-export function inOrder(before: Word[]): Word[] {
+export function inOrder(before: Word[], called: (name: string) => boolean): Word[] {
   const all = [...before];
   // "4.", "4)" or "4 ." is the number of the line.
   const first = all[0]?.text ?? '';
-  if (/^\(?\d{1,3}[.)]+$/.test(first) && isName(all[1])) all.shift();
+  if (/^\(?\d{1,3}[.)]+$/.test(first) && (isName(all[1]) || countFirst(all.slice(1)).length))
+    all.shift();
   else if (/^\d{1,3}$/.test(first) && /^[.)]$/.test(all[1]?.text ?? '')) all.splice(0, 2);
+  // "24 x Soap"
+  if (/^\d{1,3}$/.test(all[0]?.text ?? '') && MARK.test(all[1]?.text ?? '') && isName(all[2]))
+    all.splice(1, 1);
   // "24 + 2 pcs" and "24 +2 pcs": the free ones go behind the unit.
   for (let i = all.length - 1; i > 0; i--) {
     const apart = all[i]!.text === '+' ? 1 : 0;
@@ -45,10 +50,13 @@ export function inOrder(before: Word[]): Word[] {
     all.splice(whole ? i - 1 : i, whole ? 2 : 1, { ...w, text });
   }
   // "(24 pcs)", "pcs-24" and "24+2 pcs" are words that hang together.
-  for (let i = all.length - 1; i > 0; i--) {
+  for (let i = all.length - 1; i >= 0; i--) {
     const w = all[i]!;
     const open = /^\((?=\d)/.test(w.text) ? 1 : 0;
-    const bare = open ? partOf(w, 1, w.text.length - (/\)$/.test(w.text) ? 1 : 0)) : w;
+    const bare = open ? partOf(w, 1, w.text.length) : w;
+    const end = all[i + 1];
+    if (open && end && /^[a-z]+\)$/i.test(end.text))
+      all[i + 1] = partOf(end, 0, end.text.length - 1);
     const [, unit, mark] = /^([a-z]+)([-=:]+)\d+$/i.exec(bare.text) ?? [];
     const [, count, gift, of] = /^(\W*\d{1,3})\+(\d{1,2})([a-z]*)$/i.exec(bare.text) ?? [];
     if (unit && isUnit(unit) && !OF_NAME.test(unit))
@@ -61,21 +69,45 @@ export function inOrder(before: Word[]): Word[] {
     } else all[i] = bare;
   }
   const out: Word[] = [];
+  const ahead = countFirst(all).length;
   for (let i = 0; i < all.length; i++) {
     const w = all[i]!;
     const next = all[i + 1];
     const last = out.at(-1);
-    /** A count stands before it and no figure behind: "Dal No 1 Rs 10 24 pcs" is a name, "Dal 24 pcs Rs 10" is not. */
-    const unit = last?.text.replace(/^\W*\d[\d.]*/, '') ?? '';
-    const counted =
-      !!last &&
-      out.length > 1 &&
-      (/^\W*\d[\d.]*\W*$|^[x×*@]$/i.test(last.text) ||
-        (isUnit(unit) && /\d/.test(last.text + out.at(-2)!.text))) &&
-      !all.slice(i + (/\d/.test(w.text) ? 1 : 2)).some((x) => /\d/.test(x.text));
-    const [, word = '', stuck] = /^\W*(qty|qnty|rate|rs|less|disc?|discount|each|ea)\W*(\d.*)?$/i.exec(w.text) ?? []; // prettier-ignore
+    const [, word = '', stuck] = /^\W*(qty|qnty|rate|rs|less|disc?|discount|each|ea)\W*(\d.*)?$/i.exec(w.text.replace('₹', 'rs')) ?? []; // prettier-ignore
     const figure = stuck ? w : next && /^\W*\d/.test(next.text) ? next : null;
+    /** "24 pcs", "24 pcs x" or "24" stand before it, or before the name, and no figure behind it: "Dal No 1 Rs 10 24 pcs" is
+     * a name. */
+    const rest = all.slice(i + (stuck || !figure ? 1 : 2));
+    const counted =
+      out.length > 1 &&
+      (ahead > 0 ||
+        /^\W*\d[\d.]*\W*$/.test(last!.text) ||
+        MARK.test(last!.text) ||
+        (isUnit(last!.text.replace(/^\W*\d[\d.]*/, '')) &&
+          /\d/.test(last!.text + out.at(-2)!.text))) &&
+      !rest.some((x) => /\d/.test(x.text));
+    // "24 Rs 45": the Rs goes with the 45, but that of "5 rs 24 pcs" with the 5.
+    const behind = stuck ? next : all[i + 2];
+    const its = !!figure && (isUnit(behind?.text ?? '') || /\d[a-z]/i.test(figure.text));
     if (out.length && /^q/i.test(word) && figure) {
+      // "Soap qty 24 pcs": told to be the count, so it stands in front like that of "24 pcs Soap".
+      const count = [stuck ? partOf(w, w.text.length - stuck.length) : figure, ...(behind && isUnit(behind.text) ? [behind] : [])]; // prettier-ignore
+      const first = isName(out[0]) && countFirst([...count, ...out]).length > 0;
+      if (first) out.unshift(...count);
+      else out.push(...count);
+      i += count.length - (stuck ? 1 : 0);
+    } else if (out.length && /^ra/i.test(word) && /^\W*(?:rs\b|₹)/i.test(next?.text ?? '')) {
+      // "rate Rs 45"
+    } else if (
+      counted &&
+      /^\W*rs/i.test(w.text) &&
+      figure &&
+      /^\W*\d[\d.]*$/.test(last!.text) &&
+      (its || called(`${out.at(-2)!.text} ${last!.text}`))
+    ) {
+      // "Kurkure 5 Rs 24" may be 24 of the "Kurkure 5": the Rs does not say.
+      if (its) out.splice(-1, 1, money(last!) ?? last!);
       if (stuck) out.push(partOf(w, w.text.length - stuck.length));
     } else if (
       figure &&
@@ -84,7 +116,7 @@ export function inOrder(before: Word[]): Word[] {
     ) {
       out.push(money(figure)!);
       if (!stuck) i++;
-    } else if (/^e/i.test(word) && FIGURE.test(last?.text ?? '') && counted) {
+    } else if (/^e/i.test(word) && /\d(?:\/-)?$/.test(last?.text ?? '') && counted) {
       // "24 pcs 45 each" says no more than "24 pcs 45".
     } else if (
       /^(?:less|dis)/i.test(word) &&
@@ -99,9 +131,11 @@ export function inOrder(before: Word[]): Word[] {
       /[a-z]|\/-$/i.test(last?.text ?? '') &&
       !isUnit(last!.text) &&
       next &&
-      FIGURE.test(next.text)
+      FIGURE.test(next.text) &&
+      !isUnit(all[i + 2]?.text ?? '') &&
+      !called(`${last!.text} ${w.text}`)
     ) {
-      // "Soap pcs 24"
+      // "Soap pcs 24", but not that of the "Tea pkt".
       out.push(next, w);
       i++;
     } else out.push(w);
@@ -109,20 +143,38 @@ export function inOrder(before: Word[]): Word[] {
   return out;
 }
 
-/** "24 pcs Soap", "24 Soap": the words of a count that stands before the name. */
+/** "24 pcs Soap", "24 Soap", "24 pcs +2 Soap": the words of a count that stands before the name. */
 export function countFirst(words: Word[]): Word[] {
-  const [a, b, c, d] = words;
-  if (!a) return [];
-  if (/^\d{1,3}(?:\.\d{1,2})?$/.test(a.text)) return b && isUnit(b.text) ? (isName(c) || (/^\d+$/.test(c?.text ?? '') && isName(d)) ? [a, b] : []) : isName(b) ? [a] : []; // prettier-ignore
-  const [, unit] = /^\d{1,3}(?:\.\d{1,2})?([a-z]+)\W*$/i.exec(a.text) ?? [];
-  return unit && isUnit(unit) && isName(b) ? [a] : [];
+  const [, figure, unit] = /^(\d{1,3}(?:\.\d{1,2})?)([a-z]*)\W*$/i.exec(words[0]?.text ?? '') ?? [];
+  if (!figure || (unit && !isUnit(unit))) return [];
+  let n = 1;
+  const apart = !unit && isUnit(words[n]?.text ?? '');
+  if (apart) n++;
+  if (/^\+\d{1,2}$/.test(words[n]?.text ?? '')) n++;
+  // "24 pcs 555 Soap"
+  const name =
+    isName(words[n]) || (apart && /^\d+$/.test(words[n]?.text ?? '') && isName(words[n + 1]));
+  return name ? words.slice(0, n) : [];
 }
 
 /** A column 1, 2, 3 … in front of the names numbers the lines: written "1." from here on. */
 export function numbered(rows: Row[]): Row[] {
-  const list = rows.filter((r) => /^\d{1,2}$/.test(r.words[0]?.text ?? '') && isName(r.words[1]));
+  const list = rows.filter(
+    ({ words: [a, ...rest] }) =>
+      /^\d{1,2}$/.test(a?.text ?? '') && (isName(rest[0]) || countFirst(rest).length),
+  );
   const inStep = list.filter((r, i) => Number(r.words[0]!.text) === i + 1).length;
   if (inStep < 3 || inStep * 3 < list.length * 2) return rows;
+  // "2 Soap 30  60" is two at 30, and "2 Soap  60" two of them: a line that has its number has a count besides.
+  const counts = list.slice(1).filter((r) => {
+    const own = Number(r.words[0]!.text);
+    const all = [...r.text.replaceAll(',', '').matchAll(/\d+(?:\.\d+)?/g)]
+      .map((m) => Number(m[0]))
+      .slice(1);
+    const amount = all.pop();
+    return !all.length || (own > 1 && all.some((n) => n * own === amount));
+  }).length;
+  if (counts * 2 > list.length - 1) return rows;
   return rows.map((r) => {
     if (!list.includes(r)) return r;
     const words = [{ ...r.words[0]!, text: `${r.words[0]!.text}.` }, ...r.words.slice(1)];

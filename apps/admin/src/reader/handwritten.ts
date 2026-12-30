@@ -10,6 +10,7 @@ import {
   totalsOf,
 } from './foot';
 import { dayOf, partOf, readFigure, saysDate, tailsOf, type Seen } from './glued';
+import { plain as plainName } from './names';
 import { countFirst, inOrder, numbered } from './order';
 import type { Pack } from './packs';
 import type { Row, Word } from './rows';
@@ -188,6 +189,9 @@ function pairIn(
         SMALL.test(left[3]!)
       )
         continue;
+      // "Soap 60 page 74 x 72 pcs": the unit stands with the count.
+      const own = /^\s?([a-z]+)/i.exec(text.slice(m.index + m[0].length))?.[1];
+      if (own && isUnit(own) && !left[3]) continue;
       const name = (left[1]! + left[2]!.slice(0, -String(qty).length))
         // "1X16=16X124": what the 16 is made of. The "Frame 6x9" is called so.
         .replace(/(\d+)\s?[x×*]\s?(\d+)\s?=?\s*$/i, (all, a, b) => (a * b === qty ? '' : all))
@@ -321,16 +325,23 @@ function widen(rows: Row[], cand: (Seen[] | null)[], sure: boolean[]) {
   }
 }
 
+/** "Rs 5" and "5/-" in a name are its 5. */
+const joined = (t: string) =>
+  plainName(t)
+    .replace(/\brs(?=\W*\d)/g, '')
+    .replaceAll(' ', '');
 /** Reads a bill without a table: names on the left, amounts on the right, the total under them. The amount is the last
  * figure of a line: "Badi 12x10  120  2400". Only where that comes to no total may an earlier one be it: the last ones
  * are the sum so far, or stand on the paper beside the bill. */
-export function handwritten(rows: Row[], today: string): Sheet {
+export function handwritten(rows: Row[], today: string, names: string[] = []): Sheet {
   const read = numbered(rows);
+  const own = names.map(joined);
+  const called = (t: string) => own.some((n) => n.includes(joined(t)));
   // As it is written, first: nothing else is tried where that comes to the total.
-  const asIs = readBy(read, today, {});
+  const asIs = readBy(read, today, called, {});
   if (asIs.sheet.adds && asIs.cost === Infinity) return asIs.sheet;
-  const plain = asIs.strays ? readBy(read, today, { strays: true }) : asIs;
-  const other = plain.others ? readBy(read, today, { strays: true, inner: true }) : null;
+  const plain = asIs.strays ? readBy(read, today, called, { strays: true }) : asIs;
+  const other = plain.others ? readBy(read, today, called, { strays: true, inner: true }) : null;
   // Without a total: every last figure is what the lines, or a few of them, come to so far.
   const running = plain.cost === Infinity && other?.running;
   const best = other && (running || other.cost < plain.cost - 0.01) ? other : plain;
@@ -347,6 +358,7 @@ const COUNTED_ROW =
 function readBy(
   read: Row[],
   today: string,
+  called: (name: string) => boolean,
   drop: { strays?: boolean; inner?: boolean },
 ): { sheet: Sheet; cost: number; others: boolean; strays: boolean; running?: boolean } {
   const pairs = apart(read);
@@ -659,7 +671,7 @@ function readBy(
     const { words } = rows[i]!;
     const here = f ? words.slice(0, f.at) : words;
     if (f?.cut) here.push(partOf(words[f.at]!, 0, f.cut));
-    const before = inOrder(here);
+    const before = inOrder(here, called);
     const front = countFirst(before);
     const goods = {
       row: rows[i]!,

@@ -62,6 +62,7 @@ const read = (text: string, amount: number, known: Known, more?: Put[3]) => {
 const pkt: Unit[] = [['Pkt']];
 const pc: Unit[] = [['Pc']];
 const kg: Unit[] = [['Kg']];
+const ltr: Unit[] = [['Ltr']];
 const dozen: Unit[] = [['Dozen', 12], ['Pc']];
 
 /** A whole bill of the given lines, one below the other. */
@@ -118,6 +119,7 @@ describe('one line written in many ways', () => {
     for (const text of [
       'Disc 4%',
       'Cash disc 4%',
+      'Cash 24 pcs disc 4%',
       'Less 2% disc 4%',
       'Soap disc 4%',
       'Amount 1200 disc 4%',
@@ -251,5 +253,228 @@ describe('the name above once more', () => {
   test('behind a line that was not read it is not read either', () => {
     const l = list([['Qwerty zz 5/- 7', 70], ['-do- 10/- 10 x 9', 90], ['Chai patti 2', 90]], known); // prettier-ignore
     expect(l[1]![2]).toContain('name_unclear');
+  });
+});
+
+describe('what a fourth look at it found', () => {
+  const mug = shop([['Zeni mug', pc, 45], ['Zeni mug 10', pc, 9], ['Bela soap', pc, 10], ['Rin', pc, 3], ['Rin Rs 10', pc, 10], ['Mug', pc, 8]]); // prettier-ignore
+  const one = (known: Known, text: string, amount: number, ...is: unknown[]) =>
+    expect([text, ...read(text, amount, known)]).toEqual([text, ...is]);
+  test('a count in front, whatever stands before the rate', () => {
+    for (const rs of [
+      'Rs 45',
+      'Rs. 45',
+      'Rs.45',
+      '₹ 45',
+      '₹45',
+      'Rs 45/-',
+      'Rs 45 each',
+      '45/- each',
+    ])
+      for (const n of ['24 pcs', '24pcs', '24'])
+        one(mug, `${n} Zeni mug ${rs}`, 1080, 'Zeni mug', 24, 1, '');
+    // It cost ten and there are ten of them, at eleven now.
+    one(mug, '10 pcs Bela soap Rs 11', 110, 'Bela soap', 10, 1, 'check');
+    one(mug, '10 Bela soap 11', 110, 'Bela soap', 10, 1, 'check');
+    // A price first: five-rupee pens.
+    one(shop([['Zeni pen', pc, 5]]), '5 Zeni pen 24', 120, 'Zeni pen', 24, 1, 'check');
+  });
+  test('"Rs" between two figures', () => {
+    const five = shop([['Kurkure 5', pc, 4.5], ['Wafer Rs 5', pc, 5], ['Zeni pen', pc, 5], ['Zeni mug', pc, 12]]); // prettier-ignore
+    for (const rs of ['5 rs 24', '5rs 24', '(5 rs) 24', '5 Rs. 24']) {
+      one(five, `Kurkure ${rs}`, 108, 'Kurkure 5', 24, 1, '');
+      one(five, `Wafer ${rs}`, 120, 'Wafer Rs 5', 24, 1, '');
+    }
+    for (const pcs of ['24 pcs', '24pcs']) one(five, `Zeni pen 5 rs ${pcs}`, 120, 'Zeni pen', 24, 1, ''); // prettier-ignore
+    one(five, 'Zeni mug 12 Rs 13', 156, 'Zeni mug', 12, 1, 'check');
+  });
+  test('a count in front never completes a name', () => {
+    const tel = shop([
+      ['Bela tel', pkt, 30],
+      ['Bela tel 10', pkt, 10],
+      ['Bela tel 5', pkt, 5],
+    ]);
+    one(tel, '10 pkt Bela tel 3', 30, 'Bela tel', 10, 1, 'check');
+    one(tel, 'Bela tel qty 10 pkt rate 3', 30, 'Bela tel', 10, 1, 'check');
+    one(tel, '10 pkt Bela tel 5 5', 50, 'Bela tel 5', 10, 1, '');
+  });
+  test('halves of what holds pieces', () => {
+    const cola = shop([['Zeni cola', [['Peti', 24], ['Pc']], 480], ['Bela chai', pkt, 40]]); // prettier-ignore
+    for (const t of [
+      '1.5 peti x 480',
+      '1.5 x 480',
+      '1 1/2 peti x 480',
+      '1.1/2 peti',
+      '1½ peti',
+      '1.5 peti',
+    ])
+      one(cola, `Zeni cola ${t}`, 720, 'Zeni cola', 1.5, 1, '');
+    one(cola, 'Zeni cola 1/2 peti', 240, 'Zeni cola', 0.5, 1, '');
+    one(cola, 'Bela chai 2.5 pkt x 40', 100, 'Bela chai', 2.5, 1, '');
+  });
+  test('a unit that is a part of the name', () => {
+    const tea = shop([
+      ['Tea pkt 10', pkt, 9],
+      ['Tea pkt', pkt, 45],
+      ['Cup dozen 6', pkt, 72],
+    ]);
+    one(tea, 'Tea pkt 10 24', 216, 'Tea pkt 10', 24, 1, '');
+    one(tea, 'Tea pkt 24 pkt x 45', 1080, 'Tea pkt', 24, 1, '');
+    one(tea, 'Cup dozen 6 7', 504, 'Cup dozen 6', 7, 1, '');
+  });
+  test('names of three letters are names too', () => {
+    // Ten of the Rin at 3, or three of the "Rin Rs 10" at 10.
+    expect(read('Rin 10 ps x 3', 30, mug)[3]).toContain('name_unclear');
+    const rin = shop([['Rin 1/2 kg', pkt, 55], ['Rin 1 kg', pkt, 105], ['Mug', pc, 8], ['Jug', pc, 8]]); // prettier-ignore
+    one(rin, 'Rin 1/2 kg 10', 550, 'Rin 1/2 kg', 10, 1, '');
+    one(rin, 'Mug 12 x 8', 96, 'Mug', 12, 1, '');
+  });
+  test('an × or a bracket around the count, and a stray +', () => {
+    one(mug, '24 x Zeni mug 45', 1080, 'Zeni mug', 24, 1, '');
+    one(mug, '(24 pcs) Zeni mug 45', 1080, 'Zeni mug', 24, 1, '');
+    one(mug, '(24pcs) Zeni mug 45', 1080, 'Zeni mug', 24, 1, '');
+    one(mug, 'Zeni mug + 24 x 45', 1080, 'Zeni mug', 24, 1, '');
+    one(mug, 'Zeni mug qty. 24 pcs rate Rs. 45/-', 1080, 'Zeni mug', 24, 1, '');
+    one(mug, '24+2 pcs Bela soap 10', 240, 'Bela soap', 24, 1, 'check');
+  });
+  test('1, 2, 3 in front are counts where they give the amounts', () => {
+    const three = shop([
+      ['Bela cream', pc],
+      ['Moti pen', pc],
+      ['Kiran jug', pc],
+    ]);
+    const l = list([['1 Bela cream 20', 20], ['2 Moti pen 30', 60], ['3 Kiran jug 35', 105]], three); // prettier-ignore
+    expect(l.map((x) => x.slice(0, 2))).toEqual([['Bela cream', 1], ['Moti pen', 2], ['Kiran jug', 3]]); // prettier-ignore
+    const soap = shop([
+      ['Zeni soap', pc, 20],
+      ['Moti pen', pc, 5],
+      ['Kiran jug', pc, 35],
+    ]);
+    expect(list([['1 5 pcs Zeni soap 20', 100], ['2 12 Moti pen 5', 60], ['3 Kiran jug 3 x 35', 105]], soap)) // prettier-ignore
+      .toEqual([['Zeni soap', 5, ''], ['Moti pen', 12, ''], ['Kiran jug', 3, '']]); // prettier-ignore
+  });
+  test('"-do-" behind a line that was left out asks for the name', () => {
+    const dal = shop([['Chana dal 1kg', pkt, 80], ['Chana dal 500g', pkt, 42], ['Toor dal 1kg', pkt, 82], ['Toor dal 500g', pkt, 42]]); // prettier-ignore
+    const puts = (between: string): Put[] => [['Date 27/12/26', 600, 60], ['Chana dal 1kg 5 x 80', 80, 220, by], ['400', 800, 220, by], ...(between ? [[between, 80, 280, by] as Put] : []), ['-do- 500g 4 x 42', 80, 340, by], ['168', 800, 340, by], ['568', 800, 420, by]]; // prettier-ignore
+    const names = (between: string) => readBill([fakePage(puts(between))], about, dal)!.lines.map((l) => (l.flags.includes('name_unclear') ? null : l.item_id)); // prettier-ignore
+    expect(names('')).toEqual(['Chana dal 1kg', 'Chana dal 500g']);
+    expect(names('Toor dal 1kg 5').at(-1)).toBeNull();
+  });
+  test('a figure that begins the name is no count, whichever way round the line is written', () => {
+    const star = shop([
+      ['7 Star jug', pc, 45],
+      ['555 Bidi', pkt, 42],
+    ]);
+    one(star, '7 Star jug 45 x 48 p', 2160, '7 Star jug', 48, 1, '');
+    one(star, '555 Bidi 42 x 8 pkt', 336, '555 Bidi', 8, 1, '');
+    one(star, '7 Star jug 48 pcs x 45', 2160, '7 Star jug', 48, 1, '');
+  });
+  test('the figure with the unit is the count, also behind the rate', () => {
+    const many = shop([['Zeni toffee 6x9', pkt, 40.5], ['Zeni poha', kg, 99.75], ['Zeni copy 60 page', pc, 74], ['Zeni match', pkt, 36], ['Zeni oil', pc, 210]]); // prettier-ignore
+    one(many, 'Zeni toffee 6x9 40.5x40 pkt', 1620, 'Zeni toffee 6x9', 40, 1, '');
+    one(many, 'Zeni poha 99.75 x 100 kilo', 9975, 'Zeni poha', 100, 1, '');
+    one(many, 'Zeni copy 60 page 74 x 72 pcs', 5328, 'Zeni copy 60 page', 72, 1, '');
+    // One of the two is what it cost before and the other nearly so.
+    one(many, 'Zeni match 37 x 36 pkt', 1332, 'Zeni match', 37, 1, 'check');
+    one(many, 'Zeni oil 24 210 pcs', 5040, 'Zeni oil', 24, 1, 'check');
+    const half = shop([
+      ['Dodo ata 500ml', pkt, 97],
+      ['Dodo ata 1/2 kg', pkt, 89],
+    ]);
+    one(half, 'Dodo ata 1/2 kg 93 x 10', 930, 'Dodo ata 1/2 kg', 10, 1, 'check');
+    // A hundred of the "Zeni bar 1", or of the Zeni bar at 1.
+    const bar = shop([
+      ['Zeni bar', pkt, 0.9],
+      ['Zeni bar 1', pc, 1],
+    ]);
+    expect(read('Zeni bar 1 x 500 pkt', 500, bar)[3]).not.toBe('');
+  });
+  test('the Rs behind a count, an x or a figure of the name', () => {
+    const at = shop([
+      ['Zeni mug', pc, 45],
+      ['Zeni pen', pc, 24],
+    ]);
+    one(at, 'Zeni mug 24 pcs x Rs 45', 1080, 'Zeni mug', 24, 1, '');
+    one(at, 'Zeni mug 24 x Rs. 45', 1080, 'Zeni mug', 24, 1, '');
+    // The Rs goes with the 5: the count has its unit.
+    one(at, 'Zeni pen 5 rs 24 pcs', 120, 'Zeni pen', 24, 1, 'check');
+    const five = shop([['Zeni mug 5', pc, 12]]);
+    one(five, '12 Zeni mug 5 Rs.14', 168, 'Zeni mug 5', 12, 1, 'check');
+    const ten = shop([
+      ['Zeni mug 10', pc, 92],
+      ['Zeni mug Rs 10', pc, 0],
+    ]);
+    one(ten, '24 pcs Zeni mug Rs 10 120', 2880, 'Zeni mug Rs 10', 24, 1, 'check');
+  });
+  test('5 kg in front is the size of the bag, or five loose kilos', () => {
+    const atta = shop([
+      ['Zeni atta', kg, 48],
+      ['Zeni atta 5kg', pkt, 250],
+    ]);
+    one(atta, '5 kg Zeni atta', 250, 'Zeni atta 5kg', 1, 1, 'qty_from_amount,check');
+    one(atta, '5 kg Zeni atta 48', 240, 'Zeni atta', 5, 1, '');
+  });
+  test('a short name is as good as a long one', () => {
+    const at = shop([
+      ['Rin', pkt, 20],
+      ['Mug', pc, 5],
+    ]);
+    one(at, 'Rin 5 pkt 22', 110, 'Rin', 5, 1, 'check');
+    one(at, 'Mug 6 x 5', 30, 'Mug', 6, 1, '');
+  });
+  test('qty and its unit count, whatever the name ends in', () => {
+    const tea = shop([
+      ['Tea pkt', pc, 48],
+      ['Tea pkt 20', pkt, 92],
+    ]);
+    one(tea, 'Tea pkt qty. 10 pcs rate Rs. 48/-', 480, 'Tea pkt', 10, 1, '');
+    // Ten of the pen, and nothing to compare: the 10 is told to be the count, so it is not that of the "Zeni pen Rs 10".
+    const pen = shop([
+      ['Zeni pen', pkt, 12],
+      ['Zeni pen Rs 10', pkt, 0],
+    ]);
+    one(pen, 'Zeni pen qty. 10 pkt rate Rs. 12/-', 120, 'Zeni pen', 10, 1, '');
+  });
+  test('five of the Star jug, or a jug of 5 Star', () => {
+    const star = shop([
+      ['5 Star', pc, 18],
+      ['Star jug', pc, 18],
+    ]);
+    expect(read('5 Star jug 18', 90, star)[3]).toContain('name_unclear');
+    one(star, '5 pcs Star jug 18', 90, 'Star jug', 5, 1, '');
+  });
+  test('the 500 ml is not taken for a part of the loose oil', () => {
+    const oil = shop([['Dodo tel', ltr, 120], ['Dodo tel 1 ltr', pc, 118], ['Dodo tel 500 ml', pc, 62]]); // prettier-ignore
+    one(oil, 'Dodo tel 500 ml 10 x 62', 620, 'Dodo tel 500 ml', 10, 1, '');
+    one(oil, 'Dodo tel 750 ml', 90, 'Dodo tel', 0.75, 1, '');
+  });
+  test('a lone 6 behind a figure is six of them, not a kg', () => {
+    const jug = shop([
+      ['Kiran jug', pc, 18],
+      ['Kiran jug 20', pc, 60],
+    ]);
+    one(jug, 'Kiran jug 20 6', 360, 'Kiran jug 20', 6, 1, '');
+    one(shop([['Kiran jug', kg, 18]]), 'Kiran jug - 20 6', 360, 'Kiran jug', 20, 1, '');
+  });
+  test('the part of 10.5 kg is no 10 in the name', () => {
+    const two = shop([
+      ['Mug', kg, 120],
+      ['Mug 10', pkt, 120],
+    ]);
+    for (const t of ['Mug 10.5 kg', '10.5 kg Mug'])
+      expect(read(t, 1260, two)[0]).not.toBe('Mug 10');
+  });
+  test('"12 Mug Rs 5" may be the plain one at 5', () => {
+    const two = shop([
+      ['Mug', pc],
+      ['Mug 5', pc, 5],
+    ]);
+    expect(read('12 Mug Rs.5', 60, two)[3]).not.toBe('');
+  });
+  test('a discount on all the goods stays under them', () => {
+    const bills = (t: string) =>
+      readBill([fakePage([['Date 27/12/26', 600, 60], ['Zeni mug 12 x 45', 80, 220, by], ['540', 800, 220, by], ['Bela soap 46 x 10', 80, 280, by], ['460', 800, 280, by], [t, 80, 340, by], ['50', 800, 340, by], ['950', 800, 400, by]])], about, mug)!; // prettier-ignore
+    for (const t of ['Goods 1000 disc 5%', 'Nag 58 disc 5%', 'Trade 1 disc 5%'])
+      expect([t, bills(t).lines.length]).toEqual([t, 2]);
   });
 });

@@ -545,12 +545,13 @@ describe('ways to write a line that a third look found', () => {
     const told = shop([['Zutra atta 5kg', pc, 45]], [['Zutra atta 12 x 45', 'Zutra atta 5kg']]);
     expect(read('Zutra atta 10 x 45', 450, told)).toEqual(['Zutra atta 5kg', 10, 1, '']);
   });
-  test('one figure is not both the count and a part of the name', () => {
+  test('a count in front is no part of the name', () => {
     const two = shop([
       ['Dal small', pc, 0.75],
       ['Dal small 20', pc, 0.75],
     ]);
-    expect(read('20 Dal small', 15, two)[3]).not.toBe('');
+    expect(read('20 Dal small', 15, two)).toEqual(['Dal small', 20, 1, '']);
+    expect(read('Dal small 20', 15, two)[3]).not.toBe('');
   });
   test('what stands behind an @ or "Rs" is what one costs', () => {
     const cup = shop([['Tiffin xl', pc, 48]]);

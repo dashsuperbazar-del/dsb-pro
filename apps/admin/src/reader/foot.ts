@@ -64,7 +64,10 @@ const GST_NO = /gstin|\bgst\s*\.?\s*(?:no|num|number|reg\w*|in|#)\b/i;
 const onGoods = (t: string) => {
   const [, before = ''] =
     /^(.*[a-z].*\s\W*\d.*?)\bdisc\w*\W{0,3}\d{1,2}(?:\.\d+)?\s?%/i.exec(t) ?? [];
-  return !!before && !onlyFootWords(before);
+  // "Goods 1000 disc 5%" is that of the bill: goods have a count and a rate, or a unit.
+  const counted =
+    /\d(?![\d.,])\W*(?:[a-z]+\W*)?\d|\d\s?(?:pcs?|pkts?|kgs?|dz|doz|ctns?|box|no|nos)\b/i;
+  return counted.test(before) && !onlyFootWords(before);
 };
 export function extraOf(row: Row): Extra | null {
   if (GST_NO.test(row.text)) return null;
