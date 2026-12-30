@@ -302,10 +302,8 @@ const without = (t: string, loose = false) => {
 /** The same for writing that is remembered. What it is called tells whether a figure in it is of the name. */
 const remembered = (t: string, item: KnownItem | undefined): string => {
   const names = item ? [item.name, ...(item.also ?? [])] : [];
-  // "Good Day 10" is all of that item's name, and no ten of "Good Day".
-  if (names.some((n) => keyOf(n) === keyOf(t))) return t;
   // "Shampoo Jum Rs 10 100-17" of "Shampoo Jumbo Rs 10", "No1 dhup 10" of "No 1 Agarbatti 10": as far as the last figure of
-  // the name.
+  // the name. "Good Day 10" is all of that item's name, and no ten of "Good Day".
   for (const m of t.matchAll(/(?<=[a-z].*)(?<![\d.])\d+(?:\.\d+)?(?![\d.])/gi)) {
     const own = names.find((n) => figuresOf(n).at(-1) === Number(m[0]));
     if (own) return t.slice(0, m.index) + own.slice(own.lastIndexOf(m[0]));
@@ -415,10 +413,14 @@ function same(g: Goods, above: string, names: Set<string | null>): Goods {
     names.has(keyOf([name, ...size.map((w) => w.text)].join(' ')));
   for (const size of [g.middle.slice(0, 2), g.middle.slice(0, 1)]) {
     const [, figure] = OWN_SIZE.exec(size.map((w) => w.text).join(' ')) ?? [];
-    if (!figure || factorsOf(g)?.[0].value === Number(figure)) continue;
+    if (!figure) continue;
     // With a count behind it, or the "5" of '" 5' would be the next size.
     const more = !!g.said || g.middle.slice(size.length).some((w) => /\d/.test(w.text));
-    if (more && called(family, size)) return { ...g, name: family };
+    if (!more || !called(family, size)) continue;
+    const [first, then] = factorsOf(g) ?? [];
+    if (first?.value !== Number(figure)) return { ...g, name: family };
+    // '" 5 - 48 pcs' for 240 is 48 at 5, or 48 of the "Soap 5".
+    if (isUnit(then!.unit)) return { ...g, name: above, doubt: true };
   }
   // "60w" and "10/-" that are of no name here are still no price of the one above.
   const [, first, mark] = OWN_SIZE.exec(g.middle[0]?.text ?? '') ?? [];

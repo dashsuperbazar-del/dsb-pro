@@ -258,6 +258,8 @@ describe('the name above once more', () => {
     expect(under('" 5 24', 108)).toEqual(['Zeni chips 5', 24, '']);
     expect(under('" 5', 45)).toEqual(['Zeni chips 10', 5, '']);
     expect(under('" 5 x 9', 45)).toEqual(['Zeni chips 10', 5, '']);
+    // 48 at 5 of the one above, or 48 of the "Zeni chips 5": nobody can say.
+    expect(under('" 5 - 48 pcs', 240)[2]).toContain('check');
   });
   test('only behind another line, and never a name that begins like it', () => {
     const first = list(
@@ -542,6 +544,9 @@ describe('a size behind a name', () => {
   test('and "22/pkt" is the price of one, before or behind the count', () => {
     one(known, 'Zeni salt 1kg 22/pkt 20 pkt', 440, 'Zeni salt 1kg', 20, 1, '');
     one(known, 'Zeni salt 1kg 22/pkt 20', 440, 'Zeni salt 1kg', 20, 1, '');
+    one(known, 'Zeni salt 1kg 22/pkt x 20', 440, 'Zeni salt 1kg', 20, 1, '');
+    // Never bought before, and still no 22 of them at 20.
+    one(shop([['Zeni salt', pkt, 0]]), 'Zeni salt 22/pkt x 20', 440, 'Zeni salt', 20, 1, 'check');
     one(known, 'Zeni salt 1kg 20 pkt 22/pkt', 440, 'Zeni salt 1kg', 20, 1, '');
   });
   test('a count in front is never shortened to fit a price', () => {
@@ -561,6 +566,10 @@ describe('what the shop taught', () => {
     one(known, 'Zn ata 5 kg 4', 840, 'Zeni atta 5kg', 4, 1, '');
     // A packet, or five loose kilos at the same price: never without a word.
     expect(read('Zn ata 5 kg', 210, known)[3]).toContain('check');
+  });
+  test('without the kilos that were bought then', () => {
+    const known = wrote(['Zn ata 10.5 kg', 'Zeni atta']);
+    one(known, 'Zn ata 6 kg', 252, 'Zeni atta', 6, 1, '');
   });
   test('a size of 1.5 kg or a figure behind another one is kept', () => {
     const known = wrote(['Ghd pow', 'Ghadi powder'], ['Ghd pow 1.5 kg', 'Ghadi powder 1.5kg'], ['No1 dhup', 'No 1 Agarbatti'], ['No1 dhup 10', 'No 1 Agarbatti 10']); // prettier-ignore
