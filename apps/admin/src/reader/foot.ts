@@ -60,12 +60,18 @@ const counted = (row: Row) =>
 
 /** The seller's or the shop's GST number, not the tax. */
 const GST_NO = /gstin|\bgst\s*\.?\s*(?:no|num|number|reg\w*|in|#)\b/i;
+/** "Soap 24 x 45 disc 4%": a discount on these goods alone. */
+const onGoods = (t: string) => {
+  const [, before = ''] =
+    /^(.*[a-z].*\s\W*\d.*?)\bdisc\w*\W{0,3}\d{1,2}(?:\.\d+)?\s?%/i.exec(t) ?? [];
+  return !!before && !onlyFootWords(before);
+};
 export function extraOf(row: Row): Extra | null {
   if (GST_NO.test(row.text)) return null;
   if (/\b(?:credit|cr)\.?\s*note\b/i.test(row.text)) return 'less';
   const words = wordsOf(row.text);
   const sure = kindIn(words, SURE);
-  if (sure) return sure;
+  if (sure) return onGoods(row.text) ? null : sure;
   const alone = kindIn(words, ALONE);
   return alone && onlyFootWords(row.text) && !counted(row) ? alone : null;
 }

@@ -19,12 +19,10 @@ const money = (w: Word) => {
  * rest of the reader knows: "4. Soap qty 24 rate 45", "Soap pcs 24 45 each" and "Soap 24 pcs Rs 45" are "Soap 24 45/-". */
 export function inOrder(before: Word[]): Word[] {
   const all = [...before];
-  // "4.", "4)" or "4 ." is the number of the line, "4.Soap" too.
-  const [, place = ''] = /^(\(?\d{1,3}[.)]+)(?:[a-z]{2}.*)?$/i.exec(all[0]?.text ?? '') ?? [];
-  if (place && place.length < all[0]!.text.length) all[0] = partOf(all[0]!, place.length);
-  else if (place && isName(all[1])) all.shift();
-  else if (/^\d{1,3}$/.test(all[0]?.text ?? '') && /^[.)]$/.test(all[1]?.text ?? ''))
-    all.splice(0, 2);
+  // "4.", "4)" or "4 ." is the number of the line.
+  const first = all[0]?.text ?? '';
+  if (/^\(?\d{1,3}[.)]+$/.test(first) && isName(all[1])) all.shift();
+  else if (/^\d{1,3}$/.test(first) && /^[.)]$/.test(all[1]?.text ?? '')) all.splice(0, 2);
   // "24 + 2 pcs" and "24 +2 pcs": the free ones go behind the unit.
   for (let i = all.length - 1; i > 0; i--) {
     const apart = all[i]!.text === '+' ? 1 : 0;
@@ -50,8 +48,7 @@ export function inOrder(before: Word[]): Word[] {
   for (let i = all.length - 1; i > 0; i--) {
     const w = all[i]!;
     const open = /^\((?=\d)/.test(w.text) ? 1 : 0;
-    const end = /\)$/.test(w.text) && (open || /\(\d[\d.]*$/.test(all[i - 1]!.text)) ? 1 : 0;
-    const bare = open || end ? partOf(w, open, w.text.length - end) : w;
+    const bare = open ? partOf(w, 1, w.text.length - (/\)$/.test(w.text) ? 1 : 0)) : w;
     const [, unit, mark] = /^([a-z]+)([-=:]+)\d+$/i.exec(bare.text) ?? [];
     const [, count, gift, of] = /^(\W*\d{1,3})\+(\d{1,2})([a-z]*)$/i.exec(bare.text) ?? [];
     if (unit && isUnit(unit) && !OF_NAME.test(unit))
@@ -76,7 +73,7 @@ export function inOrder(before: Word[]): Word[] {
       (/^\W*\d[\d.]*\W*$|^[x×*@]$/i.test(last.text) ||
         (isUnit(unit) && /\d/.test(last.text + out.at(-2)!.text))) &&
       !all.slice(i + (/\d/.test(w.text) ? 1 : 2)).some((x) => /\d/.test(x.text));
-    const [, word = '', stuck] = /^\W*(qty|qnty|rate|rs|less|disc?|each|ea)\W*(\d.*)?$/i.exec(w.text) ?? []; // prettier-ignore
+    const [, word = '', stuck] = /^\W*(qty|qnty|rate|rs|less|disc?|discount|each|ea)\W*(\d.*)?$/i.exec(w.text) ?? []; // prettier-ignore
     const figure = stuck ? w : next && /^\W*\d/.test(next.text) ? next : null;
     if (out.length && /^q/i.test(word) && figure) {
       if (stuck) out.push(partOf(w, w.text.length - stuck.length));
@@ -87,8 +84,8 @@ export function inOrder(before: Word[]): Word[] {
     ) {
       out.push(money(figure)!);
       if (!stuck) i++;
-    } else if (/^e/i.test(word) && last && FIGURE.test(last.text) && counted) {
-      out[out.length - 1] = money(last)!;
+    } else if (/^e/i.test(word) && FIGURE.test(last?.text ?? '') && counted) {
+      // "24 pcs 45 each" says no more than "24 pcs 45".
     } else if (
       /^(?:less|dis)/i.test(word) &&
       figure &&
@@ -102,8 +99,7 @@ export function inOrder(before: Word[]): Word[] {
       /[a-z]|\/-$/i.test(last?.text ?? '') &&
       !isUnit(last!.text) &&
       next &&
-      FIGURE.test(next.text) &&
-      !isUnit(all[i + 2]?.text ?? '')
+      FIGURE.test(next.text)
     ) {
       // "Soap pcs 24"
       out.push(next, w);

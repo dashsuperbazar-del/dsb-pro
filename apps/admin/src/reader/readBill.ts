@@ -390,13 +390,12 @@ function factorsOf(g: Goods) {
   return null;
 }
 /** "250 gm" of what is sold by the kilo is a quarter of one. */
-function inKilos(g: Goods, loose: Set<string | null>, names: Set<string | null>): Goods {
+function inKilos(g: Goods, loose: Set<string | null>): Goods {
   if (g.checked || !loose.has(keyOf(g.name))) return g;
   const middle = [...g.middle];
   const text = middle.map((w) => w.text).join(' ');
   const [all, figure, unit] = /^\W*(\d{2,3})\s?(g|gms?|ml)\b\W*/i.exec(text) ?? [];
-  // "Jeera 250g" is an item too.
-  if (!all || names.has(keyOf(`${g.name} ${figure}${unit}`))) return g;
+  if (!all) return g;
   const behind = /[a-z]/i.test(middle[0]!.text) ? 1 : 2;
   const kilos = { ...middle[0]!, text: `${Number(figure) / 1000}` };
   const of = { ...middle[behind - 1]!, text: /^m/i.test(unit!) ? 'ltr' : 'kg' };
@@ -413,10 +412,7 @@ function turned(g: Goods, names: string[]): Goods {
   const close = (t: string) => plain(t).replaceAll(' ', '');
   const [count] = numbersIn(front);
   const begin = `${count!.digits}${count!.unit}${close(name).slice(0, 3)}`.toLowerCase();
-  // "5 pcs Dal 5/- 385": the 5/- does not say that the 5 in front is anything else.
-  const pair = factorsOf(g);
-  const other = pair && !(count!.unit && pair.some((n) => n.value === count!.value));
-  if (other || names.some((n) => close(n).startsWith(begin))) return g;
+  if (names.some((n) => close(n).startsWith(begin))) return g;
   // "12 pkt Dal 5/- 45": the 5/- is a part of the name, the 45 is what one costs.
   const pays = (w: Word) =>
     !!g.amount && numbersIn([w]).some((n) => gives(count!.value * n.value * 100, g.amount!));
@@ -1062,7 +1058,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   const lines = sheet.goods.map((read, i): Line => {
     const again = !table && !!above && DITTO.test(read.name);
     const own = again ? { ...read, name: above } : turned({ ...read, name: tidy(read.name) }, allNames); // prettier-ignore
-    const g = table ? read : inKilos(own, loose, exactNames);
+    const g = table ? read : inKilos(own, loose);
     if (!again) above = g.name;
     const letters = /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ?? '';
     const only =

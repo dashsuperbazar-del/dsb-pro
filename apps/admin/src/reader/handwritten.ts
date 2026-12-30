@@ -189,8 +189,8 @@ function pairIn(
       )
         continue;
       const name = (left[1]! + left[2]!.slice(0, -String(qty).length))
-        // "1X16=16X124": what the 16 is made of.
-        .replace(/\d+\s?[x×*]\s?\d+\s?=?\s*$/i, '')
+        // "1X16=16X124": what the 16 is made of. The "Frame 6x9" is called so.
+        .replace(/(\d+)\s?[x×*]\s?(\d+)\s?=?\s*$/i, (all, a, b) => (a * b === qty ? '' : all))
         .replace(/[^a-z\d)]+$/i, '');
       const unit =
         /^c/i.test(left[3]!) && !isUnit(left[3]!) ? 'case' : isUnit(left[3]!) ? left[3]! : '';
