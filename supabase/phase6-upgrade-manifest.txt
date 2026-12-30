@@ -84,3 +84,4 @@
 0112 billreader supabase/migrations/0112_bill_reader.sql
 0113 ownreader supabase/migrations/0113_own_reader.sql
 0114 aierrmask supabase/migrations/0114_ai_error_mask.sql
+0115 crashlog supabase/migrations/0115_crash_reports.sql

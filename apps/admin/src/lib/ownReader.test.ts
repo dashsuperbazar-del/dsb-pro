@@ -153,3 +153,28 @@ test('a bill by hand with one piece short: the stock and the money of New Bill a
   expect(draft.printed_total_paise).toBe(772900);
   expect(made.aiNote).toMatch(/billed 24.*received 23/);
 });
+
+test('0115: what stops the reading is reported, and so is an app that was closed while it read', async () => {
+  const { crashesHere } = await import('./crash');
+  localStorage.clear();
+  read.mockImplementationOnce(async () => {
+    expect(localStorage.getItem('dsb-reading')).toBe('1');
+    throw Object.assign(new Error('stopped'), { stack: 'at x' });
+  });
+  await expect(readUnsent(shop, said, [], () => undefined)).rejects.toThrow('short of memory');
+  expect(crashesHere()).toMatchObject([{ kind: 'reader', text: 'Error: stopped', stack: 'at x' }]);
+  expect(localStorage.getItem('dsb-reading')).toBeNull();
+  // Read to the end: nothing to tell at the next start.
+  localStorage.clear();
+  read.mockResolvedValueOnce(null);
+  await readUnsent(shop, said, [], () => undefined);
+  vi.resetModules();
+  await import('./ownReader');
+  expect(crashesHere()).toEqual([]);
+  // The phone closed the app in the middle.
+  localStorage.setItem('dsb-reading', '1');
+  vi.resetModules();
+  await import('./ownReader');
+  expect(crashesHere()).toMatchObject([{ kind: 'closed', times: 1 }]);
+  expect(localStorage.getItem('dsb-reading')).toBeNull();
+});

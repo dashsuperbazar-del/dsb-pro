@@ -79,6 +79,13 @@ test('draft: a new item must come with its name and units, so the owner never ty
   send({ item_id: 'i', qty: 1, unit_price_paise: 1 })();
 });
 
+test('crashes: what broke on the phones, 2 days unless told', () => {
+  assert.match(buildRequest('crashes', undefined, {}).url, /ai_crash_reports$/);
+  assert.deepEqual(JSON.parse(buildRequest('crashes', undefined, {}).init.body), { p_days: 2 });
+  assert.deepEqual(JSON.parse(buildRequest('crashes', '30', {}).init.body), { p_days: 30 });
+  assert.throws(() => buildRequest('crashes', 'all', {}), /days/);
+});
+
 test('scans: list, save a page as a file, and say why one cannot be read', async () => {
   assert.match(buildRequest('scans', undefined, {}).url, /ai_scans$/);
   assert.deepEqual(

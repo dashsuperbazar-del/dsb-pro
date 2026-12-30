@@ -3,6 +3,7 @@ name: Shop reset purge
 # Erases, for good, every shop archived by "Reset everything" more than 30 days ago (docs/SHOP_RESET_DESIGN.md):
 # stored photos first, then every database row; when the owner chose "erase forever", a fresh verified backup and
 # only then the older cloud backups that still held the erased data. Does nothing when no shop is due.
+# Every night it also erases the crash reports older than 30 days (0115).
 on:
   schedule:
     - cron: '45 21 * * *'
@@ -123,4 +124,16 @@ jobs:
           select case when to_regprocedure('public.purge_ai_draft_photos()') is null then 'select ''not installed yet'''
                       else 'select public.purge_ai_draft_photos()' end
           \gexec
+          SQL
+      # Its own step, whatever became of the ones above. Not live yet: nothing to do.
+      - name: Erase crash reports older than 30 days (0115)
+        if: always()
+        run: |
+          psql "${{ secrets.SUPABASE_DB_URL }}" -X -v ON_ERROR_STOP=1 <<'SQL'
+          do $$ declare n bigint; begin
+            if to_regclass('public.crash_reports') is null then return; end if;
+            execute 'delete from public.crash_reports where created_at<=now()-interval ''30 days''';
+            get diagnostics n = row_count;
+            raise notice 'crash reports erased: %', n;
+          end $$;
           SQL

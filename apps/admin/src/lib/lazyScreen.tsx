@@ -1,5 +1,6 @@
 import type { ComponentType } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { crash } from './crash';
 
 // Code-splits a rarely used screen out of the first-load chunk (D2). The chunk is in the service
 // worker's precache (dist/precache.json), so the screen still opens offline once the app installed.
@@ -26,7 +27,11 @@ export function lazyScreen(load: () => Promise<Screen>): Screen {
       let live = true;
       get().then(
         (c) => live && setScreen(() => c),
-        () => live && setFailed(true),
+        (e: unknown) => {
+          // Without a signal it is only not on this phone yet.
+          if (navigator.onLine) crash('load', e);
+          if (live) setFailed(true);
+        },
       );
       return () => {
         live = false;

@@ -45,9 +45,9 @@ export function readOnPhone(
         if (keep) rest = setTimeout(stop, 60_000);
         else stop();
       };
-      const fail = (why: string) => {
+      const fail = (why: string, stack?: string) => {
         end(false);
-        no(new Error(why));
+        no(Object.assign(new Error(why), stack && { stack }));
       };
       const wait = () => {
         clearTimeout(quiet);
@@ -58,7 +58,7 @@ export function readOnPhone(
       w.onmessage = (e: MessageEvent<Tell>) => {
         const m = e.data;
         wait();
-        if ('failed' in m) fail(m.failed);
+        if ('failed' in m) fail(m.failed, m.stack);
         else if ('bill' in m) {
           end(true);
           yes(m.bill);

@@ -36,9 +36,8 @@ function originOf(value) {
 const supabase = originOf(process.env.VITE_SUPABASE_URL);
 // supabase-js opens a realtime WebSocket against the same host over wss.
 const supabaseWs = supabase ? supabase.replace(/^https:/, 'wss:') : null;
-const sentry = originOf(process.env.VITE_SENTRY_DSN);
 
-const connect = ["'self'", supabase, supabaseWs, sentry].filter(Boolean);
+const connect = ["'self'", supabase, supabaseWs].filter(Boolean);
 // Item images come back from Supabase Storage; blob:/data: cover locally
 // compressed previews before upload.
 const img = ["'self'", 'data:', 'blob:', supabase].filter(Boolean);
@@ -112,7 +111,6 @@ writeFileSync(join(dist, '_headers'), headers, 'utf8');
 console.log('gen-headers: wrote dist/_headers');
 console.log(`  supabase : ${supabase ?? '(unset — connect-src will not allow it)'}`);
 console.log(`  realtime : ${supabaseWs ?? '(unset)'}`);
-console.log(`  sentry   : ${sentry ?? '(unset)'}`);
 if (!supabase) {
   console.warn('gen-headers: WARNING — VITE_SUPABASE_URL was not set for this build.');
   console.warn('  The generated policy will block the app from reaching its backend.');

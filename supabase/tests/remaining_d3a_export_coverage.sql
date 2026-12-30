@@ -22,6 +22,7 @@ insert into export_map values
  ('tenant_users','tenantUsers',null),('tenants','tenant',null),
  ('app_migration_receipts',null,'operator control table: rebuilt by the upgrade scripts, not business data'),
  ('backup_runs',null,'operator control table: backup job evidence, kept in the operator DR dump'),
+ ('crash_reports',null,'what broke on a phone (0115): kept 30 days only, so no copy may outlive it; not business data'),
  ('tenant_resets',null,'reset/restore/purge control rows; spans tenants and holds no business rows');
 
 select is((select string_agg(table_name,',' order by table_name) from information_schema.tables

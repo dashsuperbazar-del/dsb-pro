@@ -1,5 +1,5 @@
+import './lib/crashWatch';
 import { render } from 'preact';
-import * as Sentry from '@sentry/browser';
 import { App } from './App';
 import './tokens.css';
 import './style.css';
@@ -7,9 +7,6 @@ import './components/kit.css';
 import './d3.css';
 import './pickList.css';
 import './d3-screens.css';
-
-const dsn = import.meta.env.VITE_SENTRY_DSN;
-if (dsn) Sentry.init({ dsn });
 
 // The offline precache (every chunk, ~270 KiB gz) must never compete with the first screen for the
 // phone's bandwidth: register the worker only once the page has loaded AND the browser is idle.

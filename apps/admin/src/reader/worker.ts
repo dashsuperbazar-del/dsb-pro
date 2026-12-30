@@ -20,7 +20,7 @@ export type Tell =
   | { page: number; of: number }
   | { bill: BillDraft | null; ms: number }
   | { id: number; p: Float32Array; steps: number }
-  | { failed: string; id?: number };
+  | { failed: string; stack?: string; id?: number };
 
 const self_ = self as unknown as {
   postMessage(m: Tell, move?: Transferable[]): void;
@@ -179,6 +179,7 @@ self_.onmessage = (e) => {
   const failed = (id?: number) => (err: unknown) =>
     self_.postMessage({
       failed: err instanceof Error ? err.message : String(err),
+      stack: (err as Error | undefined)?.stack,
       ...(id === undefined ? {} : { id }),
     });
   if (ask.do === 'piece')
