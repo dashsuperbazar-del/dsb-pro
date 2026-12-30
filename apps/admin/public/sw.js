@@ -142,6 +142,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Asked by a page that was still loading when this worker took over (main.tsx).
+self.addEventListener('message', (event) => {
+  if (event.data === 'claim') event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;

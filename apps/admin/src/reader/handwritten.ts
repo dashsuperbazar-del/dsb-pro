@@ -10,8 +10,11 @@ import {
   totalsOf,
 } from './foot';
 import { dayOf, partOf, readFigure, saysDate, tailsOf, type Seen } from './glued';
+import { plain as plainName } from './names';
+import { countFirst, inOrder, numbered } from './order';
 import type { Pack } from './packs';
 import type { Row, Word } from './rows';
+import { countSaid, isUnit, type Said } from './said';
 import { NEAR, settle } from './sums';
 
 /** One line of goods, before anything is known about the item. Money in paise. */
@@ -35,6 +38,12 @@ export type Goods = {
   pack?: Pack;
   /** The count and the rate as the paper writes them, when they are not in `middle`. */
   written?: string;
+  /** The words the name begins with, where they may be the count: "24 pcs Soap". */
+  front?: Word[];
+  /** The name is letter for letter that of an item, with the figures in it. */
+  named?: boolean;
+  /** The count was read from the shape of its unit: "-3Dn.". */
+  said?: Omit<Said, 'name'>;
   /** Quantity × rate gives the amount. */
   checked: boolean;
   /** The amount is quantity × rate, though the bill was read otherwise. */
@@ -124,10 +133,12 @@ function apart(rows: Row[]): ({ row: Row; paise: number } | null)[] | null {
   return pairs;
 }
 
-/** "-6ps.": a count with its unit. */
+/** "-6ps.": a count with its unit. "2/pkt": what one costs. */
 const countWord = (t: string) => {
+  const per = /^\W*\d+(?:\.\d+)?\/([a-z]+)\W*$/i.exec(t)?.[1];
+  if (per && isUnit(per)) return true;
   const unit = /^[^\da-z]*\d+(?:\.\d+)?([a-z]+)\W*$/i.exec(t)?.[1];
-  return !!unit && isUnit(unit) && !/^(?:kgs?|gms?|g|ml|ltrs?|l)$/i.test(unit);
+  return !!unit && isUnit(unit) && !/^(?:kgs?|kilos?|gms?|g|ml|ltrs?|l)$/i.test(unit);
 };
 /** Splits what stands before the amount into a name and its figures. */
 function parts(before: Word[]): Pick<Goods, 'name' | 'middle' | 'sure'> {
@@ -178,9 +189,12 @@ function pairIn(
         SMALL.test(left[3]!)
       )
         continue;
+      // "Soap 60 page 74 x 72 pcs": the unit stands with the count.
+      const own = /^\s?([a-z]+)/i.exec(text.slice(m.index + m[0].length))?.[1];
+      if (own && isUnit(own) && !left[3]) continue;
       const name = (left[1]! + left[2]!.slice(0, -String(qty).length))
-        // "1X16=16X124": what the 16 is made of.
-        .replace(/\d+\s?[x×*]\s?\d+\s?=?\s*$/i, '')
+        // "1X16=16X124": what the 16 is made of. The "Frame 6x9" is called so.
+        .replace(/(\d+)\s?[x×*]\s?(\d+)\s?=?\s*$/i, (all, a, b) => (a * b === qty ? '' : all))
         .replace(/[^a-z\d)]+$/i, '');
       const unit =
         /^c/i.test(left[3]!) && !isUnit(left[3]!) ? 'case' : isUnit(left[3]!) ? left[3]! : '';
@@ -208,6 +222,8 @@ function rateBefore(
     if (!here && !below?.words.some((w) => w.text === String(qty))) continue;
     const unit = alone && isUnit(before[1]!.text) ? before[1]!.text : '';
     const name = before.slice(unit ? 2 : here ? 1 : 0, -1).map((w) => w.text);
+    // "3 x 68/-": the count stands on the line.
+    if (!here && /\d\s?[a-z]{0,6}\.?\s?[x×*@]$/i.test(name.join(' '))) continue;
     return {
       name: name.join(' '),
       qty,
@@ -241,10 +257,6 @@ function products(before: Word[]): number[] {
     (r) => Number(n) * Number(r) * 100,
   );
 }
-
-const UNITS =
-  /^(kgs?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pkts?|packets?|packs?|dzn?|doz|dozens?|ctns?|cartons?|box|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
-export const isUnit = (t: string) => UNITS.test(t);
 
 const HEAD =
   /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{8}/i;
@@ -313,15 +325,23 @@ function widen(rows: Row[], cand: (Seen[] | null)[], sure: boolean[]) {
   }
 }
 
+/** "Rs 5" and "5/-" in a name are its 5. */
+const joined = (t: string) =>
+  plainName(t)
+    .replace(/\brs(?=\W*\d)/g, '')
+    .replaceAll(' ', '');
 /** Reads a bill without a table: names on the left, amounts on the right, the total under them. The amount is the last
  * figure of a line: "Badi 12x10  120  2400". Only where that comes to no total may an earlier one be it: the last ones
  * are the sum so far, or stand on the paper beside the bill. */
-export function handwritten(read: Row[], today: string): Sheet {
+export function handwritten(rows: Row[], today: string, names: string[] = []): Sheet {
+  const read = numbered(rows);
+  const own = names.map(joined);
+  const called = (t: string) => own.some((n) => n.includes(joined(t)));
   // As it is written, first: nothing else is tried where that comes to the total.
-  const asIs = readBy(read, today, {});
+  const asIs = readBy(read, today, called, {});
   if (asIs.sheet.adds && asIs.cost === Infinity) return asIs.sheet;
-  const plain = asIs.strays ? readBy(read, today, { strays: true }) : asIs;
-  const other = plain.others ? readBy(read, today, { strays: true, inner: true }) : null;
+  const plain = asIs.strays ? readBy(read, today, called, { strays: true }) : asIs;
+  const other = plain.others ? readBy(read, today, called, { strays: true, inner: true }) : null;
   // Without a total: every last figure is what the lines, or a few of them, come to so far.
   const running = plain.cost === Infinity && other?.running;
   const best = other && (running || other.cost < plain.cost - 0.01) ? other : plain;
@@ -338,6 +358,7 @@ const COUNTED_ROW =
 function readBy(
   read: Row[],
   today: string,
+  called: (name: string) => boolean,
   drop: { strays?: boolean; inner?: boolean },
 ): { sheet: Sheet; cost: number; others: boolean; strays: boolean; running?: boolean } {
   const pairs = apart(read);
@@ -648,8 +669,10 @@ function readBy(
     { saw, left, settled }: { saw?: number; left?: number; settled?: boolean } = {},
   ): Goods => {
     const { words } = rows[i]!;
-    const before = f ? words.slice(0, f.at) : words;
-    if (f?.cut) before.push(partOf(words[f.at]!, 0, f.cut));
+    const here = f ? words.slice(0, f.at) : words;
+    if (f?.cut) here.push(partOf(words[f.at]!, 0, f.cut));
+    const before = inOrder(here, called);
+    const front = countFirst(before);
     const goods = {
       row: rows[i]!,
       ...parts(before),
@@ -660,6 +683,7 @@ function readBy(
       checked: false,
       // An amount worked out, not read: the total agrees, the paper is to be compared all the same.
       doubt: !!f?.made || !!f?.either || !!left,
+      ...(front.length ? { front } : {}),
       ...(saw ? { saw } : {}),
       ...(left ? { left } : {}),
       ...(f?.word && !settled && !saw ? { word: f.word } : {}),
@@ -673,14 +697,20 @@ function readBy(
     const agreed = { word: undefined, doubt: !!f?.made || !!left, checked: true, middle: [] };
     if (pair) return { ...goods, ...pair, ...agreed };
     const count = f && rateBefore(before, f.paise, rows[i + 1]);
-    return count
-      ? {
-          ...goods,
-          ...count,
-          ...agreed,
-          doubt: agreed.doubt || !!count.doubt,
-        }
-      : goods;
+    if (count) return { ...goods, ...count, ...agreed, doubt: agreed.doubt || !!count.doubt };
+    // Two figures that give the amount say more than one and its unit.
+    const said = f && !inColumns(before, f.paise) ? countSaid(before, f.paise) : null;
+    if (!said) return goods;
+    const { name, ...counted } = said;
+    const { more } = said;
+    const behind = more ? ` ${more.free ? '+' : ''}${more.qty} ${more.unit}`.trimEnd() : '';
+    return {
+      ...goods,
+      name,
+      middle: [],
+      said: counted,
+      written: `${said.qty} ${said.unit}${behind}`,
+    };
   };
   /** Letters and a count stand before the amount. */
   const counted = (r: Row, f: Seen) => {
@@ -858,13 +888,27 @@ function readBy(
 }
 
 /** Every whole or part number that can be seen in the figures of a line, in the order written. */
+/** "Rs", "₹" or "@": the figure behind it is money. */
+export const MONEY = /(?:\brs\.?|[₹@])\s*$/i;
 export function numbersIn(
   words: Word[],
-): { value: number; sure: number; unit: string; after: string }[] {
+  /** The first figure stands behind one of those. */
+  money = false,
+): { value: number; sure: number; unit: string; after: string; digits: string; rate?: true }[] {
   const text = words.map((w) => w.text).join(' ');
   const sure = Math.min(1, ...words.map((w) => w.piece.sure));
-  return [...text.matchAll(/([x×X*@=/-]?)\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)/g)].flatMap((m) => {
+  return [
+    ...text.matchAll(
+      /([x×X*@=/+-]?)\s*(\d+(?:\.\d+)?)(\/-|\s?\/\s?[a-zA-Z]{1,8}\b)?\s*([a-zA-Z]*)/g,
+    ),
+  ].flatMap((m, i) => {
     const value = plainFigure(m[2]!);
-    return value === null ? [] : [{ value, sure, unit: m[3]!, after: m[1]! }];
+    // "54/-", "54/pc", "Rs 54" and an "@54" that begins are money, never a count. Of "54 @ 18" the price says which.
+    const paid =
+      m[3] || (m[1] === '@' && !i) || (money && !i) || MONEY.test(text.slice(0, m.index));
+    const rate = paid ? { rate: true as const } : {};
+    return value === null
+      ? []
+      : [{ value, sure, unit: m[4]!, after: m[1]!, digits: m[2]!, ...rate }];
   });
 }
