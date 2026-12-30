@@ -2591,15 +2591,16 @@ do $$ begin
  else insert into _lowstock_receipt values(false); end if;
 end $$;
 select (select present from _lowstock_receipt),
- (select count(*) from pg_proc p where p.oid=to_regprocedure('public.get_low_stock_report(uuid)') and p.prosecdef and position('has as materialized' in p.prosrc)>0
+ (select count(*) from pg_proc p where p.oid=to_regprocedure('public.get_stock_valuation(uuid)') and 'enable_nestloop=off'=any(p.proconfig)
+   or p.oid=to_regprocedure('public.get_low_stock_report(uuid)') and p.prosecdef and position('has as materialized' in p.prosrc)>0 and 'enable_nestloop=off'=any(p.proconfig)
    and position('phase6_assert_report_access()' in p.prosrc)>0 and not has_function_privilege('anon',p.oid,'execute') and has_function_privilege('authenticated',p.oid,'execute'));
 SQL
 )
 read -r lowstock_receipt lowstock_anchors <<<"$(tail -n 1 <<<"$lowstock_probe")"
 case "$lowstock_receipt:$lowstock_anchors" in
  f:0) lowstock=0; needs_lowstock=true ;;
- f:1) lowstock=1; needs_lowstock=true ;;
- t:1) lowstock=2; needs_lowstock=false ;;
+ f:2) lowstock=1; needs_lowstock=true ;;
+ t:2) lowstock=2; needs_lowstock=false ;;
  *) echo "Low stock speed (0116) partial/drift state ($lowstock_receipt/$lowstock_anchors). Refusing migration." >&2; exit 1 ;;
 esac
 if [[ "$lowstock" == '2' ]]; then

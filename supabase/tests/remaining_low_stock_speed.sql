@@ -1,7 +1,7 @@
 -- 0116 lowstock: with 10,000 items the low-stock list still comes, and it says what it said before.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(12);
 
 insert into auth.users(id) values ('c6000000-0000-0000-0000-000000000001'),('c6000000-0000-0000-0000-000000000002');
 create function pg_temp.as_user(n int) returns void language sql as
@@ -31,12 +31,18 @@ update stock_current set on_hand=v from (values (11,4),(12,3),(13,2),(21,5),(500
 insert into shops(tenant_id,name,is_default,client_id,created_by) select tenant,'Second',false,'low-second','c6000000-0000-0000-0000-000000000001' from w;
 insert into stock_current(tenant_id,shop_id,item_id,on_hand,reserved,updated_at) select w.tenant,s.id,pg_temp.i(n),900,0,1 from w join shops s on s.tenant_id=w.tenant and not s.is_default,unnest(array[3,11,500]) n;
 alter table items enable trigger user; alter table stock_current enable trigger user;
-analyze items; analyze stock_current;
 
 select ok(not has_function_privilege('anon','get_low_stock_report(uuid)','execute'),'a stranger cannot read it');
 set role authenticated;
-set local statement_timeout='4s'; -- the server stops at 8; the one before took 20 on this shop
-select lives_ok($$create temp table low as select row_number() over() n,* from get_low_stock_report((select shop from w))$$,'10,000 items: it answers');
+-- The server stops at 8 s; the one before took 20 on this shop. First with tables the server has not counted yet, as after
+-- a big import or a restore, then counted.
+set local statement_timeout='1s';
+select lives_ok($$create temp table low as select row_number() over() n,* from get_low_stock_report((select shop from w))$$,'10,000 items, not counted yet: it answers');
+select lives_ok($$create temp table worth as select * from get_stock_valuation((select shop from w))$$,'and so does the stock value');
+reset role; set local statement_timeout=0; analyze items; analyze stock_current; set role authenticated;
+set local statement_timeout='1s';
+select is((select count(*) from get_low_stock_report((select shop from w))),(select count(*) from low),'counted: it answers the same');
+select is((select count(*) from (select * from get_stock_valuation((select shop from w)) except all select * from worth) z)+(select 10000-2-count(*) from worth),0::bigint,'and the stock value too, for every item but the two groups');
 set local statement_timeout=0;
 select is((select string_agg(item_name||' '||on_hand::float||'/'||min_stock::float||' '||shortfall::float,', ' order by n) from low),
  'Item 00002 5/30 25, Item 00001 9/30 21, Item 00003 0/2 2, Item 00021 5/6 1, Item 00500 5/5 0','the worst first, then by name');

@@ -85,7 +85,8 @@ an app left open over midnight. A date that arrives as text is taken in one form
 
 **11. Build and size (10, with speed).** The built app, not only the source: size limits, stubs, styles on a 360 px
 phone (look at every changed screen), print, an index for every new lookup, 10,000 items.
-A list or report that reads the database is timed with 10,000 items, not with the 20 of its test. Before a release look at the
+A list or report that reads the database is timed with 10,000 items, not with the 20 of its test,
+and once before `analyze`: after an import or a restore the server plans blind. Before a release look at the
 last scheduled runs on main (speed, backup, nightly erasure): nobody else sees a red one.
 **And the live server is not the test server.** For an extension, a role, a server setting, an outside service or a limit,
 look up what the live one does (Supabase publishes its setup in `supabase/postgres`) and rehearse under that rule.

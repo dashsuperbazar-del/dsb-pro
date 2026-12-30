@@ -159,6 +159,12 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
           row.failed = true;
           row.why = `${response.status()}`;
           row.finished = performance.now();
+          // Sent again by the app on purpose (packages/adapters, answered): the clock of the API was a tick behind.
+          if (response.status() === 401)
+            void response
+              .text()
+              .then((said) => (row.failed = !/JWT issued at future/i.test(said)))
+              .catch(() => undefined);
         }
       });
       // A request with no completion event for 60 s is not "live": run 38888120412 showed two sync pulls that

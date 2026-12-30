@@ -1,10 +1,12 @@
 -- 0116 lowstock: the low-stock list answers in time however many items a shop has.
 -- Since 0110 it went through the whole stock once for every item: 10,000 items took 20 seconds, the server stops at 8, and
 -- the "Low stock" tile of Home and the whole Reports page stayed without an answer. Now the stock is read once.
+-- Before the server has counted its tables (after a first big import or a restore) it takes the stock for one or two rows and
+-- would go through it once per item again: 5 seconds. enable_nestloop off keeps it from that way; it changes no row.
 -- The answer is the same, row for row. No table, column or row changes, nor who may call it.
 create or replace function public.get_low_stock_report(p_shop_id uuid)
 returns table(item_id uuid,item_name text,unit_name text,on_hand numeric,min_stock numeric,shortfall numeric)
-language plpgsql stable security definer set search_path to 'public' as $$
+language plpgsql stable security definer set search_path to 'public' set enable_nestloop to off as $$
 declare v_tenant uuid:=phase6_assert_report_access();
 begin
  perform phase3_assert_shop(p_shop_id);
@@ -26,3 +28,7 @@ begin
    and (coalesce(i.group_id,i.left_group_id) is null or i.min_stock>0)
  order by 6 desc,i.name;
 end $$;
+
+-- The stock value (Reports) has the same fault only while the tables are not counted: 5 seconds with 10,000 items, now 0.04.
+-- Not a word of the function changes, nor its answer.
+alter function public.get_stock_valuation(uuid) set enable_nestloop to off;
