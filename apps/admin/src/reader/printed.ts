@@ -54,6 +54,11 @@ function headings(row: Row): Column[] | null {
   const has = (k: Kind) => cols.some((c) => c.kind === k);
   if (cols.length < 3 || !(has('amount') || has('rate')) || !(has('name') || has('qty')))
     return null;
+  // "Rice Rs 20 rate 24 qty 12" by hand are goods.
+  const told = row.words.filter(
+    (w, i) => /^(?:qty|rate)$/.test(kindOf(w) ?? '') && /^\W*\d/.test(row.words[i + 1]?.text ?? ''),
+  );
+  if (told.length > 1) return null;
   // "Total Qty : 22   Invoice Total 629.00"
   if (isTotal(row) && endFigure(row).length) return null;
   // "Total" in a heading may stand for the amount column; the last one counts.

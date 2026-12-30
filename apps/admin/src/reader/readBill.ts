@@ -304,10 +304,13 @@ const remembered = (t: string, item: KnownItem | undefined): string => {
   const names = item ? [item.name, ...(item.also ?? [])] : [];
   // "Good Day 10" is all of that item's name, and no ten of "Good Day".
   if (names.some((n) => keyOf(n) === keyOf(t))) return t;
-  // "Shampoo Jum Rs 10 100-17" of "Shampoo Jumbo Rs 10": the first figure is that of the name.
-  const [, begin, figure] = /^(\D*[a-z]\D*)(\d+)(?!\d|\.\d)/i.exec(t) ?? [];
-  const own = figure && names.find((n) => figuresOf(n).at(-1) === Number(figure));
-  if (own) return begin + own.slice(own.lastIndexOf(figure!));
+  // "Shampoo Jum Rs 10 100-17" of "Shampoo Jumbo Rs 10", "No1 dhup 10" of "No 1 Agarbatti 10": as far as the last figure of
+  // the name.
+  for (const m of t.matchAll(/(?<=[a-z].*)(?<![\d.])\d+(?:\.\d+)?(?![\d.])/gi)) {
+    const own = names.find((n) => figuresOf(n).at(-1) === Number(m[0]));
+    if (own) return t.slice(0, m.index) + own.slice(own.lastIndexOf(m[0]));
+    if (!names.some((n) => figuresOf(n).includes(Number(m[0])))) break;
+  }
   // "Sugar 5 kg x 42" of what is sold by the kilo.
   const loose =
     !!item && sizeIn(item.name) === null && item.units.some((u) => SIZE_UNIT.test(u.name));
@@ -404,6 +407,49 @@ function inKilos(g: Goods, loose: Set<string | null>): Goods {
 /** "-do-" and the like: the name above once more, with another size. */
 const DITTO = /^\W*(?:d[o0]|ditto|same)\W*$|^[-\s]*["“”'`,]+[-\s"“”'`,]*$/i;
 
+const OWN_SIZE = /^\W*(\d+(?:\.\d+)?)\s?(?!pcs?$)(\/-|[a-z]{0,3})\W*$/i;
+/** A ditto line with the name above it. '" 60w 24 pcs' under "Bulb 100w" is 24 of the "Bulb 60w". */
+function same(g: Goods, above: string, names: Set<string | null>): Goods {
+  const family = above.replace(/[^a-z\d)]+(?:rs\W*)?\d+(?:\.\d+)?\s?(?:[a-z]{1,3}|\/-)?\W*$/i, '');
+  const called = (name: string, size: Word[]) =>
+    names.has(keyOf([name, ...size.map((w) => w.text)].join(' ')));
+  for (const size of [g.middle.slice(0, 2), g.middle.slice(0, 1)]) {
+    const [, figure] = OWN_SIZE.exec(size.map((w) => w.text).join(' ')) ?? [];
+    if (!figure || factorsOf(g)?.[0].value === Number(figure)) continue;
+    // With a count behind it, or the "5" of '" 5' would be the next size.
+    const more = !!g.said || g.middle.slice(size.length).some((w) => /\d/.test(w.text));
+    if (more && called(family, size)) return { ...g, name: family };
+  }
+  // "60w" and "10/-" that are of no name here are still no price of the one above.
+  const [, first, mark] = OWN_SIZE.exec(g.middle[0]?.text ?? '') ?? [];
+  const other =
+    first &&
+    mark &&
+    !isUnit(mark) &&
+    !figuresOf(above).includes(Number(first)) &&
+    !called(above, g.middle.slice(0, 1)) &&
+    factorsOf(g)?.[1].value !== Number(first);
+  return { ...g, name: above, ...(other ? { doubt: true } : {}) };
+}
+/** The shop has it in that size, and nothing else that it is more like: "Zeni dal 5 kg" is no "Zeni atta 5kg". */
+function comesIn(name: string, size: number | null, names: string[]): boolean {
+  const best = Math.max(0, ...names.filter((n) => sizeIn(n) === size).map((n) => nameFit(name, n)));
+  return best > 0.6 && !names.some((n) => nameFit(name, withoutSize(n)) > best + 0.02);
+}
+/** "Zeni ata 5 kg 4": where the shop has a "Zeni atta 5kg" the 5 kg is the size, and the 4 counts them. */
+function sized(g: Goods, names: string[]): Goods {
+  const { more, qty, unit } = g.said ?? {};
+  if (!more || more.unit || more.free || !SIZE_UNIT.test(unit!)) return g;
+  return comesIn(g.name, sizeIn(`${qty}${unit}`), names)
+    ? {
+        ...g,
+        name: `${g.name} ${qty} ${unit}`,
+        named: true,
+        said: { qty: more.qty, unit: '' },
+        written: `${more.qty}`,
+      }
+    : g;
+}
 /** "24 pcs Soap 45" is "Soap 24 pcs 45", unless it is what an item is called: "5 Star 20". */
 function turned({ front, ...g }: Goods, names: string[]): Goods {
   if (!front || g.checked || g.said) return g;
@@ -418,7 +464,7 @@ function turned({ front, ...g }: Goods, names: string[]): Goods {
   const all = keyOf([name, ...g.middle.map((w) => w.text)].join(' '));
   // "5 kg Atta" may be the "Atta 5kg".
   const size = SIZE_UNIT.test(count!.unit) ? sizeIn(`${count!.digits}${count!.unit}`) : null;
-  const sized = size !== null && names.some((n) => sizeIn(n) === size && nameFit(name, n) > 0.6);
+  const sized = size !== null && comesIn(name, size, names);
   const called = names.some((n) => keyOf(n) === all);
   const is = g.middle.some(pays) || (count!.unit ? !sized : !g.middle.length || called);
   return is ? { ...g, front, name, middle: [...front, ...g.middle] } : g; // prettier-ignore
@@ -727,8 +773,8 @@ function countOf(
         !n.unit &&
         n.value !== seen &&
         oneOff(String(amount / n.value / 100), String(seen)) &&
-        // "Agarbatti 12 pcs - 5" for 600 of what costs 120: the 5 counts them.
-        !(last !== null && off(amount / n.value, last) <= 0.12),
+        // "Agarbatti 12 pcs - 5" for 600 of what costs 120: the 5 counts them. "Soap 10/- 5" for 40 of what costs 8 too.
+        !(last !== null && [n.value, seen].some((q) => off(amount / q, last) <= 0.12)),
     );
     if (each)
       return last !== null && off(each.value * 100, last) <= 0.12
@@ -776,7 +822,9 @@ function countOf(
       const all = best(whole);
       const near = all && all.off <= 0.04 ? all : best(parts);
       const q = Math.round(amount / last);
-      if (near && near.off <= 0.04 && (clear === null || clear === near.q))
+      // "10 pkt Dal" is no single one, whatever it cost: only one figure for another is a slip of the reading.
+      const front = !g.front || !lastOne || `${near?.q}`.length >= lastOne.digits.length;
+      if (near && near.off <= 0.04 && front && (clear === null || clear === near.q))
         return {
           qty: near.q,
           rate: null,
@@ -1050,7 +1098,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   };
 
   const exactNames = new Set<string | null>(
-    [...known.items.flatMap((k) => [k.name, ...(k.also ?? [])])].map(keyOf),
+    [
+      ...known.items.flatMap((k) => [k.name, ...(k.also ?? [])]),
+      ...learnt.written.map((w) => w.text),
+    ].map(keyOf),
   );
   exactNames.delete(null);
   const loose = new Set(
@@ -1077,8 +1128,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   const codes = sheet.goods.filter(code).length > 1;
   const lines = sheet.goods.map((read, i): Line => {
     const again = !table && !!above && DITTO.test(read.name) && !between(sheet.goods[i - 1]?.row, read.row); // prettier-ignore
-    const own = again ? { ...read, name: above } : turned({ ...read, name: tidy(read.name) }, allNames); // prettier-ignore
-    const g = table ? read : inKilos(own, loose);
+    const own = again ? same(read, above, exactNames) : turned({ ...read, name: tidy(read.name) }, allNames); // prettier-ignore
+    const g = table ? read : sized(inKilos(own, loose), allNames);
     if (!again) above = g.name;
     const letters = /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ?? '';
     const only =
@@ -1094,8 +1145,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     // The owner's names, in the order of the bill, when there is one for every line.
     const told = said.length === sheet.goods.length ? said[i]! : null;
     // "Badi mix 5kg", "Badi mix 10 - 3 pcs": the figure is a part of the name where an item is called so.
-    const plainly =
-      !table && !g.checked && !g.said && factorsOf(g) ? withoutTwo(text, true) : without(text);
+    const plainly = g.named
+      ? g.name
+      : !table && !g.checked && !g.said && factorsOf(g)
+        ? withoutTwo(text, true)
+        : without(text);
     const [first, ...others] = told || table || g.checked ? [] : waysOf(g, exactNames);
     if (first) {
       const all = [first, ...others].map((way) => {

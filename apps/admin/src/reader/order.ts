@@ -49,6 +49,20 @@ export function inOrder(before: Word[], called: (name: string) => boolean): Word
     const text = whole ? whole + part.slice(1) : part;
     all.splice(whole ? i - 1 : i, whole ? 2 : 1, { ...w, text });
   }
+  // "22/pkt 20 pkt": the price stands before the count.
+  for (let i = 1; i < all.length - 1; i++) {
+    const [, figure, per] = /^(\d+(?:\.\d+)?)\/([a-z]+)$/i.exec(all[i]!.text) ?? [];
+    const [, count, stuck] = /^(\d{1,3})([a-z]*)$/i.exec(all[i + 1]!.text) ?? [];
+    const unit = stuck || (all[i + 2]?.text ?? '');
+    if (
+      figure &&
+      isUnit(per!) &&
+      count &&
+      all.length <= i + (stuck || !unit ? 2 : 3) &&
+      (!unit || unit === per)
+    )
+      all[i] = { ...all[i]!, text: `${figure}/-` };
+  }
   // "(24 pcs)", "pcs-24" and "24+2 pcs" are words that hang together.
   for (let i = all.length - 1; i >= 0; i--) {
     const w = all[i]!;
@@ -165,14 +179,16 @@ export function numbered(rows: Row[]): Row[] {
   );
   const inStep = list.filter((r, i) => Number(r.words[0]!.text) === i + 1).length;
   if (inStep < 3 || inStep * 3 < list.length * 2) return rows;
-  // "2 Soap 30  60" is two at 30, and "2 Soap  60" two of them: a line that has its number has a count besides.
+  // "2 Soap 30  60" is two at 30, and "2 Soap  60" two of them: a line that has its number has a count besides. But nobody
+  // buys one, two, three, four and so on to the end.
+  const steady = list.length > 3 && inStep === list.length;
   const counts = list.slice(1).filter((r) => {
     const own = Number(r.words[0]!.text);
     const all = [...r.text.replaceAll(',', '').matchAll(/\d+(?:\.\d+)?/g)]
       .map((m) => Number(m[0]))
       .slice(1);
     const amount = all.pop();
-    return !all.length || (own > 1 && all.some((n) => n * own === amount));
+    return all.length ? own > 1 && all.some((n) => n * own === amount) : !steady;
   }).length;
   if (counts * 2 > list.length - 1) return rows;
   return rows.map((r) => {
