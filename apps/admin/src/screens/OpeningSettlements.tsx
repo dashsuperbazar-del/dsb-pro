@@ -1,4 +1,4 @@
-import { errorSays } from '../lib/friendlyError';
+import { errorString, errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getSettlementOptions,
@@ -47,7 +47,7 @@ export function OpeningSettlements(props: {
     } else if (!saved.ok) setMsg(saved.message);
   }, [shop]);
   useEffect(() => {
-    if (shop) load().catch((e) => setMsg(String(e)));
+    if (shop) load().catch((e) => setMsg(errorString(e)));
   }, [shop, version]);
 
   const opening = opts?.openings.find((o) => o.id === openingId);
@@ -66,7 +66,7 @@ export function OpeningSettlements(props: {
       try {
         paise = parseRupeesToPaise(amount);
       } catch (err) {
-        setMsg(String(err));
+        setMsg(errorString(err));
         return;
       }
       if (!openingId || !paymentId || paise <= 0) {

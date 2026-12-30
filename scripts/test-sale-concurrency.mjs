@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 const { Client } = pg;
-const connectionString =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const connectionString = process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const ownerId = randomUUID();
 const slug = `sale-concurrency-${randomUUID()}`;
 const seedClientId = `seed-${randomUUID()}`;
@@ -56,10 +55,7 @@ try {
 
   await admin.query('begin');
   await asAuthenticated(admin, ownerId);
-  await admin.query("select create_tenant('Sale Concurrency Co',$1,'Main Shop',$2)", [
-    slug,
-    `tenant-${randomUUID()}`,
-  ]);
+  await admin.query("select create_tenant('Sale Concurrency Co',$1,'Main Shop',$2)", [slug, `tenant-${randomUUID()}`]);
   const ids = await admin.query(`
     select current_tenant_id() as tenant_id,
            (select id from shops where tenant_id=current_tenant_id() and is_default limit 1) as shop_id
@@ -94,9 +90,7 @@ try {
   const raceSuccesses = race.filter((r) => r.ok);
   const raceFailures = race.filter((r) => !r.ok);
   if (raceSuccesses.length !== 1 || raceFailures.length !== 1) {
-    throw new Error(
-      `expected exactly one 4-of-5 stock race sale to succeed: ${JSON.stringify(race)}`,
-    );
+    throw new Error(`expected exactly one 4-of-5 stock race sale to succeed: ${JSON.stringify(race)}`);
   }
   if (!/insufficient stock/i.test(raceFailures[0].message)) {
     throw new Error(`stock-race loser failed for wrong reason: ${raceFailures[0].message}`);
@@ -116,27 +110,15 @@ try {
     postSale({ deviceId: 'sync-device-b', shopId, itemId, clientId: duplicateClientId, qty: 1 }),
   ]);
   if (!duplicate.every((r) => r.ok)) {
-    throw new Error(
-      `simultaneous duplicate client_id should converge on one sale: ${JSON.stringify(duplicate)}`,
-    );
+    throw new Error(`simultaneous duplicate client_id should converge on one sale: ${JSON.stringify(duplicate)}`);
   }
   if (duplicate[0].saleId !== duplicate[1].saleId) {
-    throw new Error(
-      `duplicate client_id returned different sale ids: ${JSON.stringify(duplicate)}`,
-    );
+    throw new Error(`duplicate client_id returned different sale ids: ${JSON.stringify(duplicate)}`);
   }
 
-  const divergent = await postSale({
-    deviceId: 'sync-device-a',
-    shopId,
-    itemId,
-    clientId: duplicateClientId,
-    qty: 2,
-  });
+  const divergent = await postSale({ deviceId: 'sync-device-a', shopId, itemId, clientId: duplicateClientId, qty: 2 });
   if (divergent.ok || !/client_id payload mismatch/i.test(divergent.message)) {
-    throw new Error(
-      `divergent retry was not rejected by request fingerprint: ${JSON.stringify(divergent)}`,
-    );
+    throw new Error(`divergent retry was not rejected by request fingerprint: ${JSON.stringify(divergent)}`);
   }
 
   const proof = await admin.query(
@@ -157,14 +139,10 @@ try {
     [tenantId, [raceIds[0], raceIds[1], duplicateClientId]],
   );
   if (numbering.rows[0].total !== numbering.rows[0].distinct_docs) {
-    throw new Error(
-      `official invoice numbers are not unique: ${JSON.stringify(numbering.rows[0])}`,
-    );
+    throw new Error(`official invoice numbers are not unique: ${JSON.stringify(numbering.rows[0])}`);
   }
 
-  console.log(
-    'phase5 sale concurrency: two registered devices raced 4+4 against stock 5; exactly one succeeded; exact duplicate client_id converged; divergent retry was rejected; official doc numbers stayed unique',
-  );
+  console.log('phase5 sale concurrency: two registered devices raced 4+4 against stock 5; exactly one succeeded; exact duplicate client_id converged; divergent retry was rejected; official doc numbers stayed unique');
 } finally {
   await admin.end();
 }

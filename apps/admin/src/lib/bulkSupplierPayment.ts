@@ -1,3 +1,4 @@
+import { errorSays } from './friendlyError';
 import type { PaymentMode, SupplierBill } from '@dsb-pro/adapters';
 import { parseRupeesToPaise } from '@dsb-pro/core';
 import type { FinancialAttempt } from './offlineSync';
@@ -94,7 +95,7 @@ export async function runBulkPayments(
       push({
         partyId: row.partyId,
         status: 'not-sent',
-        message: `Not sent: the shop date could not be checked (${e instanceof Error ? e.message : String(e)}).`,
+        message: `Not sent: the shop date could not be checked (${errorSays(e)}).`,
       });
     return results;
   }
@@ -173,7 +174,7 @@ export async function runBulkPayments(
       push({
         partyId: row.partyId,
         status: 'unknown',
-        message: `Stopped: ${e instanceof Error ? e.message : String(e)}. Open this supplier to check before retrying.`,
+        message: `Stopped: ${errorSays(e)}. Open this supplier to check before retrying.`,
       });
     }
   }

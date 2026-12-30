@@ -2,8 +2,8 @@
 //
 // The policy is generated rather than committed as a static file because the
 // origins it must allow come from the build environment: the Supabase project
-// URL (and its realtime WebSocket origin) and the Sentry DSN. A hardcoded
-// policy would silently break the app the first time either changes — the app
+// URL (and its realtime WebSocket origin). A hardcoded
+// policy would silently break the app the first time it changes — the app
 // would load and then fail every request, which is a worse failure than not
 // having a policy at all.
 //

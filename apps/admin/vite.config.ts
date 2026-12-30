@@ -61,7 +61,12 @@ export default defineConfig({
       transformIndexHtml: (_html, { bundle }) => [
         {
           tag: 'script',
-          attrs: { src: base + (bundle ? crashFile : 'crash.js'), 'data-version': commit },
+          // defer: it still runs before the app, but a line that stalls on it leaves the page itself standing.
+          attrs: {
+            defer: true,
+            src: base + (bundle ? crashFile : 'crash.js'),
+            'data-version': commit,
+          },
           injectTo: 'head-prepend',
         },
       ],

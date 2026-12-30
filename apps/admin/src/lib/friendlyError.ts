@@ -63,14 +63,16 @@ export function errorText(raw: unknown): string {
     : f.text;
 }
 
-// 0115: shown as a sentence, a fault of the app itself or of a server function would never be known.
+// 0115: shown as a sentence, a fault of the app itself would never be known. One of the server is noted in client.ts.
 function report(raw: unknown) {
-  const { name, code } = (raw ?? {}) as { name?: unknown; code?: unknown };
-  if (
-    /^(Type|Range|Reference|Syntax)Error$/.test(`${name}`) ||
-    /^(22|42(?!501)|57014|XX|PGRST20)/.test(`${code}`)
-  )
+  if (/^(Type|Range|Reference|Syntax)Error$/.test(`${(raw as Error | null)?.name}`))
     globalThis.dsbCrash?.('shown', raw);
+}
+
+/** The same as String(e), for a place that words it later. */
+export function errorString(e: unknown): string {
+  report(e);
+  return String(e);
 }
 
 /** Its own words, for a place that says the rest. */

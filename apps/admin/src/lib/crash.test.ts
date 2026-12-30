@@ -121,7 +121,7 @@ describe('0115 what leaves the phone', () => {
     const { crash, sendCrashes } = await load();
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Ünknown/1 (₹; <b>) Chrome/x');
     const long = Array.from({ length: 200 }, (_, i) =>
-      at(`${'a'.repeat(76)}.js`, 99999, 9999999 + i),
+      at(`${'a'.repeat(70)}.mjs`, 9999999, 9999999 - i),
     );
     history.replaceState(null, '', '/Ünï_9');
     [
@@ -134,12 +134,18 @@ describe('0115 what leaves the phone', () => {
       broke('TypeError', `${'is not a function is null '.repeat(90)}`, ...long),
       broke('TypeError', 'x', ...long),
       broke('RangeError', `DSB_${'A'.repeat(400)}`, at('x.js?v=1')),
+      broke(
+        'TypeError',
+        'no file of ours is so long',
+        ...long.map((l) => l.replace('.mjs', `${'b'.repeat(29)}.mjs`)),
+      ),
     ].forEach((e) => crash('page', e));
     await sendCrashes();
     expect(sent().map((r) => r.times)).toEqual([6, 1, 1, 1]);
     for (const r of sent()) {
       expect(r.what).toMatch(/^[A-Za-z0-9_ ;-]{0,200}$/);
       expect(r.place).toMatch(/^[A-Za-z0-9_.: -]*$/);
+      expect((r.place as string).length).toBeLessThanOrEqual(900);
       expect((r.place as string).length).toBeLessThanOrEqual(900);
       expect((r.place as string).split(' ').length).toBeLessThanOrEqual(9);
       expect(r.page).toMatch(/^\/[a-z-]{0,40}$/);
@@ -252,6 +258,8 @@ describe('0115 what is worth a report', () => {
       broke('TypeError', 'Importing a module script failed.'),
       broke('TypeError', 'error loading dynamically imported module: https://x/y.js'),
       broke('Error', 'download'),
+      // A page with a style file of its own; it says nothing of "import" (second review).
+      broke('Error', 'Unable to preload CSS for /assets/supplierPayForm-AbCdEf12.css'),
     ]) {
       const before = crashesHere().length;
       online(false);
@@ -302,6 +310,94 @@ describe('0115 what is worth a report', () => {
     expect(crashesHere()[1]).toMatchObject({ times: 2 });
   });
 
+  test('which file did not come, for a script and for a style', async () => {
+    const { crash, sendCrashes } = await load();
+    crash(
+      'load',
+      broke(
+        'TypeError',
+        'Failed to fetch dynamically imported module: https://x/assets/workScreens-AbCdEf12.js',
+        at('index-a.js'),
+      ),
+    );
+    crash('load', broke('Error', 'Unable to preload CSS for /assets/rareScreens-AbCdEf12.css'));
+    await sendCrashes();
+    expect(sent()).toMatchObject([
+      { what: 'TypeError; Failed to fetch; imported module', place: 'workScreens-AbCdEf12.js:1:1' },
+      { what: 'preload CSS', place: 'rareScreens-AbCdEf12.css:1:1' },
+    ]);
+  });
+
+  test('something broken among the notes does not stop the rest', async () => {
+    localStorage.setItem('dsb-crashes', '[null]');
+    const { crash, sendCrashes } = await load();
+    await sendCrashes();
+    expect(localStorage.getItem('dsb-crashes')).toBeNull();
+    localStorage.setItem('dsb-crashes', '[null]');
+    // Its own place, not that of a file named in its text: only a page that did not open is about that file.
+    crash(
+      'page',
+      broke('TypeError', 'https://x/assets/b-AbCdEf12.js is not a function', at('a.js')),
+    );
+    await sendCrashes();
+    expect(sent()).toMatchObject([{ place: 'a.js:1:2345' }]);
+  });
+
+  test('a fault inside a server function: its name and its code', async () => {
+    const { crash, sendCrashes } = await load();
+    crash('shown', { name: 'server', message: 'post_sale', code: '42703' });
+    crash('shown', { name: 'server', message: 'post_sale', code: '57014' });
+    crash('shown', { name: 'server', message: 'Ramesh owes', code: 'RAMES' });
+    crash('shown', { name: 'x', message: 'y', code: '98765' });
+    await sendCrashes();
+    expect(sent().map((x) => x.what)).toEqual(['post_sale; 42703', 'post_sale; 57014', '', '']);
+  });
+
+  test('the store on the phone gives up: that is no lost signal', async () => {
+    const { crash } = await load();
+    crash(
+      'background',
+      broke('AbortError', 'The transaction was aborted, so the request cannot be fulfilled.'),
+    );
+    crash('background', broke('AbortError', 'The user aborted a request.'));
+    crash('background', broke('AbortError', 'Fetch is aborted'));
+    crash('background', broke('AbortError', 'The operation was aborted. '));
+    expect(crashesHere().map((c) => c.text)).toEqual([
+      'AbortError: The transaction was aborted, so the request cannot be fulfilled.',
+    ]);
+  });
+
+  test('one that comes back all the time does not hide another; forty different ones are enough', async () => {
+    const { crash, sendCrashes } = await load();
+    for (let i = 0; i < 300; i++) crash('page', broke('TypeError', 'again'));
+    crash('page', broke('TypeError', 'another'));
+    expect(crashesHere()).toMatchObject([
+      { text: 'TypeError: again', times: 40 },
+      { text: 'TypeError: another', times: 1 },
+    ]);
+    for (let i = 0; i < 60; i++) {
+      crash('page', broke('TypeError', `${i}`));
+      await sendCrashes();
+    }
+    expect(new Set(sent().map((x) => x.id)).size).toBe(40);
+  });
+
+  test('no more room on the server today: what was taken is not sent again, the rest waits', async () => {
+    const { crash, sendCrashes } = await load();
+    for (const k of ['one', 'two', 'three']) crash('page', broke('TypeError', k));
+    send.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('enough reports'));
+    await sendCrashes();
+    expect(crashesHere().map((c) => c.sent)).toEqual([1, undefined, undefined]);
+    await sendCrashes();
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(crashesHere().map((c) => c.sent)).toEqual([1, 1, 1]);
+    // Nothing is left after a day, not even an empty list: the next start has nothing to do.
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 25 * 3600_000);
+    await sendCrashes();
+    expect(localStorage.getItem('dsb-crashes')).toBeNull();
+  });
+
   test('the first ten stay until they are sent, and a flood stops for an hour', async () => {
     const { crash, sendCrashes } = await load();
     for (let i = 0; i < 12; i++) crash('page', broke('TypeError', `${i}`));
@@ -315,11 +411,11 @@ describe('0115 what is worth a report', () => {
     expect(crashesHere()).toHaveLength(10);
     expect(crashesHere().at(-1)!.text).toBe('TypeError: new');
     for (let i = 0; i < 100; i++) crash('page', broke('TypeError', 'new'));
-    expect(crashesHere().at(-1)!.times).toBe(28);
+    expect(crashesHere().at(-1)!.times).toBe(40);
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + 3601_000);
     crash('page', broke('TypeError', 'new'));
-    expect(crashesHere().at(-1)!.times).toBe(29);
+    expect(crashesHere().at(-1)!.times).toBe(41);
   });
 
   test('the phone closed the app while it read a bill: told at the next start, as it was then', async () => {
@@ -329,6 +425,7 @@ describe('0115 what is worth a report', () => {
       value: {
         query: async () => ({ held: [...held] }),
         request: async (name: string, _: object, run: () => Promise<void>) => {
+          await null; // given a little later, as in a browser
           held.push({ name });
           await run();
           held.pop();
@@ -348,10 +445,39 @@ describe('0115 what is worth a report', () => {
     // Another window opens while this one reads: nothing, and the mark stays.
     app = await load();
     app.crash.reading(true);
+    await settled();
     history.replaceState(null, '', '/');
     await load('9ffffff');
     await settled();
     expect(crashesHere()).toEqual([]);
+    // Two bills wait for each other: the end of the first is not the end.
+    app.crash.reading(true);
+    app.crash.reading(false);
+    await settled();
+    expect(localStorage.getItem('dsb-reading')).not.toBeNull();
+    app.crash.reading(false);
+    await settled();
+    expect(held).toEqual([]);
+    expect(localStorage.getItem('dsb-reading')).toBeNull();
+    // It can end before the lock is given.
+    app.crash.reading(true);
+    app.crash.reading(false);
+    await settled();
+    expect(held).toEqual([]);
+    // Reloaded or updated: nothing. Another window without a reading leaves the mark alone.
+    app = await load();
+    app.crash.reading(true);
+    dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem('dsb-reading')).toBeNull();
+    app.crash.reading(false);
+    app = await load();
+    localStorage.setItem('dsb-reading', '{}');
+    dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem('dsb-reading')).toBe('{}');
+    history.replaceState(null, '', '/purchases');
+    app.crash.reading(true);
+    await settled();
+    history.replaceState(null, '', '/');
     // Closed by the phone: no lock any more.
     held.length = 0;
     const at = Date.now();

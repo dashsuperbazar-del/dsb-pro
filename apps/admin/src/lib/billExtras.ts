@@ -1,3 +1,4 @@
+import { errorSays } from './friendlyError';
 import {
   billRoundOff,
   parseRupeesToPaise,
@@ -211,7 +212,7 @@ export function billTotals<L extends BillLineAmounts>(
       totalPaise,
     };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorSays(e);
     return {
       ok: false,
       message: /negative/.test(message)

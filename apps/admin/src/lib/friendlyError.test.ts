@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { errorSays, errorText, friendlyError } from './friendlyError';
+import { errorSays, errorString, errorText, friendlyError } from './friendlyError';
 
 describe('friendlyError', () => {
   it('maps a known server code to plain wording and keeps the code for support', () => {
@@ -42,21 +42,18 @@ describe('friendlyError', () => {
 
 describe('0115: a fault that is only shown is reported', () => {
   afterEach(() => vi.unstubAllGlobals());
-  it('a mistake of the app or of a server function, not a refusal and not a sentence', () => {
+  it('a mistake of the app, not a refusal, not a sentence and not the server’s (client.ts notes it)', () => {
     const crash = vi.fn();
+    const says = [friendlyError, errorText, errorSays, errorString];
     vi.stubGlobal('dsbCrash', crash);
     const faults = [
       new TypeError('x is undefined'),
       new RangeError('Invalid time value'),
       new ReferenceError('x is not defined'),
       new SyntaxError('Unexpected token'),
-      { message: 'column "x" does not exist', code: '42703' },
-      { message: 'invalid input syntax', code: '22P02' },
-      { message: 'canceling statement due to statement timeout', code: '57014' },
-      { message: 'Could not find the function', code: 'PGRST202' },
     ];
-    for (const f of faults) for (const say of [friendlyError, errorText, errorSays]) say(f);
-    expect(crash.mock.calls.map((c) => c[1])).toEqual(faults.flatMap((f) => [f, f, f]));
+    for (const f of faults) for (const say of says) say(f);
+    expect(crash.mock.calls.map((c) => c[1])).toEqual(faults.flatMap((f) => [f, f, f, f]));
     expect(crash.mock.calls.every((c) => c[0] === 'shown')).toBe(true);
     crash.mockClear();
     for (const e of [
@@ -68,7 +65,7 @@ describe('0115: a fault that is only shown is reported', () => {
       null,
       undefined,
     ])
-      for (const say of [friendlyError, errorText, errorSays]) say(e);
+      for (const say of says) say(e);
     expect(crash).not.toHaveBeenCalled();
   });
   it('says the same as before, and works without crash.js', () => {
@@ -77,5 +74,7 @@ describe('0115: a fault that is only shown is reported', () => {
     expect(errorSays('c')).toBe('c');
     expect(errorSays(null)).toBe('null');
     expect(errorSays(new TypeError('d'))).toBe('d');
+    for (const e of [new TypeError('d'), new Error('a'), 'c', null, undefined, { message: 'b' }])
+      expect(errorString(e)).toBe(String(e));
   });
 });

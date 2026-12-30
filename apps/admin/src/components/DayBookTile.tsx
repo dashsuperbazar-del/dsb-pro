@@ -1,3 +1,4 @@
+import { errorString } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getDayBook,
@@ -89,7 +90,7 @@ export function DayBookTile({ onRefresh, rev = 0 }: { onRefresh?: () => void; re
           setError('');
           setLoaded(true);
           setFirstRun(false);
-        } else setError(String(e));
+        } else setError(errorString(e));
       }
     })();
     return () => {

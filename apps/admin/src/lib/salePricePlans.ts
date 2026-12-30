@@ -3,6 +3,7 @@
 // idempotent request id. Until then the plan waits on this device (per shop). A rejected or missing sale drops
 // its plans; a failed write keeps the plan for the next try. No money depends on this: it only changes the
 // price offered for later sales.
+import { errorSays } from './friendlyError';
 import { setCartonPrice, setItemPrice } from '@dsb-pro/adapters';
 
 export type SalePricePlan = {
@@ -84,7 +85,7 @@ export async function flushSalePricePlans(
       else await writePack({ itemId, shopId, kind, pack, pricePaise, clientId });
       saved.push(plan.itemName);
     } catch (e) {
-      failed.push(`${plan.itemName}: ${e instanceof Error ? e.message : String(e)}`);
+      failed.push(`${plan.itemName}: ${errorSays(e)}`);
       keep.push(plan);
     }
   }

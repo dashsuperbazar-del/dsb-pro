@@ -17,7 +17,7 @@ create table crash_reports(
  tenant_id uuid not null references tenants(id),
  kind text not null check(kind in ('page','background','shown','load','reader','closed')),
  what text not null default '' check(what ~ '^[A-Za-z0-9_ ;-]{0,200}$'),
- place text not null default '' check(char_length(place)<=900 and place ~ '^([A-Za-z0-9_.-]+[.]m?js:[0-9]{1,7}:[0-9]{1,7}( |$))*$'),
+ place text not null default '' check(char_length(place)<=900 and place ~ '^([A-Za-z0-9_.-]+[.](m?js|css):[0-9]{1,7}:[0-9]{1,7}( |$))*$'),
  page text not null default '/' check(page ~ '^/[a-z-]{0,40}$'),
  app_version text not null default 'dev' check(app_version ~ '^[A-Za-z0-9._-]{1,40}$'),
  phone text not null default '' check(phone ~ '^[A-Za-z0-9 ._-]{0,80}$'),

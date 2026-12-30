@@ -6,6 +6,7 @@
 //    the same price → "saved"; otherwise the user sees it with Retry (same client id, so set_item_price
 //    can never apply it twice) / Dismiss. Nothing is re-sent without a tap: a late automatic write could
 //    overwrite a newer price set from another device.
+import { errorSays } from './friendlyError';
 import type { ItemPrice } from '@dsb-pro/adapters';
 
 export type PendingPrice = {
@@ -80,7 +81,7 @@ export async function sendPendingPrice<T>(
       return v;
     },
     (e: unknown) => {
-      markFailed(entry.clientId, e instanceof Error ? e.message : String(e));
+      markFailed(entry.clientId, errorSays(e));
       throw e;
     },
   );

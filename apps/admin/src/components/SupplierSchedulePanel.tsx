@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   listSupplierSchedules,
@@ -45,7 +46,7 @@ export function SupplierSchedulePanel(props: {
       setLoaded(true);
     } catch (e) {
       if (mine !== seq.current) return;
-      setError(e instanceof Error ? e.message : 'Could not load the payment schedule.');
+      setError(e instanceof Error ? errorSays(e) : 'Could not load the payment schedule.');
     }
   }
   useEffect(() => {
@@ -76,7 +77,7 @@ export function SupplierSchedulePanel(props: {
       setMessage('Payment schedule saved. No money was recorded.');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the payment schedule.');
+      setError(e instanceof Error ? errorSays(e) : 'Could not save the payment schedule.');
     } finally {
       setBusy(false);
     }
@@ -91,7 +92,7 @@ export function SupplierSchedulePanel(props: {
       setMessage('Payment schedule removed.');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not remove the payment schedule.');
+      setError(e instanceof Error ? errorSays(e) : 'Could not remove the payment schedule.');
     } finally {
       setBusy(false);
     }

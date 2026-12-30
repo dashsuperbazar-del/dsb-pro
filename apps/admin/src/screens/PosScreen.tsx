@@ -97,7 +97,7 @@ import { SaleDoneCard, type SaleDoneInfo } from '../components/SaleDoneCard';
 import { ShareImageButton } from '../components/ShareImageButton';
 import { saleInvoiceDoc } from '../lib/shareImage';
 import { paiseToDecimal, rupees } from '../lib/money';
-import { friendlyError, type FriendlyError } from '../lib/friendlyError';
+import { errorString, friendlyError, type FriendlyError } from '../lib/friendlyError';
 import {
   figuresFromReceipt,
   figuresFromRecord,
@@ -503,7 +503,7 @@ export function PosScreen() {
     }
   }
   useEffect(() => {
-    void refresh().catch((e) => setError(String(e)));
+    void refresh().catch((e) => setError(errorString(e)));
   }, []);
   // A catalog still syncing when POS opened is re-read from the device as it grows (display only).
   useEffect(
@@ -533,7 +533,7 @@ export function PosScreen() {
       .catch((reason) => {
         if (active)
           setError(
-            `Cart was restored, but its held copy could not be removed. Retry cleanup before finalizing: ${String(reason)}`,
+            `Cart was restored, but its held copy could not be removed. Retry cleanup before finalizing: ${errorString(reason)}`,
           );
       });
     return () => {
@@ -908,7 +908,7 @@ export function PosScreen() {
         ),
       );
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
   /**
@@ -1108,7 +1108,7 @@ export function PosScreen() {
       setHeldCarts(await listHeldCartsForShop());
       setMessage('Cart held. Start a new sale, or resume it later.');
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
   /** The bill is over (sold or held): nothing of it may stay for the next customer, the customer least of all, or the
@@ -1176,7 +1176,7 @@ export function PosScreen() {
     } catch (e) {
       if (claimed) await releaseHeldCartForResume(id, token).catch(() => false);
       setHeldCarts(await listHeldCartsForShop().catch(() => heldCarts));
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       resumeLock.current = false;
       setResumeBusyId('');
@@ -1232,7 +1232,7 @@ export function PosScreen() {
       setQuickSourceId(id);
       setMessage(`${record.label} loaded. It stays saved on this device until this sale is done.`);
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       if (claimed) await releaseHeldCartForResume(id, token).catch(() => false);
     }
@@ -1250,7 +1250,7 @@ export function PosScreen() {
         .catch(() => undefined);
     } catch (e) {
       setError(
-        `Held-copy cleanup still failed; the active cart and held copy are both preserved: ${String(e)}`,
+        `Held-copy cleanup still failed; the active cart and held copy are both preserved: ${errorString(e)}`,
       );
     }
   }
@@ -1260,7 +1260,7 @@ export function PosScreen() {
       await discardHeldCartById(id);
       setHeldCarts(await listHeldCartsForShop());
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
 
@@ -1290,7 +1290,7 @@ export function PosScreen() {
         });
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
 
@@ -1336,7 +1336,7 @@ export function PosScreen() {
       await addLine(item, hit.unit_level, 1, pickKindRef.current);
       setBarcode('');
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
 
@@ -1498,7 +1498,7 @@ export function PosScreen() {
       // The sale is done; a failed screen refresh must never look like a failed sale.
       await refresh().catch(() => undefined);
     } catch (e) {
-      const text = String(e);
+      const text = errorString(e);
       if (/DSB_CREDIT_LIMIT_EXCEEDED/.test(text)) setCreditRefused(true);
       // A sale the server refused is final: the next attempt is a new sale (new request id).
       if (isDefinitiveFinancialRejectionMessage(text)) setSaleClientId(crypto.randomUUID());
@@ -1570,7 +1570,7 @@ export function PosScreen() {
       form.reset();
       setMessage(`Customer ${c.name} created.`);
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
 
@@ -1727,7 +1727,7 @@ export function PosScreen() {
       await refresh();
     } catch (e) {
       if (/DSB_FUTURE_DATE/.test(String(e))) sentPayment.current.key = ''; // refused: nothing was saved
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       setBusy(false);
     }
@@ -2383,7 +2383,7 @@ export function PosScreen() {
                 onClick={() =>
                   void discardHeldCartById(quickCleanup).then(
                     () => setQuickCleanup(''),
-                    (e) => setError(`The sold quick bill could not be removed: ${String(e)}`),
+                    (e) => setError(`The sold quick bill could not be removed: ${errorString(e)}`),
                   )
                 }
               >

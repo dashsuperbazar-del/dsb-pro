@@ -280,7 +280,7 @@ export function QuickBillScreen() {
       return true;
     } catch (e) {
       pending.current = { ...p, ...(pending.current ?? {}) };
-      setErr(String(e instanceof Error ? e.message : e));
+      setErr(errorSays(e));
       return false;
     }
   };

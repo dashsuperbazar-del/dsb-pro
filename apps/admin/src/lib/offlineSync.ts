@@ -1,3 +1,4 @@
+import { errorSays, errorString } from './friendlyError';
 import {
   ackSync,
   classifyError,
@@ -198,7 +199,8 @@ function asSale(value: Awaited<ReturnType<typeof pushSyncedSale>>): SyncedSaleRe
   return value as unknown as SyncedSaleResult;
 }
 function reason(error: unknown) {
-  return errorMessage(classifyError(error), error) || String(error);
+  const own = errorString(error);
+  return errorMessage(classifyError(error), error) || own;
 }
 function requireRuntime(): Runtime {
   if (!runtime) throw new Error('Offline cache is still starting. Wait a moment and try again.');
@@ -395,7 +397,7 @@ async function processOutbox(rt: Runtime) {
           await pushSyncedReturnVoid({ ...intent, deviceId: rt.identity.deviceId }),
         );
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         // Unknown outcomes and read snapshots retain the durable billing block.
         // A later permission/device rejection cannot prove an earlier unknown
         // attempt did not commit. Only a first-attempt DB rejection can unblock.
@@ -431,7 +433,7 @@ async function processOutbox(rt: Runtime) {
         });
         await completeOfflineReturn(rt.db, sending.clientId, result);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         if (isDefinitiveFinancialRejectionMessage(message))
           await rejectOfflineReturn(rt.db, sending.clientId, message);
         else {
@@ -464,7 +466,7 @@ async function processOutbox(rt: Runtime) {
             clientId: crypto.randomUUID(),
           }).catch(() => undefined);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         await rt.db.outbox.put(
           markOutboxRetry(sending, message, Date.now() + retryDelayMs(sending.attempts + 1)),
         );
@@ -494,7 +496,7 @@ async function processOutbox(rt: Runtime) {
             clientId: crypto.randomUUID(),
           }).catch(() => undefined);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         await rt.db.outbox.put(
           markOutboxRetry(sending, message, Date.now() + retryDelayMs(sending.attempts + 1)),
         );
@@ -530,7 +532,7 @@ async function processOutbox(rt: Runtime) {
               clientId: crypto.randomUUID(),
             }).catch(() => undefined);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         await rt.db.outbox.put(
           markOutboxRetry(sending, message, Date.now() + retryDelayMs(sending.attempts + 1)),
         );
@@ -566,7 +568,7 @@ async function processOutbox(rt: Runtime) {
           }).catch(() => undefined);
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorSays(error);
         await rt.db.outbox.put(
           markOutboxRetry(sending, message, Date.now() + retryDelayMs(sending.attempts + 1)),
         );
@@ -609,11 +611,7 @@ async function processOutbox(rt: Runtime) {
       });
     } catch (error) {
       const message = reason(error);
-      if (
-        !isDefinitiveFinancialRejectionMessage(
-          error instanceof Error ? error.message : String(error),
-        )
-      ) {
+      if (!isDefinitiveFinancialRejectionMessage(errorSays(error))) {
         const retry = markOutboxRetry(
           sending,
           message,

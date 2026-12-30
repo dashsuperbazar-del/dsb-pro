@@ -1,3 +1,4 @@
+import { errorString } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   findBillsByCode,
@@ -175,7 +176,7 @@ export function SearchResults(props: {
               if (alive.current) setSuppliers([]);
             });
       },
-      (e) => alive.current && setError(String(e)),
+      (e) => alive.current && setError(errorString(e)),
     );
   }, []);
   const needServer = ready && !lookup && shopId !== '';

@@ -1,7 +1,7 @@
 -- 0115 crashlog: what broke on a phone, kept 30 days; no names, amounts or words of a bill; nobody reads another shop's.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(65);
+select plan(66);
 
 insert into auth.users(id) select ('c5000000-0000-0000-0000-00000000000'||n)::uuid from generate_series(1,5) n;
 create function pg_temp.as_user(n int) returns void language sql as
@@ -75,6 +75,7 @@ select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a1',x)),
  '{"id":"x"}','{"id":null}','{"kind":"other"}','{"kind":null}','{"what":"राम का बिल"}','{"what":"total ₹500"}','{"place":"a (b)"}','{"place":"please call 9812345678"}','{"place":"index.js:1"}','{"place":"index.js:1:2 and more"}','{"page":"/join/Abc123"}','{"page":"purchases?x=1"}',
  '{"version":"<b>"}','{"phone":"a,b"}']::jsonb[]) x;
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a5','{"kind":"shown","place":""}')),1,'a fault that was only shown, without a place');
+select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a6','{"kind":"load","what":"preload CSS","place":"rareScreens-AbCdEf12.css:1:1"}')),1,'a style file that did not come');
 select is(report_crashes('[1,null,"x",[]]'::jsonb||pg_temp.one('d5000000-0000-0000-0000-0000000000a2')),1,'the good one among bad ones is kept');
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-0000000000a3','{"times":"many","ago":"-5","what":null,"place":null}')),1,'an odd number does not lose the report');
 select ok((select times=1 and happened_at=now() and what='' from crash_reports where id='d5000000-0000-0000-0000-0000000000a3'),'it counts as once, now');
@@ -87,9 +88,9 @@ reset role;
 create function pg_temp.many(n int) returns jsonb language sql volatile as $$ select jsonb_agg(pg_temp.one(gen_random_uuid()::text)->0) from generate_series(1,n) $$;
 select pg_temp.as_user(1); set role authenticated;
 select is((select sum(report_crashes(pg_temp.many(20))) from generate_series(1,4) g),80::bigint,'eighty more in a day');
-select throws_ok($$select report_crashes(pg_temp.many(17))$$,'P0001','enough reports for today','over 100 all are refused, so the phone keeps them');
-select is((select count(*) from crash_reports),84::bigint,'none of them came in');
-select is(report_crashes(pg_temp.many(16)),16,'up to 100 they do');
+select throws_ok($$select report_crashes(pg_temp.many(16))$$,'P0001','enough reports for today','over 100 all are refused, so the phone keeps them');
+select is((select count(*) from crash_reports),85::bigint,'none of them came in');
+select is(report_crashes(pg_temp.many(15)),15,'up to 100 they do');
 select throws_ok($$select report_crashes(pg_temp.many(1))$$,'P0001','enough reports for today','not one more');
 select is(report_crashes(pg_temp.one('d5000000-0000-0000-0000-000000000001','{"times":64}')),0,'a known one still gets its count');
 reset role;

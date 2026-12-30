@@ -6,6 +6,8 @@
 // overwrite each other's entry, even if both submit at the same instant: every sent request stays
 // recoverable and is restored, oldest first, until confirmed. (The legacy single key `<prefix>` is
 // still read.)
+import { errorString } from './friendlyError';
+
 export type IntentLoad<T> = { ok: true; value: T | null } | { ok: false; message: string };
 
 export class IntentStorageError extends Error {}
@@ -48,7 +50,7 @@ export function savePendingIntent<T extends { clientId: string }>(
     all = entries(prefix);
   } catch (e) {
     throw new IntentStorageError(
-      `Saved entries on this device cannot be read (${String(e)}). Nothing was sent.`,
+      `Saved entries on this device cannot be read (${errorString(e)}). Nothing was sent.`,
     );
   }
   const own = all.find((e) => e.value.clientId === value.clientId);
@@ -72,7 +74,7 @@ export function savePendingIntent<T extends { clientId: string }>(
     localStorage.setItem(key, text);
   } catch (e) {
     throw new IntentStorageError(
-      `This device could not save the entry before sending (${String(e)}). Nothing was sent; free storage or leave private mode, then try again.`,
+      `This device could not save the entry before sending (${errorString(e)}). Nothing was sent; free storage or leave private mode, then try again.`,
     );
   }
   // Read back: some browsers accept a write and drop it.
@@ -94,7 +96,7 @@ export function loadPendingIntent<T>(prefix: string): IntentLoad<T> {
   } catch (e) {
     return {
       ok: false,
-      message: `Saved entries on this device cannot be read (${String(e)}). New entries are blocked until storage works.`,
+      message: `Saved entries on this device cannot be read (${errorString(e)}). New entries are blocked until storage works.`,
     };
   }
 }

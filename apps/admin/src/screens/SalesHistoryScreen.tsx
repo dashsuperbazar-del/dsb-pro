@@ -1,4 +1,4 @@
-import { errorSays } from '../lib/friendlyError';
+import { errorString, errorSays } from '../lib/friendlyError';
 import { SalesOverview } from '../components/SalesOverview';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -224,7 +224,7 @@ export function SalesHistoryScreen() {
       const receipt = await getSaleReceipt(id);
       if (asked.current === id) setViewing(receipt);
     } catch (e) {
-      if (asked.current === id) setError(String(e));
+      if (asked.current === id) setError(errorString(e));
     } finally {
       if (asked.current === id) setBusy(false);
     }
@@ -240,7 +240,7 @@ export function SalesHistoryScreen() {
       setReceipt(r);
       setTimeout(() => window.print(), 50);
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       setBusy(false);
     }
@@ -263,7 +263,7 @@ export function SalesHistoryScreen() {
       if (receipt?.invoice.id === sale.id) setReceipt(null);
       await refresh();
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       setBusy(false);
     }
@@ -275,7 +275,7 @@ export function SalesHistoryScreen() {
     try {
       await loadReport(shopId, reportDate);
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     }
   }
   async function compareLegacyBackup(ev: Event) {

@@ -16,7 +16,7 @@ import { BuildVersion } from '../components/BuildVersion';
 import { appRoute } from '../lib/paths';
 import { useDirtyGuard } from '../lib/dirtyGuard';
 import { rememberShopSettings } from '../lib/shopProfile';
-import { errorText } from '../lib/friendlyError';
+import { errorString, errorText } from '../lib/friendlyError';
 import { PageHead } from '../components/Kit';
 
 const MONTHS = [
@@ -166,7 +166,7 @@ export function SettingsScreen() {
       });
       setMessage('Shop settings saved.');
     } catch (e) {
-      setError(String(e));
+      setError(errorString(e));
     } finally {
       setBusy(false);
     }

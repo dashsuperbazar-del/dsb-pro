@@ -47,6 +47,7 @@ test('what breaks on the phone is on the Devices page, without the words of the 
   await page.goto('/suppliers');
   await expect(page.getByRole('button', { name: 'Reload the app' })).toBeVisible();
   await expect.poll(() => sent.length, { timeout: 10000 }).toBe(2);
+  expect(sent[1]).toMatch(/"place":"workScreens-[\w-]{8}\.js:1:1"/);
 
   await page.unroute('**/assets/workScreens-*.js');
   await page.goto('/devices');
@@ -90,4 +91,42 @@ test('what breaks on the phone is on the Devices page, without the words of the 
   await page.goto('/');
   await expect.poll(() => sent.length, { timeout: 15000 }).toBe(4);
   expect(sent[3]).toMatch(/"kind":"load".*"place":"index-[\w-]+\.js:1:1"/);
+
+  // A fault inside a function of the server: which one and its code, not its words.
+  await page.route('**/rest/v1/rpc/list_devices*', (r) =>
+    r.fulfill({ status: 400, json: { code: '42703', message: 'column "Ramesh" does not exist' } }),
+  );
+  await page.route('**/rest/v1/devices*', (r) =>
+    r.fulfill({ status: 400, json: { code: '42703', message: 'column "Ramesh" does not exist' } }),
+  );
+  await page.goto('/devices');
+  await expect.poll(() => sent.length, { timeout: 15000 }).toBe(5);
+  expect(sent[4]).toMatch(/"kind":"shown","what":"\w*devices; 42703"/);
+  expect(sent[4]).not.toContain('Ramesh');
+  await page.unroute('**/rest/v1/rpc/list_devices*');
+  await page.unroute('**/rest/v1/devices*');
+
+  // Reading a bill: a reload is no closed app, a phone that ends the app is.
+  const reading = () => page.evaluate(() => window.dsbCrash!.reading(true));
+  await page.goto('/purchases');
+  await reading();
+  await page.reload();
+  await page.waitForTimeout(4000);
+  expect(sent).toHaveLength(5);
+  await reading();
+  await page.goto('chrome://crash').catch(() => undefined);
+  const next = await page.context().newPage();
+  const later: string[] = [];
+  next.on('request', (r) => {
+    if (r.url().endsWith('/rpc/report_crashes') && r.method() === 'POST')
+      later.push(r.postData() ?? '');
+  });
+  await next.goto('/');
+  await expect.poll(() => later.length, { timeout: 15000 }).toBe(1);
+  expect(later[0]).toMatch(/"kind":"closed".*"page":"\/purchases"/);
+
+  // The first script stalls: the page itself stands and says so, as when the app's own file stalls.
+  await next.route('**/assets/crash-*.js', () => undefined);
+  await next.goto('/', { waitUntil: 'commit' });
+  await expect(next.locator('body')).toContainText(/longer than usual/i, { timeout: 20000 });
 });

@@ -1,4 +1,4 @@
-import { errorSays } from '../lib/friendlyError';
+import { errorString, errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getCurrentMembership,
@@ -76,7 +76,7 @@ export function OpeningsScreen() {
         setMsg('An earlier opening was not confirmed. Press "Retry same opening" to finish it.');
       } else if (!saved.ok) setMsg(saved.message);
       await load(s);
-    })().catch((e) => setMsg(String(e)));
+    })().catch((e) => setMsg(errorString(e)));
   }, []);
 
   const names = new Map([...customers, ...parties].map((a) => [a.id, a.name]));
@@ -93,7 +93,7 @@ export function OpeningsScreen() {
       try {
         paise = parseRupeesToPaise(amount);
       } catch (err) {
-        setMsg(String(err));
+        setMsg(errorString(err));
         return;
       }
       if (!accountId || paise <= 0) {

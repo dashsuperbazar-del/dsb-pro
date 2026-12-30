@@ -10,14 +10,15 @@
   // It lies in assets/.
   const base = new URL('..', script.src).pathname;
   const build = script.dataset.version;
-  // No signal is no fault: the app asks again by itself. Chrome, Firefox and iPhone word it differently.
+  // No signal is no fault: the app asks again by itself. Chrome, Firefox and iPhone word it differently. Not by the name
+  // AbortError: the store on the phone uses it for its own faults.
   const LOST =
-    /failed to fetch|load failed|network ?error|network connection|internet connection|timed out|aborterror|imported module|module script|^error: download$/i;
+    /failed to fetch|load failed|network ?error|network connection|internet connection|timed out|signal is aborted|user aborted|operation was aborted|fetch is aborted|imported module|module script|preload css|^error: download$/i;
   // The first part of the address only: what follows can be a key (/join/…).
   const page = () => location.pathname.slice(base.length).split('/')[0];
   // One error passes several places on its way: shown twice, or shown and thrown on.
   const told = new WeakSet();
-  let noted = 0;
+  const noted = new Map();
   let since = 0;
 
   /** `was`: the page, version and time it happened, when that was before this start. */
@@ -32,24 +33,28 @@
       const now = Date.now();
       if (now - since > HOUR) {
         since = now;
-        noted = 0;
+        noted.clear();
       }
-      // One that comes back all the time must not keep the phone busy.
-      if (++noted > 40) return;
       const stack = `${e?.stack ?? ''}`.slice(0, 3000);
-      const c = { kind, text, stack, page: page(), version: build, at: now, ...was };
+      const code = `${e?.code ?? ''}`;
+      const c = { kind, text, code, stack, page: page(), version: build, at: now, ...was };
+      // One that comes back all the time must not keep the phone busy, nor hide the others.
+      const key = [kind, text, code, stack, c.page].join();
+      const n = (noted.get(key) ?? 0) + 1;
+      if (n > 40 || (n === 1 && noted.size >= 40)) return;
+      noted.set(key, n);
       let all = [];
       try {
         all = JSON.parse(localStorage.getItem(KEY));
       } catch {
         // Not ours, or broken: started anew.
       }
-      if (!Array.isArray(all)) all = [];
+      all = Array.isArray(all) ? all.filter(Boolean) : [];
       // The same one within a day is one report with a count.
       const same = all.find(
         (o) =>
           now - o.at < 24 * HOUR &&
-          ['kind', 'text', 'stack', 'page', 'version'].every((k) => o[k] === c[k]),
+          ['kind', 'text', 'code', 'stack', 'page', 'version'].every((k) => o[k] === c[k]),
       );
       if (same) same.times++;
       else {
@@ -59,7 +64,7 @@
           if (sent < 0) return;
           all.splice(sent, 1);
         }
-        all.push({ ...c, id: crypto.randomUUID(), code: `${e?.code ?? ''}`, times: 1 });
+        all.push({ ...c, id: crypto.randomUUID(), times: 1 });
       }
       localStorage.setItem(KEY, JSON.stringify(all));
       dispatchEvent(new Event(KEY));
@@ -89,27 +94,33 @@
 
   // The phone closes an app that needs too much memory without a word. A mark left standing says it was reading a bill
   // then; the owner may also have closed it. The lock says whether another window is reading now.
+  let reading = 0; // bills wait for each other, and all of them are begun at once
   let done;
   crash.reading = (on) => {
     try {
-      if (on) {
+      reading += on ? 1 : -1;
+      if (on)
         localStorage.setItem(
           READING,
           JSON.stringify({ page: page(), version: build, at: Date.now() }),
         );
-        void navigator.locks?.request(
-          READING,
-          { mode: 'shared' },
-          () => new Promise((r) => (done = r)),
-        );
-      } else {
+      else if (!reading) {
         localStorage.removeItem(READING);
         done?.();
+      }
+      if (on && reading === 1) {
+        // Made before the lock is given: the reading can end first.
+        const end = new Promise((r) => (done = r));
+        navigator.locks?.request(READING, { mode: 'shared' }, () => end).catch(() => undefined);
       }
     } catch {
       // Then only this one hint is missing.
     }
   };
+  // Reloaded, updated or left for another page: not closed by the phone.
+  addEventListener('pagehide', () => {
+    if (reading) localStorage.removeItem(READING);
+  });
   const look = async () => {
     const left = JSON.parse(localStorage.getItem(READING));
     if (!left || (await navigator.locks.query()).held.some((l) => l.name === READING)) return;

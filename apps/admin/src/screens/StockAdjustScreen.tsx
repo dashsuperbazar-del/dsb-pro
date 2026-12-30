@@ -1,4 +1,4 @@
-import { errorSays } from '../lib/friendlyError';
+import { errorString, errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getDefaultShopId,
@@ -82,7 +82,7 @@ export function StockAdjustScreen() {
         );
       }
       await load(s);
-    })().catch((e) => setMsg(String(e)));
+    })().catch((e) => setMsg(errorString(e)));
   }, []);
 
   function startOver() {
