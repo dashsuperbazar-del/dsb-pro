@@ -639,6 +639,13 @@ function together(g: Goods, item: KnownItem | null, last: number | null, level: 
     ? { qty: all, rate: null, how: 'check' as const, unit: item.units[small - 1]!.name }
     : null;
 }
+/** One figure of the number is another one, or was not read: 90 for 10, 4 for 3, 2 for 12. */
+const oneOff = (a: string, b: string): boolean =>
+  a.length === b.length
+    ? [...a].filter((c, i) => c !== b[i]).length === 1
+    : a.length < b.length
+      ? oneOff(b, a)
+      : [...a].some((_, i) => a.slice(0, i) + a.slice(i + 1) === b);
 /** The quantity of a handwritten line. `last` is what one unit of this item cost before. */
 function countOf(
   g: Goods,
@@ -712,6 +719,21 @@ function countOf(
               : 'check',
       };
     }
+    // "4 bag Soap 262/-" for 786: the rate gives three of them, so the 4 may be a misread 3. What it cost before says so,
+    // or the owner does.
+    const seen = g.said?.qty ?? countOn(nums)?.value ?? 0;
+    const each = nums.find(
+      (n) =>
+        !n.unit &&
+        n.value !== seen &&
+        oneOff(String(amount / n.value / 100), String(seen)) &&
+        // "Agarbatti 12 pcs - 5" for 600 of what costs 120: the 5 counts them.
+        !(last !== null && off(amount / n.value, last) <= 0.12),
+    );
+    if (each)
+      return last !== null && off(each.value * 100, last) <= 0.12
+        ? { qty: amount / each.value / 100, rate: Math.round(each.value * 100), how: 'check' }
+        : { qty: 1, rate: null, how: 'none' };
     if (g.said && last === null) return { qty: g.said.qty, rate: null, how: 'check' };
     // "Badi mix 500 g" is the size, not 500 of them. "Sugar 5 kg" may be what was bought.
     const lastOne = countOn(nums);

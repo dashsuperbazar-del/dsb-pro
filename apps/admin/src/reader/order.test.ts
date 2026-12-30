@@ -414,6 +414,21 @@ describe('what a fourth look at it found', () => {
     one(atta, '5 kg Zeni atta', 250, 'Zeni atta 5kg', 1, 1, 'qty_from_amount,check');
     one(atta, '5 kg Zeni atta 48', 240, 'Zeni atta', 5, 1, '');
   });
+  test('a count that the rate does not give is asked, unless the old price settles it', () => {
+    const bag = shop([
+      ['Zeni besan', pkt, 0],
+      ['Zeni maida', pkt, 262],
+    ]);
+    for (const text of ['4 pkt Zeni besan 262/-', 'Zeni besan 4 pkt 262/-', '4 pkt Zeni besan 262'])
+      expect([text, read(text, 786, bag)[3]]).toEqual([text, 'qty_unclear,check']);
+    one(bag, '4 pkt Zeni maida 262/-', 786, 'Zeni maida', 3, 1, 'check');
+    one(bag, '2 pkt Zeni maida 262/-', 3144, 'Zeni maida', 12, 1, 'check');
+    // The 10/- is what stands on the packet: 24 at 15.
+    one(bag, '24 pkt Zeni besan 10/-', 360, 'Zeni besan', 24, 1, 'check');
+    // The rate gives it: nothing was misread. A price that does not go into the amount says nothing.
+    one(bag, '3 pkt Zeni maida 262/-', 786, 'Zeni maida', 3, 1, '');
+    one(bag, '4 pkt Zeni maida 250/-', 1048, 'Zeni maida', 4, 1, 'check');
+  });
   test('a short name is as good as a long one', () => {
     const at = shop([
       ['Rin', pkt, 20],
