@@ -161,10 +161,10 @@ function sameName(a: string, b: string): boolean {
   if (x.size !== null && y.size !== null && Math.abs(x.size - y.size) > 0.02 * y.size) return false;
   return !left(x.words, y.words, 0.7).length && !left(y.words, x.words, 0.7).length;
 }
-/** Letter for letter, with the same size or none. */
-export function exactly(a: string, b: string): boolean {
-  const [x, y] = [partsOf(a), partsOf(b)];
-  return x.joined.length >= 4 && x.joined === y.joined && x.size === y.size;
+/** The same for two names that are letter for letter the same, with the same size or none. Nothing for a very short one. */
+export function keyOf(name: string): string | null {
+  const { joined, size } = partsOf(name);
+  return joined.length < 4 ? null : `${joined} ${size}`;
 }
 /** "Good Day Cashew" and "Good Day Butter": each has a word that the other one lacks. */
 function otherKind(a: string, b: string): boolean {
@@ -309,13 +309,20 @@ export function whichItem(
     };
   });
   list.sort((a, b) => b.score - a.score);
+  const byId = new Map(k.items.map((i) => [i.id, i]));
   // Every name an item goes by.
   const namesOf = (id: string) => {
-    const item = k.items.find((i) => i.id === id)!;
+    const item = byId.get(id)!;
     return [item.name, ...(item.also ?? []), learned.get(id)?.text ?? ''].filter(Boolean);
   };
   // "Badi bowl", read clearly, is the one item of that very name, whatever it costs today: not the "Badi bowl lid".
-  const same = at.sure >= 0.85 ? list.filter((o) => o.fit >= 0.93 && namesOf(o.itemId).some((n) => exactly(written, n))) : []; // prettier-ignore
+  const key = at.sure >= 0.85 ? keyOf(written) : null;
+  const same = key
+    ? list.filter((o) => {
+        const item = byId.get(o.itemId)!;
+        return [item.name, ...(item.also ?? [])].some((n) => keyOf(n) === key);
+      })
+    : [];
   const exact = same.length === 1 ? same[0]! : null;
   const first = exact ?? list[0];
   if (!first || first.fit < 0.45) return null;

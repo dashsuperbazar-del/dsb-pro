@@ -31,6 +31,8 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
    `reader/mixes.test.ts` mixes every line, column, foot and head at random. Before a push such a mix also runs against the live version: "worse
    than live" is looked at bill by bill. Three rounds of picking layouts by hand each left one out; the mix found them all, and two old faults.
    A repair is a change like any other: the second review found its worst fault in a repair of the first.
+   Give the random input **what the shop has**: items, past prices, remembered writing. All bills before 30 Dec were read by a shop
+   without any item, so nothing measured whether the right one was found; with 10,000 items the live reader found 2 of 40 clear lines.
 
 ## The checks
 
@@ -193,3 +195,9 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 29 Dec | No rate, no items offered for an unclear name (live for the phone's reader too)                                                  | 2     | `billRead.test.ts`                                 |
 | 29 Dec | My repair of that offered every item when the quantity was 0                                                                     | 8     | `billRead.test.ts`, before the push                |
 | 29 Dec | First open on a phone: a page still loading as the offline worker took over was missed for good (CI, a red test)                 | 5     | `first-open.spec.ts`, `swCache.test.ts`            |
+| 30 Dec | I told the owner six of their bills were right: the lines were, a sum taken off under them was missed (owner)                    | 12    | `taken.test.ts`; stock, lines **and** total        |
+| 30 Dec | Reader by hand: a clear "4 x 85" never found its item, the rate was taken for the count; also live (my mix)                      | 8     | `said.test.ts`, a shop with items                  |
+| 30 Dec | Reader: "Mix 5 kg" lost the x of its name; also live (a test written for something else)                                         | 8     | `said.test.ts`                                     |
+| 30 Dec | Reader: the exact name lost to a similar item whose price happened to fit; also live (my mix)                                    | 7     | `said.test.ts`                                     |
+| 30 Dec | The size check ran without the local server: 47 KB too small, and still "PASS"                                                   | 11    | my build script stops without a server             |
+| 30 Dec | Reader: a repair of mine took the 3 kg of "X 10 3 kg x 84" for a size, live had it right (my mix, before the push)               | 8     | `said.test.ts`, names with a price point or size   |

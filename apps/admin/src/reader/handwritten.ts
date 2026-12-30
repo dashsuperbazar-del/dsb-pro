@@ -36,6 +36,8 @@ export type Goods = {
   pack?: Pack;
   /** The count and the rate as the paper writes them, when they are not in `middle`. */
   written?: string;
+  /** The name is letter for letter that of an item, with the figures in it. */
+  named?: boolean;
   /** The count was read from the shape of its unit: "-3Dn.". */
   said?: { qty: number; unit: string };
   /** Quantity × rate gives the amount. */

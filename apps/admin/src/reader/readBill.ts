@@ -4,7 +4,7 @@ import { handwritten, numbersIn, type Goods, type Sheet } from './handwritten';
 import { isUnit } from './said';
 import {
   alike,
-  exactly,
+  keyOf,
   plain,
   sizeIn,
   whichItem,
@@ -290,21 +290,25 @@ const levelOf = (item: KnownItem, unit: string) =>
 /** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
 const without = (t: string) => {
   // "CHINI 50KG 10-0 pkt 55.50/Kg"
-  const name = t.replace(PRICED, '').replace(COUNTED, '').replace(MARKED, '');
-  if (name !== t) return name.trim();
-  return withoutCount(t);
+  const name = t.replace(PRICED, '').replace(COUNTED, '');
+  const bare = name === t ? withoutTwo(t) : name;
+  return bare !== t ? bare.trim() : withoutCount(t);
 };
 const PRICED = /\s+\d{1,4}\s?-?\s?\d{0,3}\s*[a-z]{2,8}\.?\s+[\d.,]+\s?\/\s?[a-z]{1,8}\b.*$/i;
 /** "P1 10 × 1210", the way a line by hand is written down here once its count and rate are proven. "P1>10X1210", the way
  * it was before. */
 const COUNTED =
   /(?:\s+\d{1,3}(?: [a-z/]{1,8})? × \d[\d.]*|[>+]\d{1,3}\s?(?:c\/?[s5])?\s?[x×*@]\s?\d{2,6}\W*)$/i;
-/** "Badi bowl 4 pcs x 85": a count and a rate, told by the mark or the unit between them. "500 g 12" is a size and a count. */
-const MARKED =
-  /[^a-z\d)]+\d[\d,.]*\s?(?:(?!(?:gms?|g|ml)\b)[a-z/]{0,8}\.?\s?[x×*@]\s?|(?!(?:gms?|g|ml|kgs?|ltrs?|l)\b)[a-z]{2,8}\.?\s)\d[\d,.]*(?:\/?-)?\W*$/i;
-/** Without any mark, "4 85": only where the two give the amount. */
-const withoutTwo = (t: string) =>
-  t.replace(MARKED, '').replace(t.search(MARKED) < 0 ? /[^a-z\d)]+\d[\d,.]*\s\d[\d,.]*(?:\/?-)?\s?[a-z]{0,8}\W*$/i : /$^/, ''); // prettier-ignore
+/** "Badi bowl 4 pcs x 85", "4 85": a count and a rate behind the name. Without a mark or a unit between them only where
+ * the two give the amount: "Dettol 75 soap 10" and "500 g 12" are a name and a count. */
+const TWO =
+  /[^a-z\d)]+\d[\d,.]*\s?([a-z/]{0,8}?)\.?\s?((?:(?<![a-z])x|[×*@])?)\s?\d[\d,.]*(?:\/?-)?\s?[a-z]{0,8}\W*$/i;
+const withoutTwo = (t: string, proven = false) =>
+  t.replace(TWO, (all: string, unit: string, mark: string) => {
+    if (SMALL.test(unit)) return all;
+    const told = mark ? unit.length < 4 || isUnit(unit) : isUnit(unit) && !SIZE_UNIT.test(unit);
+    return told || (proven && !unit) ? '' : all;
+  });
 /** The x of "Mix 5 kg" belongs to the name, that of "Mix x 5" does not. */
 const withoutCount = (t: string) =>
   t
@@ -314,22 +318,26 @@ const withoutCount = (t: string) =>
     )
     .trim() || t;
 
-/** Every count the last figure of a line can mean. An × or a unit is easily read as a digit beside it; the figure
- * before it is the size, never the count. */
 /** The figures of a line that may be a count or a rate. */
 const plainFigures = (g: Goods) =>
-  numbersIn(g.middle).filter((n) => !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name));
+  numbersIn(g.middle).filter(
+    // Behind an item's own name "3 kg" is what was bought; behind a size it is one more figure of that.
+    (n) => (g.named ? !SMALL.test(n.unit) : !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name)),
+  );
 const gives = (paise: number, amount: number) =>
   Math.abs(paise - amount) <= Math.max(50, amount * 0.002);
 /** Two of them that give the amount. */
 function factorsOf(g: Goods) {
   const nums = plainFigures(g);
-  for (let i = 0; i < nums.length; i++)
-    for (let j = i + 1; j < nums.length; j++)
+  // The last two that do: "5 kg 20 pkt x 5" for 100 is no 5 x 20.
+  for (let j = nums.length - 1; j > 0; j--)
+    for (let i = j - 1; i >= 0; i--)
       if (g.amount && gives(nums[i]!.value * nums[j]!.value * 100, g.amount))
         return [nums[i]!, nums[j]!] as const;
   return null;
 }
+/** Every count the last figure of a line can mean. An × or a unit is easily read as a digit beside it; the figure
+ * before it is the size, never the count. */
 function countsIn(g: Goods): { whole: number[]; parts: number[] } {
   if (g.said) return { whole: [g.said.qty], parts: [] };
   // "4 x 85": one of the two is the count, the first unless the other has a unit. What the item cost says which.
@@ -669,6 +677,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     written: known.written.map((w) => ({ ...w, text: without(w.text) })),
   };
 
+  const exactNames = new Set<string | null>(
+    known.items.flatMap((k) => [k.name, ...(k.also ?? [])]).map(keyOf),
+  );
+  exactNames.delete(null);
+
   type Line = { g: Goods; text: string; match: Match | null; count: Count; item: KnownItem | null };
   let brand = '';
   // "P1", "T14", "G2": a bill of short codes. A "55" among them is one more, its letter misread, and no size of the line above.
@@ -689,17 +702,21 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     else if (letters) brand = letters;
     // The owner's names, in the order of the bill, when there is one for every line.
     const told = said.length === sheet.goods.length ? said[i]! : null;
-    // "Badi mix 5kg" is the item of that very name, not 5 kg of a "Badi mix".
+    // "Badi mix 5kg", "Badi mix 10 - 3 pcs": the figure is a part of the name where an item is called so.
     const loose = without(text);
-    const sized =
-      !table &&
-      !told &&
-      !g.checked &&
-      !g.said &&
-      loose !== text &&
-      known.items.some((k) => sizeIn(k.name) !== null && exactly(text, k.name)) &&
-      !known.items.some((k) => exactly(loose, k.name));
-    if (sized) g = { ...g, name: text, middle: [] };
+    let whole: string | null = null;
+    if (!table && !told && !g.checked && !g.said && !exactNames.has(keyOf(g.name))) {
+      let taken = 0;
+      for (let n = 1; n <= g.middle.length; n++) {
+        const longer = [g.name, ...g.middle.slice(0, n).map((w) => w.text)].join(' ');
+        const key = keyOf(longer);
+        // "Badi mix 100g 1 kg": the kilo adds nothing to the name.
+        if (!exactNames.has(key) || (whole !== null && key === keyOf(whole))) continue;
+        whole = longer;
+        taken = n;
+      }
+      if (whole !== null) g = { ...g, name: whole, named: true, middle: g.middle.slice(taken) };
+    }
     const { pack } = g;
     const rate =
       pack && g.amount
@@ -731,10 +748,9 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       told ??
       (table
         ? g.name
-        : (sized ? text : !g.checked && !g.said && factorsOf(g) ? withoutTwo(text) : loose).replace(
-            /([a-z]{3})(\d)/gi,
-            '$1 $2',
-          ));
+        : (
+            whole ?? (!g.checked && !g.said && factorsOf(g) ? withoutTwo(text, true) : loose)
+          ).replace(/([a-z]{3})(\d)/gi, '$1 $2'));
     const match = whichItem(learnt, name, party, told ? { ...seen, sure: 1 } : seen);
     const item = known.items.find((k) => k.id === match?.itemId) ?? null;
     const last = match?.sure ? match.last : null;

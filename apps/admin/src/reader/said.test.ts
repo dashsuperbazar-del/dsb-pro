@@ -271,9 +271,13 @@ describe('the unit on the paper and what the item cost before', () => {
     expect(read('Badi mix gald 3 dz x 480', 1440, 2, 34)).toEqual(['i1', 3, 1, []]);
   });
   test('the unit remembered for a writing does not stand against the price', () => {
-    const known: Known = { items: [item], bought: [{ itemId: 'i1', partyId: null, level: 1, paise: 489600 }], written: [{ partyId: null, text: 'Zq Bs6 9 x 20', itemId: 'i1', level: 1 }] }; // prettier-ignore
-    const l = line('Zq Bs6 36 x 24', 864, known);
+    const known: Known = { items: [item], bought: [{ itemId: 'i1', partyId: null, level: 1, paise: 489600 }], written: [{ partyId: null, text: 'Badi mix gold 9 x 20', itemId: 'i1', level: 1 }] }; // prettier-ignore
+    const l = line('Badi mix gold 36 x 24', 864, known);
     expect([l.item_id, l.qty, l.flags]).toEqual(['i1', 36, ['unit_unclear', 'check']]);
+  });
+  test('remembered writing at quite another price is asked: only the name itself stands at any price', () => {
+    const known: Known = { items: [item], bought: [{ itemId: 'i1', partyId: null, level: 1, paise: 489600 }], written: [{ partyId: null, text: 'Zq Bs6 9 x 20', itemId: 'i1', level: 1 }] }; // prettier-ignore
+    expect(line('Zq Bs6 36 x 24', 864, known).flags).toContain('name_unclear');
   });
 });
 
@@ -407,5 +411,58 @@ describe('an item whose own name ends in a size', () => {
     const loose = { id: 'kg', name: 'Badi mix', units: [{ level: 1 as const, name: 'Kg' }] };
     const l = line('Badi mix 5kg', 1000, { ...known, items: [...items, loose], bought: [...known.bought, price('kg', 200)] }); // prettier-ignore
     expect([l.item_id, l.qty]).toEqual(['kg', 5]);
+  });
+});
+
+describe('figures inside or at the end of a name', () => {
+  const unit = [{ level: 1 as const, name: 'Pc' }];
+  const make = (...names: [name: string, rupees: number | null][]): Known => ({
+    items: names.map(([name]) => ({ id: name, name, units: unit })),
+    bought: names.flatMap(([name, r]) => (r === null ? [] : [{ itemId: name, partyId: null, level: 1 as const, paise: r * 100 }])), // prettier-ignore
+    written: [],
+  });
+  const read = (text: string, amount: number, known: Known) => {
+    const l = line(text, amount, known);
+    return [l.flags.includes('name_unclear') ? null : l.item_id, l.flags.includes('qty_unclear') ? null : l.qty]; // prettier-ignore
+  };
+  const points = make(['Zutra 5', 4], ['Zutra 10', 8.5], ['Zutra 20/-', 17]);
+  test('the price point of a name is no count and no rate', () => {
+    expect(read('Zutra 10 - 3 pcs', 30, points)).toEqual(['Zutra 10', 3]);
+    expect(read('Zutra 10 24 x 8.5', 204, points)).toEqual(['Zutra 10', 24]);
+    expect(read('Zutra 5 12 x 4', 48, points)).toEqual(['Zutra 5', 12]);
+    expect(read('Zutra 20 12 x 17', 204, points)).toEqual(['Zutra 20/-', 12]);
+  });
+  test('kilos behind such a name are the count', () => {
+    const sized = make(['Zutra gol 100g', null], ['Zutra gol 100g special', null]);
+    expect(read('Zutra gol 100g 1 kg x 23', 23, sized)).toEqual(['Zutra gol 100g', 1]);
+    expect(read('Zutra gol 100g special 6 kg x 40', 240, sized)).toEqual(['Zutra gol 100g special', 6]); // prettier-ignore
+    expect(read('Zutra 10 3 kg x 84', 252, points)).toEqual(['Zutra 10', 3]);
+    expect(read('Zutra 10 3 kg', 26, points)).toEqual(['Zutra 10', 3]);
+  });
+  test('sold under the plain name too: the price says which, else it is asked', () => {
+    const both = make(['Zutra', 40], ['Zutra 5', 4]);
+    expect(read('Zutra 5 x 40', 200, both)).toEqual(['Zutra', 5]);
+  });
+  test('a figure in the middle stays in the name', () => {
+    const known = make(['Zutra 75 soap', 30], ['Zutra 125 soap', 48]);
+    expect(read('Zutra 75 soap 10', 300, known)).toEqual(['Zutra 75 soap', 10]);
+    expect(read('Zutra 125 soap 10 x 48', 480, known)).toEqual(['Zutra 125 soap', 10]);
+  });
+  test('a size, a count with its unit and a rate that give the amount in two ways', () => {
+    const l = line('Zutra gol 5 kg 20 pcs x 5', 100, make(['Zutra gol 5kg', 5]));
+    expect([l.item_id, l.qty, l.unit_price_paise]).toEqual(['Zutra gol 5kg', 20, 500]);
+  });
+  test('the same where a letter of the name was misread', () => {
+    // Both at one price: only the figure in the name tells them apart.
+    const soap = make(['Zutra 75 soap', 30], ['Zutra 125 soap', 30]);
+    expect(read('Zutro 75 soap 10', 300, soap)).toEqual(['Zutra 75 soap', 10]);
+    const gol = make(['Zutra gol 500g', 25], ['Zutra gol 100g', 25]);
+    expect(read('Zutro gol 500 g x 12', 300, gol)).toEqual(['Zutra gol 500g', 12]);
+    const l = line('Zutro gol 5 kg 20 pcs x 5', 100, make(['Zutra gol 5kg', 5]));
+    expect([l.qty, l.unit_price_paise]).toEqual([20, 500]);
+  });
+  test('writing learnt for one price point does not make the other one that item', () => {
+    const known = { ...make(['Zutra 10', 8.5], ['Vorna gold', 30]), written: [{ partyId: null, text: 'Zq 10', itemId: 'Zutra 10', level: 1 as const }] }; // prettier-ignore
+    expect(read('Zq 20', 400, known)[0]).toBe(null);
   });
 });
