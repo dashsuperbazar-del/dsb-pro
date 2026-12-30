@@ -14,7 +14,14 @@ export type Bought = {
   /** Paise for one of that unit, the last time. */
   paise: number;
 };
-export type Written = { partyId: string | null; text: string; itemId: string; level: 1 | 2 | 3 };
+export type Written = {
+  partyId: string | null;
+  text: string;
+  itemId: string;
+  level: 1 | 2 | 3;
+  /** Not all that was written: a unit or a count was taken off its end. */
+  cut?: number;
+};
 export type Known = { items: KnownItem[]; bought: Bought[]; written: Written[] };
 
 /** Letters and figures that look alike in handwriting or to the reader; one for the other is half a mistake. */
@@ -74,10 +81,24 @@ export function alike(a: string, b: string): number {
   return Math.max(0, 1 - row[n]! / Math.max(a.length, n));
 }
 
-const SIZE = /(\d+(?:\.\d+)?)\s*(kgs?|gms?|gm|g|ml|ltrs?|l)\b/i;
+const SIZE = /(\d+(?:\.\d+)?)\s*(kgs?|kilos?|gms?|gm|g|ml|ltrs?|l)\b/i;
+const PARTS: Record<string, number> = { '1/2': 0.5, '½': 0.5, '1/4': 0.25, '¼': 0.25, '3/4': 0.75, '¾': 0.75 }; // prettier-ignore
+/** "1/2 kg", "1 1/2 kg" and "1½ kg" as 0.5, 1.5 and 1.5: only before a unit, "Pin 1/2 - 24" is a name. */
+export const inTenths = (t: string) =>
+  t.replace(
+    /(?<![\d./])(?:(\d{1,2})\s?)??(1\/2|1\/4|3\/4|[½¼¾])(?=\s?(?:kgs?|kilos?|gm|g|ltrs?|l|dz|doz|dozens?|dn|dzn)\b)/gi,
+    (_all, whole: string | undefined, part: string) => `${Number(whole ?? 0) + PARTS[part]!}`,
+  );
+/** "Oil 1/2 ltr 12" as "Oil 12". */
+export const withoutSize = (t: string) => inTenths(t).replace(SIZE, ' ');
+/** By weight or by volume: 200 g of a thing is never its 200 ml. */
+export const measureIn = (text: string) => {
+  const m = SIZE.exec(text);
+  return m && (/^[kg]/i.test(m[2]!) ? 'g' : 'l');
+};
 /** The size written in a name, in grams or millilitres. */
 export function sizeIn(text: string): number | null {
-  const m = SIZE.exec(text.replace(/(\d)\s+(?=(?:kg|gm?s?|ml|ltr|l)\b)/gi, '$1'));
+  const m = SIZE.exec(inTenths(text).replace(/(\d)\s+(?=(?:kg|kilos?|gm?s?|ml|ltr|l)\b)/gi, '$1'));
   if (!m) return null;
   return Number(m[1]) * (/^(k|l)/i.test(m[2]!) ? 1000 : 1);
 }
@@ -98,7 +119,7 @@ function partsOf(name: string): Parts {
   let p = kept.get(name);
   if (!p) {
     if (kept.size > 50_000) kept = new Map();
-    const words = rest(name).split(' ').filter(Boolean);
+    const words = rest(inTenths(name)).split(' ').filter(Boolean);
     const joined = words.join('');
     const size = sizeIn(name);
     const letters = joined.replace(/\d+/g, '');
@@ -165,12 +186,14 @@ function left(a: string[], b: string[], least: number): string[] {
       }),
   );
 }
-/** Word for word the same name, as far as it could be read, and no other size. */
+/** Word for word the same name, as far as it could be read, and the same size: "Atta" may be another one than "Atta 5kg". */
 function sameName(a: string, b: string): boolean {
   const [x, y] = [partsOf(a), partsOf(b)];
-  if (x.joined === y.joined) return x.size === y.size || x.size === null || y.size === null;
+  if ((x.size === null) !== (y.size === null)) return false;
+  if (x.joined === y.joined) return x.size === y.size;
   if (x.size !== null && y.size !== null && Math.abs(x.size - y.size) > 0.02 * y.size) return false;
-  return !left(x.words, y.words, 0.7).length && !left(y.words, x.words, 0.7).length;
+  // "pila" is no "nila".
+  return !left(x.words, y.words, 0.8).length && !left(y.words, x.words, 0.8).length;
 }
 /** The same for two names that are letter for letter the same, with the same size or none. Nothing for a very short one. */
 export function keyOf(name: string): string | null {
@@ -241,7 +264,7 @@ export function whichItem(
     list.push(b);
     price.set(b.itemId, list);
   }
-  const learned = new Map<string, { fit: number; level: 1 | 2 | 3; text: string }>();
+  const learned = new Map<string, { fit: number; level: 1 | 2 | 3; text: string; cut: number }>();
   for (const w of k.written) {
     if (partyId ? w.partyId !== partyId : w.partyId !== null && at.sure < 0.9) continue;
     const other = plain(w.text);
@@ -250,7 +273,7 @@ export function whichItem(
     if (a !== null && b !== null && Math.abs(a - b) > 0.02 * b) continue;
     const fit = alike(text.replaceAll(' ', ''), other.replaceAll(' ', ''));
     if (fit > (learned.get(w.itemId)?.fit ?? 0.6))
-      learned.set(w.itemId, { fit, level: w.level, text: w.text });
+      learned.set(w.itemId, { fit, level: w.level, text: w.text, cut: w.cut ?? 0 });
   }
   const list = k.items.map((item) => {
     const known = learned.get(item.id);
@@ -341,8 +364,19 @@ export function whichItem(
   // "Soap Rs 10" and "Soap 10/-", "Dahi 500g" and "Dahi 500ml": the one that is written letter for letter.
   const is = (n: string) => plain(n).replaceAll(' ', '') === text.replaceAll(' ', '');
   const letters = same.filter((o) => [byId.get(o.itemId)!].some((i) => [i.name, ...(i.also ?? [])].some(is))); // prettier-ignore
-  const told = taught.filter((o) => is(learned.get(o.itemId)!.text));
-  const meant = told.length ? told : letters.length === 1 ? letters : taught.length ? taught : same;
+  const all = taught.filter((o) => is(learned.get(o.itemId)!.text));
+  const cut = (o: { itemId: string }) => learned.get(o.itemId)!.cut;
+  const told = all.filter((o) => cut(o) === Math.min(...all.map(cut)));
+  const called = told.length
+    ? told
+    : letters.length === 1
+      ? letters
+      : taught.length
+        ? taught
+        : same;
+  // Taught as "Dal 10/-", but at quite another price, and there is a "Dal 10" that costs just this.
+  const right = [...new Set([...taught, ...same])].filter((o) => o.cost >= 0.2);
+  const meant = right.length === 1 && called.every((o) => o.cost < 0) ? right : called;
   const priced = meant.filter((o) => o.cost >= 0.1);
   const exact = meant.length === 1 ? meant[0]! : priced.length === 1 ? priced[0]! : null;
   // At quite another price than ever: writing alone does not make it that item, nor its name where the figure of a
@@ -363,12 +397,15 @@ export function whichItem(
   const clear = first.score - second >= 0.08;
   /** Another item is called the same but for its figures, and those are the ones on the paper. */
   function twin(text: string, id: string): boolean {
-    const [on, own] = [partsOf(text), partsOf(byId.get(id)!.name)];
-    if (own.figures === on.figures) return false;
-    return k.items.some((o) => {
-      const p = partsOf(o.name);
-      return p.letters === own.letters && p.figures === on.figures && o.id !== id;
-    });
+    const on = partsOf(text);
+    const called = (i: KnownItem) => [i.name, ...(i.also ?? [])].map(partsOf);
+    const own = called(byId.get(id)!);
+    if (own.some((p) => p.figures === on.figures)) return false;
+    return k.items.some(
+      (o) =>
+        o.id !== id &&
+        called(o).some((p) => p.figures === on.figures && own.some((q) => q.letters === p.letters)),
+    );
   }
   // Clearly read and another kind of the same thing: that is asked.
   const names = namesOf(first.itemId);

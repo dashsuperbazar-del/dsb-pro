@@ -85,11 +85,15 @@ describe('a part of a kilo', () => {
       ['Haldi gol 2.500 kg', 500, 2.5],
       ['Haldi gol 1.250 kg', 250, 1.25],
     ] as const)
-      expect([text, ...read(text, amount, known)]).toEqual([text, 'Haldi gol', qty, 1, 'check']);
+      expect([text, ...read(text, amount, known)]).toEqual([text, 'Haldi gol', qty, 1, '']);
+    // At another price, or without its unit, it is to be compared.
+    expect(read('Haldi gol 2.5 kg', 520, known)).toEqual(['Haldi gol', 2.5, 1, 'check']);
+    expect(read('Haldi gol 2.5', 500, known)).toEqual(['Haldi gol', 2.5, 1, 'check']);
   });
   test('pieces are counted whole: there the part is the rate', () => {
+    expect(read('Rin bar 9.5 x 10', 95, known)).toEqual(['Rin bar', 10, 1, 'check']);
     expect(read('Rin bar 9.75 x 10', 97.5, known)).toEqual(['Rin bar', 10, 1, '']);
-    expect(read('Rin bar 9.50 x 10', 95, known)).toEqual(['Rin bar', 10, 1, '']);
+    expect(read('Rin bar 9.50 x 10', 95, known)).toEqual(['Rin bar', 10, 1, 'check']);
   });
   test('a rate that stands apart: the count before it is no part of the name, also with a 3 in the line below', () => {
     const l = readBill(
@@ -152,7 +156,7 @@ describe('a size or a price point that may be of the name', () => {
     expect(read('Badi namkin 10-36', 360, known)).toEqual(['Badi namkin 10', 36, 1, '']);
   });
   test('is the count where the price says so', () => {
-    expect(read('Besan 2 kg', 180, known)).toEqual(['Besan', 2, 1, 'check']);
+    expect(read('Besan 2 kg', 180, known)).toEqual(['Besan', 2, 1, '']);
     expect(read('Good Day 5 x 9', 45, known)).toEqual(['Good Day', 5, 1, 'check']);
     expect(read('Zutra 20 pcs x 17', 340, known)[1]).toBe(20);
     expect(read('Zutra 10 pkt x 17', 170, known)[1]).toBe(10);
@@ -415,5 +419,166 @@ describe('a figure behind the very name of an item, and no price to prove it', (
     expect(read('Kitab lal 250', 5000, known)[1]).toBeNull();
     expect(read('Haldi gol 3', 1100, known)[1]).toBeNull();
     expect(read('Kitab lal Rs 10 - 36', 3906, known, { sure: 0.8 })[1]).toBeNull();
+  });
+});
+
+describe('ways to write a line that a third look found', () => {
+  test('a lone letter behind the name is no unit', () => {
+    const one = shop([['Baniyan', pc, 60], ['Diya lal', pc, 45], ['Diya lal 1', pc, 45], ['Tel gol', [['Ltr']], 90]]); // prettier-ignore
+    for (const text of ['Baniyan L 12 x 60', 'Baniyan L - 12', 'Baniyan XL 12 x 60'])
+      expect([text, read(text, 720, one)[3]]).not.toEqual([text, '']);
+    expect(read('Diya lal l 12 x 45', 540, one)[3]).not.toBe('');
+    // Behind a figure it is one.
+    expect(read('Baniyan 12 p x 60', 720, one)).toEqual(['Baniyan', 12, 1, '']);
+    expect(read('Tel gol 5 l x 90', 450, one)).toEqual(['Tel gol', 5, 1, '']);
+  });
+  test('"Good Day 5 x 48 pcs": the x is no part of the name', () => {
+    const two = shop([['Good Day', pc], ['Good Day 5', pc, 4.5], ['Marie gol', pc, 17], ['Marie gol 10', pc, 8.5]]); // prettier-ignore
+    expect(read('Good Day 5 x 48 pcs', 216, two)).toEqual(['Good Day 5', 48, 1, '']);
+    expect(read('Marie gol 10 X 24 pcs', 204, two)).toEqual(['Marie gol 10', 24, 1, '']);
+    expect(read('Marie gol x 12 pcs', 204, two)).toEqual(['Marie gol', 12, 1, '']);
+  });
+  test('of two figures that may both be the price, the one that is nearer to it', () => {
+    const pen = shop([['Zutra pen', pc, 99]]);
+    expect(read('Zutra pen 99 x 100', 9900, pen)).toEqual(['Zutra pen', 100, 1, 'check']);
+    expect(read('Zutra pen 100 x 99', 9900, pen)).toEqual(['Zutra pen', 100, 1, '']);
+    const lal = shop([['Lota lal', pc, 90]]);
+    expect(read('Lota lal 90 x 88', 7920, lal)).toEqual(['Lota lal', 88, 1, 'check']);
+    expect(read('Lota lal 88 x 90', 7920, lal)).toEqual(['Lota lal', 88, 1, '']);
+    // Between the two nobody can say.
+    expect(read('Lota lal 89 x 91', 8099, lal)[3]).toBe('check');
+  });
+  test('"90.00" is what one costs, but 12.25 kilos are 12.25 kilos', () => {
+    const two = shop([
+      ['Lota lal', pc, 100],
+      ['Haldi gol', kg, 200],
+    ]);
+    expect(read('Lota lal 90.00 100', 9000, two).slice(0, 2)).toEqual(['Lota lal', 100]);
+    expect(read('Haldi gol 12.25 x 200', 2450, two)).toEqual(['Haldi gol', 12.25, 1, '']);
+  });
+  test('nobody buys a part of a piece: that figure is the rate, whatever unit stands behind it', () => {
+    const cell = shop([['Cell lal 9 inch', pc, 99.75]]);
+    const l = bill('Cell lal 9 inch 100 97.75 PCS', 9775, cell).lines[1]!;
+    expect([l.qty, l.unit_price_paise]).toEqual([100, 9775]);
+    const box = shop([['Badi bowl', dozen, 100]]);
+    expect(read('Badi bowl 2.5 dz x 100', 250, box).slice(0, 2)).toEqual(['Badi bowl', 2.5]);
+  });
+  test('the unit behind a figure that is just the price is that of the price', () => {
+    const lal = shop([['Pocha lal', pc, 210]]);
+    expect(read('Pocha lal 24 210 pcs', 5040, lal)).toEqual(['Pocha lal', 24, 1, 'check']);
+    expect(read('Pocha lal 210 24 pcs', 5040, lal).slice(0, 2)).toEqual(['Pocha lal', 24]);
+    // Also where the name was not read letter for letter, so that the price has to say which item it is.
+    expect(read('Pocna lal 24 210 pcs', 5040, lal)).toEqual(['Pocha lal', 24, 1, 'check']);
+  });
+  test('"2/pkt" and "24/pcs" are what one costs', () => {
+    const jug = shop([['Milan jug', [['Pkt']], 24]]);
+    for (const text of ['Milan jug 24/pkt 60', 'Milan jug 60 24/pkt', 'Milan jug 24/- 60'])
+      expect([text, ...read(text, 1440, jug)]).toEqual([text, 'Milan jug', 60, 1, '']);
+  });
+  test('one of it, and its price: not that many at a rupee', () => {
+    const one = shop([['Jhadu bada', pc]]);
+    expect(read('Jhadu bada 65', 65, one)[1]).toBeNull();
+    expect(read('Jhadu bada - 65', 65, one)[1]).toBeNull();
+    expect(read('Jhadu bada 65 pcs', 65, one).slice(0, 2)).toEqual(['Jhadu bada', 65]);
+    expect(read('Jhadu bada 65', 130, one).slice(0, 2)).toEqual(['Jhadu bada', 65]);
+  });
+  test('kilos at the usual price, and units written another way', () => {
+    const shelf = shop([
+      ['Haldi gol', kg, 20],
+      ['Milan jug', [['Pkt']], 24],
+      ['Rin bar', pc, 10],
+    ]);
+    for (const text of ['Haldi gol 2 kg', 'Haldi gol x 2 kg', 'Haldi gol 2 kilo'])
+      expect([text, ...read(text, 40, shelf)]).toEqual([text, 'Haldi gol', 2, 1, '']);
+    expect(read('Haldi gol 2 kg', 43, shelf)).toEqual(['Haldi gol', 2, 1, 'check']);
+    for (const text of ['Milan jug x 6 pck', 'Milan jug 6 pck', 'Milan jug 6 pkt'])
+      expect([text, ...read(text, 144, shelf)]).toEqual([text, 'Milan jug', 6, 1, '']);
+    for (const text of ['Rin bar 12 pes', 'Rin bar 12 pieces', 'Rin bar x 12 piece'])
+      expect([text, ...read(text, 120, shelf)]).toEqual([text, 'Rin bar', 12, 1, '']);
+  });
+  test('and each is that unit of the item', () => {
+    const shelf = shop([['Haldi gol', [['Bag', 30], ['Kg']], 20, 2], ['Milan jug', [['Ctn', 12], ['Pkt']], 24, 2], ['Rin bar', [['Dozen', 12], ['Pc']], 10, 2], ['Dori gol', [['Box', 10], ['Pc']], 500]]); // prettier-ignore
+    for (const [text, amount, name, qty, level] of [
+      ['Haldi gol 3 kilo', 66, 'Haldi gol', 3, 2],
+      ['Milan jug 6 pck', 160, 'Milan jug', 6, 2],
+      ['Rin bar 7 pes', 77, 'Rin bar', 7, 2],
+      ['Dori gol 4 boxes', 2200, 'Dori gol', 4, 1],
+    ] as const)
+      expect([text, ...read(text, amount, shelf).slice(0, 3)]).toEqual([text, name, qty, level]);
+    expect(read('Rin bar 7 pes', 77, shelf)[3]).not.toContain('unit_unclear');
+    // Never bought: only the paper says it.
+    const fresh = shop([['Haldi gol', [['Bag', 30], ['Kg']]], ['Milan jug', [['Ctn', 12], ['Pkt']]], ['Rin bar', [['Dozen', 12], ['Pc']]]]); // prettier-ignore
+    for (const [text, amount, name, qty] of [
+      ['Haldi gol x 3 kilo', 66, 'Haldi gol', 3],
+      ['Milan jug x 6 pck', 160, 'Milan jug', 6],
+      ['Rin bar x 7 pes', 77, 'Rin bar', 7],
+    ] as const)
+      expect([text, ...read(text, amount, fresh).slice(0, 3)]).toEqual([text, name, qty, 2]);
+  });
+  test('a discount on the line itself', () => {
+    const l = bill('Rin bar 24 x 10 - 5%', 228, shop([['Rin bar', pc, 10]])).lines[1]!;
+    expect([l.item_id, l.qty, l.unit_price_paise, l.flags]).toEqual(['Rin bar', 24, 0, ['check']]);
+  });
+  test('the count said twice, in dozens and in pieces', () => {
+    const two = shop([['Jeera lal', dozen, 114, 2]]);
+    expect(read('Jeera lal 6 Dz 72 pcs', 8208, two)).toEqual(['Jeera lal', 6, 1, 'check']);
+    // And ₹8,208 are 6 dz at the usual price, where the name was not read letter for letter.
+    const both = shop([['Zutra special namkin', [['Dozen', 12], ['Pc']], 1368]]);
+    expect(read('Zutra speciel namkin 6 Dz 72 pcs', 8208, both)).toEqual(['Zutra special namkin', 6, 1, 'check']); // prettier-ignore
+  });
+  test('36 is no 3 kg while it gives a price in quarter rupees', () => {
+    const plain = shop([['Bowl plain', [['Pkt']], 214.25]]);
+    expect(read('Bowl plain - 36', 7713, plain)).toEqual(['Bowl plain', 36, 1, '']);
+  });
+  test('"pila" is no "nila", and "Atta" may be another one than "Atta 5kg"', () => {
+    const shelf = shop([
+      ['Dori nila', pc, 45],
+      ['Zutra atta 5kg', pc, 45],
+    ]);
+    expect(read('Dori pila 10 x 45', 450, shelf)[3]).not.toBe('');
+    expect(read('Zutra atta 10 x 45', 450, shelf)[3]).not.toBe('');
+    const long = shop([['Zutra special chai nila', pc, 45], ['Kamdhu special namkin gol 5kg', pc, 45]]); // prettier-ignore
+    expect(read('Zutra special chai pila 10 x 45', 450, long)[3]).not.toBe('');
+    expect(read('Kamdhu special namkin gol 10 x 45', 450, long)[3]).not.toBe('');
+    expect(read('Kamdhu special namkim gol 10 x 45', 450, long)[3]).not.toBe('');
+    // Told once, it is.
+    const told = shop([['Zutra atta 5kg', pc, 45]], [['Zutra atta 12 x 45', 'Zutra atta 5kg']]);
+    expect(read('Zutra atta 10 x 45', 450, told)).toEqual(['Zutra atta 5kg', 10, 1, '']);
+  });
+  test('one figure is not both the count and a part of the name', () => {
+    const two = shop([
+      ['Dal small', pc, 0.75],
+      ['Dal small 20', pc, 0.75],
+    ]);
+    expect(read('20 Dal small', 15, two)[3]).not.toBe('');
+  });
+  test('what stands behind an @ or "Rs" is what one costs', () => {
+    const cup = shop([['Tiffin xl', pc, 48]]);
+    expect(read('Tiffin xl @47 48 piece', 2256, cup)).toEqual(['Tiffin xl', 48, 1, '']);
+    expect(read('Tiffin xl @ 47 48', 2256, cup).slice(0, 2)).toEqual(['Tiffin xl', 48]);
+    expect(read('Tiffin xl Rs 47 48 pcs', 2256, cup)).toEqual(['Tiffin xl', 48, 1, '']);
+    expect(read('Tiffin xl Rs. 47 48', 2256, cup).slice(0, 2)).toEqual(['Tiffin xl', 48]);
+    expect(read('Tiffin xl ₹47 48', 2256, cup).slice(0, 2)).toEqual(['Tiffin xl', 48]);
+    // The usual way round.
+    expect(read('Tiffin xl 47 @ 48', 2256, cup)).toEqual(['Tiffin xl', 47, 1, '']);
+    expect(read('Tiffin xl 47 pcs Rs 48', 2256, cup)).toEqual(['Tiffin xl', 47, 1, '']);
+  });
+  test('200 ml of a thing is not its 200 g', () => {
+    const jar = shop([
+      ['Zutra kesar 200g', pc, 114],
+      ['Zutra tel 1 kg', pc, 114],
+    ]);
+    expect(read('Zutra kesar 200 ml 10 pcs', 1140, jar)).toEqual(['Zutra kesar 200g', 10, 1, 'check']); // prettier-ignore
+    expect(read('Zutra tel 1 ltr 10 pcs', 1140, jar)).toEqual(['Zutra tel 1 kg', 10, 1, 'check']);
+    expect(read('Zutra kesar 200 gm 10 pcs', 1140, jar)).toEqual(['Zutra kesar 200g', 10, 1, '']);
+  });
+  test('the fifth line is not the "Mug 5"', () => {
+    const mugs = shop([['Pahadi mug 5', pc, 72]]);
+    expect(read('5. Pahadi mug 6 pcs x 72', 432, mugs)[3]).not.toBe('');
+    for (const n of ['5.', '4.', '14)', '4 .', '7.'])
+      expect([n, ...read(`${n} Pahadi mug 5 6 pcs x 72`, 432, mugs)]).toEqual([n, 'Pahadi mug 5', 6, 1, '']); // prettier-ignore
+    // A bare figure in front may be a count, and so may the number of the line when no other stands there.
+    expect(read('4 Pahadi mug 5 6 pcs x 72', 432, mugs)[3]).toBe('check');
+    expect(read('6. Pahadi mug 5 72', 432, mugs)[3]).not.toBe('');
   });
 });

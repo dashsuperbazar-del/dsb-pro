@@ -27,7 +27,19 @@ const BACK = /\b(?:short(?:age)?|ret(?:urn(?:ed|s)?)?|wapa?si?|vapa?si?|damaged?
 /** "Less 44": goods that did not come, or a discount. No payment. */
 const LESS = /\b(?:less|kam)\b/i;
 const DISCOUNT =
-  /\b(?:dis(?:c(?:\w*nt\w*)?)?|sch(?:eme)?|rebate|offer|[ct]\.?\s?d|chh?oo?t|chh?ut)\b|%/i;
+  /\b(?:dis(?:c(?:\w*nt\w*)?)?|sch(?:eme)?|rebate|offer|[ct]\.?\s?d|chh?oo?t|chh?ut|cash\s?back)\b|%/i;
+/** What is still open once the rest was paid. */
+const OWED = /\b(?:bal|balance|baki|bakaya|bakya|dues?|udhaa?r|closing|opening|outstanding)\b/i;
+/** "Not received", "Recd short": it never came. */
+const NEVER =
+  /\b(?:(?:not|nahi|nhi|less|short|kam)\W{0,3}rec[a-z]*|rec[a-z]*\W{0,3}(?:not|less|short|kam))\b/i;
+/** What the words of one row make of the figure on it. "Cash disc" and "Online offer" are no payments. */
+function kindOf(row: Row): 'discount' | 'back' | 'paid' | null {
+  const t = row.text;
+  if (DISCOUNT.test(t)) return 'discount';
+  if (BACK.test(t) || NEVER.test(t)) return 'back';
+  return PAID.test(t) || extraOf(row) === 'paid' ? 'paid' : null;
+}
 
 /** The reading of it that is `paise`, with or without the paise that were written behind it: "8685", "8685200" for 8,685
  * and "=00". */
@@ -94,23 +106,34 @@ export function takenOff(rows: Row[], goods: Row[], sum: number): Taken | null {
     const other = words.some((w) => !LESS.test(w));
     // Freight is put on top, never taken off: then it is some other sum.
     if (beside.some((r) => /old|add/.test(extraOf(r) ?? ''))) return null;
-    const paid = PAID.test(text) || beside.some((r) => extraOf(r) === 'paid');
+    // The word beside the figure itself comes first. "Cash" beside what is left says how that was paid.
+    const own = off.map((_, i) => column[i + 1]!.row);
+    const last = column[end]!.row;
+    const kinds = beside.map((r) => {
+      const kind = kindOf(r);
+      return kind === 'paid' && r === last && !own.includes(r) && !OWED.test(r.text) ? null : kind;
+    });
+    const at = own.map((r) => kinds[beside.indexOf(r)] ?? null);
+    const paid = at.includes('paid') || (at.includes(null) && kinds.includes('paid'));
     return {
       off,
       left,
       words: new Set([...sums, ...column.slice(0, end + 1)].map((c) => c.word)),
       says: paid
         ? 'paid'
-        : DISCOUNT.test(text)
+        : kinds.includes('discount')
           ? 'discount'
-          : BACK.test(text)
+          : kinds.includes('back')
             ? 'back'
             : other
               ? 'word'
               : LESS.test(text)
                 ? 'less'
                 : null,
-      mixed: paid && off.length > 1 && [BACK, LESS, DISCOUNT].some((of) => of.test(text)),
+      mixed:
+        paid &&
+        off.length > 1 &&
+        (LESS.test(text) || kinds.some((k) => k !== null && k !== 'paid')),
       text: words.join(' '),
     };
   }

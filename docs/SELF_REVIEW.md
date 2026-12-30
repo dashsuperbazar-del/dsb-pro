@@ -217,3 +217,10 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 30 Dec | Reader: the paise of "10-25", and the rate of "15 pcs 12/-", were taken for the count (second review, my own test)               | 7     | `lineEnd.test.ts`                                  |
 | 30 Dec | Reader: the 1 of "1kg 10 x 90" was multiplied like a box of ten (second review)                                                  | 7     | `lineEnd.test.ts`                                  |
 | 30 Dec | Reader: one wrong pick remembered beat the item that is called just so, without a word (second review)                           | 4     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: "Cash disc" and "Online offer" were payments: a word that is in two of my lists went to the wrong one (third review)     | 8     | `taken.test.ts`: every word with every other       |
+| 30 Dec | Reader: the lone L of "Baniyan L" was dropped as a unit, and the line went to another size without a word (third review)         | 8     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: printed goods bought again were asked every time: my own unit word had been added to the name to remember (third review) | 2     | `again.test.ts`: buy, tell, **buy again**          |
+| 30 Dec | Reader: "99 x 100" of what cost 99 was taken as 99 at 100: both figures were near the price, the first one won (third review)    | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: "97.75 pcs", "12/pkt" and "65" for ₹65 were counts (third review)                                                        | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: "kilo", "pck" and "boxes" were in one list of units and not in the other (my look at needless flags)                     | 2     | `lineEnd.test.ts`                                  |
+| 30 Dec | A rule of mine that no test needed made 200 of 5,800 repeat lines ask for nothing: found by switching it off                     | 11    | switch off a doubtful rule, compare random runs    |

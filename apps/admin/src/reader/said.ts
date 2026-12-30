@@ -3,7 +3,7 @@ import { partOf } from './glued';
 import type { Word } from './rows';
 
 const UNITS =
-  /^(kgs?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pkts?|pks?|packets?|packs?|dzn?|dn|doz|dozens?|ctns?|cartons?|box|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
+  /^(kgs?|kilos?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pes|pieces?|pkts?|pks?|pcks?|packets?|packs?|dzn?|dn|doz|dozens?|ctns?|cartons?|box|boxes|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
 export const isUnit = (t: string) => UNITS.test(t);
 
 /** The count a line ends with, read from the shape of its unit: "-3Dn." is "- 3 Dz". */
@@ -25,7 +25,7 @@ const SHAPES: [unit: string, shape: RegExp][] = [
   ['case', /^[co0](?:[/lif1t]{1,2}[s5]|[s5])$/i],
 ];
 /** Written out, and no size: the paper says it, whether the amount divides by it or not. */
-const plain = (t: string) => isUnit(t) && !/^(?:kgs?|gms?|g|ltrs?|l|ml|p)$/i.test(t);
+const plain = (t: string) => isUnit(t) && !/^(?:kgs?|kilos?|gms?|g|ltrs?|l|ml|p)$/i.test(t);
 /** What holds pieces: the first count of "2 dz 4 pc". */
 const HOLDS = /^(?:d|pkt|pack|ct|cart|box|bx|bag|bori|case|pett?i|bundle|bdl)/i;
 /** A price that is written: whole or half rupees for one. */
@@ -45,7 +45,8 @@ export function countSaid(before: Word[], amount: number): Said | null {
   const tail = m[6] ?? '';
   // "2.5 kg" is no 5. "Badi 12 pcs - 5": the count is the 5.
   if ((gap === '.' && /\d$/.test(front)) || /[-=~–:]\s?\d/.test(tail)) return null;
-  const name = front.replace(/[^a-z\d)]+$/i, '');
+  // "Parle G 5 x 48 pcs": the x is no part of the name.
+  const name = front.replace(/(?:[^a-z\d)]|(?<=[^a-z])x)+$/i, '');
   const behind = Number(tail.replace(/\D/g, ''));
   const more = behind
     ? { more: { qty: behind, unit: '', ...(tail.includes('+') ? { free: true } : {}) } }
@@ -60,8 +61,6 @@ export function countSaid(before: Word[], amount: number): Said | null {
         SHAPES.find(([, shape]) => shape.test(letters))?.[0] ?? (plain(letters) ? letters : null);
       const qty = Number(digits.replace(/l/gi, '1'));
       if (!unit || !qty) return [];
-      // A kilo behind a name is its size, unless a dash stands before a count of more than one.
-      if (unit === 'kg' && (qty < 2 || !/[-=~–:.]/.test(gap))) return [];
       // Without a dash or a space "Tide2p" and "Ariel1c5" are no counts.
       if (!gap && (unit !== 'Dz' || letters.length < 2)) return [];
       const clear = plain(letters);
@@ -80,7 +79,7 @@ export function countSaid(before: Word[], amount: number): Said | null {
       more: { qty: few.qty, unit: few.unit },
     };
   // All of it a figure, without a unit: "Badi - 206".
-  if (!rest && fair(amount, Number(figure))) return null;
+  if (!rest && amount % (Number(figure) * 25) === 0) return null;
   // "-36p": 36 pieces, or 3 kg whose k was read as a 6. The amount divides by both: it stays as it reads.
   const less = Number(figure.slice(0, -1));
   if (/^p$/i.test(rest) && !space && /\d6$/.test(figure) && [Number(figure), less].every((n) => fair(amount, n))) return null; // prettier-ignore

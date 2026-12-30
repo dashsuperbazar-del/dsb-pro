@@ -327,3 +327,52 @@ describe('a second look at what is taken off', () => {
     expect(b.ai_note).toMatch(/of ₹90 and ₹1,000 enter what was paid as a payment, and the rest/);
   });
 });
+
+describe('the word beside the figure says what it is', () => {
+  const total = (word: string, off: string, left: string, beside?: string) => {
+    const b = read([...memo(), ...sums(['8820', 'Total'], [off, word], [left, beside])]);
+    return [money(b).total, /enter it as a payment/i.test(b.ai_note ?? '')];
+  };
+  test('a cash discount, or one given online, is no payment', () => {
+    for (const word of [
+      'Cash disc',
+      'Cash Discount',
+      'Less Cash Disc 2%',
+      'Online offer',
+      'Advance disc',
+      'Point disc',
+      'Cash back',
+      'Chhoot',
+      'Chhut',
+      'Rebate',
+      'Cash rebate',
+      'Online scheme',
+      'C.D',
+    ])
+      // prettier-ignore
+      expect([word, ...total(word, '88', '8732')]).toEqual([word, 8732, false]);
+  });
+  test('two discounts, one of them in cash', () => {
+    const b = read([...memo(), ...sums(['8820'], ['90', 'Cash disc'], ['80', 'Sch'], ['8650'])]);
+    expect(money(b).total).toBe(8650);
+    expect(b.ai_note ?? '').not.toMatch(/payment/);
+  });
+  test('goods that were not received are no money that was', () => {
+    for (const word of ['Not received', 'Recd short', 'Short recd', 'Received less']) {
+      const b = read([...memo(), ...sums(['8820'], ['135', word], ['8685'])]);
+      expect([word, money(b)]).toEqual([word, { total: 8685, lines: ONE_SHORT }]);
+    }
+  });
+  test('"Cash" beside what is left tells how that was paid, "Bal" that the rest was', () => {
+    expect(total('', '88', '8732', 'Cash')).toEqual([8732, false]);
+    expect(total('Disc', '88', '8732', 'Bal')).toEqual([8732, false]);
+    expect(total('Disc', '88', '8732', 'Closing bal')).toEqual([8732, false]);
+    expect(total('Cash disc', '88', '8732', 'Baki')).toEqual([8732, false]);
+    expect(total('', '1088', '7732', 'Closing bal')).toEqual([8820, true]);
+    expect(total('', '1088', '7732', 'Bal')[0]).toBe(8820);
+  });
+  test('a payment is one, whatever else the word says', () => {
+    for (const word of ['Cash', 'Paid', 'Recd', 'Paid cash', 'Jama', 'Online', 'Advance', 'Naqad'])
+      expect([word, ...total(word, '1088', '7732')]).toEqual([word, 8820, true]);
+  });
+});
