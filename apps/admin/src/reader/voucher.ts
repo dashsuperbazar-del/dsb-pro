@@ -1,6 +1,7 @@
 import { figuresIn, plainFigure, retold, type Figure } from './figures';
 import { endFigure, extraOf, isTotal, onlyFootWords } from './foot';
-import { isUnit, type Goods, type Sheet } from './handwritten';
+import { type Goods, type Sheet } from './handwritten';
+import { isUnit } from './said';
 import { countIn, nearly, packFrom, weightUnit } from './packs';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';

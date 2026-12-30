@@ -161,6 +161,11 @@ function sameName(a: string, b: string): boolean {
   if (x.size !== null && y.size !== null && Math.abs(x.size - y.size) > 0.02 * y.size) return false;
   return !left(x.words, y.words, 0.7).length && !left(y.words, x.words, 0.7).length;
 }
+/** Letter for letter, with the same size or none. */
+export function exactly(a: string, b: string): boolean {
+  const [x, y] = [partsOf(a), partsOf(b)];
+  return x.joined.length >= 4 && x.joined === y.joined && x.size === y.size;
+}
 /** "Good Day Cashew" and "Good Day Butter": each has a word that the other one lacks. */
 function otherKind(a: string, b: string): boolean {
   const [x, y] = [partsOf(a), partsOf(b)];
@@ -181,6 +186,17 @@ export type Match = {
 };
 
 const off = (a: number, b: number) => Math.abs(a / b - 1);
+
+/** How many of unit `to` are in one of unit `from`: 12, or 1/12 the other way. */
+function unitsIn(item: KnownItem, from: 1 | 2 | 3, to: 1 | 2 | 3): number | null {
+  let n = 1;
+  for (let l = Math.min(from, to); l < Math.max(from, to); l++) {
+    const holds = item.units.find((u) => u.level === l)?.holds;
+    if (!holds) return null;
+    n *= holds;
+  }
+  return from < to ? n : 1 / n;
+}
 
 /**
  * The item a written name means. `rate` is what one unit cost on the bill, in paise, when it could be read; `amount`
@@ -232,10 +248,21 @@ export function whichItem(
     const paid = (price.get(item.id) ?? []).sort(
       (a, b) => Number(b.partyId === partyId) - Number(a.partyId === partyId),
     );
+    // Bought by the dozen, billed "36 pcs": what a piece costs follows. Without a unit on the bill only a price that is
+    // about the same says that it is the piece.
+    const says = at.unit?.(item) ?? null;
+    const [own] = paid;
+    const made = own
+      ? item.units.flatMap((u): Bought[] => {
+          if (paid.some((p) => p.level === u.level) || (says && says !== u.level)) return [];
+          const per = unitsIn(item, own.level, u.level);
+          return per ? [{ ...own, level: u.level, paise: Math.round(own.paise / per) }] : [];
+        })
+      : [];
     let cost = 0;
     let level: 1 | 2 | 3 | null = null;
     let last: number | null = null;
-    for (const p of paid) {
+    for (const p of [...paid, ...made]) {
       const rate = at.rateIn?.(item, p.level) ?? at.rate;
       const d =
         rate !== null
@@ -243,7 +270,11 @@ export function whichItem(
           : at.amount !== null && at.counts.length + (at.parts?.length ?? 0)
             ? Math.min(
                 ...at.counts.map((q) => off(at.amount! / q, p.paise)),
-                ...(at.parts ?? []).map((q) => 0.031 + off(at.amount! / q, p.paise)),
+                ...(at.parts ?? []).map((q) => {
+                  // Only a price that is about the same makes the less likely count the right one.
+                  const d = 0.031 + off(at.amount! / q, p.paise);
+                  return d <= 0.12 ? d : 1;
+                }),
               )
             : null;
       if (d === null) {
@@ -252,9 +283,11 @@ export function whichItem(
         continue;
       }
       // "12 pkt" costs what "1 ctn" does: the unit on the paper says which of the two it is.
-      const says = at.unit?.(item) ?? null;
+      // A price that was only worked out does not make a doubtful name sure.
+      const most = made.includes(p) ? 0.11 : 0.2;
+      if (made.includes(p) && !says && d > 0.12) continue;
       const c =
-        (d <= 0.03 ? 0.2 : d <= 0.12 ? 0.12 : d <= 0.3 ? 0 : -0.25) -
+        (d <= 0.03 ? most : d <= 0.12 ? Math.min(most, 0.12) : d <= 0.3 ? 0 : -0.25) -
         (says !== null && says !== p.level && d <= 0.12 ? 0.1 : 0);
       if (last === null || c > cost) {
         cost = c;
@@ -266,7 +299,8 @@ export function whichItem(
     const fit = Math.max(name, known ? known.fit * 0.98 : 0);
     return {
       itemId: item.id,
-      level: level ?? known?.level ?? null,
+      // The unit it had in this writing, unless the price says otherwise.
+      level: level ?? (cost < 0 ? null : known?.level) ?? null,
       last,
       fit,
       cost,
@@ -275,22 +309,32 @@ export function whichItem(
     };
   });
   list.sort((a, b) => b.score - a.score);
-  const first = list[0];
+  // Every name an item goes by.
+  const namesOf = (id: string) => {
+    const item = k.items.find((i) => i.id === id)!;
+    return [item.name, ...(item.also ?? []), learned.get(id)?.text ?? ''].filter(Boolean);
+  };
+  // "Badi bowl", read clearly, is the one item of that very name, whatever it costs today: not the "Badi bowl lid".
+  const same = at.sure >= 0.85 ? list.filter((o) => o.fit >= 0.93 && namesOf(o.itemId).some((n) => exactly(written, n))) : []; // prettier-ignore
+  const exact = same.length === 1 ? same[0]! : null;
+  const first = exact ?? list[0];
   if (!first || first.fit < 0.45) return null;
-  const second = list[1]?.score ?? 0;
+  const second = list.find((o) => o !== first)?.score ?? 0;
   const clear = first.score - second >= 0.08;
-  // Every name it goes by. Clearly read and another kind of the same thing: that is asked.
-  const item = k.items.find((i) => i.id === first.itemId)!;
-  const names = [item.name, ...(item.also ?? []), learned.get(item.id)?.text ?? ''].filter(Boolean);
+  // Clearly read and another kind of the same thing: that is asked.
+  const names = namesOf(first.itemId);
   const other = at.sure >= 0.9 && names.every((n) => otherKind(written, n));
+  const nearer = list.some((o) => o.fit >= 0.93 && o.fit > first.fit + 0.02);
   const sure =
-    clear &&
-    !other &&
-    first.cost >= 0 &&
-    // Read clearly and the same name, or the same writing as before, or nearly so and it cost the same.
-    ((first.fit >= 0.93 && at.sure >= 0.85) ||
-      first.learned >= 0.86 ||
-      (first.fit >= 0.72 && first.cost >= 0.12));
+    !!exact ||
+    (clear &&
+      !other &&
+      !nearer &&
+      first.cost >= 0 &&
+      // Read clearly and the same name, or the same writing as before, or nearly so and it cost the same.
+      ((first.fit >= 0.93 && at.sure >= 0.85) ||
+        first.learned >= 0.86 ||
+        (first.fit >= 0.72 && first.cost >= 0.12)));
   const { itemId, level, last } = first;
   const certain =
     sure &&

@@ -13,7 +13,8 @@ import {
   onlyFootWords,
   TAX,
 } from './foot';
-import { isUnit, type Goods, type Sheet } from './handwritten';
+import { type Goods, type Sheet } from './handwritten';
+import { isUnit } from './said';
 import { countIn, packFrom, weightUnit, type Pack } from './packs';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';

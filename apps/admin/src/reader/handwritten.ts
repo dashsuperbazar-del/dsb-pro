@@ -12,6 +12,7 @@ import {
 import { dayOf, partOf, readFigure, saysDate, tailsOf, type Seen } from './glued';
 import type { Pack } from './packs';
 import type { Row, Word } from './rows';
+import { countSaid, isUnit } from './said';
 import { NEAR, settle } from './sums';
 
 /** One line of goods, before anything is known about the item. Money in paise. */
@@ -35,6 +36,8 @@ export type Goods = {
   pack?: Pack;
   /** The count and the rate as the paper writes them, when they are not in `middle`. */
   written?: string;
+  /** The count was read from the shape of its unit: "-3Dn.". */
+  said?: { qty: number; unit: string };
   /** Quantity × rate gives the amount. */
   checked: boolean;
   /** The amount is quantity × rate, though the bill was read otherwise. */
@@ -241,10 +244,6 @@ function products(before: Word[]): number[] {
     (r) => Number(n) * Number(r) * 100,
   );
 }
-
-const UNITS =
-  /^(kgs?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pkts?|packets?|packs?|dzn?|doz|dozens?|ctns?|cartons?|box|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
-export const isUnit = (t: string) => UNITS.test(t);
 
 const HEAD =
   /\b(date|dt|no|bill|inv\w*|memo|ph\w*|mob\w*|gst\w*|m\/s|to|road|dist|pin)\b|\d[-/.]\d{1,2}[-/.]\d|\d{8}/i;
@@ -673,14 +672,12 @@ function readBy(
     const agreed = { word: undefined, doubt: !!f?.made || !!left, checked: true, middle: [] };
     if (pair) return { ...goods, ...pair, ...agreed };
     const count = f && rateBefore(before, f.paise, rows[i + 1]);
-    return count
-      ? {
-          ...goods,
-          ...count,
-          ...agreed,
-          doubt: agreed.doubt || !!count.doubt,
-        }
-      : goods;
+    if (count) return { ...goods, ...count, ...agreed, doubt: agreed.doubt || !!count.doubt };
+    // Two figures that give the amount say more than one and its unit.
+    const said = f && !inColumns(before, f.paise) ? countSaid(before, f.paise) : null;
+    if (!said) return goods;
+    const { name, qty, unit } = said;
+    return { ...goods, name, middle: [], said: { qty, unit }, written: `${qty} ${unit}` };
   };
   /** Letters and a count stand before the amount. */
   const counted = (r: Row, f: Seen) => {

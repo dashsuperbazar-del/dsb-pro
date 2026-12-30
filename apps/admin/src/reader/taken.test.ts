@@ -216,3 +216,44 @@ test('by hand: a word and a figure on both sides of the lines are of another pap
   expect(b.ai_note).toMatch(/ZFO/);
   expect(`${said} ${b.ai_note}`).toMatch(/Hing dabba/);
 });
+
+test('a line without a rate: one of it costs its amount divided by its count', () => {
+  const put = [['Badi bottle - 12 pcs', '1620'], ['Papad jar - 4 pcs', '3000'], ['', '4620'], ['', '135'], ['', '4485']]; // prettier-ignore
+  const b = read([
+    ['Date 27/12/26', 600, 60],
+    ...put.flatMap(([n, a], i): Put[] => [...(n ? [[n, 80, 290 + i * 80, by] as Put] : []), [a!, 780, 290 + i * 80, by]]), // prettier-ignore
+  ]);
+  expect(money(b)).toEqual({ total: 4485, lines: [[12, 11, 1620], [4, null, 3000]] }); // prettier-ignore
+  expect(b.lines.map((l) => l.unit_price_paise)).toEqual([13500, 0]);
+});
+
+test('a small sum that a cheap line divides may be a discount: no quantity changes unless a word says so', () => {
+  const goods: typeof GOODS = [['3', 'Badi one lit', '1400/-', '4200'], ['40', 'Hing pouch', '16/-', '640']]; // prettier-ignore
+  const open = read([...memo(goods), ...sums(['4840'], ['64'], ['4776'])]);
+  expect(money(open)).toEqual({ total: 4776, lines: [[3, null, 4200], [40, null, 640]] }); // prettier-ignore
+  expect(open.ai_note).toMatch(/Enter it as a discount, or as goods that did not come/);
+  const told = read([...memo(goods), ...sums(['4840'], ['64', 'Short'], ['4776'])]);
+  expect(money(told)).toEqual({ total: 4776, lines: [[3, null, 4200], [40, 36, 640]] }); // prettier-ignore
+});
+
+test('two lines that both could be it, one of them cheap or gone altogether: nobody can say which', () => {
+  const pair = (goods: typeof GOODS, off: string, left: string) => {
+    const sum = String(goods.reduce((n, g) => n + Number(g[3]), 0));
+    const b = read([...memo(goods), ...sums([sum], [off], [left])]);
+    return [
+      b.lines.map((l) => l.received_qty ?? null),
+      Number(left) * 100 === b.printed_total_paise,
+    ];
+  };
+  // ₹92: one of ₹92 or two of ₹46.
+  expect(pair([['15', 'Badi one lit', '92/-', '1380'], ['6', 'Hing pouch', '46/-', '276']], '92', '1564')).toEqual([[null, null], true]); // prettier-ignore
+  // ₹165: one of twelve, or the only one of the other.
+  expect(pair([['12', 'Badi one lit', '165/-', '1980'], ['1', 'Hing jar', '165/-', '165']], '165', '1980')).toEqual([[null, null], true]); // prettier-ignore
+});
+test('"Less" alone may be a discount: of a cheap line no quantity changes, of a dear one it does', () => {
+  const goods: typeof GOODS = [['3', 'Badi one lit', '1400/-', '4200'], ['40', 'Hing pouch', '16/-', '640']]; // prettier-ignore
+  const cheap = read([...memo(goods), ...sums(['4840'], ['64', 'Less'], ['4776'])]);
+  expect(money(cheap)).toEqual({ total: 4776, lines: [[3, null, 4200], [40, null, 640]] }); // prettier-ignore
+  const dear = read([...memo(goods), ...sums(['4840'], ['1400', 'Less'], ['3440'])]);
+  expect(money(dear)).toEqual({ total: 3440, lines: [[3, 2, 4200], [40, null, 640]] }); // prettier-ignore
+});

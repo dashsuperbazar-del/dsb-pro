@@ -11,14 +11,15 @@ export type Taken = {
   left: number;
   /** The figures of it, and the goods' sum wherever it is written again below them. */
   words: Set<Word>;
-  /** What a word beside it says: goods that came back or never came, or a discount. */
-  says: 'back' | 'discount' | null;
+  /** What a word beside it says: goods that came back or never came, a discount, or no more than that it goes off. */
+  says: 'back' | 'discount' | 'less' | null;
 };
 
 /** Money that was paid or is owed: no part of what the bill comes to. */
 const PAID = /\b(?:paid|jama|cash|upi|advance|adv|bal|balance|baki|bakaya|bakya|dues?|udhaa?r)\b/i;
-const BACK =
-  /\b(?:less|short(?:age)?|ret(?:urn(?:ed|s)?)?|wapa?si?|vapa?si?|damaged?s?|dmg|claim|kam)\b/i;
+const BACK = /\b(?:short(?:age)?|ret(?:urn(?:ed|s)?)?|wapa?si?|vapa?si?|damaged?s?|dmg|claim)\b/i;
+/** "Less 44": goods that did not come, or a discount. No payment. */
+const LESS = /\b(?:less|kam)\b/i;
 const DISCOUNT = /\b(?:disc(?:\w*nt\w*)?|scheme|rebate|offer|c\.?d\.?)\b/i;
 
 /** The reading of it that is `paise`, with or without the paise that were written behind it: "8685", "8685200" for 8,685
@@ -83,7 +84,13 @@ export function takenOff(rows: Row[], goods: Row[], sum: number): Taken | null {
       off,
       left,
       words: new Set([...sums, ...column.slice(0, end + 1)].map((c) => c.word)),
-      says: DISCOUNT.test(text) ? 'discount' : BACK.test(text) ? 'back' : null,
+      says: DISCOUNT.test(text)
+        ? 'discount'
+        : BACK.test(text)
+          ? 'back'
+          : LESS.test(text)
+            ? 'less'
+            : null,
     };
   }
   return null;

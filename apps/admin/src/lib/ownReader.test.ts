@@ -16,6 +16,9 @@ vi.mock('./offlineSync', () => ({
   keptReaderMemory: async () => kept.now,
 }));
 const { knownFrom, localDraft, readUnsent } = await import('./ownReader');
+const { aiDraftToPurchaseDraft } = await import('./aiDraftImport');
+const { fakePage } = await import('../reader/fakePage');
+const { readBill } = await import('../reader/readBill');
 
 const item = (id: string, name: string, unit2: string | null = null) =>
   ({ id, name, unit1: 'bag', unit2, unit3: null }) as Item;
@@ -108,4 +111,45 @@ test('a draft made here has the rows the server would make', () => {
     [2, null, { guess_item_id: 'salt' }],
     [3, null, null],
   ]);
+});
+
+// From the writing to the boxes of New Bill: what comes into stock, and what is owed for it.
+test('a bill by hand with one piece short: the stock and the money of New Bill are those of the paper', () => {
+  const goods = [
+    { ...item('bowl', 'Badi bowl'), unit1: 'Pc' },
+    { ...item('oil', 'Hing bottle', 'Pc'), unit1: 'Dozen', conv1: 12 },
+    { ...item('soap', 'Papad soap', 'Pc'), unit1: 'Dozen', conv1: 12 },
+  ] as Item[];
+  const paid = [
+    ['bowl', 'ram', 1, 85000],
+    ['oil', 'ram', 1, 162000],
+    ['soap', 'ram', 2, 3400],
+  ];
+  const known = knownFrom({ ...memory, written: [], hints: [], bought: paid, shopName: '', aliases: [] } as never, goods); // prettier-ignore
+  const by = { sure: 0.95 };
+  const page = fakePage([
+    ['Badi bowl 4 x 850', 80, 300, by],
+    ['3400', 800, 300, by],
+    ['Hing bottle - 24 pcs', 80, 380, by],
+    ['3240', 800, 380, by],
+    ['Papad soap-3Dn.', 80, 460, by],
+    ['1224', 800, 460, by],
+    ['7864', 800, 540, by],
+    ['135', 815, 610, by],
+    ['7729', 800, 680, by],
+  ]);
+  const about = { today: '2026-12-27', shopName: '', parties: [], supplierId: 'ram', supplierName: 'Ram', note: null }; // prettier-ignore
+  const { draft, lines } = localDraft(readBill([page], about, known)!, shop, said);
+  const made = aiDraftToPurchaseDraft(draft, lines, goods, [], '2026-12-27', 1);
+  const pieces = made.cards!.map((c) => [c.item?.id, Number(c.qty) * (c.unitLevel === 1 ? (c.item!.conv1 ?? 1) : 1)]); // prettier-ignore
+  expect(pieces).toEqual([
+    ['bowl', 4],
+    ['oil', 23],
+    ['soap', 36],
+  ]);
+  const owed = made.cards!.map((c) => (c.costMode === 'total' ? Number(c.price) : Number(c.qty) * Number(c.price))); // prettier-ignore
+  expect(owed).toEqual([3400, 23 * 135, 1224]);
+  expect(owed.reduce((n, v) => n + v, 0)).toBe(7729);
+  expect(draft.printed_total_paise).toBe(772900);
+  expect(made.aiNote).toMatch(/billed 24.*received 23/);
 });
