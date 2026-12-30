@@ -85,14 +85,25 @@ const rest = (t: string) =>
   plain(t.replace(new RegExp(SIZE, 'gi'), ' ').replace(/\b(rs|mrp)\b\.?/gi, ' '));
 
 /** The words and size of a name. The same item names are asked for on every line of a bill, so they are kept. */
-type Parts = { words: string[]; joined: string; size: number | null };
+type Parts = {
+  words: string[];
+  joined: string;
+  size: number | null;
+  /** The letters alone, and the figures: "Badi 10" and "Badi" have the same letters. */
+  letters: string;
+  figures: string;
+};
 let kept = new Map<string, Parts>();
 function partsOf(name: string): Parts {
   let p = kept.get(name);
   if (!p) {
     if (kept.size > 50_000) kept = new Map();
     const words = rest(name).split(' ').filter(Boolean);
-    kept.set(name, (p = { words, joined: words.join(''), size: sizeIn(name) }));
+    const joined = words.join('');
+    const size = sizeIn(name);
+    const letters = joined.replace(/\d+/g, '');
+    const figures = [size ?? '', ...(joined.match(/\d+/g) ?? [])].join(' ');
+    kept.set(name, (p = { words, joined, size, letters, figures }));
   }
   return p;
 }
@@ -183,12 +194,14 @@ export type Match = {
   certain: boolean;
   /** What one unit cost the last time, in paise. */
   last: number | null;
+  /** How well the price fits: 0.2 about the same, below 0 quite another, 0 not known. */
+  cost: number;
 };
 
 const off = (a: number, b: number) => Math.abs(a / b - 1);
 
 /** How many of unit `to` are in one of unit `from`: 12, or 1/12 the other way. */
-function unitsIn(item: KnownItem, from: 1 | 2 | 3, to: 1 | 2 | 3): number | null {
+export function unitsIn(item: KnownItem, from: 1 | 2 | 3, to: 1 | 2 | 3): number | null {
   let n = 1;
   for (let l = Math.min(from, to); l < Math.max(from, to); l++) {
     const holds = item.units.find((u) => u.level === l)?.holds;
@@ -323,18 +336,49 @@ export function whichItem(
         return [item.name, ...(item.also ?? [])].some((n) => keyOf(n) === key);
       })
     : [];
-  const exact = same.length === 1 ? same[0]! : null;
-  const first = exact ?? list[0];
+  // What this writing meant the last times comes before an item that is only called so.
+  const taught = key ? list.filter((o) => keyOf(learned.get(o.itemId)?.text ?? '') === key) : [];
+  const meant = taught.length ? taught : same;
+  const priced = meant.filter((o) => o.cost >= 0.1);
+  const exact = meant.length === 1 ? meant[0]! : priced.length === 1 ? priced[0]! : null;
+  // At quite another price than ever: writing alone does not make it that item, nor its name where the figure of a
+  // longer one may stand behind it and that one costs just this: "Badi" and "Badi 10", for "Badi 10 x 8.50".
+  const own = exact && partsOf(byId.get(exact.itemId)!.name).joined;
+  const unlike =
+    !!exact &&
+    exact.cost < 0 &&
+    (!same.includes(exact) ||
+      list.some((o) => {
+        if (o === exact || o.cost < 0.2) return false;
+        const { joined, size } = partsOf(byId.get(o.itemId)!.name);
+        return joined === own ? size !== null : /^\d+$/.test(joined.slice(own!.length)) && joined.startsWith(own!); // prettier-ignore
+      }));
+  const first = (unlike ? null : exact) ?? list[0];
   if (!first || first.fit < 0.45) return null;
   const second = list.find((o) => o !== first)?.score ?? 0;
   const clear = first.score - second >= 0.08;
+  /** Another item is called the same but for its figures, and those are the ones on the paper. */
+  function twin(text: string, id: string): boolean {
+    const [on, own] = [partsOf(text), partsOf(byId.get(id)!.name)];
+    if (own.figures === on.figures) return false;
+    return k.items.some((o) => {
+      const p = partsOf(o.name);
+      return p.letters === own.letters && p.figures === on.figures && o.id !== id;
+    });
+  }
   // Clearly read and another kind of the same thing: that is asked.
   const names = namesOf(first.itemId);
   const other = at.sure >= 0.9 && names.every((n) => otherKind(written, n));
-  const nearer = list.some((o) => o.fit >= 0.93 && o.fit > first.fit + 0.02);
+  const nearer =
+    list.some((o) => o.fit > first.fit + (o.fit >= 0.93 ? 0.02 : o.fit >= 0.85 ? 0.1 : 1)) ||
+    // "Badi mix" at the price of "Badi mix 500g", and there is a "Badi mix" too.
+    (!exact && first.learned < 0.86 && twin(written, first.itemId));
   const sure =
-    !!exact ||
+    (!!exact && !unlike) ||
     (clear &&
+      // Two that both have a claim to the name.
+      !unlike &&
+      new Set([...taught, ...same]).size < 2 &&
       !other &&
       !nearer &&
       first.cost >= 0 &&
@@ -345,8 +389,11 @@ export function whichItem(
   const { itemId, level, last } = first;
   const certain =
     sure &&
+    // Two items of the very same name, "Badi 10" and "Badi 10/-": the price alone chose between them.
+    k.items.filter((i) => keyOf(i.name) === keyOf(byId.get(itemId)!.name)).length < 2 &&
     first.cost >= 0.2 &&
     (first.learned >= 0.86 || first.fit >= 0.93) &&
     names.some((n) => sameName(written, n));
-  return { itemId, level, last, score: Math.min(1, Math.max(0, first.score)), sure, certain };
+  const score = Math.min(1, Math.max(0, first.score));
+  return { itemId, level, last, score, sure, certain, cost: first.cost };
 }

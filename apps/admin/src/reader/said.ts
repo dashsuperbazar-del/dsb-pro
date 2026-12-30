@@ -7,7 +7,15 @@ const UNITS =
 export const isUnit = (t: string) => UNITS.test(t);
 
 /** The count a line ends with, read from the shape of its unit: "-3Dn." is "- 3 Dz". */
-export type Said = { name: string; qty: number; unit: string };
+export type Said = {
+  name: string;
+  qty: number;
+  unit: string;
+  /** The count as it looked, where the amount took another reading of it. */
+  saw?: number;
+  /** What stands behind it: "2 dz 4 pc", "5 dz 1", "10 dz +1". */
+  more?: { qty: number; unit: string; free?: boolean };
+};
 
 /** What the last letters of quick writing are read as. A unit that is written out is no matter for this. */
 const SHAPES: [unit: string, shape: RegExp][] = [
@@ -18,6 +26,8 @@ const SHAPES: [unit: string, shape: RegExp][] = [
 ];
 /** Written out, and no size: the paper says it, whether the amount divides by it or not. */
 const plain = (t: string) => isUnit(t) && !/^(?:kgs?|gms?|g|ltrs?|l|ml|p)$/i.test(t);
+/** What holds pieces: the first count of "2 dz 4 pc". */
+const HOLDS = /^(?:d|pkt|pack|ct|cart|box|bx|bag|bori|case|pett?i|bundle|bdl)/i;
 /** A price that is written: whole or half rupees for one. */
 const fair = (paise: number, qty: number) => paise % (qty * 50) === 0;
 
@@ -25,14 +35,21 @@ const fair = (paise: number, qty: number) => paise % (qty * 50) === 0;
 export function countSaid(before: Word[], amount: number): Said | null {
   if (!before.length || amount <= 0) return null;
   const text = before.map((w) => w.text).join(' ');
-  // A mark behind the unit is a dot or a dash of the row: "-3 pn 7", "-206 -".
+  // A mark behind the unit is a dot or a dash of the row: "-206 -". A figure there may be one: "-3 pn 7".
   const m =
-    /^(.*?(?:[a-z]{2}|[a-z]\d).*?)(\s*[-=~–:.]\s*|\s+|(?<=[a-z]))([\dl][\d]{0,2})(\s?)([a-z\d/]{0,4})(?:\s?[^a-z\d]+\s?\d?|\s\d)?$/i.exec(
+    /^(.*?(?:[a-z]{2}|[a-z]\d).*?)(\s*[-=~–:.]\s*|\s+|(?<=[a-z]))([\dl][\d]{0,2})(\s?)([a-z\d/]{0,4})(\s?[^a-z\d]+\s?(?:\d|1[01])?|\s(?:\d|1[01]))?$/i.exec(
       text,
     );
   if (!m) return null;
   const [front, gap, figure, space, rest] = m.slice(1) as [string, string, string, string, string];
+  const tail = m[6] ?? '';
+  // "2.5 kg" is no 5. "Badi 12 pcs - 5": the count is the 5.
+  if ((gap === '.' && /\d$/.test(front)) || /[-=~–:]\s?\d/.test(tail)) return null;
   const name = front.replace(/[^a-z\d)]+$/i, '');
+  const behind = Number(tail.replace(/\D/g, ''));
+  const more = behind
+    ? { more: { qty: behind, unit: '', ...(tail.includes('+') ? { free: true } : {}) } }
+    : {};
   /** Where the figure ends and the unit begins: "156p" is 156 p or 15 kg. */
   const cuts = space && rest ? [figure.length] : [3, 2, 1].filter((n) => n <= figure.length);
   const ways = cuts.flatMap(
@@ -52,21 +69,33 @@ export function countSaid(before: Word[], amount: number): Said | null {
       return [{ digits, qty, unit, clear }];
     },
   );
+  // "2 dz 4 pc": both are counted, 28 pieces.
+  const dozens = /^(.*[a-z)\d][^a-z\d]*?)(?<!\d)(\d{1,3})\s?([a-z/]{2,8})\W*$/i.exec(front);
+  const few = ways.find((w) => /^(?:p|dz|doz)/i.test(w.unit) && w.unit !== dozens?.[3]);
+  if (dozens && few && HOLDS.test(dozens[3]!) && isUnit(dozens[3]!) && /[a-z]{2}/i.test(dozens[1]!))
+    return {
+      name: dozens[1]!.replace(/[^a-z\d)]+$/i, ''),
+      qty: Number(dozens[2]),
+      unit: dozens[3]!,
+      more: { qty: few.qty, unit: few.unit },
+    };
   // All of it a figure, without a unit: "Badi - 206".
   if (!rest && fair(amount, Number(figure))) return null;
   // "-36p": 36 pieces, or 3 kg whose k was read as a 6. The amount divides by both: it stays as it reads.
   const less = Number(figure.slice(0, -1));
   if (/^p$/i.test(rest) && !space && /\d6$/.test(figure) && [Number(figure), less].every((n) => fair(amount, n))) return null; // prettier-ignore
   const way = ways.find((w) => fair(amount, w.qty));
-  if (way) return { name, qty: way.qty, unit: way.unit };
+  if (way) return { name, qty: way.qty, unit: way.unit, ...more };
   const [first] = ways;
   if (!first) return null;
   const other = nearly(before, first.digits, first.qty, amount);
   const qty = other ?? (first.clear ? first.qty : null);
-  return qty ? { name, qty, unit: first.unit } : null;
+  return qty
+    ? { name, qty, unit: first.unit, ...(other ? { saw: first.qty } : {}), ...more }
+    : null;
 }
 
-/** Another reading of the count, as long as the one read: the only one by which the amount divides. */
+/** Another reading of the count, as long as the one read and no far-fetched one: the only one by which the amount divides. */
 function nearly(before: Word[], digits: string, qty: number, amount: number): number | null {
   if (!/^\d+$/.test(digits)) return null;
   const word = before.findLast((w) => w.text.includes(digits));
@@ -74,6 +103,7 @@ function nearly(before: Word[], digits: string, qty: number, amount: number): nu
   const at = word.text.lastIndexOf(digits);
   const part = partOf(word, at, at + digits.length);
   const list = figuresIn(part.piece, part.from, part.to)
+    .filter((f) => f.cost < 2.5)
     .map((f) => f.paise / 100)
     .filter((n) => n !== qty && Number.isInteger(n) && String(n).length === digits.length)
     .filter((n) => amount % (n * 100) === 0);

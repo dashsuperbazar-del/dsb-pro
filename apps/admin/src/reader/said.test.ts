@@ -31,7 +31,7 @@ const line = (text: string, amount: number, known = none, more: Put[3] = by) => 
 };
 const said = (l: ReturnType<typeof line>) => [
   l.flags.includes('qty_unclear') ? null : l.qty,
-  /\s(Dz|pcs|kg|case)$/.exec(l.source_text)?.[1] ?? null,
+  /\s(Dz|pcs|kg|case)(?: \d)?$/.exec(l.source_text)?.[1] ?? null,
 ];
 
 describe('a count and its unit in quick writing', () => {
@@ -177,7 +177,9 @@ describe('the day of the bill without its stroke', () => {
       // prettier-ignore
       const b = bill(text);
       expect([text, b.bill_date]).toEqual([text, day]);
-      expect(b.ai_note).not.toMatch(/Date not read|2712|2812|2312/);
+      expect(b.ai_note).not.toMatch(/Date not read/);
+      // It may be a balance all the same: told.
+      expect(b.ai_note).toContain(`"${text}" is taken as the date`);
     }
     expect(bill('2712', 60).bill_date).toBe('2026-12-27');
   });
@@ -407,7 +409,7 @@ describe('an item whose own name ends in a size', () => {
   test('never bought: the count is asked, not taken from the size', () => {
     expect(read('Badi mix 5kg', 1000, { ...known, bought: [] })).toEqual(['five', null, false]);
   });
-  test('sold loose too, under the name without the size: asked', () => {
+  test('sold loose too, under the name without the size: the kilos are the count, at their price', () => {
     const loose = { id: 'kg', name: 'Badi mix', units: [{ level: 1 as const, name: 'Kg' }] };
     const l = line('Badi mix 5kg', 1000, { ...known, items: [...items, loose], bought: [...known.bought, price('kg', 200)] }); // prettier-ignore
     expect([l.item_id, l.qty]).toEqual(['kg', 5]);

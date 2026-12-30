@@ -162,10 +162,26 @@ describe('what is taken off and is no line of the bill', () => {
     }
   });
 
-  test('"Paid", "Jama", "Cash", "Advance" or "Balance" beside it: a payment, also when it is the price of a line', () => {
-    for (const word of ['Paid', 'Jama', 'Cash', 'Advance', 'UPI']) {
+  test('"Paid", "Jama", "GPay", "Balance" beside it: a payment, also when it is the price of a line, and it is told', () => {
+    for (const word of [
+      'Paid',
+      'Jama',
+      'Cash',
+      'Advance',
+      'UPI',
+      'GPay',
+      'PhonePe',
+      'Online',
+      'Recd',
+      'Received',
+      'Chq',
+      'Nagad',
+    ]) {
       const b = read([...memo(), ...sums(['8820'], ['135', word], ['8685'])]);
       expect([word, money(b)]).toEqual([word, { total: 8820, lines: ALL }]);
+      expect(b.ai_note).toContain(
+        `₹135 is taken off under the items ("${word}") and ₹8,685 is left: enter it as a payment`,
+      );
     }
     for (const word of ['Balance', 'Bal', 'Baki', 'Due']) {
       const b = read([...memo(), ...sums(['8820'], ['135'], ['8685', word])]);
@@ -256,4 +272,42 @@ test('"Less" alone may be a discount: of a cheap line no quantity changes, of a 
   expect(money(cheap)).toEqual({ total: 4776, lines: [[3, null, 4200], [40, null, 640]] }); // prettier-ignore
   const dear = read([...memo(goods), ...sums(['4840'], ['1400', 'Less'], ['3440'])]);
   expect(money(dear)).toEqual({ total: 3440, lines: [[3, 2, 4200], [40, null, 640]] }); // prettier-ignore
+});
+
+describe('no quantity changes for what is no missing goods', () => {
+  const off = (text: string, word: string | undefined, left: string) =>
+    read([...memo(), ...sums(['8820'], word ? [text, word] : [text], [left])]);
+  test('any word of a discount beside the price of a line', () => {
+    for (const word of ['Dis', 'T.D.', 'Chhut', 'Chhoot', 'Sch.', 'C.D.', 'Spl. Dis.', '2%']) {
+      const b = off('135', word, '8685');
+      expect([word, money(b)]).toEqual([word, { total: 8685, lines: ALL }]);
+      expect(b.ai_note).toMatch(/₹135 is taken off under the items \(".*"\): ₹8,820 becomes ₹8,685\. Enter it as a discount/); // prettier-ignore
+    }
+  });
+  test('a round discount is no payment', () => {
+    for (const word of ['Dis', 'T.D.', 'Chhut', 'Chhoot', 'Sch.', '2%', 'Puja Offer'])
+      expect([word, money(off('200', word, '8620')).total]).toEqual([word, 8620]);
+    expect(money(off('200', 'Ramesh', '8620')).total).toBe(8820);
+  });
+  test('a word that nobody knows, also beside "Less"', () => {
+    for (const word of ['Less Credit Note', 'Ramesh', 'Less Mela'])
+      expect([word, money(off('135', word, '8685')).lines]).toEqual([word, ALL]);
+    for (const word of ['Less', 'Kam', 'Short'])
+      expect([word, money(off('135', word, '8685')).lines]).toEqual([word, ONE_SHORT]);
+  });
+  test('a whole per cent of the bill, though it is the price of so many', () => {
+    const goods: typeof GOODS = [['100', 'Badi bottle', '60/-', '6000']];
+    const b = read([...memo(goods), ...sums(['6000'], ['120'], ['5880'])]);
+    expect(money(b)).toEqual({ total: 5880, lines: [[100, null, 6000]] });
+    const short = read([...memo(goods), ...sums(['6000'], ['120', 'Short'], ['5880'])]);
+    expect(money(short)).toEqual({ total: 5880, lines: [[100, 98, 6000]] });
+  });
+  test('a good part of the bill without a word: the bill stays, and it is told', () => {
+    const b = off('3820', undefined, '5000');
+    expect(money(b)).toEqual({ total: 8820, lines: ALL });
+    expect(b.ai_note).toMatch(/₹3,820 is taken off under the items and ₹5,000 is left: enter it if it was paid/); // prettier-ignore
+  });
+  test('what a shop says was saved', () => {
+    expect(money(off('620', 'You Saved', '8200')).total).toBe(8820);
+  });
 });

@@ -201,3 +201,10 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 30 Dec | Reader: the exact name lost to a similar item whose price happened to fit; also live (my mix)                                    | 7     | `said.test.ts`                                     |
 | 30 Dec | The size check ran without the local server: 47 KB too small, and still "PASS"                                                   | 11    | my build script stops without a server             |
 | 30 Dec | Reader: a repair of mine took the 3 kg of "X 10 3 kg x 84" for a size, live had it right (my mix, before the push)               | 8     | `said.test.ts`, names with a price point or size   |
+| 30 Dec | Reader: the name was settled before the count, so "Good Day 5 x 20" went to the plain item without a word (fresh review)         | 7     | `lineEnd.test.ts`; random shop with sized names    |
+| 30 Dec | Reader: 2.5 kg became 5; "10 dz +1" and "2 dz 4 pc" lost what stands behind the unit (fresh review)                              | 8     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: a discount or payment equal to an item's price was entered as goods not come (fresh review)                              | 7     | `taken.test.ts`, every word                        |
+| 30 Dec | Reader: an item only called so came before what the owner had taught (fresh review)                                              | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | My type check ran without the project files and passed code that did not compile                                                 | 11    | `pnpm typecheck`, never `tsc -p .`                 |
+| 30 Dec | A new test file of mine took the name of an old one and replaced its 18 tests (`git diff --stat`, before the push)               | 11    | `git status` must show it as new                   |
+| 30 Dec | Ten of 75 rules had no test that needed them; two were not needed at all and went                                                | 11    | break every rule, then ask whether it is needed    |

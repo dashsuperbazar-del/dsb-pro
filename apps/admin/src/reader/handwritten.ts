@@ -12,7 +12,7 @@ import {
 import { dayOf, partOf, readFigure, saysDate, tailsOf, type Seen } from './glued';
 import type { Pack } from './packs';
 import type { Row, Word } from './rows';
-import { countSaid, isUnit } from './said';
+import { countSaid, isUnit, type Said } from './said';
 import { NEAR, settle } from './sums';
 
 /** One line of goods, before anything is known about the item. Money in paise. */
@@ -39,7 +39,7 @@ export type Goods = {
   /** The name is letter for letter that of an item, with the figures in it. */
   named?: boolean;
   /** The count was read from the shape of its unit: "-3Dn.". */
-  said?: { qty: number; unit: string };
+  said?: Omit<Said, 'name'>;
   /** Quantity × rate gives the amount. */
   checked: boolean;
   /** The amount is quantity × rate, though the bill was read otherwise. */
@@ -213,6 +213,8 @@ function rateBefore(
     if (!here && !below?.words.some((w) => w.text === String(qty))) continue;
     const unit = alone && isUnit(before[1]!.text) ? before[1]!.text : '';
     const name = before.slice(unit ? 2 : here ? 1 : 0, -1).map((w) => w.text);
+    // "3 x 68/-": the count stands on the line.
+    if (!here && /\d\s?[a-z]{0,6}\.?\s?[x×*@]$/i.test(name.join(' '))) continue;
     return {
       name: name.join(' '),
       qty,
@@ -678,8 +680,16 @@ function readBy(
     // Two figures that give the amount say more than one and its unit.
     const said = f && !inColumns(before, f.paise) ? countSaid(before, f.paise) : null;
     if (!said) return goods;
-    const { name, qty, unit } = said;
-    return { ...goods, name, middle: [], said: { qty, unit }, written: `${qty} ${unit}` };
+    const { name, ...counted } = said;
+    const { more } = said;
+    const behind = more ? ` ${more.free ? '+' : ''}${more.qty} ${more.unit}`.trimEnd() : '';
+    return {
+      ...goods,
+      name,
+      middle: [],
+      said: counted,
+      written: `${said.qty} ${said.unit}${behind}`,
+    };
   };
   /** Letters and a count stand before the amount. */
   const counted = (r: Row, f: Seen) => {
@@ -859,11 +869,13 @@ function readBy(
 /** Every whole or part number that can be seen in the figures of a line, in the order written. */
 export function numbersIn(
   words: Word[],
-): { value: number; sure: number; unit: string; after: string }[] {
+): { value: number; sure: number; unit: string; after: string; rate?: true }[] {
   const text = words.map((w) => w.text).join(' ');
   const sure = Math.min(1, ...words.map((w) => w.piece.sure));
-  return [...text.matchAll(/([x×X*@=/-]?)\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)/g)].flatMap((m) => {
+  return [...text.matchAll(/([x×X*@=/-]?)\s*(\d+(?:\.\d+)?)(\/-)?\s*([a-zA-Z]*)/g)].flatMap((m) => {
     const value = plainFigure(m[2]!);
-    return value === null ? [] : [{ value, sure, unit: m[3]!, after: m[1]! }];
+    // "54/-" is money, never a count.
+    const rate = m[3] ? { rate: true as const } : {};
+    return value === null ? [] : [{ value, sure, unit: m[4]!, after: m[1]!, ...rate }];
   });
 }

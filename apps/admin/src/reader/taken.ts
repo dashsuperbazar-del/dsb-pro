@@ -11,16 +11,21 @@ export type Taken = {
   left: number;
   /** The figures of it, and the goods' sum wherever it is written again below them. */
   words: Set<Word>;
-  /** What a word beside it says: goods that came back or never came, a discount, or no more than that it goes off. */
-  says: 'back' | 'discount' | 'less' | null;
+  /** What a word beside it says: goods that came back or never came, a discount, or no more than that it goes off.
+   * 'paid': a payment, 'word': some other word. */
+  says: 'back' | 'discount' | 'less' | 'paid' | 'word' | null;
+  /** The words that stand beside it, for the owner. */
+  text: string;
 };
 
-/** Money that was paid or is owed: no part of what the bill comes to. */
-const PAID = /\b(?:paid|jama|cash|upi|advance|adv|bal|balance|baki|bakaya|bakya|dues?|udhaa?r)\b/i;
+/** Money that was paid or is owed, or what a shop says was saved: no part of what the bill comes to. */
+const PAID =
+  /\b(?:paid|jama|cash|upi|advance|adv|bal|balance|baki|bakaya|bakya|dues?|udhaa?r|recd?|rec[ei]{2}ved|receipts?|g\s?pay|google|phone\s?pe|paytm|online|nagad|naqad|chq|cheque|neft|rtgs|imps|bank|closing|opening|points?|saved?|savings?)\b/i;
 const BACK = /\b(?:short(?:age)?|ret(?:urn(?:ed|s)?)?|wapa?si?|vapa?si?|damaged?s?|dmg|claim)\b/i;
 /** "Less 44": goods that did not come, or a discount. No payment. */
 const LESS = /\b(?:less|kam)\b/i;
-const DISCOUNT = /\b(?:disc(?:\w*nt\w*)?|scheme|rebate|offer|c\.?d\.?)\b/i;
+const DISCOUNT =
+  /\b(?:dis(?:c(?:\w*nt\w*)?)?|sch(?:eme)?|rebate|offer|[ct]\.?\s?d|chh?oo?t|chh?ut)\b|%/i;
 
 /** The reading of it that is `paise`, with or without the paise that were written behind it: "8685", "8685200" for 8,685
  * and "=00". */
@@ -78,19 +83,32 @@ export function takenOff(rows: Row[], goods: Row[], sum: number): Taken | null {
       (r) => r.words.some((w) => w.piece.cy > from - 1 && w.piece.cy <= to) || r === top.row,
     );
     const text = beside.map((r) => r.text).join(' ');
+    // Beside the figures below the first: that one is the total, and "Total" stands beside it.
+    const words = beside
+      .flatMap((r) => r.words)
+      .filter((w) => /[a-z]\W?[a-z]|%/i.test(w.text) && w.piece.cy > from + top.word.piece.h * 0.4)
+      .map((w) => w.text.trim())
+      .filter((w) => !/^\W*(?:grand|sub|total|net|rs|only|amt|amount)\W*$/i.test(w));
+    const other = words.some((w) => !LESS.test(w));
     // Freight is put on top, never taken off: then it is some other sum.
-    if (PAID.test(text) || beside.some((r) => /old|paid|add/.test(extraOf(r) ?? ''))) return null;
+    if (beside.some((r) => /old|add/.test(extraOf(r) ?? ''))) return null;
+    const paid = PAID.test(text) || beside.some((r) => extraOf(r) === 'paid');
     return {
       off,
       left,
       words: new Set([...sums, ...column.slice(0, end + 1)].map((c) => c.word)),
-      says: DISCOUNT.test(text)
-        ? 'discount'
-        : BACK.test(text)
-          ? 'back'
-          : LESS.test(text)
-            ? 'less'
-            : null,
+      says: paid
+        ? 'paid'
+        : DISCOUNT.test(text)
+          ? 'discount'
+          : BACK.test(text)
+            ? 'back'
+            : other
+              ? 'word'
+              : LESS.test(text)
+                ? 'less'
+                : null,
+      text: words.join(' '),
     };
   }
   return null;
