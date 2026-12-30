@@ -6,6 +6,8 @@ import { printed } from './printed';
 import { likeItsPack, madeSo, weightUnit, type Pack } from './packs';
 import { rowsOf, type Row } from './rows';
 import type { Page } from './see';
+import { NEAR } from './sums';
+import { besideBill, takenOff, type Taken } from './taken';
 import { vouchers } from './voucher';
 
 export type Party = { id: string; name: string; gstin: string | null };
@@ -40,6 +42,8 @@ export type DraftLine = {
   source_text: string;
   confidence: number;
   flags: string[];
+  /** Fewer came than the bill counts: what is missing was taken off under the goods. */
+  received_qty?: number;
   strip: Strip;
 };
 export type BillDraft = {
@@ -499,6 +503,49 @@ function unitOf(g: Goods, count: Count): string {
   return counted?.unit ?? '';
 }
 
+/** By hand names start anywhere: only what stands on both sides of the lines and not between them is of another paper. */
+function withoutBeside(sheet: Sheet): Sheet {
+  const lines = sheet.goods.filter((g) => g.amount !== null).map((g) => g.row);
+  const beside = sheet.goods.filter((g) => g.amount === null && besideBill(g.row, lines, true));
+  if (!beside.length) return sheet;
+  return {
+    ...sheet,
+    goods: sheet.goods.filter((g) => !beside.includes(g)),
+    missed: [...sheet.missed, ...beside.map((g) => g.row)],
+  };
+}
+
+/** The bill without the rows of the sum under its goods: up to there it comes to what the goods do. */
+function withoutSum(sheet: Sheet, { words }: Taken): Sheet {
+  const other = (r: Row) => !r.words.some((w) => words.has(w));
+  return {
+    ...sheet,
+    goods: sheet.goods.filter((g) => g.amount !== null || other(g.row)),
+    foot: sheet.foot.filter(other),
+    extras: sheet.extras.filter(other),
+    missed: sheet.missed.filter(other),
+    total: sheet.goods.reduce((n, g) => n + (g.amount ?? 0), 0),
+    adds: true,
+  };
+}
+
+/** Which lines the figures taken off are the price of, and how many of each: only where it can be no other line, and some
+ * of it did come. */
+function missing(lines: DraftLine[], off: number[]): [line: number, count: number][] | null {
+  const found = off.map((paise) =>
+    lines.flatMap((l, i): [number, number][] => {
+      const n = paise / l.unit_price_paise;
+      const proven =
+        l.unit_price_paise > 0 &&
+        l.printed_line_total_paise === Math.round(l.qty * l.unit_price_paise) &&
+        !l.flags.includes('qty_unclear');
+      return proven && Number.isInteger(l.qty) && Number.isInteger(n) && n < l.qty ? [[i, n]] : [];
+    }),
+  );
+  const one = found.flatMap((f) => (f.length === 1 ? f : []));
+  return one.length === off.length && new Set(one.map(([i]) => i)).size === off.length ? one : null;
+}
+
 /** Puts what was read together as a draft bill. Anything not certain is flagged; nothing is ever posted from here. */
 export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
   const rows = pages.flatMap((p, i) => rowsOf(p, i)).map(withoutNoughts);
@@ -515,8 +562,25 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     const byHand = handwritten(rows, about.today);
     if (byHand.adds && byHand.goods.length >= Math.max(2, priced.length)) table = null;
   }
-  const sheet: Sheet = table ?? handwritten(rows, about.today);
-  if (!sheet.goods.length) return null;
+  const whole: Sheet = table ?? withoutBeside(handwritten(rows, about.today));
+  if (!whole.goods.length) return null;
+  const goodsSum = whole.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
+  // A ledger print has no such sum under it. Where the bill gives another total than the two of it, that comes first.
+  const sumUnder =
+    list || !goodsSum
+      ? null
+      : takenOff(
+          rows,
+          whole.goods.filter((g) => g.amount !== null).map((g) => g.row),
+          goodsSum,
+        );
+  const taken =
+    sumUnder &&
+    (whole.total === null ||
+      [goodsSum, sumUnder.left].some((n) => Math.abs(whole.total! - n) <= NEAR))
+      ? sumUnder
+      : null;
+  const sheet = taken ? withoutSum(whole, taken) : whole;
   const from = supplierIn(sheet.head, about);
   if (!from.id && !from.name && table && !list) from.name = printedName(sheet.head, about);
   const party = from.id ?? null;
@@ -716,7 +780,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
 
   const day =
     dateIn(sheet.day ?? sheet.head, about.today) ??
-    dateIn(sheet.foot, about.today) ??
+    dateIn(whole.foot, about.today) ??
     // Only at the head of a further page.
     dateIn(
       rows.filter((r) => /\bda?te?d?\b/i.test(r.text)),
@@ -729,7 +793,37 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
           rows.filter((r) => !sheet.goods.some((g) => g.row === r)),
           about.today,
         ));
-  const sum = sheet.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
+  const sum = goodsSum;
+  let total = sheet.total;
+  if (taken) {
+    const { off, left, says } = taken;
+    const all = rs(off.reduce((n, p) => n + p, 0));
+    const lacks = says === 'discount' || sheet.taxed ? null : missing(out, off);
+    // Nothing but a round figure may be money that was paid: the bill stays what it was.
+    const paid = says === null && off.some((p) => p % 1e4 === 0);
+    if (paid) {
+      if (whole.total !== null) total = whole.total;
+      notes.push(
+        `${all} is taken off under the items and ${rs(left)} is left: enter it if it was paid, or if goods did not come`,
+      );
+    } else {
+      total = left;
+      const came = (lacks ?? []).map(([i, n]) => {
+        const l = out[i]!;
+        l.received_qty = l.qty - n;
+        if (!l.flags.includes('check')) l.flags.push('check');
+        const name = known.items.find((k) => k.id === l.item_id)?.name ?? cap(l.source_text, 40);
+        return `${name}: ${l.qty} billed, ${l.received_qty} came`;
+      });
+      notes.push(
+        `${all} is taken off under the items: ${rs(sum)} becomes ${rs(left)}. ${
+          came.length
+            ? `${came.join('. ')}. Compare it with the paper`
+            : 'Enter it as a discount, or as goods that did not come'
+        }`,
+      );
+    }
+  }
   if (!from.id && !from.name) notes.unshift('Supplier not read, pick who the bill is from');
   if (sheet.others)
     notes.unshift(
@@ -828,7 +922,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         : {}),
     ...(no ? { bill_no: no } : {}),
     ...(day ? { bill_date: day } : {}),
-    ...(sheet.total !== null ? { printed_total_paise: sheet.total } : {}),
+    ...(total !== null ? { printed_total_paise: total } : {}),
     ai_note: cap(notes.join('. '), 1000),
     lines: out,
     ...(poor ? { poor } : {}),

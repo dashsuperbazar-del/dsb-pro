@@ -289,7 +289,7 @@ export function localDraft(
         source_text: l.source_text,
         confidence: l.confidence,
         flags: l.flags,
-        received_qty: null,
+        received_qty: l.received_qty ?? null,
         proposed_item: unclear
           ? { ...l.proposed_item, guess_item_id: l.item_id }
           : (l.proposed_item ?? null),

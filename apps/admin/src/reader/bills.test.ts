@@ -642,7 +642,7 @@ describe('third review, 27 Dec', () => {
     for (const foot of foots) {
       const bill = print([SALT, GLOW], foot);
       expect([foot[1]![0], bill.printed_total_paise]).toEqual([foot[1]![0], 60000]);
-      expect(bill.ai_note).toContain('The lines add up to ₹629 but the bill says ₹600');
+      expect(bill.ai_note).toContain('₹29 is taken off under the items: ₹629 becomes ₹600');
     }
     const bill = hand(
       ['Glow Soap 75g x12', '366'],

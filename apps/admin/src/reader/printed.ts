@@ -17,6 +17,7 @@ import { isUnit, type Goods, type Sheet } from './handwritten';
 import { countIn, packFrom, weightUnit, type Pack } from './packs';
 import type { Row, Word } from './rows';
 import { NEAR, settle } from './sums';
+import { besideBill } from './taken';
 
 type Kind = 'no' | 'name' | 'qty' | 'free' | 'rate' | 'per' | 'disc' | 'tax' | 'amount' | 'other';
 type Column = { kind: Kind; x0: number; x1: number };
@@ -458,6 +459,12 @@ export function printed(rows: Row[]): Sheet | null {
   }
   if (!lines.length) return null;
   if (held) missed.push(held);
+  for (const l of [...lines]) {
+    const others = lines.filter((o) => o.read).map((o) => o.row);
+    if (!besideBill(l.row, others, false)) continue;
+    lines.splice(lines.indexOf(l), 1);
+    missed.push(l.row);
+  }
   // "1 NIMA ROSE", "2 VIM BAR": the number of the line is no part of the name.
   const nos = lines.map((l) => /^(\d{1,3})[.)]?\s+(?=[a-z]{3})/i.exec(l.name));
   const numbered = nos.flatMap((m) => (m ? [Number(m[1])] : []));

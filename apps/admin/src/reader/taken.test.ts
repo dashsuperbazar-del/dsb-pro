@@ -1,0 +1,218 @@
+import { describe, expect, test } from 'vitest';
+import { fakePage, type Put } from './fakePage';
+import type { Known } from './names';
+import { readBill, type About } from './readBill';
+
+// A sum written out under the goods: what they come to, less something, and what is left. The owner's bill of 28 Dec had
+// one bottle taken off that had not come: the scanner gave the sum before it and two empty lines. Every figure is made up.
+const about: About = {
+  today: '2026-12-28',
+  shopName: 'My Shop',
+  parties: [],
+  supplierId: null,
+  supplierName: 'Zutra Traders',
+  note: null,
+};
+const none: Known = { items: [], bought: [], written: [] };
+const by = { sure: 0.9 };
+const HEADS: Put[] = [
+  ['Qty.', 60, 200],
+  ['Particulars', 280, 200],
+  ['Rate', 600, 200],
+  ['Amount', 780, 200],
+];
+/** 4,200 + 1,620 + 3,000 = 8,820. */
+const GOODS: [string, string, string, string][] = [
+  ['3', 'Badi one lit', '1400/-', '4200'],
+  ['12', 'Badi bottle', '135/-', '1620'],
+  ['4', 'Papad jar', '750/-', '3000'],
+];
+const memo = (goods = GOODS, heads = HEADS): Put[] => [
+  ['Date 27/12/26', 600, 60],
+  ...heads,
+  ...goods.flatMap(([q, name, rate, amount], i): Put[] => [
+    [q, 70, 290 + i * 80, by],
+    [name, 190, 290 + i * 80, by],
+    [rate, 600, 290 + i * 80, by],
+    [amount, 780, 290 + i * 80, by],
+  ]),
+];
+/** The sum under the goods, one figure below the other. */
+const sums = (...list: [text: string, word?: string][]): Put[] =>
+  list.flatMap(([text, word], i): Put[] => [
+    ...(word ? [[word, 260, 640 + i * 60, by] as Put] : []),
+    [text, 700 - text.replace(/\D/g, '').length * 16, 640 + i * 60, by],
+  ]);
+const read = (put: Put[]) => readBill([fakePage(put)], about, none)!;
+const money = (b: ReturnType<typeof read>) => ({
+  total: (b.printed_total_paise ?? NaN) / 100,
+  lines: b.lines.map((l) => [
+    l.qty,
+    l.received_qty ?? null,
+    (l.printed_line_total_paise ?? NaN) / 100,
+  ]),
+});
+const ALL = [
+  [3, null, 4200],
+  [12, null, 1620],
+  [4, null, 3000],
+];
+const ONE_SHORT = [
+  [3, null, 4200],
+  [12, 11, 1620],
+  [4, null, 3000],
+];
+
+describe('goods that did not come, taken off under the bill', () => {
+  const boxes: [string, Put[]][] = [
+    [
+      'with the total once more in its box',
+      [
+        ['Total', 560, 1200],
+        ['8,820', 780, 1200, by],
+      ],
+    ],
+    [
+      'with the box read as one figure with its paise',
+      [
+        ['Total', 560, 1200],
+        ['8,820200', 780, 1200, by],
+      ],
+    ],
+    ['without a box', []],
+  ];
+  for (const [name, box] of boxes)
+    for (const left of ['8685', '8,685', '8685200', '8685280'])
+      test(`${name}, what is left read as "${left}"`, () => {
+        const b = read([...memo(), ...sums(['8,820'], ['135'], [left]), ...box]);
+        expect(money(b)).toEqual({ total: 8685, lines: ONE_SHORT });
+        expect(b.ai_note).toMatch(/₹135 is taken off under the items/);
+        expect(b.ai_note).toMatch(/12 billed, 11 (?:came|received)/);
+        expect(b.ai_note).not.toMatch(/items too|check every amount|last figure/);
+        // The line says so as well: the owner is to compare it with the paper.
+        expect(b.lines[1]!.flags).toContain('check');
+      });
+
+  test('without printed headings', () => {
+    const goods: [string, string][] = [
+      ['Badi one lit 3x1400', '4200'],
+      ['Badi bottle 12x135', '1620'],
+      ['Papad jar 4x750', '3000'],
+    ];
+    const put = goods.flatMap(([n, a], i): Put[] => [
+      [n, 80, 290 + i * 80, by],
+      [a, 780, 290 + i * 80, by],
+    ]);
+    const under = (['8820', '135', '8685'] as const).map((t, i): Put => [t, 780, 560 + i * 70, by]);
+    const b = read([['Date 27/12/26', 600, 60], ...put, ...under]);
+    expect(money(b)).toEqual({ total: 8685, lines: ONE_SHORT });
+    expect(b.ai_note).toMatch(/₹135 is taken off under the items/);
+  });
+
+  test('two of them, one below the other', () => {
+    const b = read([...memo(), ...sums(['8820'], ['135'], ['750'], ['7935'])]);
+    expect(money(b)).toEqual({
+      total: 7935,
+      lines: [
+        [3, null, 4200],
+        [12, 11, 1620],
+        [4, 3, 3000],
+      ],
+    });
+  });
+
+  test('a round price counts when a word says that goods came back or were short', () => {
+    const goods: typeof GOODS = [['3', 'Badi one lit', '1400/-', '4200'], ['6', 'Papad jar', '500/-', '3000']]; // prettier-ignore
+    for (const word of ['Short', 'Less one jar short', 'Return', 'Damage']) {
+      const b = read([...memo(goods), ...sums(['7200'], ['500', word], ['6700'])]);
+      expect([word, money(b)]).toEqual([word, { total: 6700, lines: [[3, null, 4200], [6, 5, 3000]] }]); // prettier-ignore
+    }
+  });
+});
+
+describe('what is taken off and is no line of the bill', () => {
+  test('is told, and the total is what is left; no quantity changes', () => {
+    const b = read([...memo(), ...sums(['8820'], ['88'], ['8732'])]);
+    expect(money(b)).toEqual({ total: 8732, lines: ALL });
+    expect(b.ai_note).toMatch(/₹88 is taken off under the items: ₹8,820 becomes ₹8,732/);
+  });
+
+  test('the price of two lines: nobody can say which', () => {
+    const goods: typeof GOODS = [['3', 'Badi one lit', '135/-', '405'], ['12', 'Papad jar', '135/-', '1620']]; // prettier-ignore
+    const b = read([...memo(goods), ...sums(['2025'], ['135'], ['1890'])]);
+    expect(money(b)).toEqual({ total: 1890, lines: [[3, null, 405], [12, null, 1620]] }); // prettier-ignore
+  });
+
+  test('all of a line: nothing of it came, that is for the owner', () => {
+    const b = read([...memo(), ...sums(['8820'], ['1620'], ['7200'])]);
+    expect(money(b).lines).toEqual(ALL);
+    expect(b.ai_note).toMatch(/₹1,620 is taken off under the items/);
+  });
+
+  // Money paid is no discount: the bill stays what it was, and the owner enters the payment.
+  test('a round sum without a word may be a payment: the bill stays as it is', () => {
+    for (const [paid, left] of [
+      ['5000', '3820'],
+      ['1400', '7420'],
+    ]) {
+      // prettier-ignore
+      const b = read([...memo(), ...sums(['8820'], [paid!], [left!])]);
+      expect([paid, money(b)]).toEqual([paid, { total: 8820, lines: ALL }]);
+      expect(b.ai_note).toMatch(/taken off under the items.*paid/);
+    }
+  });
+
+  test('"Paid", "Jama", "Cash", "Advance" or "Balance" beside it: a payment, also when it is the price of a line', () => {
+    for (const word of ['Paid', 'Jama', 'Cash', 'Advance', 'UPI']) {
+      const b = read([...memo(), ...sums(['8820'], ['135', word], ['8685'])]);
+      expect([word, money(b)]).toEqual([word, { total: 8820, lines: ALL }]);
+    }
+    for (const word of ['Balance', 'Bal', 'Baki', 'Due']) {
+      const b = read([...memo(), ...sums(['8820'], ['135'], ['8685', word])]);
+      expect([word, money(b)]).toEqual([word, { total: 8820, lines: ALL }]);
+    }
+  });
+
+  test('figures that do not come to it, or stand elsewhere on the paper, are left alone', () => {
+    expect(money(read([...memo(), ...sums(['8820'], ['135'], ['8675'])])).lines).toEqual(ALL);
+    const b = read([
+      ...memo(),
+      ['8820', 640, 640, by],
+      ['135', 200, 700, by],
+      ['8685', 900, 760, by],
+    ]);
+    expect(money(b)).toEqual({ total: 8820, lines: ALL });
+  });
+});
+
+describe('a paper beside the bill', () => {
+  test('a word left of the table and a figure right of it are no item; the owner is told', () => {
+    const b = read([...memo().map(([t, x, y, m]): Put => [t, x + 150, y, m]), ['ZFO', 10, 330, by], ['2', 1040, 330, by], ['Total', 710, 1200], ['8,820', 930, 1200, by]]); // prettier-ignore
+    expect(money(b)).toEqual({ total: 8820, lines: ALL });
+    expect(b.ai_note).toMatch(/ZFO/);
+  });
+
+  test('a line of the bill whose amount was not read is still asked for', () => {
+    const goods: typeof GOODS = [...GOODS, ['2', 'Hing dabba', '', '']];
+    const b = read([...memo(goods), ['Total', 560, 1200], ['8,820', 780, 1200, by]]);
+    expect(`${b.lines.map((l) => l.source_text)} ${b.ai_note}`).toMatch(/Hing dabba/);
+  });
+});
+
+test('by hand: a word and a figure on both sides of the lines are of another paper', () => {
+  const goods: [string, string][] = [
+    ['Badi one lit 3x1400', '4200'],
+    ['Badi bottle 12x135', '1620'],
+    ['Papad jar 4x750', '3000'],
+    ['Hing dabba 2', ''],
+  ];
+  const put = goods.flatMap(([n, a], i): Put[] => [
+    [n, 180, 290 + i * 80, by],
+    ...(a ? [[a, 780, 290 + i * 80, by] as Put] : []),
+  ]);
+  const b = read([['Date 27/12/26', 600, 60], ...put, ['ZFO', 10, 330, by], ['2', 960, 330, by], ['8820', 780, 660, by]]); // prettier-ignore
+  const said = `${b.lines.map((l) => l.source_text).join(' | ')}`;
+  expect(said).not.toMatch(/ZFO/);
+  expect(b.ai_note).toMatch(/ZFO/);
+  expect(`${said} ${b.ai_note}`).toMatch(/Hing dabba/);
+});
