@@ -26,7 +26,10 @@ export function lazyScreen(load: () => Promise<Screen>): Screen {
       let live = true;
       get().then(
         (c) => live && setScreen(() => c),
-        () => live && setFailed(true),
+        (e: unknown) => {
+          globalThis.dsbCrash?.('load', e);
+          if (live) setFailed(true);
+        },
       );
       return () => {
         live = false;

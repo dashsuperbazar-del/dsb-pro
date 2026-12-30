@@ -63,7 +63,27 @@ export function errorText(raw: unknown): string {
     : f.text;
 }
 
+// 0115: shown as a sentence, a fault of the app itself would never be known. One of the server is noted in client.ts.
+function report(raw: unknown) {
+  if (/^(Type|Range|Reference|Syntax)Error$/.test(`${(raw as Error | null)?.name}`))
+    globalThis.dsbCrash?.('shown', raw);
+}
+
+/** The same as String(e), for a place that words it later. */
+export function errorString(e: unknown): string {
+  report(e);
+  return String(e);
+}
+
+/** Its own words, for a place that says the rest. */
+export function errorSays(e: unknown): string {
+  report(e);
+  const own = (e as { message?: unknown } | null)?.message;
+  return typeof own === 'string' ? own : String(e);
+}
+
 export function friendlyError(raw: unknown): FriendlyError {
+  report(raw);
   const message =
     raw instanceof Error
       ? raw.message

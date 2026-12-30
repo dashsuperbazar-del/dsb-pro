@@ -1,3 +1,4 @@
+import { errorSays } from './friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import {
   getSession,
@@ -121,7 +122,7 @@ function useSessionState(): SessionState {
         entry.done = registerCurrentDevice().then(
           () => undefined,
           (error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorSays(error);
             if (/device revoked/i.test(message)) {
               // Not opened from this phone's copy again until the server says otherwise.
               clearCachedOfflineMembership(entry.userId);

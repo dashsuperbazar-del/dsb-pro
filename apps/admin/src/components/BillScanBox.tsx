@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   listBillScans,
@@ -210,7 +211,7 @@ export function BillScanBox(props: {
       clientId.current = crypto.randomUUID();
       setPages((now) => [...now, ...added]);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorSays(e));
     } finally {
       setBusy('');
     }
@@ -259,7 +260,7 @@ export function BillScanBox(props: {
       }
       setTick((t) => t + 1);
     } catch (e) {
-      const says = (e as Error).message;
+      const says = errorSays(e);
       unsure.current ||= /offline|No answer/.test(says);
       setError(
         unsure.current
@@ -288,7 +289,7 @@ export function BillScanBox(props: {
       clear();
       show();
     } catch (e) {
-      setError(`Not read here: ${(e as Error).message}. Your photos are still here.`);
+      setError(`Not read here: ${errorSays(e)}. Your photos are still here.`);
     } finally {
       setStep('');
       setBusy('');
@@ -318,7 +319,7 @@ export function BillScanBox(props: {
           : 'Saved. Tap Ask Claude, or it is read at the next check. No new photo is needed.',
       });
     } catch (e) {
-      setError(`Not saved: ${(e as Error).message}`);
+      setError(`Not saved: ${errorSays(e)}`);
     } finally {
       setTick((t) => t + 1);
       setBusy('');
@@ -337,7 +338,7 @@ export function BillScanBox(props: {
       if (answer.state === 'none') setMessage(readingSays(answer).text);
       else setNote({ ids, ...readingSays(answer) });
     } catch (e) {
-      const why = (e as Error).message;
+      const why = errorSays(e);
       setNote({ ids, text: `Not started: ${why}`, failed: true, setup: /not set up/.test(why) });
     } finally {
       setTick((t) => t + 1);
@@ -355,7 +356,7 @@ export function BillScanBox(props: {
       close(scan.id);
       setTick((t) => t + 1);
     } catch (e) {
-      setError(`Not removed: ${(e as Error).message}`);
+      setError(`Not removed: ${errorSays(e)}`);
       setTick((t) => t + 1);
     } finally {
       setBusy('');

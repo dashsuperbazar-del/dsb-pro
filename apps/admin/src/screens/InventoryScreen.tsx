@@ -1,5 +1,5 @@
 import { confirmNewPartyName, partyNamed, partyOffer } from '../lib/partyNames';
-import { errorText } from '../lib/friendlyError';
+import { errorSays, errorText } from '../lib/friendlyError';
 import { purchaseBillTotals } from '@dsb-pro/core';
 import { CameraScanner } from '../components/CameraScanner';
 import { ItemsBrowser } from '../components/ItemsBrowser';
@@ -1504,7 +1504,7 @@ export function InventoryScreen({
       setMessage(`Sale price updated for ${w.itemName}.`);
     } catch (e) {
       // The raw text decides (permanent refusal or not); only the shown message is the friendly one.
-      const raw = e instanceof Error ? e.message : String(e);
+      const raw = errorSays(e);
       const message = errorText(e);
       const permanent = isPermanentPriceError(raw);
       if (permanent) dropFromPlan(entry);

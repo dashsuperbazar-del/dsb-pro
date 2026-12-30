@@ -153,3 +153,21 @@ test('a bill by hand with one piece short: the stock and the money of New Bill a
   expect(draft.printed_total_paise).toBe(772900);
   expect(made.aiNote).toMatch(/billed 24.*received 23/);
 });
+
+test('0115: what stops the reading is reported, and the mark goes when it ends, well or not', async () => {
+  const crash = Object.assign(vi.fn(), { reading: vi.fn() });
+  vi.stubGlobal('dsbCrash', crash);
+  const why = new Error('stopped');
+  read.mockImplementationOnce(async () => {
+    expect(crash.reading.mock.calls).toEqual([[true]]);
+    throw why;
+  });
+  await expect(readUnsent(shop, said, [], () => undefined)).rejects.toThrow('short of memory');
+  expect(crash.mock.calls).toEqual([['reader', why]]);
+  expect(crash.reading.mock.calls).toEqual([[true], [false]]);
+  read.mockResolvedValueOnce(null);
+  await readUnsent(shop, said, [], () => undefined);
+  expect(crash).toHaveBeenCalledTimes(1);
+  expect(crash.reading.mock.calls.slice(2)).toEqual([[true], [false]]);
+  vi.unstubAllGlobals();
+});

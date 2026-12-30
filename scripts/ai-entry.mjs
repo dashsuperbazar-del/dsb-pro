@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0105.
+// AI3: the AI side of AI Entries (docs/AI_ENTRIES_DESIGN.md). Calls only the ai_* RPCs of MIG 0097-0115.
 // The shop's AI key travels in the x-dsb-ai-key header. In a Claude cloud session it is a network secret
 // injected by the proxy, so the key never appears here; DSB_AI_KEY may hold it elsewhere. The anon key is
 // public (it ships in the app). Nothing here can post a bill, pay, or read stock.
@@ -14,6 +14,7 @@
 //   node scripts/ai-entry.mjs scans                       bills photographed in the app, waiting to be read (MIG 0104)
 //   node scripts/ai-entry.mjs scan-photo <photo-id> out   save one waiting page as out.webp/.jpg/.png
 //   node scripts/ai-entry.mjs unreadable <scan-id> "<why>"   the photo cannot be read; the owner sees why
+//   node scripts/ai-entry.mjs crashes 2                   what broke on the shop's phones in the last 2 days (MIG 0115)
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -147,6 +148,10 @@ const CALLS = {
     return ['ai_hint_save', { p_hint: { supplier: supplier ?? '', written, means } }];
   },
   scans: () => ['ai_scans', {}],
+  crashes: (a) => {
+    if (!/^\d{1,2}$/.test(a ?? '2')) throw new Error('crashes needs a number of days, 1 to 30');
+    return ['ai_crash_reports', { p_days: Number(a ?? 2) }];
+  },
   'scan-photo': (a, read, out) => {
     if (!a || !out) throw new Error('scan-photo needs a photo id and a file name to save to');
     return ['ai_scan_photo', { p_photo_id: a }];
@@ -180,7 +185,7 @@ export function buildRequest(
   const make = CALLS[cmd];
   if (!make)
     throw new Error(
-      `unknown command "${cmd}" (catalog | suppliers | draft | mine | photo | learned | hint | scans | scan-photo | unreadable)`,
+      `unknown command "${cmd}" (catalog | suppliers | draft | mine | photo | learned | hint | scans | scan-photo | unreadable | crashes)`,
     );
   const [fn, body] = make(arg, read, arg2, readBin, arg3);
   const url = (env.DSB_SUPABASE_URL || DEFAULT_URL).replace(/\/$/, '');

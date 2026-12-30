@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import type { Item, ItemChanges, ItemEdit } from '@dsb-pro/adapters';
 import { useRef, useState } from 'preact/hooks';
 import {
@@ -63,7 +64,7 @@ export function ItemFixForm(props: {
       await work();
     } catch (e) {
       const code = (e as { code?: unknown } | null)?.code;
-      const text = e instanceof Error ? e.message : String(e);
+      const text = errorSays(e);
       // Only the server's own refusal opens the fields again. Any other error (offline, signed out) says nothing about
       // an earlier try, and the same id with other figures would be another edit.
       if (code === 'unknown') setSent(true);

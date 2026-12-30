@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useState } from 'preact/hooks';
 import { createAiKey, listAiKeys, revokeAiKey, type AiKey } from '@dsb-pro/adapters';
 
@@ -24,7 +25,7 @@ export function AiKeyPanel({ shopId }: { shopId: string }) {
       await fn();
       setTick((t) => t + 1);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorSays(e));
     } finally {
       setBusy(false);
     }

@@ -77,6 +77,41 @@ async function loginAndFullSync(browser: import('@playwright/test').Browser, dev
   return { context, page, elapsed };
 }
 
+/** Types into the till's box as soon as it takes text; how long until the item stands in the list, drawn. */
+async function searchInPage(page: Page, digits: string): Promise<number> {
+  return page.evaluate(
+    (text) =>
+      new Promise<number>((resolve, reject) => {
+        const from = performance.now();
+        const late = setTimeout(() => reject(new Error(`${text} did not appear in 10 s`)), 10_000);
+        let typed = false;
+        const look = () => {
+          const box = document.querySelector<HTMLInputElement>('[aria-label="Find product"]');
+          if (!typed && box && !box.disabled) {
+            typed = true;
+            box.focus();
+            box.value = text;
+            box.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          const rows = [...document.querySelectorAll('.pick-row')];
+          if (!rows.some((r) => r.textContent?.includes(`Performance Item ${text}`))) return;
+          watch.disconnect();
+          clearTimeout(late);
+          requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - from)));
+        };
+        const watch = new MutationObserver(look);
+        watch.observe(document.body, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        look();
+      }),
+    digits,
+  );
+}
+
 test.describe('Phase 6 production-scale performance gate', () => {
   test.skip(!enabled, 'Heavy Phase 6 performance gate runs only in its dedicated workflow.');
   test('10k items / 100k invoices / 3 devices under throttled 3G', async ({ browser }) => {
@@ -95,16 +130,18 @@ test.describe('Phase 6 production-scale performance gate', () => {
 
     expect(first).not.toBeNull();
     const page = first!.page;
-    await page.goto('/pos');
-    await expect(page.getByRole('heading', { name: 'Sales POS' })).toBeVisible();
-    const search = page.getByLabel('Find product');
-    const startSearch = performance.now();
-    await search.fill('09999');
-    await expect(
-      page.locator('.pick-row').filter({ hasText: 'Performance Item 09999' }),
-    ).toHaveCount(1);
-    const searchMs = performance.now() - startSearch;
-    console.log(`PERF billing_search_ms value=${searchMs.toFixed(1)}`);
+    // The till opened five times and searched at once. Timed inside the page, from the first moment the box is there to the
+    // row on the screen: Playwright looks after 0, 100 and 350 ms, so what took 110 ms could count as 360 (#315).
+    const searches: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      await page.goto('/pos');
+      await expect(page.getByRole('heading', { name: 'Sales POS' })).toBeVisible();
+      searches.push(await searchInPage(page, `0999${9 - i}`));
+    }
+    const searchMs = [...searches].sort((a, b) => a - b)[2]!;
+    console.log(
+      `PERF billing_search_ms value=${searchMs.toFixed(1)} of ${searches.map((ms) => ms.toFixed(0)).join(',')}`,
+    );
     console.log(`PERF full_sync_all_ms values=${syncTimes.join(',')}`);
     expect(searchMs, `billing search exceeded ${SEARCH_LIMIT_MS} ms`).toBeLessThan(SEARCH_LIMIT_MS);
     await first!.context.close();

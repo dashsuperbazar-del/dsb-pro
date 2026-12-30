@@ -23,7 +23,10 @@ export function HomeSearch(props: { onActive: (active: boolean) => void }) {
     else
       load().then(
         (c) => setResults(() => c),
-        () => setFailed(true),
+        (e) => {
+          globalThis.dsbCrash?.('load', e);
+          setFailed(true);
+        },
       );
   };
   useEffect(() => {

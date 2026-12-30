@@ -114,7 +114,15 @@ async function read(shop: ReaderShop, said: Said, photos: Blob[], tell: (says: s
     shopName: kept.shopName,
     parties: shop.parties.map((p) => ({ id: p.id, name: p.name, gstin: p.gstin })),
   };
-  return readOnPhone(photos, about, knownFrom(kept, shop.items), (p) => tell(step(p)));
+  globalThis.dsbCrash?.reading(true);
+  try {
+    return await readOnPhone(photos, about, knownFrom(kept, shop.items), (p) => tell(step(p)));
+  } catch (e) {
+    globalThis.dsbCrash?.('reader', e);
+    throw e;
+  } finally {
+    globalThis.dsbCrash?.reading(false);
+  }
 }
 
 /** What is being read now, and what became of bills that stay in the list: scan id → words. */

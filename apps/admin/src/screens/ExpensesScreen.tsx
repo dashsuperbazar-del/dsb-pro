@@ -1,3 +1,4 @@
+import { errorString, errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   getDayBook,
@@ -93,7 +94,7 @@ export function ExpensesScreen() {
       await load(s, d);
     })().catch((e) =>
       // Added to what is already said: an expense that is not confirmed must stay visible.
-      setMsg((m) => (m ? `${m} (Totals could not load: ${String(e)})` : String(e))),
+      setMsg((m) => (m ? `${m} (Totals could not load: ${errorString(e)})` : errorString(e))),
     );
   }, []);
 
@@ -102,7 +103,7 @@ export function ExpensesScreen() {
     if (date !== day) return;
     setDate(now);
     setToday(null);
-    void load(shop, now).catch((e) => setMsg((m) => m || String(e)));
+    void load(shop, now).catch((e) => setMsg((m) => m || errorString(e)));
   });
 
   async function submit(e: Event) {
@@ -121,14 +122,14 @@ export function ExpensesScreen() {
         mode: String(f.get('mode')),
       };
     } catch (err) {
-      setMsg(String(err));
+      setMsg(errorString(err));
       return;
     }
     // Durable before dispatch, or not sent at all.
     try {
       savePendingIntent(pendingKey(shop), { req, clientId }, { retry: isRetry });
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
       return;
     }
     setBusy(true);
@@ -177,7 +178,7 @@ export function ExpensesScreen() {
     try {
       await load();
     } catch (err) {
-      setMsg(`Expense posted. (Totals could not refresh: ${String(err)})`);
+      setMsg(`Expense posted. (Totals could not refresh: ${errorString(err)})`);
     }
   }
   // Another window's unconfirmed expense may still be stored: bring it up next, same id (VF-009).
@@ -204,7 +205,7 @@ export function ExpensesScreen() {
       setMsg('Expense voided; the audit record was preserved.');
       await load();
     } catch (err) {
-      setMsg(String(err));
+      setMsg(errorString(err));
     } finally {
       setBusy(false);
     }

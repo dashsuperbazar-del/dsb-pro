@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { toRupeeString } from '@dsb-pro/core';
 import {
@@ -174,10 +175,10 @@ export function AiDraftsPanel(props: {
               if (c.read?.strip?.page === i + 1) c.read.strip.doc = doc.id;
             kept.push(photo.id);
           } catch (e) {
-            missing = (e as Error).message;
+            missing = errorSays(e);
           }
       } catch (e) {
-        missing = (e as Error).message;
+        missing = errorSays(e);
       }
       // Shown in New Bill, where it stops the posting until the photo is added: this list is gone by then.
       if (missing)
@@ -188,7 +189,7 @@ export function AiDraftsPanel(props: {
       show({ key, draft }, lists);
       setTick((t) => t + 1);
     } catch (e) {
-      setError(`Could not open the draft: ${(e as Error).message}`);
+      setError(`Could not open the draft: ${errorSays(e)}`);
     } finally {
       setBusy('');
     }
@@ -229,7 +230,7 @@ export function AiDraftsPanel(props: {
     try {
       await leaveBillToClaude(d.id);
     } catch (e) {
-      setError(`Not changed: ${(e as Error).message}`);
+      setError(`Not changed: ${errorSays(e)}`);
     } finally {
       setTick((t) => t + 1);
       setBusy('');
@@ -244,7 +245,7 @@ export function AiDraftsPanel(props: {
       await rejectAiDraft(d.id, note.trim());
       setTick((t) => t + 1);
     } catch (e) {
-      setError(`Could not reject: ${(e as Error).message}`);
+      setError(`Could not reject: ${errorSays(e)}`);
     } finally {
       setBusy('');
     }

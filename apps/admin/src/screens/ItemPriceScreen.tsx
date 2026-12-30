@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import '../quickBill.css';
 // Price Desk item page (owner/manager): photo, barcodes, units, prices per unit with margin/markup and below-cost
 // warning, 12-month sale/cost price chart (touch + table), buy history and demand. Owner decisions 4 Dec 2026.
@@ -137,7 +138,7 @@ export function ItemPriceScreen() {
         window.alert('New item created, but its price was not copied. Set it on the next page.');
       window.location.assign(`${appRoute.itemPrice}?id=${encodeURIComponent(created.id)}`);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
       setBusy(false);
     }
   }
@@ -212,14 +213,7 @@ export function ItemPriceScreen() {
         setToday(day);
         await loadPrices(id.shopId);
       } catch (e) {
-        if (alive)
-          setMsg(
-            navigator.onLine
-              ? e instanceof Error
-                ? e.message
-                : String(e)
-              : 'The item page needs the internet.',
-          );
+        if (alive) setMsg(navigator.onLine ? errorSays(e) : 'The item page needs the internet.');
       }
     })();
     return () => {
@@ -322,7 +316,7 @@ export function ItemPriceScreen() {
       setItem({ ...item, image_path: path });
       setMsg('Photo saved.');
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
     }
   }
   async function addCode(e: Event) {
@@ -339,7 +333,7 @@ export function ItemPriceScreen() {
       setBarcodes((v) => [...v, b]);
       setCode('');
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg(errorSays(err));
     }
   }
 

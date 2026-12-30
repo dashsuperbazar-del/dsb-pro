@@ -11,6 +11,7 @@ import {
 } from '@dsb-pro/adapters';
 import { useSession } from '../lib/useSession';
 import { PageHead } from '../components/Kit';
+import { CrashList } from '../components/CrashList';
 import { whenText } from '../lib/dayText';
 
 export function DevicesScreen() {
@@ -30,6 +31,7 @@ export function DevicesScreen() {
       <PageHead title="Devices" back="more" />
       <MyDevices userId={session.session.user.id} />
       {isOwner && <AllDevices selfUserId={session.session.user.id} />}
+      {(isOwner || session.membership.role === 'manager') && <CrashList />}
     </main>
   );
 }

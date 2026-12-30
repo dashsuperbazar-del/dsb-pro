@@ -1,5 +1,5 @@
 import { Sheet, StatGrid, StatTile } from '../components/Kit';
-import { errorText } from '../lib/friendlyError';
+import { errorSays, errorString, errorText } from '../lib/friendlyError';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { useLoad } from '../lib/useLoad';
 import { withAccountLock } from '../lib/accountLock';
@@ -376,7 +376,7 @@ export function CustomersScreen() {
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(about(selected, String(e)));
+      setError(about(selected, errorString(e)));
     } finally {
       setBusy(false);
     }
@@ -402,7 +402,7 @@ export function CustomersScreen() {
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(about(selected, String(e)));
+      setError(about(selected, errorString(e)));
     } finally {
       setBusy(false);
     }
@@ -432,7 +432,7 @@ export function CustomersScreen() {
       await refreshBase();
       await refreshCustomer();
     } catch (e) {
-      setError(about(row.customer_id, String(e)));
+      setError(about(row.customer_id, errorString(e)));
     } finally {
       setBusy(false);
     }
@@ -654,7 +654,7 @@ export function CustomersScreen() {
                       setMessage('Personal data erased. Bills and khata are kept.');
                       return refreshBase();
                     })
-                    .catch((e: unknown) => setError(String(e instanceof Error ? e.message : e)));
+                    .catch((e: unknown) => setError(errorSays(e)));
                 }}
               >
                 Erase personal data (DPDP)

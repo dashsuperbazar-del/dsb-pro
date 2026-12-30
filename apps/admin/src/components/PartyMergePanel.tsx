@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   getPartyMergePreview,
@@ -39,7 +40,7 @@ export function PartyMergePanel(props: {
     getPartyMergePreview(props.shopId, party.id, targetId).then(
       (p) => live && setPreview(p),
       (e: unknown) =>
-        live && setPreviewError(e instanceof Error ? e.message : 'Could not load the preview.'),
+        live && setPreviewError(e instanceof Error ? errorSays(e) : 'Could not load the preview.'),
     );
     return () => {
       live = false;
@@ -66,7 +67,7 @@ export function PartyMergePanel(props: {
       setConfirming(false);
     } catch (e) {
       // Keep the request id: trying again after a lost reply returns the same merge.
-      setError(e instanceof Error ? e.message : 'Could not merge the suppliers.');
+      setError(e instanceof Error ? errorSays(e) : 'Could not merge the suppliers.');
       setBusy(false);
       return;
     }
@@ -183,7 +184,8 @@ export function DuplicateBillsCheck(props: { shopId: string; partyId: string; pa
     listSupplierDuplicateBills(shopId, partyId).then(
       (g) => live && setGroups(g),
       (e: unknown) =>
-        live && setError(e instanceof Error ? e.message : 'Could not check for identical bills.'),
+        live &&
+        setError(e instanceof Error ? errorSays(e) : 'Could not check for identical bills.'),
     );
     return () => {
       live = false;

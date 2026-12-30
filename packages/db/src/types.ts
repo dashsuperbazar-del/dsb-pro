@@ -637,6 +637,68 @@ export type Database = {
           },
         ]
       }
+      crash_reports: {
+        Row: {
+          app_version: string
+          client_id: string | null
+          created_at: string
+          created_by: string | null
+          deleted_at: number | null
+          happened_at: string
+          id: string
+          kind: string
+          page: string
+          phone: string
+          place: string
+          tenant_id: string
+          times: number
+          updated_at: number
+          what: string
+        }
+        Insert: {
+          app_version?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          happened_at: string
+          id: string
+          kind: string
+          page?: string
+          phone?: string
+          place?: string
+          tenant_id: string
+          times?: number
+          updated_at?: number
+          what?: string
+        }
+        Update: {
+          app_version?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: number | null
+          happened_at?: string
+          id?: string
+          kind?: string
+          page?: string
+          phone?: string
+          place?: string
+          tenant_id?: string
+          times?: number
+          updated_at?: number
+          what?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crash_reports_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           address: string | null
@@ -5459,6 +5521,7 @@ export type Database = {
         Returns: Json
       }
       ai_catalog: { Args: { p_q: string }; Returns: Json }
+      ai_crash_reports: { Args: { p_days?: number }; Returns: Json }
       ai_draft_photo: {
         Args: { p_base64: string; p_draft_id: string; p_mime: string }
         Returns: Json
@@ -5768,6 +5831,10 @@ export type Database = {
       dsb_client_error: {
         Args: { p_message: string; p_sqlstate: string }
         Returns: string
+      }
+      dsb_crash_number: {
+        Args: { p_else: number; p_max: number; p_text: string }
+        Returns: number
       }
       dsb_customer_has_history: {
         Args: { p_customer_id: string }
@@ -6888,6 +6955,7 @@ export type Database = {
       }
       remove_tenant_user: { Args: { p_user_id: string }; Returns: undefined }
       reopen_document_remark: { Args: { p_remark_id: string }; Returns: number }
+      report_crashes: { Args: { p_reports: Json }; Returns: number }
       reset_shop: {
         Args: { p_client_id: string; p_confirm: string }
         Returns: Json

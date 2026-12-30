@@ -102,6 +102,8 @@ export const ALLOWED_GROUPS = Object.freeze([
   'billreader',
   'ownreader',
   'aierrmask',
+  'crashlog',
+  'lowstock',
 ]);
 
 const VERSION_RE = /^[0-9]{4}$/;
@@ -327,6 +329,8 @@ const EXPECTED_IN_FLIGHT_GROUP_AND_PATH = Object.freeze({
   '0112': ['billreader', 'supabase/migrations/0112_bill_reader.sql'],
   '0113': ['ownreader', 'supabase/migrations/0113_own_reader.sql'],
   '0114': ['aierrmask', 'supabase/migrations/0114_ai_error_mask.sql'],
+  '0115': ['crashlog', 'supabase/migrations/0115_crash_reports.sql'],
+  '0116': ['lowstock', 'supabase/migrations/0116_low_stock_speed.sql'],
 });
 
 /**

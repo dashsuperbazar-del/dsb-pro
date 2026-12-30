@@ -1,5 +1,6 @@
 // "To verify (n)" (owner decision 4 Dec 2026, migration 0087): sale lines sold at a staff-typed price or below
 // cost. Owner/manager check each; a manager cannot check their own (the server refuses), the owner can.
+import { errorSays } from '../lib/friendlyError';
 import { listOpenPriceFlags, verifyPriceFlag, type PriceFlag } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
 import { rupees } from '../lib/money';
@@ -36,7 +37,7 @@ export function PriceFlagsPanel() {
       await verifyPriceFlag(f.id, save, crypto.randomUUID());
       setFlags((v) => (v ?? []).filter((x) => x.id !== f.id));
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     } finally {
       setBusy('');
     }

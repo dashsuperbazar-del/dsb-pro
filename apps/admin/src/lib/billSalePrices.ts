@@ -1,3 +1,4 @@
+import { errorSays } from './friendlyError';
 import type { Item, ItemPrice } from '@dsb-pro/adapters';
 import {
   lineUnitName,
@@ -454,7 +455,7 @@ export async function writePriceList(
     });
   } catch (e) {
     // No answer: some or all may be saved. The same ids are sent again, so nothing is saved twice.
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorSays(e);
     return writes.map((write) => ({ write, message }));
   }
 }

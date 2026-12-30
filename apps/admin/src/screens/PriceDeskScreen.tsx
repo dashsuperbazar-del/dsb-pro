@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import '../quickBill.css';
 // Price Desk list (owner/manager only — shows cost). Owner decisions 4 Dec 2026: last buy cost, retail, wholesale and
 // margin per unit; "Missing sale price (n)" first; each price links to the item price page (✎ when unset). Each save is a new dated
@@ -60,7 +61,7 @@ export function PriceDeskScreen() {
     } catch (e) {
       setErr(
         navigator.onLine
-          ? `Could not load prices: ${e instanceof Error ? e.message : String(e)}`
+          ? `Could not load prices: ${errorSays(e)}`
           : 'Price Desk needs the internet. Connect and try again.',
       );
     }

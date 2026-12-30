@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBillReader, removeBillReader, setBillReader, type BillReader } from '@dsb-pro/adapters';
 import { readingProblem } from '../lib/billReading';
@@ -45,7 +46,7 @@ export function BillReaderPanel({ shopId }: { shopId: string }) {
       setToken('');
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorSays(e));
     } finally {
       setBusy(false);
     }

@@ -106,6 +106,7 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
         started: number;
         finished?: number;
         failed?: boolean;
+        why?: string;
         detail?: string;
       }[] = [];
       const pending = new Map<Request, (typeof requests)[number]>();
@@ -146,6 +147,7 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
         const row = pending.get(request);
         if (row) {
           row.failed = true;
+          row.why ??= request.failure()?.errorText;
           row.finished = performance.now();
           pending.delete(request);
           lastActivity = performance.now();
@@ -153,7 +155,17 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
       });
       page.on('response', (response) => {
         const row = pending.get(response.request());
-        if (row && response.status() >= 400) row.failed = true;
+        if (row && response.status() >= 400) {
+          row.failed = true;
+          row.why = `${response.status()}`;
+          row.finished = performance.now();
+          // Sent again by the app on purpose (packages/adapters, answered): the clock of the API was a tick behind.
+          if (response.status() === 401)
+            void response
+              .text()
+              .then((said) => (row.failed = !/JWT issued at future/i.test(said)))
+              .catch(() => undefined);
+        }
       });
       // A request with no completion event for 60 s is not "live": run 38888120412 showed two sync pulls that
       // never reported finished/failed on the throttled profile while the app re-issued the same pages and
@@ -172,6 +184,12 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
           })
           .toBe(true);
       };
+      const failures = () =>
+        requests
+          .filter((row) => row.failed)
+          .map(
+            (row) => `${row.category} ${row.why}, ${Math.round(row.finished! - row.started)} ms`,
+          );
       const measured: {
         route: string;
         visit: string;
@@ -266,7 +284,9 @@ test.describe('SP0 read/navigation baseline (no optimization or live target)', (
         report.dom = await cdp.send('Memory.getDOMCounters');
         report.storage = await page.evaluate(() => navigator.storage.estimate());
         expect(blocked).toEqual([]);
-        expect(measured.every((row) => row.failedRequests === 0)).toBe(true);
+        // Every request of the whole run, not only those started while a page was timed: from 26 Dec on Home's low-stock
+        // list failed at every visit (0116), and this passed or failed by whether one fell into a timed window.
+        expect(failures()).toEqual([]);
         report.status = 'complete';
       } catch (error) {
         report.status = 'failed';

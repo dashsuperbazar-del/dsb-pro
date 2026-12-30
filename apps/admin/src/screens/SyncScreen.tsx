@@ -1,3 +1,4 @@
+import { errorSays } from '../lib/friendlyError';
 import { HomeRow } from '../components/HomeRow';
 import { ScrollTable } from '../components/ScrollTable';
 import { rupees } from '../lib/money';
@@ -42,7 +43,7 @@ export function SyncScreen() {
       setDashboard(await getSyncDashboard());
       setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
     }
   }
   useEffect(() => {
@@ -62,7 +63,7 @@ export function SyncScreen() {
       await fn();
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
     } finally {
       setBusy(false);
     }

@@ -15,10 +15,7 @@ let client: DsbSupabaseClient | undefined;
 const KEEPALIVE_RPCS = ['/rest/v1/rpc/set_item_price'];
 // The API's clock can be a tick behind the one that signed the token. It refuses before doing anything, so the same
 // request is simply sent once more, writes included.
-export async function keepaliveFetch(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> {
+async function answered(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const path = (() => {
     try {
@@ -43,6 +40,33 @@ export async function keepaliveFetch(
     return answer;
   await new Promise((r) => setTimeout(r, 1500));
   return send();
+}
+
+// 0115: a fault inside a function of our server reaches the screen as a sentence, without its code. Here every answer
+// passes. Noted: the function (or table) and the code, never the server's words. A refusal is no fault.
+const FAULT = /^(22|42(?!501)|57014|XX|PGRST20)/;
+async function noteFault(input: RequestInfo | URL, answer: Response) {
+  if (answer.status < 400) return;
+  const asked = /\/rest\/v1\/(?:rpc\/)?(\w+)/.exec(
+    input instanceof Request ? input.url : `${input}`,
+  );
+  // Never about the reports themselves: that would go on for ever.
+  if (!asked || asked[1] === 'report_crashes') return;
+  const { code } = (await answer.clone().json()) as { code?: unknown };
+  if (FAULT.test(`${code}`))
+    (globalThis as { dsbCrash?: (kind: string, e: object) => void }).dsbCrash?.('shown', {
+      name: 'server',
+      message: asked[1],
+      code,
+    });
+}
+export async function keepaliveFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const answer = await answered(input, init);
+  noteFault(input, answer).catch(() => undefined);
+  return answer;
 }
 
 export function getSupabaseClient(): DsbSupabaseClient {

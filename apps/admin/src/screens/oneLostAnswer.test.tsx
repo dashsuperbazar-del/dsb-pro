@@ -48,6 +48,7 @@ const api = vi.hoisted(() => ({
   listInvites: vi.fn(),
   listTenantUsers: vi.fn(),
   listDevices: vi.fn(),
+  listCrashes: vi.fn(),
   listSupplierBills: vi.fn(),
   listSupplierPayments: vi.fn(async () => []),
   listPurchaseHistory: vi.fn(async () => []),
@@ -611,10 +612,14 @@ test('Team and Devices: members, invites and devices are asked again', async () 
   api.listInvites.mockResolvedValue([]).mockImplementationOnce(lost);
   api.listTenantUsers.mockResolvedValue([]).mockImplementationOnce(lost);
   api.listDevices.mockResolvedValue([]).mockImplementationOnce(lost).mockImplementationOnce(lost);
-  for (const page of [<TeamScreen />, <DevicesScreen />]) {
+  api.listCrashes.mockResolvedValue([]).mockImplementationOnce(lost);
+  for (const [page, lists] of [
+    [<TeamScreen />, 2],
+    [<DevicesScreen />, 3],
+  ] as const) {
     await mount(page);
     await wait(10);
-    expect(alerts().filter((a) => a!.includes(TRYING))).toHaveLength(2);
+    expect(alerts().filter((a) => a!.includes(TRYING))).toHaveLength(lists);
     await wait(5000);
     expect(alerts()).toEqual([]);
     await act(async () => render(null, host));

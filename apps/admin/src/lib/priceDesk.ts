@@ -1,6 +1,7 @@
 // Price Desk (owner decisions 4 Dec 2026): cost / retail / wholesale / margin per unit level, items with no sale
 // price first, inline edits saved one by one (each save = a new dated item_prices row, history kept).
 // Cost is converted between unit levels ONLY through costInUnit (box ≠ pc can never give a wrong margin).
+import { errorSays } from './friendlyError';
 import {
   marginBp,
   markupBp,
@@ -162,7 +163,7 @@ export async function saveAll(
       await save(edit);
       out.push({ edit, ok: true });
     } catch (e) {
-      out.push({ edit, ok: false, error: e instanceof Error ? e.message : String(e) });
+      out.push({ edit, ok: false, error: errorSays(e) });
     }
   }
   return out;

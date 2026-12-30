@@ -1,4 +1,5 @@
 // K7: expiry date per line of a posted purchase bill (owner/manager). Metadata only: cost and stock never use it.
+import { errorSays } from '../lib/friendlyError';
 import { listExpiryMarks, setPurchaseLineExpiry } from '@dsb-pro/adapters';
 import { useEffect, useState } from 'preact/hooks';
 
@@ -22,7 +23,7 @@ export function BillExpiry({ lines }: { lines: Line[] }) {
       setMarks((m) => ({ ...m, [id]: v }));
       setMsg('Expiry saved.');
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(errorSays(e));
     }
   }
   return (

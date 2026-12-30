@@ -2,7 +2,7 @@ import { BillExpiry } from '../components/BillExpiry';
 import { DocCard, Tabs } from '../components/Kit';
 import { billMark } from '../lib/docStatus';
 import { dayText } from '../lib/dayText';
-import { errorText } from '../lib/friendlyError';
+import { errorSays, errorText } from '../lib/friendlyError';
 import { formatQuantity } from '@dsb-pro/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Item } from '@dsb-pro/adapters';
@@ -602,7 +602,7 @@ export function PurchasesScreen({ url }: { url?: string }) {
       img.onload = () => w.print();
       w.document.body.appendChild(img);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorSays(e));
     }
   }
   return (

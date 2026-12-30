@@ -47,3 +47,19 @@ test('offline: first failure offers Try again, a second failure asks to reload',
   await flush();
   expect(host.textContent).toContain('needs the latest version');
 });
+
+test('a page that does not open is reported (0115), and shown the same without crash.js', async () => {
+  setOnline(true);
+  const crash = vi.fn();
+  vi.stubGlobal('dsbCrash', crash);
+  const why = new TypeError('Failed to fetch dynamically imported module');
+  const Screen = lazyScreen(() => Promise.reject(why));
+  await act(async () => render(<Screen />, host));
+  await flush();
+  expect(crash.mock.calls).toEqual([['load', why]]);
+  vi.stubGlobal('dsbCrash', undefined);
+  act(() => render(null, host));
+  await act(async () => render(<Screen />, host));
+  await flush();
+  expect(host.textContent).toContain('needs the latest version');
+});
