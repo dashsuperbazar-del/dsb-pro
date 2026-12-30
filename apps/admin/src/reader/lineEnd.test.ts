@@ -51,8 +51,8 @@ const bill = (text: string, amount: number, known: Known, more: Put[3] = by) =>
     known,
   )!;
 /** Item, count, unit, flags. An item or a count that is asked for is null. */
-const read = (text: string, amount: number, known: Known) => {
-  const l = bill(text, amount, known).lines[1]!;
+const read = (text: string, amount: number, known: Known, more?: Put[3]) => {
+  const l = bill(text, amount, known, more).lines[1]!;
   return [
     l.flags.includes('name_unclear') ? null : l.item_id,
     l.flags.includes('qty_unclear') ? null : l.qty,
@@ -60,6 +60,7 @@ const read = (text: string, amount: number, known: Known) => {
     l.flags.join(),
   ];
 };
+const pkt: Unit[] = [['Pkt']];
 const pc: Unit[] = [['Pc']];
 const kg: Unit[] = [['Kg']];
 const dozen: Unit[] = [['Dozen', 12], ['Pc']];
@@ -158,12 +159,7 @@ describe('a size or a price point that may be of the name', () => {
   });
   test('a figure that is neither count nor rate is of the name', () => {
     const two = shop([['Hing jeera', pc, 24], ['Hing jeera 10', pc]]); // prettier-ignore
-    expect(read('Hing jeera 10 24', 576, two)).toEqual([
-      'Hing jeera 10',
-      null,
-      1,
-      'qty_unclear,check',
-    ]);
+    expect(read('Hing jeera 10 24', 576, two)).toEqual(['Hing jeera 10', 24, 1, 'check']);
   });
   test('a size that no item of the shop has is asked, it is not left out', () => {
     expect(read('Besan 500g x 10', 460, known)[0]).toBeNull();
@@ -254,5 +250,165 @@ describe('a count read clearly', () => {
     // 10 at ₹98, up from ₹70: not 14.
     expect(read('Badi mix - 10', 980, known)[1]).toBeNull();
     expect(read('Badi mix - 14', 980, known)[1]).toBe(14);
+  });
+});
+
+describe('a figure or a word that nothing on the line explains', () => {
+  const known = shop([
+    ['Besan', kg, 45], ['Besan 1kg', pkt, 46], ['Good Day', pc, 9], ['Good Day 10', pc, 8.5], ['Suji', kg, 45], ['Suji 500g', pkt, 23],
+    ['Rin bar', pc, 10], ['Atta mini', kg, 72], ['Atta mini Rs 5', pc, 72],
+  ]); // prettier-ignore
+  test('is never left out without a word: a sign of the size or the price point was misread', () => {
+    for (const [text, amount] of [
+      ['Suji 5009 10 x 45', 450],
+      ['Suji 1K9 10 x 45', 450],
+      ['Good Day 1O 12 x 9', 108],
+      ['Rin bar 72 24 pcs x 10', 240],
+      ['Atta mini Rs S 24', 1728],
+    ] as const)
+      expect([text, read(text, amount, known)[3]]).toEqual([text, expect.stringMatching(/./)]);
+  });
+  test('while a line of which all is known needs no look', () => {
+    expect(read('Suji 10 x 45', 450, known)).toEqual(['Suji', 10, 1, '']);
+    expect(read('Rin bar 24 pcs x 10', 240, known)).toEqual(['Rin bar', 24, 1, '']);
+  });
+  test('the packet of one kilo at a new price is no loose kilo', () => {
+    // Ten packets at ₹90, or ten loose kilos: the 1 of "1kg" is no box of ten.
+    const two = shop([['Besan', kg, 90], ['Besan 1kg', pkt]]); // prettier-ignore
+    const [item, qty, , flags] = read('Besan 1kg 10 x 90', 900, two);
+    expect([item, qty, flags]).toEqual(['Besan 1kg', 10, expect.stringContaining('check')]);
+  });
+  test('the longer name stands there too, though the short one costs just that', () => {
+    const two = shop([['Bulb gold', pc, 5], ['Bulb gold Rs 5', pc, 3]]); // prettier-ignore
+    expect(read('Bulb gold Rs 5 100 pcs', 500, two)[3]).toContain('check');
+  });
+});
+
+describe('what was remembered of an earlier bill', () => {
+  const known: Item[] = [
+    ['Besan', kg, 90], ['Besan 1kg', pkt, 92], ['Good Day', pc, 9], ['Good Day 10', pc, 8.5], ['Jumbo wash', pc, 5], ['Jumbo wash Rs 10', pc, 8.5],
+    ['Lota masala', pkt, 10], ['Lota masala 1 ltr', pc, 10], ['Tel plain', pc, 22], ['Steel bowl', pc, 40],
+  ]; // prettier-ignore
+  test('"Besan 1kg" is all of that name: a later "Besan" is not the packet', () => {
+    const after = shop(known, [['Besan 1kg', 'Besan 1kg'], ['Good Day 10', 'Good Day 10'], ['Good Day 10 Pcs', 'Good Day 10']]); // prettier-ignore
+    expect(read('Besan 10 x 90', 900, after)).toEqual(['Besan', 10, 1, '']);
+    expect(read('Good Day 12 x 9', 108, after)).toEqual(['Good Day', 12, 1, '']);
+  });
+  test('the figure of the name stays with it, what was bought does not', () => {
+    const after = shop(known, [['Jum wash Rs 10 100-17', 'Jumbo wash Rs 10'], ['Lota masa 1 lt 36 @ 12', 'Lota masala 1 ltr']]); // prettier-ignore
+    expect(read('Jum wash Rs 10 5', 50, after)[3]).toContain('check');
+    expect(read('Lota masala 20 pkts x 10', 200, after)).toEqual(['Lota masala', 20, 1, '']);
+  });
+  test('a figure in the middle of a name, and its last one', () => {
+    const two = shop([['Zutra 2 min', pc, 12], ['Zutra 2 min 10', pc, 13]], [['Zutra 2 min 10', 'Zutra 2 min 10']]); // prettier-ignore
+    expect(read('Zutra 2 min - 5', 60, two).slice(0, 2)).toEqual(['Zutra 2 min', 5]);
+  });
+  test('its size is that of the item, however it was written', () => {
+    const after = shop(known, [['Lota masa 1 lt 36 @ 12', 'Lota masala 1 ltr']]);
+    expect(read('Lota masa 1 ltr - 5', 50, after)).toEqual(['Lota masala 1 ltr', 5, 1, '']);
+  });
+  test('what was taught comes before a name that is only written alike', () => {
+    const after = shop([['Dahi 500g', pc], ['Nim dahi', pc]], [['Dahi 500gm 5', 'Nim dahi']]); // prettier-ignore
+    expect(read('Dahi 500gms - 12', 480, after)[0]).toBe('Nim dahi');
+    // The very name of the item stands before a writing like it.
+    expect(read('Dahi 500g - 12', 480, after)[0]).toBe('Dahi 500g');
+  });
+  test('a pick that went wrong once does not beat an item of just that name', () => {
+    const after = shop(known, [['Tel plain 40x22', 'Steel bowl']]);
+    expect(read('Tel plain - 20', 800, after)[3]).toContain('check');
+  });
+});
+
+describe('a rate with its paise apart', () => {
+  const known = shop([['Rin bar', pc, 10.25], ['Badi namkin', pc, 52.5]]); // prettier-ignore
+  test('is one figure, and its paise are no count', () => {
+    for (const text of [
+      'Rin bar 24 pcs 10-25',
+      'Rin bar 24 pcs 10 25',
+      'Rin bar 24 pcs 10,25',
+      'Rin bar 24 pcs 10=25',
+    ])
+      // prettier-ignore
+      expect([text, ...read(text, 246, known)]).toEqual([text, 'Rin bar', 24, 1, '']);
+    expect(bill('Rin bar 24 pcs 10-25', 246, known).lines[1]!.unit_price_paise).toBe(1025);
+    expect(read('Badi namkin 48 pcs 52-50', 2520, known).slice(0, 2)).toEqual(['Badi namkin', 48]);
+  });
+  test('money is never the count, whichever of the two comes first', () => {
+    // 288 pieces at ₹17 would come to the same.
+    const piece = shop([['Masala', dozen, 17, 2], ['Rin bar', pc, 10]]); // prettier-ignore
+    expect(read('Masala 17 dozen 288/-', 4896, piece).slice(0, 3)).toEqual(['Masala', 17, 1]);
+    expect(read('Badi namkin 52.5/- 12', 630, known).slice(0, 2)).toEqual(['Badi namkin', 12]);
+    // 15 came to ₹120, where one is ₹12: something was misread.
+    const [, qty, , flags] = read('Rin bar 15 pcs 12/-', 120, piece);
+    expect(qty).not.toBe(12);
+    expect(flags).not.toBe('');
+    // 12 at ₹10 would be just right, but the figure with the unit is the count.
+    expect(read('Rin bar 15 pcs 12', 120, piece)[1]).not.toBe(12);
+    // The 10 was read as letters: 12 at ₹10 would come to the same.
+    expect(read('Rin bar IO 12/-', 120, piece)[1]).not.toBe(12);
+    const none = shop([['Rin bar', pc]]);
+    expect(read('Rin bar 12/- 15', 180, none).slice(0, 2)).toEqual(['Rin bar', 15]);
+    // At the price of the last time nothing is left to ask.
+    expect(read('Rin bar 12/- 15', 180, shop([['Rin bar', pc, 12]]))).toEqual([
+      'Rin bar',
+      15,
+      1,
+      '',
+    ]);
+    // Also where the count is about what one cost before.
+    const usual = shop([['Rin bar', pc, 100]]);
+    expect(read('Rin bar 95/- 100', 9500, usual).slice(0, 2)).toEqual(['Rin bar', 100]);
+    expect(bill('Rin bar 12/- 15', 180, none).lines[1]!.unit_price_paise).toBe(1200);
+    expect(read('Rin bar 15 12/-', 200, none)[1]).toBe(15);
+    expect(read('Rin bar 15 pcs 12', 200, none)[1]).toBe(15);
+  });
+});
+
+describe('the amount gives a price that nobody writes', () => {
+  test('one of its figures may be another: to be compared', () => {
+    const known = shop([['Badi pen', pc, 92], ['Papad lal', pc, 18]]); // prettier-ignore
+    expect(read('Badi pen 100', 9200, known)[3]).toBe('');
+    expect(read('Badi pen 100', 9206, known)[3]).toBe('check');
+    expect(read('Papad lal 43', 768, known)[3]).toBe('check');
+  });
+  test('but the very price of the last bill is one', () => {
+    const known = shop([['Badi pen', pc, 76.39]]);
+    expect(read('Badi pen 72', 5500, known)[3]).toBe('');
+  });
+  test('"pk" is a packet and "dn" a dozen', () => {
+    const known = shop([['Tikona poha', pkt, 22], ['Badi mix', dozen, 144]]); // prettier-ignore
+    expect(read('Tikona poha 24 pk 22', 528, known)).toEqual(['Tikona poha', 24, 1, '']);
+    expect(read('Badi mix 4 dn 144', 576, known)).toEqual(['Badi mix', 4, 1, '']);
+  });
+});
+
+test('two items of one name, and only one was ever bought: to be compared, also where a letter was misread', () => {
+  const known = shop([['Papad jeera', pc, 40], ['papad Jeera', pc]]); // prettier-ignore
+  for (const text of ['Papad jeera - 12', 'Papad jeerra - 12'])
+    expect([text, ...read(text, 480, known)]).toEqual([text, 'Papad jeera', 12, 1, 'check']);
+  // Also what was remembered of one of them.
+  const after = shop([['Soap lal Rs 10', pc, 40], ['Soap lal 10/-', pc]], [['Soap lal ten', 'Soap lal Rs 10']]); // prettier-ignore
+  expect(read('Soap lal ten - 12', 480, after)[3]).toBe('check');
+});
+test('of two items that differ by a sign only, the one that is written letter for letter', () => {
+  const known = shop([['Dahi 500ml', pc, 40], ['Dahi 500g', pc, 40], ['Soap lal Rs 10', pc, 8.5], ['Soap lal 10/-', pc, 8.5]]); // prettier-ignore
+  expect(read('Dahi 500g - 12', 480, known).slice(0, 2)).toEqual(['Dahi 500g', 12]);
+  expect(read('Dahi 500ml - 12', 480, known).slice(0, 2)).toEqual(['Dahi 500ml', 12]);
+  expect(read('Soap lal Rs 10 - 12', 102, known)[0]).toBe('Soap lal Rs 10');
+  expect(read('Soap lal 10/- - 12', 102, known)[0]).toBe('Soap lal 10/-');
+});
+
+describe('a figure behind the very name of an item, and no price to prove it', () => {
+  const known = shop([['Kitab lal', dozen], ['Kitab lal Rs 10', pc], ['Haldi gol', pc, 45]]); // prettier-ignore
+  test('is the count, to be compared', () => {
+    expect(read('Kitab lal Rs 10 - 36', 3906, known)).toEqual(['Kitab lal Rs 10', 36, 1, 'check']);
+    expect(read('Haldi gol 40', 1100, known)).toEqual(['Haldi gol', 40, 1, 'check']);
+    // 40, or 24 at the price of the last time: asked.
+    expect(read('Haldi gol 40', 1080, known)[1]).toBeNull();
+  });
+  test('unless it may be a size, gives a far-off price, or was hardly read', () => {
+    expect(read('Kitab lal 250', 5000, known)[1]).toBeNull();
+    expect(read('Haldi gol 3', 1100, known)[1]).toBeNull();
+    expect(read('Kitab lal Rs 10 - 36', 3906, known, { sure: 0.8 })[1]).toBeNull();
   });
 });

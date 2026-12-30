@@ -88,7 +88,7 @@ test('"-36p" may be 36 pieces or 3 kg: as it reads, to be compared, unless the a
 describe('what is no such count stays asked for, or as it was', () => {
   test('the amount does not divide by it', () => {
     for (const [text, amount] of [
-      ['Badi mix-7Dn.', 1230],
+      ['Badi mix-7Dm.', 1230],
       ['Sewai lamba-206', 2447],
       ['Papad jeera -9 pm.', 1000],
     ] as const)
@@ -439,6 +439,7 @@ describe('figures inside or at the end of a name', () => {
     expect(read('Zutra gol 100g 1 kg x 23', 23, sized)).toEqual(['Zutra gol 100g', 1]);
     expect(read('Zutra gol 100g special 6 kg x 40', 240, sized)).toEqual(['Zutra gol 100g special', 6]); // prettier-ignore
     expect(read('Zutra 10 3 kg x 84', 252, points)).toEqual(['Zutra 10', 3]);
+    expect(line('Zutra 10 3 kg x 84', 252, points).unit_price_paise).toBe(8400);
     expect(read('Zutra 10 3 kg', 26, points)).toEqual(['Zutra 10', 3]);
   });
   test('sold under the plain name too: the price says which, else it is asked', () => {

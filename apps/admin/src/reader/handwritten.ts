@@ -869,13 +869,15 @@ function readBy(
 /** Every whole or part number that can be seen in the figures of a line, in the order written. */
 export function numbersIn(
   words: Word[],
-): { value: number; sure: number; unit: string; after: string; rate?: true }[] {
+): { value: number; sure: number; unit: string; after: string; digits: string; rate?: true }[] {
   const text = words.map((w) => w.text).join(' ');
   const sure = Math.min(1, ...words.map((w) => w.piece.sure));
   return [...text.matchAll(/([x×X*@=/-]?)\s*(\d+(?:\.\d+)?)(\/-)?\s*([a-zA-Z]*)/g)].flatMap((m) => {
     const value = plainFigure(m[2]!);
     // "54/-" is money, never a count.
     const rate = m[3] ? { rate: true as const } : {};
-    return value === null ? [] : [{ value, sure, unit: m[4]!, after: m[1]!, ...rate }];
+    return value === null
+      ? []
+      : [{ value, sure, unit: m[4]!, after: m[1]!, digits: m[2]!, ...rate }];
   });
 }

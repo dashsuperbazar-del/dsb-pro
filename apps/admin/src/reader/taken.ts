@@ -14,6 +14,8 @@ export type Taken = {
   /** What a word beside it says: goods that came back or never came, a discount, or no more than that it goes off.
    * 'paid': a payment, 'word': some other word. */
   says: 'back' | 'discount' | 'less' | 'paid' | 'word' | null;
+  /** Two of them, and only one was paid: "Short 90, Paid 1000". */
+  mixed: boolean;
   /** The words that stand beside it, for the owner. */
   text: string;
 };
@@ -108,6 +110,7 @@ export function takenOff(rows: Row[], goods: Row[], sum: number): Taken | null {
               : LESS.test(text)
                 ? 'less'
                 : null,
+      mixed: paid && off.length > 1 && [BACK, LESS, DISCOUNT].some((of) => of.test(text)),
       text: words.join(' '),
     };
   }

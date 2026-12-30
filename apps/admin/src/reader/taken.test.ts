@@ -311,3 +311,19 @@ describe('no quantity changes for what is no missing goods', () => {
     expect(money(off('620', 'You Saved', '8200')).total).toBe(8820);
   });
 });
+
+describe('a second look at what is taken off', () => {
+  test('no line is said to be short while the count of another one was not read', () => {
+    // ₹135 may just as well be of the line whose count is asked.
+    const list = memo([GOODS[0]!, GOODS[1]!, ['', 'Papad jar', '', '3000']]);
+    const b = read([...list, ...sums(['8820'], ['135', 'Short'], ['8685'])]);
+    expect(b.lines[2]!.flags).toContain('qty_unclear');
+    expect(b.lines.map((l) => l.received_qty ?? null)).toEqual([null, null, null]);
+    expect(b.ai_note).toMatch(/₹135 is taken off/);
+  });
+  test('goods that did not come and a payment below each other: not all of it is a payment', () => {
+    const b = read([...memo(), ...sums(['8820'], ['90', 'Short'], ['1000', 'Paid'], ['7730'])]);
+    expect(b.printed_total_paise).toBe(882000);
+    expect(b.ai_note).toMatch(/of ₹90 and ₹1,000 enter what was paid as a payment, and the rest/);
+  });
+});

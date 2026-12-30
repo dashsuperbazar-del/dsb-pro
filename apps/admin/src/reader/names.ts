@@ -338,7 +338,11 @@ export function whichItem(
     : [];
   // What this writing meant the last times comes before an item that is only called so.
   const taught = key ? list.filter((o) => keyOf(learned.get(o.itemId)?.text ?? '') === key) : [];
-  const meant = taught.length ? taught : same;
+  // "Soap Rs 10" and "Soap 10/-", "Dahi 500g" and "Dahi 500ml": the one that is written letter for letter.
+  const is = (n: string) => plain(n).replaceAll(' ', '') === text.replaceAll(' ', '');
+  const letters = same.filter((o) => [byId.get(o.itemId)!].some((i) => [i.name, ...(i.also ?? [])].some(is))); // prettier-ignore
+  const told = taught.filter((o) => is(learned.get(o.itemId)!.text));
+  const meant = told.length ? told : letters.length === 1 ? letters : taught.length ? taught : same;
   const priced = meant.filter((o) => o.cost >= 0.1);
   const exact = meant.length === 1 ? meant[0]! : priced.length === 1 ? priced[0]! : null;
   // At quite another price than ever: writing alone does not make it that item, nor its name where the figure of a
@@ -391,6 +395,8 @@ export function whichItem(
     sure &&
     // Two items of the very same name, "Badi 10" and "Badi 10/-": the price alone chose between them.
     k.items.filter((i) => keyOf(i.name) === keyOf(byId.get(itemId)!.name)).length < 2 &&
+    // What was taught once may have been a wrong pick, and another one is called just so.
+    same.every((o) => o === first) &&
     first.cost >= 0.2 &&
     (first.learned >= 0.86 || first.fit >= 0.93) &&
     names.some((n) => sameName(written, n));

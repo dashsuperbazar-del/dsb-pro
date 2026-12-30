@@ -33,6 +33,10 @@ causes, most frequent first. A check is passed by **evidence**, never by "looks 
    A repair is a change like any other: the second review found its worst fault in a repair of the first.
    Give the random input **what the shop has**: items, past prices, remembered writing. All bills before 30 Dec were read by a shop
    without any item, so nothing measured whether the right one was found; with 10,000 items the live reader found 2 of 40 clear lines.
+   And give the shop **items that are nearly the same**: loose, 1 kg and 500 g at almost one price, "10", "Rs 10" and "10/-", and damage a
+   sign of the name or size, not only of a figure. The second review of 30 Dec did, and mine was wrong without a word 57 times where the
+   live version was 12 times. One rule ended nearly all of it: **every figure and word of a line must be accounted for** (name, count, price),
+   else the line is shown beside the paper. Ask that of any code that interprets, before asking whether its answer looks likely.
 
 ## The checks
 
@@ -208,3 +212,8 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 30 Dec | My type check ran without the project files and passed code that did not compile                                                 | 11    | `pnpm typecheck`, never `tsc -p .`                 |
 | 30 Dec | A new test file of mine took the name of an old one and replaced its 18 tests (`git diff --stat`, before the push)               | 11    | `git status` must show it as new                   |
 | 30 Dec | Ten of 75 rules had no test that needed them; two were not needed at all and went                                                | 11    | break every rule, then ask whether it is needed    |
+| 30 Dec | Reader: a figure or word nothing explained ("Suji 5009 10 x 45") was left out, and the line looked sure (second review)          | 8     | `lineEnd.test.ts`; near-alike items, damaged signs |
+| 30 Dec | Reader: "Besan 1kg" remembered from a printed bill was kept as "Besan", so later loose Besan became the packet (second review)   | 3     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: the paise of "10-25", and the rate of "15 pcs 12/-", were taken for the count (second review, my own test)               | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: the 1 of "1kg 10 x 90" was multiplied like a box of ten (second review)                                                  | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: one wrong pick remembered beat the item that is called just so, without a word (second review)                           | 4     | `lineEnd.test.ts`                                  |

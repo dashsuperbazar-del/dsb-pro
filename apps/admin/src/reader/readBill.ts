@@ -273,7 +273,7 @@ function printedName(head: Row[], about: About): string | undefined {
 
 const SAME: Record<string, string> = {
   kgs: 'kg', gms: 'g', gm: 'g', ltrs: 'l', ltr: 'l', pcs: 'pc', nos: 'pc', no: 'pc', pkts: 'pkt', packet: 'pkt',
-  packets: 'pkt', pack: 'pkt', packs: 'pkt', dz: 'dozen', dzn: 'dozen', doz: 'dozen', dozens: 'dozen', ctns: 'ctn',
+  packets: 'pkt', pack: 'pkt', packs: 'pkt', pk: 'pkt', pks: 'pkt', dn: 'dozen', dz: 'dozen', dzn: 'dozen', doz: 'dozen', dozens: 'dozen', ctns: 'ctn',
   carton: 'ctn', cartons: 'ctn', cases: 'case', bx: 'box', boxes: 'box', bags: 'bag', bundles: 'bundle', bdl: 'bundle',
   jars: 'jar', sets: 'set', tins: 'tin', btls: 'bottle', btl: 'bottle', bottles: 'bottle', strips: 'strip', piece: 'pc',
   pieces: 'pc', ps: 'pc',
@@ -288,6 +288,7 @@ const tidy = (t: string) =>
 const levelOf = (item: KnownItem, unit: string) =>
   unit ? (item.units.find((u) => unitKey(u.name) === unitKey(unit))?.level ?? null) : null;
 
+const figuresOf = (t: string) => [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 /** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
 const without = (t: string, loose = false) => {
   // "CHINI 50KG 10-0 pkt 55.50/Kg"
@@ -298,8 +299,12 @@ const without = (t: string, loose = false) => {
 /** The same for writing that is remembered. What it is called tells whether a figure in it is of the name. */
 const remembered = (t: string, item: KnownItem | undefined): string => {
   const names = item ? [item.name, ...(item.also ?? [])] : [];
-  const one = withoutCount(t);
-  if (names.some((n) => keyOf(n) === keyOf(one))) return one;
+  // "Good Day 10" is all of that item's name, and no ten of "Good Day".
+  if (names.some((n) => keyOf(n) === keyOf(t))) return t;
+  // "Shampoo Jum Rs 10 100-17" of "Shampoo Jumbo Rs 10": the first figure is that of the name.
+  const [, begin, figure] = /^(\D*[a-z]\D*)(\d+)(?!\d|\.\d)/i.exec(t) ?? [];
+  const own = figure && names.find((n) => figuresOf(n).at(-1) === Number(figure));
+  if (own) return begin + own.slice(own.lastIndexOf(figure!));
   // "Sugar 5 kg x 42" of what is sold by the kilo.
   const loose =
     !!item && sizeIn(item.name) === null && item.units.some((u) => SIZE_UNIT.test(u.name));
@@ -336,8 +341,17 @@ const withoutCount = (t: string) =>
 const plainFigures = (g: Goods) =>
   numbersIn(g.middle).filter(
     // Behind an item's own name "3 kg" is what was bought; behind a size it is one more figure of that.
-    (n) => (g.named ? !SMALL.test(n.unit) : !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name)),
+    (n) => !SIZE_UNIT.test(n.unit) || !/\d/.test(g.name),
   );
+/** The one that is the count: "15 pcs" of "15 pcs 12", never the money of "12/-". */
+const countOn = (all: ReturnType<typeof numbersIn>) => {
+  const nums = all.filter((n) => !n.rate);
+  return (
+    nums.findLast((n) => isUnit(n.unit) && !SIZE_UNIT.test(n.unit)) ??
+    nums.findLast((n) => !SIZE_UNIT.test(n.unit)) ??
+    nums.findLast((n) => !SMALL.test(n.unit))
+  );
+};
 const off = (a: number, b: number) => Math.abs(a / b - 1);
 const gives = (paise: number, amount: number) =>
   Math.abs(paise - amount) <= Math.max(50, amount * 0.002);
@@ -349,6 +363,14 @@ function factorsOf(g: Goods) {
     for (let i = j - 1; i >= 0; i--)
       if (g.amount && gives(nums[i]!.value * nums[j]!.value * 100, g.amount))
         return [nums[i]!, nums[j]!] as const;
+  // "24 pcs 10-25" for 246: ten rupees and 25 paise.
+  for (let j = nums.length - 1; j > 0; j--) {
+    const [r, p] = [nums[j - 1]!, nums[j]!];
+    const rate = { ...r, value: r.value + p.value / 100, unit: '', rate: true as const };
+    if (/^\d\d$/.test(p.digits) && Number.isInteger(r.value) && !isUnit(r.unit) && g.amount)
+      for (const q of nums.slice(0, j - 1))
+        if (Math.abs(q.value * rate.value * 100 - g.amount) <= 50) return [q, rate] as const;
+  }
   return null;
 }
 /** "Good Day 5 x 20" is 20 of "Good Day 5", or 5 of "Good Day" at 20: every name of an item that the line begins with. */
@@ -378,14 +400,68 @@ function waysOf(g: Goods, names: Set<string | null>): Goods[] {
     const after = more && { said: { qty: more.qty, unit: more.unit } };
     if (said && !more?.free) put({ ...rest, name, named: true, ...after });
   }
-  for (let n = 1; n <= words.length; n++)
+  for (let n = 1; n <= words.length; n++) {
+    // "500 ml - 12": the ml goes with the 500.
     put({
       ...g,
       name: [g.name, ...words.slice(0, n).map((w) => w.text)].join(' '),
       named: true,
       middle: words.slice(n),
     });
+  }
   return [...out.values()];
+}
+/** The figures of a line that are neither its count nor what one costs. */
+function spare(figures: number[], count: Count, amount: number | null, last: number | null) {
+  const left = [...figures];
+  const take = (is: (n: number, i: number) => boolean) => {
+    const i = left.findIndex(is);
+    if (i >= 0) left.splice(i, 1);
+    return i;
+  };
+  for (const n of count.of ?? [count.qty]) take((x) => x === n);
+  const each = count.rate ?? (amount && count.how !== 'none' ? amount / count.qty : null);
+  const like = (n: number) =>
+    (each !== null && off(n * 100, each) <= 0.002) || (last !== null && off(n * 100, last) <= 0.04);
+  // "10-25" and "52-00": the paise stand apart.
+  const paise = (n: number, i: number) => each !== null && n * 100 + left[i + 1]! === each;
+  const at = take(paise);
+  if (at >= 0) left.splice(at, 1);
+  else take(like);
+  return left;
+}
+
+const wordsOf = (t: string) =>
+  (t.toLowerCase().match(/[a-z]+/g) ?? []).filter(
+    (w) => !isUnit(w) && !/^(?:x|rs|re|per)$/.test(w),
+  );
+/** A word, or the S of "S/-", is no part of the name. */
+function strange(text: string, name: string): boolean {
+  const [on, own] = [wordsOf(text), wordsOf(name)];
+  const joined = own.join('');
+  return on.some(
+    (w) =>
+      !own.some((o) => alike(w, o) >= 0.7) &&
+      !(w.length > 2 && joined.includes(w)) &&
+      on.join('') !== joined,
+  );
+}
+/** A figure stands on the line that is not of the item's name, not the count and not the price: whatever it is, it was
+ * not understood. */
+function unexplained(
+  text: string,
+  names: string[],
+  count: Count,
+  amount: number | null,
+  last: number | null,
+): boolean {
+  const all = figuresOf(text);
+  return names.every((name) => {
+    if (strange(text, name)) return true;
+    const left = [...all];
+    for (const n of figuresOf(name)) if (left.includes(n)) left.splice(left.indexOf(n), 1);
+    return spare(left, count, amount, last).length > 0;
+  });
 }
 /** How well a way to take the line explains it: 0 not at all, 1 as far as its figures go, 2 its price too, 3 to the point. */
 function explains({ g, match, count }: Omit<Line, 'text'>, line: Goods): number {
@@ -395,23 +471,19 @@ function explains({ g, match, count }: Omit<Line, 'text'>, line: Goods): number 
   const { last } = match;
   // Without a figure behind the name the usual price alone gave the count.
   const cost = !nums.length && count.how === 'worked' ? 0.2 : match.cost;
-  const like = (n: number) => last !== null && off(n * 100, last) <= 0.04;
   // A figure that is neither count nor rate is of a name that is not this one: "Besan 1 kg x 10" is no loose Besan.
-  const all =
-    nums.length < 2
-      ? !nums.some((n) => SMALL.test(n.unit))
-      : nums.length === 2 &&
-          (!!two || nums.some((n, i) => like(n.value) && nums[1 - i]!.value === count.qty))
-        ? true
-        : nums.length === 3 && count.unitDoubt;
-  if (!all) return nums.some((n) => SIZE_UNIT.test(n.unit)) ? 0 : 0.5;
+  const figures = [...(g.said ? [g.said.qty] : []), ...nums.map((n) => n.value)];
+  if (spare(figures, count, g.amount, last).length || nums.some((n) => SMALL.test(n.unit)))
+    return nums.some((n) => SIZE_UNIT.test(n.unit)) ? 0 : 0.5;
   // A count that stands on the paper comes before one that was worked out.
-  const most = count.how === 'none' || !match.sure ? 1 : count.how === 'worked' ? 2 : 3;
-  const fits = Math.min(most, cost >= 0.2 ? 3 : cost >= 0.1 ? 2 : 1);
+  const most = count.how === 'none' || !match.sure ? 1 : count.how === 'worked' ? 1.5 : 3;
+  const fits = Math.min(most, cost >= 0.2 ? 3 : cost >= 0.1 ? 2 : cost >= 0 ? 1 : 0.9);
   // "Badi 20 pcs x 17" for 340: the 20 is the count, unless the price says otherwise.
   const pair = !two && fits < 2 ? factorsOf(line) : null;
   // "Badi 10 - 3 pcs": the 3 is.
-  return pair && !(isUnit(pair[1].unit) && !isUnit(pair[0].unit)) ? 0 : fits;
+  if (!pair || (isUnit(pair[1].unit) && !isUnit(pair[0].unit))) return fits;
+  // "Badi 10 5" may be five of "Badi 10" all the same.
+  return isUnit(pair[0].unit) ? 0 : 0.5;
 }
 /** Every count the last figure of a line can mean. An × or a unit is easily read as a digit beside it; the figure
  * before it is the size, never the count. */
@@ -420,7 +492,8 @@ function countsIn(g: Goods): { whole: number[]; parts: number[] } {
   // "4 x 85": one of the two is the count, the first unless the other has a unit. What the item cost says which.
   const two = factorsOf(g);
   if (two) {
-    const [q, r] = isUnit(two[1].unit) && !isUnit(two[0].unit) ? [two[1], two[0]] : two;
+    const second = (isUnit(two[1].unit) && !isUnit(two[0].unit)) || (two[0].rate && !two[1].rate);
+    const [q, r] = second ? [two[1], two[0]] : two;
     return { whole: [q.value], parts: isUnit(q.unit) || r.value > 500 ? [] : [r.value] };
   }
   const part = plainFigures(g).at(-1);
@@ -428,7 +501,15 @@ function countsIn(g: Goods): { whole: number[]; parts: number[] } {
   // "2 kg" behind the very name of what is sold by the kilo.
   if (g.named && part && SIZE_UNIT.test(part.unit) && plainFigures(g).length === 1)
     return { whole: [part.value], parts: [] };
-  const text = [g.named ? '' : g.name, ...g.middle.map((w) => w.text)].join(' ');
+  // "24 pcs 10": the count is the figure that has a unit, but "12 pcs - 5" may be five of a name. "54/-" is money.
+  const counted = plainFigures(g).filter((n) => isUnit(n.unit) && !SIZE_UNIT.test(n.unit));
+  const one = counted.length === 1 && Number.isInteger(counted[0]!.value) ? counted[0]! : null;
+  const text =
+    one && !/[-=]/.test(plainFigures(g).at(-1)!.after)
+      ? one.digits
+      : [g.named ? '' : g.name, ...g.middle.map((w) => w.text)]
+          .join(' ')
+          .replace(/\d[\d.,]*\s?\/-/g, ' ');
   const out = new Set<number>();
   const all = [...text.matchAll(/\d+/g)];
   if (sizeIn(text) !== null && all.length < 2) return { whole: [], parts: [] };
@@ -439,7 +520,7 @@ function countsIn(g: Goods): { whole: number[]; parts: number[] } {
         if (n > 0 && m[0][a] !== '0') out.add(n);
       }
   const last = all.at(-1)?.[0] ?? '';
-  const whole = last.length <= 3 && Number(last) > 0 ? Number(last) : null;
+  const whole = one?.value ?? (last.length <= 3 && Number(last) > 0 ? Number(last) : null);
   return {
     whole: whole === null ? [] : [whole],
     parts: [...out].filter((n) => n !== whole),
@@ -454,6 +535,8 @@ type Count = {
   how: 'sure' | 'check' | 'worked' | 'none';
   /** That of the count, where it is not the one on the paper. */
   unit?: string;
+  /** The figures it was made of: 5 and 10 for "5 x 10 x 90". */
+  of?: number[];
   unitDoubt?: boolean;
 };
 const SIZE_UNIT = /^(kgs?|gms?|g|ml|ltrs?|l)$/i;
@@ -506,9 +589,12 @@ function countOf(
   if (amount > 0) {
     for (let i = 0; i + 2 < nums.length; i++) {
       const [a, b, c] = [nums[i]!, nums[i + 1]!, nums[i + 2]!];
+      // The 1 of "1 kg 10 x 90" is no box.
+      if (a.value === 1 || b.value === 1) continue;
       if (fits(a.value * b.value * c.value * 100) && a.value * b.value <= 5000)
         return {
           qty: a.value * b.value,
+          of: [a.value, b.value],
           rate: Math.round(c.value * 100),
           how: 'sure',
           unitDoubt: true,
@@ -525,7 +611,7 @@ function countOf(
       const weighed = item?.units.some((u) => SIZE_UNIT.test(u.name));
       const part = !Number.isInteger(a.value) && Number.isInteger(b.value) && !weighed;
       const swap =
-        !named && part
+        (!named && part) || (a.rate && !b.rate)
           ? true
           : !named && costs(a.value) && b.value <= 500 && !b.rate
             ? !costs(b.value)
@@ -540,8 +626,7 @@ function countOf(
     }
     if (g.said && last === null) return { qty: g.said.qty, rate: null, how: 'check' };
     // "Badi mix 500 g" is the size, not 500 of them. "Sugar 5 kg" may be what was bought.
-    const lastOne =
-      nums.findLast((n) => !SIZE_UNIT.test(n.unit)) ?? nums.findLast((n) => !SMALL.test(n.unit));
+    const lastOne = countOn(nums);
     // "60 pcs", or a 12 read without a doubt: the paper counts for more than what it cost the last time.
     const plainly =
       lastOne &&
@@ -581,7 +666,14 @@ function countOf(
         return {
           qty: near.q,
           rate: null,
-          how: near.q === q && near.off <= 0.02 ? 'sure' : 'check',
+          how:
+            near === all &&
+            near.q === q &&
+            near.off <= 0.02 &&
+            // 43 at ₹17.86 where it was ₹18, 100 at ₹92.06 where it was ₹92: one figure may be another.
+            (Math.abs(amount / q - last) < 1 || amount % (q * 50) === 0)
+              ? 'sure'
+              : 'check',
         };
       // At another price than before it is still what the paper says.
       if (g.said) return { qty: g.said.qty, rate: null, how: 'check' };
@@ -600,8 +692,14 @@ function countOf(
     }
   }
   // "Badi mix 500 g" is the size, not 500 of them. "Sugar 5 kg" may be what was bought.
-  const lastOne =
-    nums.findLast((n) => !SIZE_UNIT.test(n.unit)) ?? nums.findLast((n) => !SMALL.test(n.unit));
+  const lastOne = countOn(nums);
+  // "Kitab lal - 36": all the rest is the very name of an item. "Kitab lal 250" may be a size.
+  const alone = (n: (typeof nums)[number]) =>
+    !!g.named &&
+    n.sure >= 0.85 &&
+    nums.filter((o) => !o.rate).length === 1 &&
+    (/[-=]/.test(n.after) || n.value % 50 !== 0) &&
+    (last === null || off(amount / n.value, last) <= 0.5);
   const sizeBefore =
     sizeIn(g.name) !== null || (nums.length > 1 && SIZE_UNIT.test(nums.at(-2)!.unit));
   if (
@@ -613,7 +711,8 @@ function countOf(
     // "200 g 29": the figure after the size counts them.
     (/[x×X*]/.test(lastOne.after) ||
       isUnit(lastOne.unit) ||
-      (!lastOne.unit && lastOne.sure >= 0.9 && sizeBefore))
+      (!lastOne.unit && lastOne.sure >= 0.9 && sizeBefore) ||
+      alone(lastOne))
   )
     return { qty: lastOne.value, rate: null, how: 'check' };
   return { qty: 1, rate: null, how: 'none' };
@@ -758,6 +857,8 @@ function missing(
   off: number[],
   said: boolean,
 ): [line: number, count: number][] | null {
+  // Of a line whose count was not read nobody knows what one of it costs: it may be that one.
+  if (lines.some((l) => l.flags.includes('qty_unclear'))) return null;
   const found = off.map((paise) =>
     lines.flatMap((l, i): [number, number][] => {
       const each = eachOf(l);
@@ -824,9 +925,19 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   };
 
   const exactNames = new Set<string | null>(
-    known.items.flatMap((k) => [k.name, ...(k.also ?? [])]).map(keyOf),
+    [
+      ...known.items.flatMap((k) => [k.name, ...(k.also ?? [])]),
+      ...learnt.written.map((w) => w.text),
+    ].map(keyOf),
   );
   exactNames.delete(null);
+
+  /** All that an item was ever called here. */
+  const namesOf = (item: KnownItem) => [
+    item.name,
+    ...(item.also ?? []),
+    ...learnt.written.filter((w) => w.itemId === item.id).map((w) => w.text),
+  ];
 
   let brand = '';
   // "P1", "T14", "G2": a bill of short codes. A "55" among them is one more, its letter misread, and no size of the line above.
@@ -862,7 +973,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       const l = top.at(-1)!;
       if (best > 0 && l.match) {
         const { itemId } = l.match;
-        const also = all.some((w) => w.fits >= 2 && w.match?.itemId !== itemId);
+        const also = all.some((w, i) => {
+          const longer = i > all.indexOf(l) && w.fits > 0;
+          return w.match?.itemId === itemId ? longer && !w.match.sure : longer || w.fits >= 1;
+        });
         return {
           ...l,
           text,
@@ -870,7 +984,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
             ...l.match,
             // "Besan 2 kg" at the price of two loose kilos and at that of the packet: nobody can say which.
             sure: l.match.sure && (top.length < 2 || best < 3),
-            // Its count is on the paper, that of the other would only be worked out: to be compared.
+            // Another name explains it too, though not as well: to be compared.
             certain: l.match.certain && !also,
           },
         };
@@ -998,7 +1112,12 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
           `${name}: ${rs(Math.round(each!))} each here, ${rs(match!.last!)} the last time`,
         );
       // Not word for word what is known, or at another price: filled in, with the paper beside it to compare.
-      if (count.how === 'check' || !match!.certain) flags.push('check');
+      if (
+        count.how === 'check' ||
+        !match!.certain ||
+        unexplained(text, namesOf(item), count, g.amount, match!.last)
+      )
+        flags.push('check');
     } else if (
       table &&
       g.sure >= 0.9 &&
@@ -1107,9 +1226,11 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       if (says !== 'paid' && whole.total !== null) total = whole.total;
       notes.push(
         `${all} is taken off ${at} and ${rs(left)} is left: ${
-          says === 'paid'
-            ? 'enter it as a payment'
-            : 'enter it if it was paid, or if goods did not come'
+          taken.mixed
+            ? `of ${off.map(rs).join(' and ')} enter what was paid as a payment, and the rest as goods that did not come or a discount`
+            : says === 'paid'
+              ? 'enter it as a payment'
+              : 'enter it if it was paid, or if goods did not come'
         }`,
       );
     } else {
