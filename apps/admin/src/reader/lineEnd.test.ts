@@ -306,6 +306,11 @@ describe('what was remembered of an earlier bill', () => {
   test('its size is that of the item, however it was written', () => {
     const after = shop(known, [['Lota masa 1 lt 36 @ 12', 'Lota masala 1 ltr']]);
     expect(read('Lota masa 1 ltr - 5', 50, after)).toEqual(['Lota masala 1 ltr', 5, 1, '']);
+    // Read less clearly, no name counts as exact. The litre costs just this, and is still not on the paper.
+    const two = shop([['Lotas Masala', [['Ctn', 12], ['Pkt']], 120], ['Lotas Masala 1 ltr', pc, 10]], [['lotas masa 1 lt 36 @ 12', 'Lotas Masala 1 ltr']]); // prettier-ignore
+    expect(read('Lotas Masala 20 pkts X 10', 200, two, { sure: 0.82 })[3]).toContain(
+      'name_unclear',
+    );
   });
   test('what was taught comes before a name that is only written alike', () => {
     const after = shop([['Dahi 500g', pc], ['Nim dahi', pc]], [['Dahi 500gm 5', 'Nim dahi']]); // prettier-ignore
