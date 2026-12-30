@@ -224,3 +224,9 @@ output, "live" only after the deploy succeeded, untested things named as unteste
 | 30 Dec | Reader: "97.75 pcs", "12/pkt" and "65" for ₹65 were counts (third review)                                                        | 7     | `lineEnd.test.ts`                                  |
 | 30 Dec | Reader: "kilo", "pck" and "boxes" were in one list of units and not in the other (my look at needless flags)                     | 2     | `lineEnd.test.ts`                                  |
 | 30 Dec | A rule of mine that no test needed made 200 of 5,800 repeat lines ask for nothing: found by switching it off                     | 11    | switch off a doubtful rule, compare random runs    |
+| 30 Dec | Reader: "24 pcs Soap", "qty 24 rate 45" and ten more ways were nearly always asked; I had counted wrong lines only               | 8     | `order.test.ts`; results per way of writing        |
+| 30 Dec | Reader: "Bulb 6x9 6x50" lost its 6x9 and went to the plain item without a word; also live (random bills, a new seed)             | 8     | `order.test.ts`                                    |
+| 30 Dec | Reader: "@47" was the count, "200 ml" took the "200g" item, and line 5 of a numbered bill the "Mug 5"                            | 7     | `lineEnd.test.ts`                                  |
+| 30 Dec | Reader: goods with "disc 4%" on their own line were left out as the bill's discount (told); also live (my own test)              | 8     | `order.test.ts`                                    |
+| 30 Dec | Eleven of my 46 newest rules were not needed or had no test that needed them                                                     | 11    | break every rule before the review, not after      |
+| 30 Dec | A made-up sum in a test was that of a real bill, and I looked only after the push                                                | 12    | the private-figure check before every commit       |
