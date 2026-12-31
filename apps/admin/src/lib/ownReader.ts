@@ -5,6 +5,7 @@ import {
   getAiDraftPhotos,
   getShopSettings,
   listItemAliases,
+  startBillReading,
   type AiDraft,
   type AiDraftLine,
   type BillScan,
@@ -14,6 +15,7 @@ import {
 } from '@dsb-pro/adapters';
 import { canRead, readOnPhone, type BillDraft, type Known, type Progress } from '../reader';
 import { base64Bytes } from './aiDraftPhoto';
+import { readingSays } from './billReading';
 import { keepReaderMemory, keptReaderMemory } from './offlineSync';
 
 export { canRead };
@@ -179,6 +181,52 @@ export function readItHere(scanId: string, photos?: Blob[]) {
 }
 export const readsItself = (s: BillScan) =>
   canRead() && !s.scan_problem && !doing[s.id] && (tries()[s.id] ?? MOST) < MOST;
+/** The app was closed before Claude was asked, or closed by the phone while it read. */
+export const leftForClaude = (s: BillScan) =>
+  canRead() && !s.scan_problem && !doing[s.id] && tries()[s.id] === MOST;
+
+/** Bills for Claude, and when the server got each. */
+const forClaude = new Map<string, number>();
+const SOON = 45_000;
+let start: ReturnType<typeof setTimeout> | undefined;
+let more = 0;
+/**
+ * What the app cannot read goes to Claude by itself (owner, 31 Dec): no tap, no wait for the 4-hour check. Every start is a
+ * run of the owner's plan, so it waits a little for the next bill, and one start is for all of them. `since`: when the
+ * server got the bill; left out for one given back just now.
+ */
+export function giveToClaude(shopId: string, id: string, since = Infinity) {
+  if (!doing[id]) tell(id, { says: 'It goes to Claude.', busy: false });
+  forClaude.set(id, since);
+  startSoon(shopId, since === Infinity ? 3000 : SOON);
+}
+function startSoon(shopId: string, wait: number) {
+  clearTimeout(start);
+  start = setTimeout(() => void startClaude(shopId), wait);
+}
+async function startClaude(shopId: string) {
+  if (Object.values(doing).some((d) => d.busy)) return startSoon(shopId, SOON);
+  // One that was read here meanwhile, after a tap, is no longer among them.
+  const bills = [...forClaude].filter(([id]) => doing[id]);
+  forClaude.clear();
+  if (!bills.length) return;
+  try {
+    const r = await startBillReading(shopId);
+    for (const [id] of bills)
+      if (doing[id] && !doing[id].busy)
+        tell(id, r.state === 'none' ? null : { says: `Too unclear for the app. ${readingSays(r).text}`, busy: false }); // prettier-ignore
+    // Claude was at work already when these came: it may not have seen them.
+    const late = r.state === 'running' ? bills.filter(([, at]) => at > Date.parse(r.since!)) : [];
+    // Asked once: opening the app again does not ask again.
+    for (const b of bills) if (!late.includes(b)) setTries(b[0], MOST + 1);
+    if (!late.length) more = 0;
+    if (!late.length || more++ > 2) return;
+    late.forEach(([id, since]) => forClaude.set(id, since));
+    startSoon(shopId, Math.max(SOON, Date.parse(r.next!) - Date.now() + 5000));
+  } catch {
+    // Not set up, or no signal: the bill waits, with the button beside it.
+  }
+}
 
 /** The bills the owner wants read here, however unclear. */
 const tapped = new Set<string>();
@@ -194,7 +242,10 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
   const say = (says: string) => tell(s.id, { says, busy: true });
   say('Reading here…');
   setTries(s.id, (tries()[s.id] ?? 0) + 1);
-  const stays = (says: string) => tell(s.id, { says, busy: false });
+  const stays = (says: string) => {
+    tell(s.id, { says, busy: false });
+    if (!tapped.has(s.id)) giveToClaude(shop.shopId, s.id, Date.parse(s.created_at));
+  };
   try {
     const photos =
       photosOf.get(s.id) ??
@@ -213,9 +264,7 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
     const { poor, ...draft } = bill;
     if (poor && !tapped.has(s.id)) {
       setTries(s.id, MOST);
-      stays(
-        'Too unclear for the app, so it waits for Claude. Read here makes a draft of it anyway.',
-      );
+      stays('Too unclear for the app, so it goes to Claude. Read here makes a draft of it anyway.');
       return false;
     }
     const became = await fillBillScan(s.id, {

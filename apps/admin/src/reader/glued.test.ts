@@ -258,6 +258,12 @@ describe('a bill the app can hardly read', () => {
       read(rows(['K1>10X1210', '12100'], ['K2>2X1450', '2900'], ['Kewra', '300']))!.poor,
     ).toBeUndefined();
   });
+  test('names that cannot be read are of no use, though the sum agrees', () => {
+    const faint = junk.map((p): Put =>
+      /^\d+$/.test(p[0]) ? p : [p[0], p[1], p[2], { sure: 0.7 }],
+    );
+    expect(read([...faint, ['Total', 500, 640], ['1901', 790, 640]])!.poor).toBe(true);
+  });
 });
 
 describe('printed bills', () => {

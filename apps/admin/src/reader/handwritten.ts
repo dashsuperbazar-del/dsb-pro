@@ -54,6 +54,8 @@ export type Goods = {
   word?: string;
   /** The figure beside the amount that was left out, though nothing explains it. */
   left?: number;
+  /** Words behind the amount: many an owner notes there what the line is, in a hand of their own. */
+  beside?: { text: string; sure: number };
   /** How sure the name was read, 0 to 1. */
   sure: number;
 };
@@ -673,6 +675,7 @@ function readBy(
     if (f?.cut) here.push(partOf(words[f.at]!, 0, f.cut));
     const before = inOrder(here, called);
     const front = countFirst(before);
+    const own = f ? words.slice(f.at + 1).filter((w) => /[a-z]{3}/i.test(w.text) && !isUnit(w.text)) : []; // prettier-ignore
     const goods = {
       row: rows[i]!,
       ...parts(before),
@@ -687,6 +690,14 @@ function readBy(
       ...(saw ? { saw } : {}),
       ...(left ? { left } : {}),
       ...(f?.word && !settled && !saw ? { word: f.word } : {}),
+      ...(own.length
+        ? {
+            beside: {
+              text: own.map((w) => w.text).join(' '),
+              sure: Math.min(...own.map((w) => w.piece.sure)),
+            },
+          }
+        : {}),
     };
     // Where the figures stand by themselves they are read as they are.
     const glued =
@@ -718,7 +729,9 @@ function readBy(
     before.push(before.pop()!.slice(0, f.cut));
     return (
       /[a-z]/i.test(before.join('')) &&
-      /\d/.test(before.slice(1).join('') || before[0]!.slice(2)) &&
+      (/\d/.test(before.slice(1).join('') || before[0]!.slice(2)) ||
+        // "7 Up 50"
+        (/^\d{1,2}$/.test(before[0]!) && /[a-z]{2}/i.test(before[1] ?? ''))) &&
       !isHead(r)
     );
   };

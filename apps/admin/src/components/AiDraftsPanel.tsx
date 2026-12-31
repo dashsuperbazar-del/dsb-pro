@@ -17,7 +17,7 @@ import {
 } from '@dsb-pro/adapters';
 import { aiPhotoToBillDocument, keepBillPhoto, MISSING_PHOTOS } from '../lib/aiDraftPhoto';
 import { getOfflineRuntimeIdentity } from '../lib/offlineSync';
-import { readUnsent } from '../lib/ownReader';
+import { giveToClaude, readUnsent } from '../lib/ownReader';
 import { aiDraftToPurchaseDraft } from '../lib/aiDraftImport';
 import { confirmDiscard } from '../lib/dirtyGuard';
 import { BillScanBox } from './BillScanBox';
@@ -229,6 +229,7 @@ export function AiDraftsPanel(props: {
     setError('');
     try {
       await leaveBillToClaude(d.id);
+      giveToClaude(props.shopId, d.id);
     } catch (e) {
       setError(`Not changed: ${errorSays(e)}`);
     } finally {
