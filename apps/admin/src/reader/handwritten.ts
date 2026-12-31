@@ -690,7 +690,8 @@ function readBy(
       ...(saw ? { saw } : {}),
       ...(left ? { left } : {}),
       ...(f?.word && !settled && !saw ? { word: f.word } : {}),
-      ...(own.length
+      // "paid", "cash", "baki" say nothing of the goods, and are never learnt as the name of one.
+      ...(own.length && !onlyFootWords(own.map((w) => w.text).join(' '))
         ? {
             beside: {
               text: own.map((w) => w.text).join(' '),

@@ -1182,6 +1182,9 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       : !table && !g.checked && !g.said && factorsOf(g)
         ? withoutTwo(text, true)
         : without(text);
+    // The item in the word behind the amount.
+    const by = !table && !told && g.beside ? as(g, g.beside.text, g.beside.sure) : null;
+    const another = (id: string) => !!by?.match?.sure && by.match.itemId !== id;
     const [first, ...others] = told || table || g.checked ? [] : waysOf(g, exactNames);
     if (first) {
       const all = [first, ...others].map((way) => {
@@ -1215,7 +1218,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
             // "Besan 2 kg" at the price of two loose kilos and at that of the packet: nobody can say which.
             sure: l.match.sure && (top.length < 2 || best < 3),
             // Another name explains it too, though not as well: to be compared.
-            certain: l.match.certain && !also && !priced,
+            certain: l.match.certain && !also && !priced && !another(itemId),
           },
         };
       }
@@ -1223,9 +1226,8 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     // "Anmol1021": the figures after a name belong to the size and the quantity.
     const name = told ?? (table ? g.name : plainly.replace(/([a-z]{3})(\d)/gi, '$1 $2'));
     const l = as(g, name, told ? 1 : g.sure);
-    // What the owner wrote behind the amount says it where the line itself does not. Where the two disagree, or only that
-    // word knows it, the owner compares.
-    const by = !table && !told && g.beside ? as(g, g.beside.text, g.beside.sure) : null;
+    // What stands behind the amount says it where the line itself does not. Where the two disagree, or only that word
+    // knows it, the owner compares.
     if (!by?.match || (l.match?.sure && by.match.itemId === l.match.itemId)) return { ...l, text };
     const best =
       !l.match?.sure && (by.match.sure || by.match.score > (l.match?.score ?? 0)) ? by : l;

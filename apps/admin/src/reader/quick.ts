@@ -7,7 +7,7 @@ import { isUnit } from './said';
  * behind the count: a short word there may as well be the name. */
 const SHAPES: [unit: string, shape: RegExp][] = [
   ['kg', /^(?:k[gqyp9]?|[hl][gqy9]|6[gqy])$/i],
-  ['pkt', /^p(?:k[a-z]{1,2}|[ricln][cektls]s?|res|cks|ckt)$/i],
+  ['pkt', /^p(?:k[a-z]{1,2}|[ricln][cektls]s?|ckt)$/i],
   ['pcs', /^p[ces]?[esr]$/i],
   ['Dz', /^d(?:[zsr3]|o[z2s]|zn)$/i],
   ['pudi', /^pu[dt](?:i?[isyl]|ia|iya)s?$/i],

@@ -244,7 +244,8 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
   setTries(s.id, (tries()[s.id] ?? 0) + 1);
   const stays = (says: string) => {
     tell(s.id, { says, busy: false });
-    if (!tapped.has(s.id)) giveToClaude(shop.shopId, s.id, Date.parse(s.created_at));
+    // One that Claude gave back already would only come back again.
+    if (!s.scan_problem) giveToClaude(shop.shopId, s.id, Date.parse(s.created_at));
   };
   try {
     const photos =

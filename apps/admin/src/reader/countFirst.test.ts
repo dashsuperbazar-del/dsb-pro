@@ -68,6 +68,18 @@ test('only where the bill is written that way, and where the amount divides by i
     ]),
   );
   expect(both.lines[0]!.qty === 3 && !both.lines[0]!.flags.includes('qty_unclear')).toBe(false);
+  // 314 at ₹3, or 3 kg at ₹314.
+  expect(counts(paper([['314 Suji', 942], ['2 kg Maida', 90], ['4 kg Besan', 400]]))[0]).toBe(null); // prettier-ignore
+  // Three of seven lines are written that way, and one of two.
+  const seven: [string, number][] = [['3 ky Suji', 120], ['2 kg Maida', 90], ['4 kg Besan', 400], ['Badi lal', 30], ['Hing dana', 40], ['Poha tha', 60], ['Kaju tuk', 70]]; // prettier-ignore
+  expect(counts(paper(seven))[0]).toBe(null);
+  expect(counts(paper([['3 ky Suji', 120], ['Badi lal', 90]]))[0]).toBe(null); // prettier-ignore
+  // Without a name behind it, what looks like a unit may be the name.
+  const bare = read(paper([['5 pres', 245], ['3ky', 120], ['2 kg Maida', 90], ['4 kg Besan', 400]])); // prettier-ignore
+  expect(bare.lines.slice(0, 2).map((l) => l.source_text)).toEqual(['pres 5', 'ky 3']);
+  // The unit is clear, the count is not, and the amount does not divide by it.
+  const seven7 = read(paper([['7 pkt Badi', 100], ['2 kg Maida', 90], ['4 kg Besan', 400]], { sure: 0.7 })); // prettier-ignore
+  expect(seven7.lines.map((l) => l.flags.includes('qty_unclear'))).toEqual([true, false, false]);
   // No kilos on the bill: 214 is no 2 kg.
   expect(counts(paper([['214 Suji', 640], ['2 pkt Maida', 90], ['4 pkt Besan', 400]]))[0]).toBe(null); // prettier-ignore
 });
@@ -115,13 +127,23 @@ test("the owner's own word behind the amount says which item it is", () => {
 });
 
 test('another item behind the amount than the one on the line: the owner compares', () => {
-  const lines: [string, number, string?][] = [['Suji Rawa 3 kg', 120], ['Besan 4 kg', 400]]; // prettier-ignore
-  const alone = read(paper(lines, { sure: 0.97 }), shop).lines[0]!;
-  lines[0]![2] = 'poha thick';
-  const both = read(paper(lines, { sure: 0.97 }), shop).lines[0]!;
-  expect(alone.item_id).toBe('sj');
-  expect(both.item_id).toBe('sj');
-  expect(both.flags).toContain('check');
+  // Both at the price of the last time, so each name alone would be certain.
+  const known: Known = { ...shop, bought: ['sj', 'ph'].map((itemId) => ({ itemId, partyId: 'z', level: 1, paise: 4000 })) }; // prettier-ignore
+  const line = (beside?: string, name = 'Suji Rawa 3 kg') =>
+    read(paper([[name, 120, beside], ['Besan 4 kg', 400]], { sure: 0.97 }), known).lines[0]!; // prettier-ignore
+  expect(line()).toMatchObject({ item_id: 'sj', flags: [] });
+  expect(line('suji rawa')).toMatchObject({ item_id: 'sj', flags: [] });
+  expect(line('poha thick')).toMatchObject({ item_id: 'sj', flags: ['check'] });
+  // The same where the name on the line is not word for word that of the item.
+  expect(line(undefined, 'Suji Rava 3 kg').item_id).toBe('sj');
+  expect(line('poha thick', 'Suji Rava 3 kg')).toMatchObject({ item_id: 'sj', flags: ['check'] });
+});
+
+test('"paid" behind an amount is no name', () => {
+  for (const w of ['paid', 'cash', 'baki', 'Total']) {
+    const b = read(paper([['Suji Rawa 3 kg', 120, w], ['Besan 4 kg', 400]], { sure: 0.97 }), shop); // prettier-ignore
+    expect(b.lines[0]!.source_text).toBe('Suji Rawa 3 kg');
+  }
 });
 
 test('what was remembered from a posted bill holds that word too', () => {
