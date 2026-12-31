@@ -196,9 +196,12 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
 - **`leave_bill_to_claude`**: an unopened draft read by the phone goes back to waiting. "Ask Claude" (§13) and the 4-hour check stay as backup.
 - **Goes to Claude by itself** (owner, 31 Dec: "Scanner still unable to read handwritten bills"): a bill the app cannot read, or one given
   back with "Let Claude read it", starts the owner's reading task without a tap (`giveToClaude` in `lib/ownReader.ts`), 45 seconds after the
-  last such bill, so that several share one run. A bill that came after a run began is asked for once more when that run is over, at most three
-  times. Asked once per bill, also when the app is opened again; refused by the limit or not set up, it waits as before. A bill the
-  owner had read here with a tap is not sent. No photo goes anywhere new: it is the same task as the button's.
+  last such bill, so that several share one run. While a run may be at work no other is started: the bills that come meanwhile are kept, and one
+  start when it is over is for all of them (the length of a run is the server's `next` less its `since`, never the phone's clock). Started
+  once per bill, however often the app is opened; no signal or a lost answer: asked again. Refused by the limit or not set up: the line says
+  so, and it is asked again when the app is opened. When the phone failed and not the bill (a download, no memory) it tries once more itself
+  at the next opening, and only then Claude. A bill the owner had read here with a tap is not sent. No photo goes anywhere new: it is the
+  same task as the button's.
 - **Without a signal**: "Read it here now" makes a saved draft on the phone with its photos; nothing is on the server until it is posted.
 - **What stands under the goods** (`reader/foot.ts`): GST, freight, discount, round-off, an old balance and a payment are no items. GST at one
   rate goes into the lines, so the cost is GST-inclusive; freight, discount and an old balance are said in the note. The total is what this
@@ -239,9 +242,15 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   photo (`check`). Not where count × rate gives it as well. Without a total to settle it, "looks like "1-2560", taken as ₹2,560".
 - **The count in front** (owner, 31 Dec; a bill of six lines "6 pkt Badi 240"; `reader/quick.ts`). Where at least two and at least half of the lines
   begin with a count and a unit, "3 ky", "5 pres" and "4 puds" are read as kg, pkt and pudi, but only if the amount divides by the count
-  to half a rupee. A front count the reader is unsure of stands when the amount divides by it, marked `check`.
+  to half a rupee, only where the word was hard to read (under 0.9), and never where a name of the shop begins so ("5 LG Hing", "3 K Cola",
+  "5 Dr Oil"). Every line changed that way carries `check`. "24 Rin soap" stays 24 where the last price says so. "Pudi" is a unit in front
+  of a name and a word of one behind it ("Haldi Pudi 24 kg").
+- **A day without its stroke** ("2812") is taken only from the last week, where it stands alone or apart from the other writing at the head; never
+  behind a word for another number (no, ph, pin, bal, adv, shop …). Under the total only writing with a stroke ("2811L") may be passed over
+  as that day; a plain figure is always told.
 - **A word behind the amount** ("310 Jeera") is the owner's own name for the line. It finds the item where the line's own name does
-  not (always `check`), and is kept in brackets in `source_text`, so the app learns it. Two names for two different items: asked.
+  not (always `check`), and is kept in brackets in `source_text`, so the app learns it; what was learnt from it is looked for behind an amount
+  only. Two names for two different items: asked. Words of money or a tick (paid, baki, each, not come) are no names.
 - **Which figure is the amount**: the bill is first taken as it is written, and nothing else is tried where that comes to the total. The amount is
   the last figure of the line ("Badi 12x10 120 2400"; gross, then net). Only where that comes to no total may an earlier one be it that count × rate gives: the last ones are then the sum so far, or stand on the paper behind ("27 beside ₹4,500 is left out").
 - **"1,25000"** is a lakh whose second comma was not read, unless the total says 1,250.00; `check` in any case. "200g x 15" is a size and a count.
@@ -250,7 +259,7 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
 - Printed rows: a figure put right by count × rate in its own columns is not named, those three agree on paper.
 - **The paper beside or behind the bill**: a figure right of where the amounts of that photo end is no amount; one that nothing explains is named in the
   note. Goods proven by count times rate are never left out so that the rest adds up.
-- **Too unclear** (`poor`): by hand, less than half of the lines are of use: a known item, a name read clearly, or a count that a rate proves. That the
+- **Too unclear** (`poor`): by hand, less than half of the lines are of use: a known item, a name or a short code ("T14") read clearly, or a count that a rate proves. That the
   amounts add up is no longer enough: the bill of 31 Dec did, with every name and every quantity missing. No draft is made;
   the photo waits for Claude, and the screen says so. "Read here" makes the draft all the same.
 - **Squeezed print**: on a page that is otherwise read surely, a doubtful piece is read again two and three times as wide; the surer reading

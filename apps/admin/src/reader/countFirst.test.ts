@@ -209,3 +209,223 @@ test('a line left out because the rest adds up is told, also one called "7 Up"',
   const all = b.lines.length === 4;
   expect(all || /7 Up/.test(b.ai_note!)).toBe(true);
 });
+
+const counted = (page: ReturnType<typeof paper>, known = none) =>
+  read(page, known).lines.map((l) => [l.qty, l.source_text, l.item_id ?? null, l.flags.join(' ')]);
+const sold: Known = {
+  items: [item('hg', 'Hing'), item('lg', 'LG Hing'), item('co', 'Cola'), item('kc', 'K Cola'), item('oi', 'Oil'), item('dr', 'Dr Oil'), item('ri', 'Rin Soap')], // prettier-ignore
+  bought: [{ itemId: 'ri', partyId: 'z', level: 1, paise: 375 }],
+  written: [],
+};
+
+test('what a name of the shop begins with is no unit, however badly it was read', () => {
+  for (const [name, id] of [
+    ['LG Hing', 'lg'],
+    ['K Cola', 'kc'],
+    ['Dr Oil', 'dr'],
+  ] as const)
+    // prettier-ignore
+    for (const sure of [0.7, 0.8, 0.97]) {
+      const b = counted(paper([[`5 ${name}`, 250], ['2 kg Suji', 90], ['4 kg Besan', 400]], { sure }), sold); // prettier-ignore
+      expect([name, sure, b[0]![2], / kg/.test(String(b[0]![1]))]).toEqual([name, sure, id, false]); // prettier-ignore
+    }
+});
+
+test('a word that was read clearly is a word of the name', () => {
+  // None of them is an item yet.
+  for (const name of [
+    'LG Hing',
+    'Dr Oil',
+    'Pic pen',
+    'Pie cake',
+    'Per fume',
+    'Pkg tape',
+    'HQ blade',
+    'KP namkin',
+  ]) {
+    // prettier-ignore
+    const b = counted(paper([[`5 ${name}`, 250], ['2 kg Suji', 90], ['4 kg Besan', 400]], { sure: 0.95 })); // prettier-ignore
+    expect(b[0]![1]).toBe(`${name} 5`);
+  }
+});
+
+test('every line that was turned into a count and a unit is compared by the owner', () => {
+  // The item, its price and the word are all right, and yet the unit was only guessed.
+  const known: Known = { ...sold, bought: [{ itemId: 'hg', partyId: 'z', level: 1, paise: 5000 }] }; // prettier-ignore
+  const b = counted(paper([['5 ky Hing', 250], ['2 kg Suji', 90], ['4 kg Besan', 400]], { sure: 0.88 }), known); // prettier-ignore
+  expect(b[0]).toEqual([5, 'Hing 5 kg', 'hg', 'check']);
+  // Written out it is as sure as ever.
+  const plain = counted(paper([['5 kg Hing', 250], ['2 kg Suji', 90], ['4 kg Besan', 400]], { sure: 0.97 }), known); // prettier-ignore
+  expect(plain[0]).toEqual([5, 'Hing 5 kg', 'hg', '']);
+});
+
+test('24 of them are no 2 kg, 144 no 1 kg', () => {
+  const kilos: [string, number][] = [['2 kg Suji', 90], ['4 kg Besan', 400], ['3 kg Maida', 126]]; // prettier-ignore
+  // The usual price explains the 24.
+  const b = counted(paper([['24 Rin soap', 90], ...kilos], { sure: 0.7 }), sold);
+  expect(b[0]!.slice(0, 3)).toEqual([24, 'Rin soap 24', 'ri']);
+  // Read clearly.
+  for (const [t, a] of [
+    ['24 Lux soap', 90],
+    ['144 Toffee', 100],
+  ] as [string, number][])
+    expect(counted(paper([[t, a], ...kilos], { sure: 0.95 }))[0]![1]).not.toContain('kg');
+});
+
+test('"Ino" is a name', () => {
+  const b = counted(
+    paper([
+      ['Ino Regular 10', 90],
+      ['2 kg Suji', 90],
+      ['4 kg Besan', 400],
+    ]),
+  );
+  expect(b[0]![1]).toBe('Ino Regular 10');
+});
+
+test('"Haldi Pudi 24 kg": the Pudi is of the name, "4 pudi Rang" is a count', () => {
+  const b = counted(paper([['Haldi Pudi 24 ky', 5280], ['Jeera 12 Kg', 2400], ['Rang 4 pudi', 84]])); // prettier-ignore
+  expect(b.map((l) => l.slice(0, 2))).toEqual([
+    [24, 'Haldi Pudi 24 kg'],
+    [12, 'Jeera 12 kg'],
+    [4, 'Rang 4 pudi'],
+  ]);
+});
+
+test('a number in the head is no date: only one that stands by itself there', () => {
+  const day = (...head: Put[]) => read(paper(quick, { head })).bill_date;
+  for (const t of [
+    'Bill No 2712',
+    'Ph 0663 2712',
+    'PIN 75 2712',
+    'Old bal 2712',
+    'Baki 2712',
+    'Advance 2712',
+    'Shop No 2712',
+  ]) {
+    // prettier-ignore
+    expect([t, day([t, 60, 60])]).toEqual([t, undefined]);
+    // Its figure written apart.
+    expect([t, day([t.slice(0, -5), 60, 60], ['2712', 800, 60])]).toEqual([t, undefined]);
+  }
+  expect(day(['Date 2712', 60, 60])).toBe('2026-12-27');
+  expect(day(['Raju', 60, 60], ['2712', 800, 60])).toBe('2026-12-27');
+  // Written on to a word it is no date.
+  expect(day(['Raju 2712', 60, 60])).toBeUndefined();
+  // The same day twice is that day, two days are none.
+  expect(day(['Raju', 60, 60], ['2712', 800, 60], ['2712', 60, 130])).toBe('2026-12-27');
+  expect(day(['Raju', 60, 60], ['2712', 800, 60], ['2612', 60, 130])).toBeUndefined();
+});
+
+test('a figure under the total that is no day is told', () => {
+  const head: Put[] = [['Raju', 60, 60], ['2712', 800, 60]]; // prettier-ignore
+  for (const foot of ['2710', '27.50', '2712.00'])
+    expect(read(paper(quick, { head, foot: [foot] })).ai_note).toContain(foot);
+  for (const foot of ['27l2', '2711L', '27/12', '27-12'])
+    expect([foot, read(paper(quick, { head, foot: [foot] })).ai_note!.includes(foot)]).toEqual([foot, false]); // prettier-ignore
+});
+
+test('2712 under the total: the day where the bill has no other, a figure where it has', () => {
+  const alone = read(paper(quick, { foot: ['2712'] }));
+  expect(alone.bill_date).toBe('2026-12-27');
+  expect(alone.ai_note).not.toContain('Also written');
+  const dated = read(paper(quick, { head: [['Date 27/12/26', 60, 60]], foot: ['2712'] }));
+  expect(dated.bill_date).toBe('2026-12-27');
+  expect(dated.ai_note).toContain('Also written under the items: 2712');
+});
+
+test('short codes that were read clearly are of use: no wait for Claude', () => {
+  const codes: [string, number][] = [
+    ['K1 6 Dz', 1812],
+    ['T14 4 Dz', 960],
+    ['G2 3 Dz', 750],
+  ];
+  expect(read(paper(codes, { sure: 0.97 })).poor).toBeUndefined();
+  expect(read(paper(codes, { sure: 0.7 })).poor).toBe(true);
+});
+
+test('a word behind the amount is looked for behind an amount only', () => {
+  // "Poha Thick" stood behind a line of Suji once: it is no other name of Suji.
+  const known: Known = {
+    ...shop,
+    bought: [],
+    written: [{ partyId: 'z', text: 'Suji Rawa 3 kg (poha thick)', itemId: 'sj', level: 1 }],
+  };
+  const b = counted(
+    paper(
+      [
+        ['Poha Thick 2 kg', 90],
+        ['Besan 4 kg', 400],
+      ],
+      { sure: 0.97 },
+    ),
+    known,
+  );
+  expect(b[0]![2]).toBe('ph');
+  // The owner writes the same word for the goods of every supplier.
+  const other: Known = { ...shop, written: [{ partyId: 'y', text: 'Choti rjm 2 kg (raajma)', itemId: 'ph', level: 1 }] }; // prettier-ignore
+  expect(counted(paper([['3 ky xqTrn', 1230, 'raajma'], ['2 kg Zzik', 90], ['4 kg Besan', 400]]), other)[0]![2]).toBe('ph'); // prettier-ignore
+});
+
+test('a line that Claude wrote down as it stands is remembered without its count and amount', () => {
+  const known: Known = { ...shop, written: [{ partyId: 'z', text: '12 Pkt Jra - 1310', itemId: 'ph', level: 1 }] }; // prettier-ignore
+  expect(counted(paper([['3 ky Jra', 930], ['2 kg Zzik', 90], ['4 kg Besan', 400]]), known)[0]![2]).toBe('ph'); // prettier-ignore
+});
+
+test('what a line is ticked off with is no name', () => {
+  for (const w of ['each', 'loose', 'free', 'return', 'not come', 'done', 'dues', 'jama', 'only']) {
+    const b = read(paper([['Suji Rawa 3 kg', 120, w], ['Besan 4 kg', 400]], { sure: 0.97 }), shop); // prettier-ignore
+    expect(b.lines[0]!.source_text).toBe('Suji Rawa 3 kg');
+  }
+});
+
+test('"L Blue" is another size of the name above', () => {
+  const b = read(paper([['Baniyan M White 5', 500], ['L Blue 5', 550], ['Besan 4 kg', 400]], { sure: 0.97 })); // prettier-ignore
+  expect(b.lines[1]!.source_text).toContain('Baniyan');
+});
+
+test('the unit read clearly on one line vouches for the quick one on the next', () => {
+  const put: Put[] = [['5 ky Hing', 60, 200, { sure: 0.7 }], ['250', 600, 200], ['2 kg Suji', 60, 270, { sure: 0.97 }], ['90', 600, 270], ['4 kg Besan', 60, 340, { sure: 0.97 }], ['400', 600, 340], ['740', 600, 410]]; // prettier-ignore
+  expect(counted(fakePage(put))[0]!.slice(0, 2)).toEqual([5, 'Hing 5 kg']);
+});
+
+test('a K is no name of the shop, though one of them begins with a K', () => {
+  const known: Known = { ...sold, items: [...sold.items, item('ki', 'Kismis')] };
+  expect(counted(paper([['3 K Suji', 120], ['2 kg Maida', 90], ['4 kg Besan', 400]]), known)[0]!.slice(0, 2)).toEqual([3, 'Suji 3 kg']); // prettier-ignore
+  // Without a space between.
+  expect(counted(paper([['5K Cola', 250], ['2 kg Suji', 90], ['4 kg Besan', 400]], { sure: 0.7 }), sold)[0]![1]).not.toContain('kg'); // prettier-ignore
+});
+
+test('600 made-up bills of names that begin like a unit: no wrong item and no wrong count without a mark', () => {
+  let s = 31;
+  const next = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const pick = <T>(l: readonly T[]) => l[Math.floor(next() * l.length)]!;
+  const names = ['LG Hing', 'Hing', 'K Cola', 'Cola', 'Dr Oil', 'Oil Tin', 'Pic Pen', 'Pie Cake', 'Per Fume', 'Pari Soap', 'Rin Soap', 'HQ Blade', 'KP Namkin', 'Ino Regular', '3 Roses Tea', '5 Star', '7 Up', '50 50', 'Haldi Pudi', 'Haldi', 'Jeera', 'Besan']; // prettier-ignore
+  const price = names.map((_, i) => 5 + ((i * 37) % 60) * 2.5);
+  const all: Known = {
+    items: names.map((n, i) => ({ id: `i${i}`, name: n, units: [{ level: 1, name: pick(['Kg', 'Pcs', 'Pkt']) }] })), // prettier-ignore
+    bought: names.map((_, i) => ({ itemId: `i${i}`, partyId: 'z', level: 1, paise: price[i]! * 100 })), // prettier-ignore
+    written: [],
+  };
+  const wrong: string[] = [];
+  let right = 0;
+  for (let n = 0; n < 600; n++) {
+    const want = Array.from({ length: pick([2, 3, 4, 6]) }, () => {
+      const i = Math.floor(next() * names.length);
+      const q = pick([1, 2, 3, 5, 6, 10, 12, 24, 144]);
+      const text = pick([`${q} ${names[i]}`, `${q} ${pick(['kg', 'ky', 'K', 'pkt', 'pres', 'ps'])} ${names[i]}`]); // prettier-ignore
+      return { i, q, text, amount: q * price[i]! };
+    });
+    const b = read(paper(want.map((w) => [w.text, w.amount]), { sure: pick([0.7, 0.8, 0.89, 0.97]) }), all); // prettier-ignore
+    if (b.lines.length !== want.length) continue;
+    b.lines.forEach((l, k) => {
+      const w = want[k]!;
+      const item = !l.item_id || l.item_id === `i${w.i}`;
+      const count = l.flags.includes('qty_unclear') || l.qty === w.q;
+      if (item && count && l.item_id) right++;
+      if ((!item || !count) && !l.flags.length) wrong.push(`${w.text} ${w.amount}: ${l.qty} ${l.source_text}`); // prettier-ignore
+    });
+  }
+  expect(wrong).toEqual([]);
+  expect(right).toBeGreaterThan(1500);
+});

@@ -327,6 +327,9 @@ function widen(rows: Row[], cand: (Seen[] | null)[], sure: boolean[]) {
   }
 }
 
+/** What an owner ticks a line off with. What was paid is known in `foot`. */
+const NO_NAME =
+  /^\W*(?:each|loose|khula|free|return(?:ed)?|not|come|came|aaya|nahi|nhi|short|done|okay|yes|chec?k(?:ed)?)\W*$/i;
 /** "Rs 5" and "5/-" in a name are its 5. */
 const joined = (t: string) =>
   plainName(t)
@@ -675,7 +678,7 @@ function readBy(
     if (f?.cut) here.push(partOf(words[f.at]!, 0, f.cut));
     const before = inOrder(here, called);
     const front = countFirst(before);
-    const own = f ? words.slice(f.at + 1).filter((w) => /[a-z]{3}/i.test(w.text) && !isUnit(w.text)) : []; // prettier-ignore
+    const own = f ? words.slice(f.at + 1).filter((w) => /[a-z]{3}/i.test(w.text) && !isUnit(w.text) && !NO_NAME.test(w.text)) : []; // prettier-ignore
     const goods = {
       row: rows[i]!,
       ...parts(before),

@@ -7,7 +7,7 @@ const FIGURE = /^[-=:]?(\d+(?:[.,]\d+)?)[-=:]*$/;
 const isName = (w: Word | undefined) => !!w && /^\W*[a-z]{2}/i.test(w.text) && !isUnit(w.text);
 /** A size, or a word that many a thing is called by: "Tiffin box 5", "Tape no 2". */
 const OF_NAME =
-  /^(?:kgs?|kilos?|gms?|g|ltrs?|l|ml|p|no|box|bags?|jars?|sets?|tins?|cases?|packs?|bottles?|strips?)\W*$/i;
+  /^(?:pud(?:i|iya?)s?|kgs?|kilos?|gms?|g|ltrs?|l|ml|p|no|box|bags?|jars?|sets?|tins?|cases?|packs?|bottles?|strips?)\W*$/i;
 const MARK = /^[x×*@]$/i;
 const money = (w: Word) => {
   const [, figure] = /(\d+(?:[.,]\d+)?)\W*$/.exec(w.text) ?? [];

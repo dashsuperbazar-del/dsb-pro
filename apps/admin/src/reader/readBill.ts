@@ -140,20 +140,34 @@ const strokes = (rows: Row[], today: string) => {
     });
   return new Set(days).size === 1 ? days[0]! : null;
 };
+/** What a number in the head of a bill is, when it is no date. */
+const NUMBER_OF =
+  /\b(?:n[o0a]s?|number|ph(?:one)?|mob\w*|cell|tel|pin|code|bal\w*|bak[iy]a?|bakaya|old|prev\w*|adv\w*|paid|jama|cash|upi|dues?|total|rs|shop|plot|room|page|sl|sr|gst\w*|bill|inv\w*|memo|challan)\b/i;
 /** "28/12" whose stroke was not read, "2812": a day of the last week. In a row of its own, or the last word of one at the
- * `head` of the bill. */
+ * `head` of the bill, away from the others: "Shop No 2812" is none. */
 function shortDay(
   head: Row[],
   foot: Row[],
   today: string,
-): { row: Row; day: string; text: string } | null {
+): { rows: Row[]; day: string; text: string } | null {
+  const alone = ({ words }: Row) => {
+    const [w, before] = [words.at(-1), words.at(-2)];
+    if (!w || !before) return !!w;
+    const front = words.slice(0, -1).map((o) => o.text).join(' '); // prettier-ignore
+    if (/\bda?te?d?\W*$/i.test(front)) return true;
+    return w.piece !== before.piece && w.x0 - before.x1 > w.piece.h && !NUMBER_OF.test(front);
+  };
   const found = [...head, ...foot].flatMap((row, i) => {
-    const text = i < head.length || row.words.length === 1 ? (row.words.at(-1)?.text ?? '') : '';
+    const text =
+      row.words.length === 1 || (i < head.length && alone(row)) ? row.words.at(-1)!.text : '';
     const m = /^\W*(\d\d)(\d\d)\W*$/.exec(text);
     const day = m && dayOf(`${m[1]}/${m[2]}`, today);
     return day && Date.parse(today) - Date.parse(day) < 7 * 864e5 ? [{ row, day, text }] : [];
   });
-  return found.length === 1 ? found[0]! : null;
+  const [one] = found;
+  return one && found.every((f) => f.day === one.day)
+    ? { rows: found.map((f) => f.row), day: one.day, text: one.text }
+    : null;
 }
 /** "Cash 21/12": a payment. "Cash Memo": the bill. */
 const CASH = /\bcash\b(?!\s*(?:memo|bill))/i;
@@ -299,6 +313,8 @@ const levelOf = (item: KnownItem, unit: string) =>
   unit ? (item.units.find((u) => unitKey(u.name) === unitKey(unit))?.level ?? null) : null;
 
 const figuresOf = (t: string) => [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+/** "Badi 2 kg (raajma)": the writing on a line, and the word behind its amount. */
+const BESIDE = /^(.*?)\s*\(([^()]*[a-z]{3}[^()]*)\)$/i;
 /** The writing without its last figure, which is the quantity and changes from bill to bill. "400g" is a size: it stays. */
 const without = (t: string, loose = false) => {
   // "CHINI 50KG 10-0 pkt 55.50/Kg"
@@ -1062,6 +1078,7 @@ function missing(
 export function readBill(pages: Page[], about: About, known: Known): BillDraft | null {
   let rows = pages.flatMap((p, i) => rowsOf(p, i)).map(withoutNoughts);
   const allNames = known.items.flatMap((k) => [k.name, ...(k.also ?? [])]);
+  const byId = new Map(known.items.map((k) => [k.id, k]));
   let list = vouchers(rows);
   // Goods given back would come into stock and onto what is owed: no draft at all, Claude or the owner looks at it.
   if (list?.back) return null;
@@ -1069,15 +1086,27 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   // With headings it is a bill like any other, though a reference stands below it.
   const headed = list && printed(rows);
   if (headed && headed.goods.length > list!.goods.length) [list, table] = [null, headed];
-  const quick = list ? rows : quickCounts(rows);
+  const quick = list
+    ? rows
+    : quickCounts(rows, allNames, (name, qty, paise) =>
+        known.bought.some((b) => {
+          if (Math.abs(qty * b.paise - paise) > paise * 0.03) return false;
+          const k = byId.get(b.itemId);
+          return !!k && [k.name, ...(k.also ?? [])].some((n) => nameFit(name, n) >= 0.5);
+        }),
+      );
   // A cash memo with printed headings, filled in by hand: the writing keeps to no column, what it adds up to counts.
   const priced = table?.goods.filter((g) => g.amount !== null) ?? [];
   if (table && !list && !table.adds && priced.every((g) => g.sure < 0.93)) {
     const byHand = handwritten(quick, about.today, allNames);
     if (byHand.adds && byHand.goods.length >= Math.max(2, priced.length)) table = null;
   }
+  const place = (r: Row) => `${r.page} ${r.top}`;
+  const quickly = new Set(quick.filter((r) => !rows.includes(r)).map(place));
   if (!table) rows = quick;
   const whole: Sheet = table ?? withoutBeside(handwritten(rows, about.today, allNames));
+  // What was hard to read there was taken for a count and a unit: the owner compares it.
+  for (const g of whole.goods) if (!table && quickly.has(place(g.row))) g.doubt = true;
   if (!whole.goods.length) return null;
   const goodsSum = whole.goods.reduce((n, g) => n + (g.amount ?? 0), 0);
   // A ledger print has no such sum under it. Where the bill gives another total than the two of it, that comes first.
@@ -1106,23 +1135,39 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     .split(/[,;\n]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  const byId = new Map(known.items.map((k) => [k.id, k]));
   const learnt: Known = {
     ...known,
     written: known.written.flatMap((w) => {
-      const name = remembered(w.text, byId.get(w.itemId));
+      const item = byId.get(w.itemId);
+      const name = remembered(w.text, item);
       if (!table) {
-        // "Choti rjm 2 kg (raajma)": the word that stood behind the amount is a name of its own.
-        const [, main, own = ''] = /^(.*?)\s*\(([^()]*[a-z]{3}[^()]*)\)$/i.exec(w.text) ?? [];
-        const both = main ? [remembered(main, byId.get(w.itemId)), own] : [];
-        return [name, ...both].map((text) => ({ ...w, text }));
+        const main = BESIDE.exec(w.text)?.[1] ?? w.text;
+        // "2 Kg Choti rjm - 640": Claude writes a line down as it stands.
+        const [, , unit, plainly] = /^\W*(\d{1,3}(?:\.\d+)?)\s?([a-z]+)\.?\s+(.*?)(?:\s*[-=~–]+\s*[\d,.]+\W*)?$/i.exec(main) ?? []; // prettier-ignore
+        const names = [name, remembered(main, item), ...(unit && isUnit(unit) ? [remembered(plainly!, item)] : [])]; // prettier-ignore
+        return [...new Set(names)].map((text) => ({ ...w, text }));
       }
       // A printed name stands there as it did the last time, "24X10" and all. The unit behind it was put there by us.
       const bare = w.text.replace(/\s+([a-z]{1,8})\.?$/i, (all, u: string) =>
         isUnit(u) ? '' : all,
       );
-      return [...new Set([w.text, bare, name])].map((text, cut) => ({ ...w, text, cut }));
+      // The word written behind the amount, on a printed bill too: "Basmati Gold 25kg (bhat)".
+      const main = BESIDE.exec(w.text)?.[1] ?? w.text;
+      return [...new Set([w.text, bare, name, main])].map((text, cut) => ({ ...w, text, cut }));
     }),
+  };
+
+  /** "Choti rjm 2 kg (raajma)": the word that stood behind the amount, the owner's own whoever the bill was from. It is
+   * looked for behind an amount only. */
+  const besides: Known = {
+    ...learnt,
+    written: [
+      ...learnt.written,
+      ...known.written.flatMap((w) => {
+        const own = BESIDE.exec(w.text)?.[2];
+        return own ? [{ ...w, partyId: party, text: own }] : [];
+      }),
+    ],
   };
 
   const exactNames = new Set<string | null>(
@@ -1161,8 +1206,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
     if (!again) above = g.name;
     const letters =
       /^[^a-z]*([a-z][a-z.&'-]+)/i.exec(g.name)?.[1] ??
-      // "1 K Hing": a stray letter first.
-      g.name.split(' ').find((t) => /^[a-z]{3}/i.test(t) && !isUnit(t)) ??
+      // "1 K Hing": a stray letter behind the count. "L Blue" is another size of the name above.
+      (/^\W*\d/.test(read.row.text)
+        ? g.name.split(' ').find((t) => /^[a-z]{3}/i.test(t) && !isUnit(t))
+        : undefined) ??
       '';
     const only =
       (!letters && !((g.checked || g.said) && /[a-z]/i.test(g.name))) ||
@@ -1183,7 +1230,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         ? withoutTwo(text, true)
         : without(text);
     // The item in the word behind the amount.
-    const by = !table && !told && g.beside ? as(g, g.beside.text, g.beside.sure) : null;
+    const by = !table && !told && g.beside ? as(g, g.beside.text, g.beside.sure, besides) : null;
     const another = (id: string) => !!by?.match?.sure && by.match.itemId !== id;
     const [first, ...others] = told || table || g.checked ? [] : waysOf(g, exactNames);
     if (first) {
@@ -1236,7 +1283,7 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   });
 
   /** The item, and how many of it, when the line is taken this way. */
-  function as(g: Goods, name: string, sure = g.sure): Omit<Line, 'text'> {
+  function as(g: Goods, name: string, sure = g.sure, among = learnt): Omit<Line, 'text'> {
     const { pack } = g;
     const rate =
       pack && g.amount
@@ -1266,10 +1313,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       unit: (item: KnownItem) => levelOf(item, paper),
     });
     const [pieces, kilos] = [seen(false), seen(true)];
-    let match = whichItem(learnt, name, party, pieces);
+    let match = whichItem(among, name, party, pieces);
     // "12.25 x 200" of what is sold by the kilo.
     if (`${kilos.counts}` !== `${pieces.counts}` && isWeighed(byId.get(match?.itemId ?? '')))
-      match = whichItem(learnt, name, party, kilos);
+      match = whichItem(among, name, party, kilos);
     const item = byId.get(match?.itemId ?? '') ?? null;
     const last = match?.sure ? match.last : null;
     const count = pack
@@ -1559,9 +1606,12 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   // The total is what the lines add up to, and yet there is a discount or freight below them.
   const apart =
     sheet.adds && !sheet.taxed ? under.filter((r) => itemsIn([r]).some((i) => !later(i))) : [];
-  // "3011L" under the total is the 30/12 of the head once more.
-  const again = new RegExp(`^\\W*${day?.slice(8) ?? 'x'}[1l|/.-][\\dl|/.-]{1,3}\\W*$`, 'i');
-  const isDay = (r: Row) => r === lone?.row || (sheet.adds && again.test(r.text));
+  // "3011L" under the total is the 30/12 of the head once more. "2710" may be what is left to pay.
+  const [, , month = 'xx', date = 'xx'] = /^(\d+)-(\d\d)-(\d\d)$/.exec(day ?? '') ?? [];
+  const [one, two] = [...month].map((d) => `[${d}lzi|]`);
+  const again = new RegExp(`^\\W*${date}[1l|/-]${one}?${two}\\W*$`, 'i');
+  const isDay = (r: Row) =>
+    !!lone?.rows.includes(r) || (sheet.adds && again.test(r.text) && /[^\d\s.,]/.test(r.text));
   const also = under.filter((r) => !apart.includes(r) && !isDay(r));
   const texts = (list: Row[]) => cap(list.map((r) => r.text).join('; '), 200);
   if (apart.length) notes.push(`Not in the total, check it: ${texts(apart)}`);
@@ -1602,7 +1652,9 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       (count.how !== 'worked' &&
         count.rate !== null &&
         Math.round(count.qty * count.rate) === g.amount) ||
-      (!vague && ((match?.score ?? 0) >= 0.8 || (g.sure >= 0.85 && /[a-z]{3}/i.test(g.name)))),
+      // "K1", "T14": some write in short codes.
+      (!vague &&
+        ((match?.score ?? 0) >= 0.8 || (g.sure >= 0.85 && /[a-z]{3}|[a-z]\d/i.test(g.name)))),
   ).length;
   const poor = !table && useful * 2 < lines.length;
   return {

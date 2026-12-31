@@ -181,28 +181,37 @@ export function readItHere(scanId: string, photos?: Blob[]) {
 }
 export const readsItself = (s: BillScan) =>
   canRead() && !s.scan_problem && !doing[s.id] && (tries()[s.id] ?? MOST) < MOST;
+/** Claude was asked for this bill. */
+const ASKED = 99;
 /** The app was closed before Claude was asked, or closed by the phone while it read. */
 export const leftForClaude = (s: BillScan) =>
-  canRead() && !s.scan_problem && !doing[s.id] && tries()[s.id] === MOST;
+  canRead() && !s.scan_problem && !doing[s.id] && (tries()[s.id] ?? 0) >= MOST;
 
-/** Bills for Claude, and when the server got each. */
-const forClaude = new Map<string, number>();
+/** Bills for Claude: when the server got each, and why it is not read here. */
+const forClaude = new Map<string, { since: number; why: string }>();
 const SOON = 45_000;
+const MINUTE = 60_000;
 let start: ReturnType<typeof setTimeout> | undefined;
-let more = 0;
+let notBefore = 0;
+let again = 0;
 /**
  * What the app cannot read goes to Claude by itself (owner, 31 Dec): no tap, no wait for the 4-hour check. Every start is a
- * run of the owner's plan, so it waits a little for the next bill, and one start is for all of them. `since`: when the
- * server got the bill; left out for one given back just now.
+ * run of the owner's plan: it waits a little for the next bill, one start is for all of them, none comes while the last
+ * one may still be at work, and none twice for a bill. `since`: when the server got it; left out for one given back just now.
  */
-export function giveToClaude(shopId: string, id: string, since = Infinity) {
-  if (!doing[id]) tell(id, { says: 'It goes to Claude.', busy: false });
-  forClaude.set(id, since);
-  startSoon(shopId, since === Infinity ? 3000 : SOON);
+export function giveToClaude(shopId: string, id: string, since = Infinity, why = '', hint = '') {
+  const back = since === Infinity;
+  if (!back && (tries()[id] ?? 0) >= ASKED) return;
+  // Noted on the phone: when the app is closed before that, it asks when it is opened again.
+  setTries(id, MOST);
+  forClaude.set(id, { since, why });
+  tell(id, { says: `${why} It goes to Claude. ${hint}`.trim(), busy: false });
+  if (back) notBefore = 0;
+  startSoon(shopId, back ? 3000 : SOON);
 }
 function startSoon(shopId: string, wait: number) {
   clearTimeout(start);
-  start = setTimeout(() => void startClaude(shopId), wait);
+  start = setTimeout(() => void startClaude(shopId), Math.max(wait, notBefore - Date.now()));
 }
 async function startClaude(shopId: string) {
   if (Object.values(doing).some((d) => d.busy)) return startSoon(shopId, SOON);
@@ -210,22 +219,33 @@ async function startClaude(shopId: string) {
   const bills = [...forClaude].filter(([id]) => doing[id]);
   forClaude.clear();
   if (!bills.length) return;
-  try {
-    const r = await startBillReading(shopId);
-    for (const [id] of bills)
-      if (doing[id] && !doing[id].busy)
-        tell(id, r.state === 'none' ? null : { says: `Too unclear for the app. ${readingSays(r).text}`, busy: false }); // prettier-ignore
-    // Claude was at work already when these came: it may not have seen them.
-    const late = r.state === 'running' ? bills.filter(([, at]) => at > Date.parse(r.since!)) : [];
-    // Asked once: opening the app again does not ask again.
-    for (const b of bills) if (!late.includes(b)) setTries(b[0], MOST + 1);
-    more = late.length && more < 3 ? more + 1 : 0;
-    if (!more) return;
-    late.forEach(([id, since]) => forClaude.set(id, since));
-    startSoon(shopId, Math.max(SOON, Date.parse(r.next!) - Date.now() + 5000));
-  } catch {
-    // Not set up, or no signal: the bill waits, with the button beside it.
+  const say = (text: string) => {
+    for (const [id, { why }] of bills)
+      if (doing[id] && !doing[id].busy) tell(id, { says: `${why} ${text}`.trim(), busy: false });
+  };
+  const later = (which: typeof bills, wait: number) => {
+    for (const [id, bill] of which) if (!forClaude.has(id)) forClaude.set(id, bill);
+    notBefore = Date.now() + wait;
+    startSoon(shopId, 0);
+  };
+  const r = await startBillReading(shopId).catch((e: Error) => e);
+  if (r instanceof Error) {
+    if (!/offline/i.test(r.message)) return say(`Claude was not asked: ${r.message}`);
+    say('No signal: Claude is asked when it is back.');
+    return later(bills, 2 * MINUTE);
   }
+  if (r.state === 'none') return bills.forEach(([id]) => (setTries(id, null), tell(id, null)));
+  say(readingSays(r).text);
+  // The limit, or a key that ran out: the 4-hour check tries, and so does the app when it is opened again.
+  if (r.state === 'failed') return;
+  // The server's own two times: the clock of the phone may be wrong.
+  const run = r.next ? Date.parse(r.next) - Date.parse(r.since!) : 3 * MINUTE;
+  notBefore = Date.now() + run;
+  // The answer got lost on the way, or Claude was at work before these came: it may not have seen them.
+  const left = r.state === 'started' ? [] : bills.filter(([, b]) => r.state === 'lost' || b.since > Date.parse(r.since!)); // prettier-ignore
+  for (const b of bills) if (!left.includes(b)) setTries(b[0], ASKED);
+  again = left.length && again < 3 ? again + 1 : 0;
+  if (again) later(left, run);
 }
 
 /** The bills the owner wants read here, however unclear. */
@@ -242,10 +262,10 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
   const say = (says: string) => tell(s.id, { says, busy: true });
   say('Reading here…');
   setTries(s.id, (tries()[s.id] ?? 0) + 1);
-  const stays = (says: string) => {
-    tell(s.id, { says, busy: false });
+  const unread = (why: string, hint?: string) => {
+    tell(s.id, { says: why, busy: false });
     // One that Claude gave back already would only come back again.
-    if (!s.scan_problem) giveToClaude(shop.shopId, s.id, Date.parse(s.created_at));
+    if (!s.scan_problem) giveToClaude(shop.shopId, s.id, Date.parse(s.created_at), why, hint);
   };
   try {
     const photos =
@@ -258,14 +278,12 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
     };
     const bill = await read(shop, said, photos, say);
     if (!bill) {
-      setTries(s.id, MOST);
-      stays('The app found no item lines on it. Let Claude read it, or enter it by hand.');
+      unread('The app found no item lines on it.');
       return false;
     }
     const { poor, ...draft } = bill;
     if (poor && !tapped.has(s.id)) {
-      setTries(s.id, MOST);
-      stays('Too unclear for the app, so it goes to Claude. Read here makes a draft of it anyway.');
+      unread('Too unclear for the app.', 'Read here makes a draft of it anyway.');
       return false;
     }
     const became = await fillBillScan(s.id, {
@@ -286,7 +304,10 @@ export async function readScan(shop: ReaderShop, s: BillScan, anyway = false): P
     tell(s.id, null);
     return true;
   } catch (e) {
-    stays(`Not read here: ${why(e)}.`);
+    // Nothing is wrong with the bill: the phone tries once more when the app is opened again.
+    const says = `Not read here: ${why(e)}.`;
+    if ((tries()[s.id] ?? 0) < MOST) tell(s.id, { says, busy: false });
+    else unread(says);
     return false;
   }
 }
