@@ -3,7 +3,7 @@ import { partOf } from './glued';
 import type { Word } from './rows';
 
 const UNITS =
-  /^(kgs?|kilos?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pes|pieces?|pkts?|pks?|pcks?|packets?|packs?|dzn?|dn|doz|dozens?|ctns?|cartons?|box|boxes|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?)\.?$/i;
+  /^(kgs?|kilos?|gms?|g|ltrs?|l|ml|pcs?|ps|p|pes|pieces?|pkts?|pks?|pcks?|packets?|packs?|dzn?|dn|doz|dozens?|ctns?|cartons?|box|boxes|bx|bags?|bori|cases?|pett?i|bundles?|bdl|jars?|sets?|tins?|btls?|bottles?|nos?|strips?|pud(?:i|iya?)s?)\.?$/i;
 export const isUnit = (t: string) => UNITS.test(t);
 
 /** The count a line ends with, read from the shape of its unit: "-3Dn." is "- 3 Dz". */

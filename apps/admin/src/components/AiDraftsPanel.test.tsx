@@ -13,13 +13,15 @@ const api = vi.hoisted(() => ({
   billDocumentHash: async () => 'a'.repeat(64),
 }));
 const [T, S, N] = ['1', '2', '3'].map((n) => `${n}0000000-0000-4000-8000-000000000000`);
-const own = vi.hoisted(() => ({ can: false, readUnsent: vi.fn() }));
+const own = vi.hoisted(() => ({ can: false, readUnsent: vi.fn(), giveToClaude: vi.fn() }));
 vi.mock('../lib/ownReader', () => ({
   canRead: () => own.can,
   readItHere: vi.fn(),
   readsItself: () => false,
+  leftForClaude: () => false,
   readScan: vi.fn(),
   readUnsent: own.readUnsent,
+  giveToClaude: own.giveToClaude,
   useReading: () => ({}),
 }));
 vi.mock('../lib/offlineSync', () => ({
@@ -115,6 +117,8 @@ test('0113: a bill the app read badly goes back to Claude, after a question; one
   const looked = api.listBillScans.mock.calls.length;
   await act(async () => button('Let Claude read it')!.click());
   expect(api.leaveBillToClaude).toHaveBeenCalledWith('d1');
+  // One tap: Claude is started too.
+  expect(own.giveToClaude).toHaveBeenCalledWith('s', 'd1');
   // The scan box shows it waiting again.
   await vi.waitFor(() => expect(api.listBillScans.mock.calls.length).toBeGreaterThan(looked));
 });

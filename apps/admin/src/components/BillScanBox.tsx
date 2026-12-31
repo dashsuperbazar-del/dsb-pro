@@ -17,6 +17,8 @@ import { readingSays } from '../lib/billReading';
 import {
   canRead,
   readItHere,
+  giveToClaude,
+  leftForClaude,
   readScan,
   readsItself,
   useReading,
@@ -178,7 +180,9 @@ export function BillScanBox(props: {
   // The bills this phone sent, or answered, are read here at once; any other on a tap.
   useEffect(() => {
     if (props.disabled) return;
-    for (const s of waiting) if (readsItself(s)) void readScan(reader.current, s);
+    for (const s of waiting)
+      if (readsItself(s)) void readScan(reader.current, s);
+      else if (leftForClaude(s)) giveToClaude(props.shopId, s.id, Date.parse(s.created_at));
   }, [waiting, props.disabled]);
 
   function clear() {
@@ -405,7 +409,7 @@ export function BillScanBox(props: {
         <p class="hint">
           One bill at a time, all its pages together.{' '}
           {own
-            ? 'The app reads it on this phone, free. A bill it cannot read waits for Claude: tap Ask Claude, or it is read within 4 hours.'
+            ? 'The app reads it on this phone, free. A bill it cannot read goes to Claude by itself, at the latest at the next check (every 4 hours).'
             : 'Claude reads it on your own plan, no extra cost. Ask Claude starts it at once; without it, bills are read every 4 hours.'}
         </p>
       )}

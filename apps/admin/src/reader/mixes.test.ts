@@ -22,7 +22,18 @@ function bills(count: number, seed: number, damaged: boolean) {
   const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
   const seen = { right: 0, silent: [] as string[], asked: 0 };
   for (let n = 0; n < count; n++) {
-    const line = pick(['n', 'n q', 'q n', 'n qxr', 'n bxp', 'n q pkt', 'n q@r', 'k. n', 'n q r/-']);
+    const line = pick([
+      'n',
+      'n q',
+      'q n',
+      'n qxr',
+      'n bxp',
+      'n q pkt',
+      'n q@r',
+      'k. n',
+      'n q r/-',
+      'q u n',
+    ]);
     const mid = pick(['', '', 'rate', 'q rate', 'pieces', 'gross', 'mrp', '5%']);
     const last = pick(['', '', '', 'sum so far', 'stray', 'number', 'group']);
     const net = pick([1, 1, 0.95, 1.05]);
@@ -38,6 +49,7 @@ function bills(count: number, seed: number, damaged: boolean) {
     if (/^(Page|Bill)/.test(head)) to(5, right);
     const want: number[] = [];
     const amounts: number[] = [];
+    const counts: number[] = [];
     let gross = 0;
     let group = 0;
     for (let k = 0; k <= pick([0, 1, 2, 3, 5]); k++) {
@@ -45,8 +57,10 @@ function bills(count: number, seed: number, damaged: boolean) {
       const [name, q, r, p] = [NAMES[k]!, pick([1, 2, 3, 5, 8, 12, 24]), pick(rates), pick([10, 12, 24])]; // prettier-ignore
       const pieces = line === 'n bxp' || mid === 'pieces' ? q * p : q;
       const amount = Math.round(pieces * r * net);
-      const text = { n: name, 'n q': `${name} ${q}`, 'q n': `${q} ${name}`, 'n qxr': `${name} ${pieces}x${r}`, 'n bxp': `${name} ${q}x${p}`, 'n q pkt': `${name} ${q} pkt`, 'n q@r': `${name} ${pieces}@${r}`, 'k. n': `${k + 1}. ${name}`, 'n q r/-': `${name} ${q} ${r}/-` }[line]!; // prettier-ignore
+      const u = pick(['kg', 'ky', 'K', 'pkt', 'pres', 'puds']);
+      const text = { n: name, 'n q': `${name} ${q}`, 'q n': `${q} ${name}`, 'n qxr': `${name} ${pieces}x${r}`, 'n bxp': `${name} ${q}x${p}`, 'n q pkt': `${name} ${q} pkt`, 'n q@r': `${name} ${pieces}@${r}`, 'k. n': `${k + 1}. ${name}`, 'n q r/-': `${name} ${q} ${r}/-`, 'q u n': `${q} ${u} ${name}` }[line]!; // prettier-ignore
       put.push([text, 40, y]);
+      counts.push(q);
       const free = 40 + text.length * 16.5 + 90 < right - 180;
       if (mid && free) {
         const t = { rate: r, 'q rate': r, pieces, gross: pieces * r, mrp: Math.round(r * 1.3), '5%': '5%' }[mid]!; // prettier-ignore
@@ -79,7 +93,8 @@ function bills(count: number, seed: number, damaged: boolean) {
     } else if (foot) {
       under(foot === 'bare' ? '' : 'Total', sum);
       const by = { GST: Math.round(sum / 20), Less: -Math.ceil(sum / 10), 'Old bal': 1200, Freight: 50, Paid: -Math.ceil(sum / 2) }[foot]; // prettier-ignore
-      if (by) {
+      // A bill of less than ten rupees is none.
+      if (by && sum + by > 9) {
         under(foot, Math.abs(by));
         under(foot === 'Paid' ? 'Bal' : foot === 'Less' ? 'Net' : 'Total', sum + by);
         if (/GST|Less|Freight/.test(foot)) total = sum + by;
@@ -95,6 +110,10 @@ function bills(count: number, seed: number, damaged: boolean) {
     const b = readBill([fakePage(put)], about, { items: [], bought: [], written: [] });
     const got = b?.lines.map((l) => (l.printed_line_total_paise ?? NaN) / 100).join();
     const says = b?.printed_total_paise === undefined ? null : b.printed_total_paise / 100;
+    if (line === 'q u n' && got === want.join())
+      for (const [i, l] of b!.lines.entries())
+        if (l.qty !== counts[i] && !/check|qty/.test(l.flags.join()))
+          seen.silent.push(`${l.qty} for ${counts[i]}: ${l.source_text}`);
     if (got === want.join() && says === total) seen.right++;
     else if (!b || b.poor) seen.asked++;
     else if (

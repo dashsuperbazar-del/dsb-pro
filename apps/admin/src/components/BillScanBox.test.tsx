@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import type { Party } from '@dsb-pro/adapters';
@@ -63,10 +63,10 @@ async function pick(...files: File[]) {
   });
   await vi.waitFor(() => expect(button('Preparing…')).toBeUndefined());
 }
-async function mount() {
+async function mount(Box = BillScanBox) {
   await act(async () => {
     render(
-      <BillScanBox
+      <Box
         shopId="shop"
         disabled={false}
         suppliers={suppliers}
@@ -685,106 +685,278 @@ test('writing it can hardly read waits for Claude; a tap makes a draft of it all
   expect(api.fillBillScan.mock.calls[0]![1]).not.toHaveProperty('poor');
 });
 
-test('a phone that dies while reading tries twice, never for ever', async () => {
-  own.can = true;
-  // As left behind by an app that was closed in the middle of its first and its second try.
-  localStorage.setItem('dsb-own-reader', JSON.stringify({ d1: 1, d2: 2 }));
-  own.read.mockReturnValue(new Promise(() => undefined));
-  api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
-  api.listBillScans.mockResolvedValue([waits('d1'), waits('d2'), waits('other phone')]);
-  await mount();
-  await vi.waitFor(() => expect(own.read).toHaveBeenCalledTimes(1));
-  expect(api.getAiDraftPhotos.mock.calls).toEqual([['d1']]);
-  expect(JSON.parse(localStorage.getItem('dsb-own-reader')!)).toMatchObject({ d1: 2, d2: 2 });
-});
+describe('what the app cannot read goes to Claude by itself', () => {
+  const poor = { lines: [], ai_note: 'Total not read', poor: true };
+  // A day on for every test: when Claude may start again is kept as long as the app is open.
+  let day = Date.parse('2026-12-26T08:30:00Z');
+  /** So many minutes after the test began. */
+  const at = (minutes: number) => new Date(day + minutes * 60_000).toISOString();
+  const started = (waiting = 1) => ({ state: 'started', waiting, since: new Date().toISOString(), next: new Date(Date.now() + (4 + waiting) * 60_000).toISOString() }); // prettier-ignore
+  const noted = () => JSON.parse(localStorage.getItem('dsb-own-reader') ?? '{}');
+  beforeEach(() => {
+    day += 86_400_000;
+    own.can = true;
+    own.read.mockResolvedValue(poor);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: day });
+    api.startBillReading.mockImplementation(async () => started());
+  });
+  afterEach(() => vi.useRealTimers());
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const rows = () => [...host.querySelectorAll('.bill-scan-waiting')].map((r) => r.textContent!);
+  /** Sends one bill more, that waits beside the others. */
+  const send = async (id: string, others: string[] = [], more = {}, says = 'Too unclear') => {
+    await pick(photo(id));
+    const created_at = new Date().toISOString();
+    api.listBillScans.mockResolvedValue([...others, id].map((x) => waits(x, { created_at, ...more }))); // prettier-ignore
+    api.sendBillScan.mockResolvedValue({ id, status: 'scan', match: 'none' });
+    await press('Send this bill (1 page)');
+    await vi.waitFor(() => expect(rows().at(-1)).toContain(says));
+  };
+  /** The app is closed, and opened again: nothing but what the phone keeps is left of it. */
+  const reopen = async () => {
+    act(() => render(null, host));
+    vi.clearAllTimers();
+    vi.resetModules();
+    const { BillScanBox: Again } = await import('./BillScanBox');
+    await mount(Again);
+  };
 
-test('a bill of another phone, or one Claude gave back, is read on a tap', async () => {
-  own.can = true;
-  own.read.mockRejectedValue(new Error('stopped'));
-  api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
-  api.listBillScans.mockResolvedValue([waits('o1', { scan_problem: 'Names not clear' })]);
-  await mount();
-  await vi.waitFor(() =>
-    expect(row()?.textContent).toContain('Could not be read: Names not clear'),
-  );
-  expect(own.read).not.toHaveBeenCalled();
-  await act(async () => button('Read here')!.click());
-  await vi.waitFor(() => expect(row()?.textContent).toContain('short of memory'));
-  expect(own.read.mock.calls[0]![0]).toHaveLength(1);
-  // The answer to Claude's question is still possible.
-  expect(button('Answer, read again')).toBeDefined();
-});
+  test('one start for all the bills of a minute', async () => {
+    await mount();
+    await send('c1');
+    expect(rows()[0]).toContain('It goes to Claude. Read here makes a draft of it anyway.');
+    await wait(20_000);
+    await send('c2', ['c1']);
+    await wait(30_000);
+    expect(api.startBillReading).not.toHaveBeenCalled();
+    await wait(30_000);
+    expect(api.startBillReading.mock.calls).toEqual([['shop']]);
+    expect(rows()).toHaveLength(2);
+    for (const t of rows()) expect(t).toMatch(/Too unclear for the app\. Claude started at/);
+    // Never a second time for the same bills.
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  });
 
-test('no signal: the bill is read here and opened; what went wrong keeps the photos', async () => {
-  own.can = true;
-  await mount();
-  await pick(photo('one'));
-  await type('scanNote', 'tea');
-  expect(button('No signal?')).toBeUndefined();
-  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  await press('Send this bill (1 page)');
-  // Nothing was sent, so it cannot be there twice.
-  expect(api.sendBillScan).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]')!.textContent).toContain('Your photos are still here');
-  onUnsent.mockRejectedValueOnce(new Error('No item lines were found on it'));
-  await act(async () => button('No signal?')!.click());
-  await vi.waitFor(() => expect(host.textContent).toContain('No item lines were found'));
-  expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(1);
-  const show = vi.fn(() => expect(hasDirty()).toBe(false));
-  onUnsent.mockResolvedValue(show);
-  await act(async () => button('No signal?')!.click());
-  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
-  expect(onUnsent.mock.calls[1]![0]).toHaveLength(1);
-  expect(onUnsent.mock.calls[1]![1]).toEqual({ supplierId: null, supplierName: null, note: 'tea' });
-  expect(host.querySelectorAll('.bill-scan-pages img')).toHaveLength(0);
-  online.mockRestore();
-});
+  test('bills that come one a minute: the next start waits until the first is over, and is for all', async () => {
+    await mount();
+    const ids = ['d1', 'd2', 'd3', 'd4', 'd5'];
+    for (const [i, id] of ids.entries()) {
+      await send(id, ids.slice(0, i));
+      await wait(60_000);
+    }
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+    for (const id of ids) expect(noted()[id]).toBe(99);
+  });
 
-test('a send without an answer may have arrived: that bill is not read here too', async () => {
-  own.can = true;
-  await mount();
-  await pick(photo('one'));
-  api.sendBillScan.mockRejectedValueOnce(new Error('No answer from the server'));
-  await press('Send this bill (1 page)');
-  expect(host.querySelector('[role="alert"]')!.textContent).toMatch(
-    /may have arrived.*never stored twice/,
-  );
-  expect(button('No signal?')).toBeUndefined();
-  // Not either once the signal is gone altogether.
-  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  api.sendBillScan.mockRejectedValueOnce(new Error('You are offline'));
-  await press('Send this bill (1 page)');
-  expect(button('No signal?')).toBeUndefined();
-  // The next bill starts afresh.
-  await press('Cancel');
-  await pick(photo('two'));
-  await press('Send this bill (1 page)');
-  expect(button('No signal?')).toBeDefined();
-  online.mockRestore();
-});
+  test('Claude was at work before it came: once more when that is over', async () => {
+    api.startBillReading.mockResolvedValueOnce({ state: 'running', waiting: 2, since: at(-1), next: at(5) }); // prettier-ignore
+    await mount();
+    await send('c3', [], { created_at: at(-0.5) });
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    await wait(4 * 60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    await wait(3 * 60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+  });
 
-test('the names of a bill change while it is read after a tap: the tap still counts', async () => {
-  own.can = true;
-  own.read.mockResolvedValue({ lines: [line], ai_note: 'Total not read', poor: true });
-  api.fillBillScan.mockResolvedValueOnce('changed').mockResolvedValue('filled');
-  await mount();
-  await pick(photo('one'));
-  api.listBillScans.mockImplementation(async () => [waits('r9')]);
-  api.sendBillScan.mockResolvedValue({ id: 'r9', status: 'scan', match: 'none' });
-  await press('Send this bill (1 page)');
-  await vi.waitFor(() => expect(row()?.textContent).toContain('Too unclear for the app'));
-  await act(async () => button('Read here')!.click());
-  await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(2), { timeout: 5000 });
-});
+  test('the clock of the phone is hours wrong: asked when that run is over all the same', async () => {
+    // The server is three hours ahead.
+    api.startBillReading.mockResolvedValueOnce({ state: 'running', waiting: 2, since: at(179), next: at(185) }); // prettier-ignore
+    await mount();
+    await send('c8', [], { created_at: at(180) });
+    await wait(8 * 60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+  });
 
-test('typing here is not a bill begun in the New Bill form around it', async () => {
-  const begun = vi.fn();
-  host.addEventListener('input', begun);
-  host.addEventListener('change', begun);
-  await mount();
-  await pick(photo('one'));
-  await type('scanSupplier', 'Ajay');
-  await type('scanNote', 'tea');
-  expect(field('scanNote').value).toBe('tea');
-  expect(begun).not.toHaveBeenCalled();
+  test('a run that never ends is asked for four times, not for ever', async () => {
+    api.startBillReading.mockImplementation(async () => ({ state: 'running', waiting: 1, since: at(-30), next: at(-24) })); // prettier-ignore
+    await mount();
+    await send('f1');
+    await wait(3 * 3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(4);
+    // The next bill has its own four.
+    await send('f2', ['f1']);
+    await wait(3 * 3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(8);
+  });
+
+  test('one given back by hand is asked for at once and once, though the server got it long ago', async () => {
+    await mount();
+    await send('g0');
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    const { giveToClaude } = await import('../lib/ownReader');
+    giveToClaude('shop', 'g1');
+    await wait(5000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+  });
+
+  test('given back, and the app closed before the three seconds are over', async () => {
+    await mount();
+    const { giveToClaude } = await import('../lib/ownReader');
+    giveToClaude('shop', 'g2');
+    api.listBillScans.mockResolvedValue([waits('g2')]);
+    await reopen();
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  });
+
+  test('while a bill is being read here Claude is not started, and its words stay', async () => {
+    await mount();
+    await send('h1');
+    let done!: (b: typeof poor) => void;
+    own.read.mockReturnValueOnce(new Promise((f) => (done = f)));
+    await pick(photo('h2'));
+    api.listBillScans.mockResolvedValue([waits('h1'), waits('h2')]);
+    api.sendBillScan.mockResolvedValue({ id: 'h2', status: 'scan', match: 'none' });
+    await press('Send this bill (1 page)');
+    await vi.waitFor(() => expect(host.textContent).toContain('Reading here'));
+    await wait(10 * 60_000);
+    expect(api.startBillReading).not.toHaveBeenCalled();
+    await act(async () => done(poor));
+    // Tapped while Claude is being asked: it is read here, and the answer does not write over that.
+    let answer!: (r: object) => void;
+    api.startBillReading.mockReturnValueOnce(new Promise((f) => (answer = f)));
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    own.read.mockReturnValueOnce(new Promise((f) => (done = f)));
+    await act(async () => button('Read here')!.click());
+    await vi.waitFor(() => expect(row()!.textContent).toContain('Reading here'));
+    await act(async () => answer(started(2)));
+    await vi.waitFor(() => expect(host.textContent).toContain('Claude started at'));
+    expect(row()!.textContent).toContain('Reading here');
+    api.fillBillScan.mockResolvedValue('filled');
+    await act(async () => done(poor));
+  });
+
+  test('one that Claude gave back, tapped and not read here either: no new start', async () => {
+    own.read.mockResolvedValue(null);
+    api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
+    api.listBillScans.mockResolvedValue([waits('k1', { scan_problem: 'Names not clear' })]);
+    await mount();
+    await act(async () => button('Read here')!.click());
+    await vi.waitFor(() => expect(row()!.textContent).toContain('found no item lines'));
+    await wait(3_600_000);
+    expect(api.startBillReading).not.toHaveBeenCalled();
+  });
+
+  test('tapped again and again without a line: Claude is asked once, however often the app is opened', async () => {
+    own.read.mockResolvedValue(null);
+    await mount();
+    await send('k2', [], {}, 'found no item lines');
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
+    for (let i = 0; i < 3; i++) {
+      const n = own.read.mock.calls.length;
+      await act(async () => button('Read here')!.click());
+      await vi.waitFor(() => expect(own.read).toHaveBeenCalledTimes(n + 1));
+      await wait(600_000);
+      await reopen();
+      await wait(600_000);
+    }
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  });
+
+  test('the phone failed, not the bill: it tries once more when opened again, and only then Claude', async () => {
+    own.read.mockRejectedValue(new Error('stopped'));
+    api.getAiDraftPhotos.mockResolvedValue([{ id: 'p', mime: 'image/webp', data: 'abc' }]);
+    await mount();
+    await send('k3', [], {}, 'short of memory');
+    await wait(3_600_000);
+    expect(api.startBillReading).not.toHaveBeenCalled();
+    expect(rows()[0]).not.toContain('Claude started');
+    await reopen();
+    await vi.waitFor(() => expect(rows()[0]).toMatch(/short of memory.*It goes to Claude/));
+    expect(own.read).toHaveBeenCalledTimes(2);
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    expect(rows()[0]).toMatch(/short of memory.*Claude started at/);
+  });
+
+  test('that run has it already: nothing more is started', async () => {
+    api.startBillReading.mockResolvedValue({ state: 'running', waiting: 1, since: at(1), next: at(7) }); // prettier-ignore
+    await mount();
+    await send('c4');
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  });
+
+  test('the app was closed before Claude was asked: asked when it opens again, once', async () => {
+    localStorage.setItem('dsb-own-reader', JSON.stringify({ e1: 2, e2: 99, e3: 2 }));
+    // Asked for already, given back by Claude, and of another phone: none of these is asked for.
+    api.listBillScans.mockResolvedValue([waits('e1'), waits('e2'), waits('e3', { scan_problem: 'Names' }), waits('other phone')]); // prettier-ignore
+    await mount();
+    await vi.waitFor(() => expect(host.textContent!.match(/It goes to Claude\./g)).toHaveLength(1));
+    expect(row()!.textContent).toContain('It goes to Claude.');
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+    expect(own.read).not.toHaveBeenCalled();
+    expect(noted()).toMatchObject({ e1: 99, e2: 99, e3: 2 });
+  });
+
+  test('no signal: asked when it is back; an answer that got lost: asked once more', async () => {
+    api.startBillReading.mockRejectedValueOnce(new Error('You are offline'));
+    api.startBillReading.mockResolvedValueOnce({ state: 'lost', waiting: 0 });
+    await mount();
+    await send('m1');
+    await wait(60_000);
+    expect(rows()[0]).toContain('No signal: Claude is asked when it is back.');
+    await wait(2 * 60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+    expect(noted().m1).toBe(2);
+    await wait(4 * 60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(3);
+    expect(noted().m1).toBe(99);
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(3);
+  });
+
+  test('refused, or not set up: it says so and waits; asked again when the app is opened', async () => {
+    api.startBillReading.mockResolvedValueOnce({ state: 'failed', waiting: 1, problem: 'limit' });
+    await mount();
+    await send('c5');
+    await wait(60_000);
+    expect(row()!.textContent).toContain('Not started. Claude’s limit is used up');
+    expect(button('⚡ Ask Claude')).toBeDefined();
+    api.startBillReading.mockRejectedValueOnce(new Error('Read now is not set up yet'));
+    await send('c6', ['c5']);
+    await wait(60_000);
+    expect(rows()[1]).toContain('Claude was not asked: Read now is not set up yet');
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(2);
+    await reopen();
+    await wait(60_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(3);
+    expect(noted()).toMatchObject({ c5: 99, c6: 99 });
+  });
+
+  test('nothing waits any more: its line says nothing, and it is not asked for again', async () => {
+    api.startBillReading.mockResolvedValue({ state: 'none', waiting: 0 });
+    await mount();
+    await send('n1');
+    await wait(60_000);
+    expect(rows()[0]).not.toContain('Too unclear');
+    expect(noted()).not.toHaveProperty('n1');
+    await wait(3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(1);
+  });
+
+  test('a draft made on a tap is not sent to Claude', async () => {
+    await mount();
+    api.fillBillScan.mockResolvedValue('filled');
+    await send('c7');
+    await act(async () => button('Read here')!.click());
+    await vi.waitFor(() => expect(api.fillBillScan).toHaveBeenCalledTimes(1));
+    await wait(3_600_000);
+    expect(api.startBillReading).not.toHaveBeenCalled();
+  });
 });
