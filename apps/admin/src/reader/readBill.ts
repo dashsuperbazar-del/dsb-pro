@@ -160,7 +160,8 @@ function shortDay(
   const found = [...head, ...foot].flatMap((row, i) => {
     const text =
       row.words.length === 1 || (i < head.length && alone(row)) ? row.words.at(-1)!.text : '';
-    const m = /^\W*(\d\d)(\d\d)\W*$/.exec(text);
+    // "2712/-" and "₹2712" are money.
+    const m = /^[^\w₹(]*(\d\d)(\d\d)[^\w/=-]*$/.exec(text);
     const day = m && dayOf(`${m[1]}/${m[2]}`, today);
     return day && Date.parse(today) - Date.parse(day) < 7 * 864e5 ? [{ row, day, text }] : [];
   });
@@ -1141,24 +1142,25 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
       const item = byId.get(w.itemId);
       const name = remembered(w.text, item);
       if (!table) {
-        const main = BESIDE.exec(w.text)?.[1] ?? w.text;
-        // "2 Kg Choti rjm - 640": Claude writes a line down as it stands.
+        const before = BESIDE.exec(w.text)?.[1];
+        const short = before ? remembered(before, item) : '';
+        // "Tel 3 kg (sarson)" learnt for the mustard oil: "Tel" may be another item.
+        const main = short && !allNames.some((n) => keyOf(n) === keyOf(short)) ? before! : w.text;
+        // "2 Kg Choti rjm - 640": Claude writes a line down as it stands. That of "1 kg Besan 10" is the size of a "Besan 1 kg".
         const [, , unit, plainly] = /^\W*(\d{1,3}(?:\.\d+)?)\s?([a-z]+)\.?\s+(.*?)(?:\s*[-=~–]+\s*[\d,.]+\W*)?$/i.exec(main) ?? []; // prettier-ignore
-        const names = [name, remembered(main, item), ...(unit && isUnit(unit) ? [remembered(plainly!, item)] : [])]; // prettier-ignore
+        const names = [name, remembered(main, item), ...(unit && isUnit(unit) && !new RegExp(`(?<![a-z])${unit}(?![a-z])`, 'i').test(item?.name ?? '') ? [remembered(plainly!, item)] : [])]; // prettier-ignore
         return [...new Set(names)].map((text) => ({ ...w, text }));
       }
       // A printed name stands there as it did the last time, "24X10" and all. The unit behind it was put there by us.
       const bare = w.text.replace(/\s+([a-z]{1,8})\.?$/i, (all, u: string) =>
         isUnit(u) ? '' : all,
       );
-      // The word written behind the amount, on a printed bill too: "Basmati Gold 25kg (bhat)".
-      const main = BESIDE.exec(w.text)?.[1] ?? w.text;
-      return [...new Set([w.text, bare, name, main])].map((text, cut) => ({ ...w, text, cut }));
+      return [...new Set([w.text, bare, name])].map((text, cut) => ({ ...w, text, cut }));
     }),
   };
 
   /** "Choti rjm 2 kg (raajma)": the word that stood behind the amount, the owner's own whoever the bill was from. It is
-   * looked for behind an amount only. */
+   * looked for behind an amount only, and beside a name that is hard to read: "ramu wala" may stand behind any goods. */
   const besides: Known = {
     ...learnt,
     written: [
@@ -1230,7 +1232,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
         ? withoutTwo(text, true)
         : without(text);
     // The item in the word behind the amount.
-    const by = !table && !told && g.beside ? as(g, g.beside.text, g.beside.sure, besides) : null;
+    const by =
+      !table && !told && g.beside
+        ? as(g, g.beside.text, g.beside.sure, g.sure < 0.85 ? besides : learnt)
+        : null;
     const another = (id: string) => !!by?.match?.sure && by.match.itemId !== id;
     const [first, ...others] = told || table || g.checked ? [] : waysOf(g, exactNames);
     if (first) {
@@ -1606,10 +1611,10 @@ export function readBill(pages: Page[], about: About, known: Known): BillDraft |
   // The total is what the lines add up to, and yet there is a discount or freight below them.
   const apart =
     sheet.adds && !sheet.taxed ? under.filter((r) => itemsIn([r]).some((i) => !later(i))) : [];
-  // "3011L" under the total is the 30/12 of the head once more. "2710" may be what is left to pay.
+  // "3011L" under the total is the 30/12 of the head once more. "2710" and "3012/-" may be what is left to pay.
   const [, , month = 'xx', date = 'xx'] = /^(\d+)-(\d\d)-(\d\d)$/.exec(day ?? '') ?? [];
   const [one, two] = [...month].map((d) => `[${d}lzi|]`);
-  const again = new RegExp(`^\\W*${date}[1l|/-]${one}?${two}\\W*$`, 'i');
+  const again = new RegExp(`^\\s*${date}[1l|/-]${one}?${two}\\s*$`, 'i');
   const isDay = (r: Row) =>
     !!lone?.rows.includes(r) || (sheet.adds && again.test(r.text) && /[^\d\s.,]/.test(r.text));
   const also = under.filter((r) => !apart.includes(r) && !isDay(r));

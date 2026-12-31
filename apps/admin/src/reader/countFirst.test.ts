@@ -319,7 +319,17 @@ test('a number in the head is no date: only one that stands by itself there', ()
 
 test('a figure under the total that is no day is told', () => {
   const head: Put[] = [['Raju', 60, 60], ['2712', 800, 60]]; // prettier-ignore
-  for (const foot of ['2710', '27.50', '2712.00'])
+  for (const foot of [
+    '2710',
+    '27.50',
+    '2712.00',
+    '2712/-',
+    '₹2712',
+    '(2712)',
+    '2712/=',
+    '27112/-',
+    '2712-',
+  ])
     expect(read(paper(quick, { head, foot: [foot] })).ai_note).toContain(foot);
   for (const foot of ['27l2', '2711L', '27/12', '27-12'])
     expect([foot, read(paper(quick, { head, foot: [foot] })).ai_note!.includes(foot)]).toEqual([foot, false]); // prettier-ignore
@@ -365,6 +375,63 @@ test('a word behind the amount is looked for behind an amount only', () => {
   // The owner writes the same word for the goods of every supplier.
   const other: Known = { ...shop, written: [{ partyId: 'y', text: 'Choti rjm 2 kg (raajma)', itemId: 'ph', level: 1 }] }; // prettier-ignore
   expect(counted(paper([['3 ky xqTrn', 1230, 'raajma'], ['2 kg Zzik', 90], ['4 kg Besan', 400]]), other)[0]![2]).toBe('ph'); // prettier-ignore
+});
+
+test('"Oil (Refined)" learnt once does not take the Oil away, nor a packet the loose goods', () => {
+  const units = (n: string) => [{ level: 1 as const, name: n }];
+  const known: Known = {
+    items: [{ id: 'oi', name: 'Oil', units: units('Kg') }, { id: 're', name: 'Oil (Refined)', units: units('Kg') }, { id: 'be', name: 'Besan', units: units('Kg') }, { id: 'b1', name: 'Besan 1 kg', units: units('Pkt') }], // prettier-ignore
+    bought: [['oi', 85], ['re', 120], ['be', 90], ['b1', 91]].map(([itemId, r]) => ({ itemId: String(itemId), partyId: 'z', level: 1, paise: Number(r) * 100 })), // prettier-ignore
+    written: [['Oil (Refined)', 're'], ['1 kg Besan 10 - 910', 'b1']].map(([text, itemId]) => ({ partyId: 'z', text: text!, itemId: itemId!, level: 1 })), // prettier-ignore
+  };
+  const b = counted(
+    paper(
+      [
+        ['Oil 2 kg', 170],
+        ['Besan 5 kg', 450],
+      ],
+      { sure: 0.97 },
+    ),
+    known,
+  );
+  expect(b.map((l) => [l[0], l[2], l[3]])).toEqual([[2, 'oi', ''], [5, 'be', '']]); // prettier-ignore
+});
+
+test('writing that had a word behind it once is known without it too, unless it is the name of another item', () => {
+  const units = [{ level: 1 as const, name: 'Kg' }];
+  const shopOf = (names: Record<string, string>, text: string, itemId: string): Known => ({
+    items: Object.entries(names).map(([id, name]) => ({ id, name, units })),
+    bought: [],
+    written: [{ partyId: 'z', text, itemId, level: 1 }],
+  });
+  const first = (line: string, known: Known) => counted(paper([[line, 170], ['Suji 3 kg', 120]], { sure: 0.97 }), known)[0]![2]; // prettier-ignore
+  expect(first('Choti rjm 2 kg', shopOf({ ra: 'Raajma' }, 'Choti rjm 3 kg (raajma)', 'ra'))).toBe('ra'); // prettier-ignore
+  expect(first('Tel 2 kg', shopOf({ ms: 'Mustard Oil', te: 'Tel' }, 'Tel 3 kg (sarson)', 'ms'))).toBe('te'); // prettier-ignore
+});
+
+test('an item that is only called "Pudi"', () => {
+  const known: Known = { items: [item('pu', 'Pudi')], bought: [{ itemId: 'pu', partyId: 'z', level: 1, paise: 5000 }], written: [] }; // prettier-ignore
+  for (const t of ['5 pkt Pudi', '5 kg Pudi', '5 Pudi', 'Pudi 5 kg']) {
+    const b = counted(
+      paper(
+        [
+          [t, 250],
+          ['Suji 3 kg', 120],
+        ],
+        { sure: 0.97 },
+      ),
+      known,
+    );
+    expect([t, b[0]![0], b[0]![2]]).toEqual([t, 5, 'pu']);
+  }
+});
+
+test('"ramu wala" once behind the poha: a name that was read clearly is no poha', () => {
+  const known: Known = { ...shop, written: [{ partyId: 'z', text: 'Ph thk 2 kg (ramu wala)', itemId: 'ph', level: 1 }] }; // prettier-ignore
+  const line = (sure: number) => counted(paper([['Kaju Tukda 3 kg', 1230, 'ramu wala'], ['Besan 4 kg', 400]], { sure }), known)[0]!; // prettier-ignore
+  expect(line(0.95)[2]).toBe(null);
+  expect(line(0.7)[2]).toBe('ph');
+  expect(line(0.7)[3]).toContain('check');
 });
 
 test('a line that Claude wrote down as it stands is remembered without its count and amount', () => {

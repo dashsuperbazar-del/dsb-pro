@@ -33,6 +33,7 @@ and never a reason to give up. Design and field list: `docs/AI_ENTRIES_DESIGN.md
 6. Then each name, in this order, stopping at the first that settles it:
    A word behind the amount, in another hand or pen, is the owner's own name for that line ("1 kg Jra sbt - 310 Jeera"). It counts as
    much as the writing itself; keep it at the end of `source_text` in brackets ("1 kg Jra sbt - 310 (Jeera)"): the app learns it as a name.
+   On a printed bill leave it out of `source_text`: there "SOAP (LUX)" is the printed name.
    Not a word that only ticks the line off or tells of money: paid, cash, due, baki, jama, each, loose, free, return, not come, ok.
    a. the owner's `note`: item names in the order of the bill, top to bottom. Same count as the lines: line by line. Another count:
    only where the writing or the rate agrees;

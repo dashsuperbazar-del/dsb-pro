@@ -246,11 +246,12 @@ photo goes to an outside service. About 14 MB is fetched once, at the first bill
   "5 Dr Oil"). Every line changed that way carries `check`. "24 Rin soap" stays 24 where the last price says so. "Pudi" is a unit in front
   of a name and a word of one behind it ("Haldi Pudi 24 kg").
 - **A day without its stroke** ("2812") is taken only from the last week, where it stands alone or apart from the other writing at the head; never
-  behind a word for another number (no, ph, pin, bal, adv, shop …). Under the total only writing with a stroke ("2811L") may be passed over
-  as that day; a plain figure is always told.
+  behind a word for another number (no, ph, pin, bal, adv, shop …). Under the total only writing with a stroke in it ("2811L") may be passed over
+  as that day; a plain figure, "2812/-" and "₹2812" are always told.
 - **A word behind the amount** ("310 Jeera") is the owner's own name for the line. It finds the item where the line's own name does
   not (always `check`), and is kept in brackets in `source_text`, so the app learns it; what was learnt from it is looked for behind an amount
-  only. Two names for two different items: asked. Words of money or a tick (paid, baki, each, not come) are no names.
+  only. Two names for two different items: asked. Words of money or a tick (paid, baki, each, not come) are no names. By hand only: on a
+  printed bill "SOAP (LUX)" is the printed name, and nothing is taken off it.
 - **Which figure is the amount**: the bill is first taken as it is written, and nothing else is tried where that comes to the total. The amount is
   the last figure of the line ("Badi 12x10 120 2400"; gross, then net). Only where that comes to no total may an earlier one be it that count × rate gives: the last ones are then the sum so far, or stand on the paper behind ("27 beside ₹4,500 is left out").
 - **"1,25000"** is a lakh whose second comma was not read, unless the total says 1,250.00; `check` in any case. "200g x 15" is a size and a count.

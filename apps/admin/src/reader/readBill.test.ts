@@ -159,16 +159,19 @@ test('a printed bill: supplier by its GST number, and every line checks itself',
   expect(bill.lines[1]!.item_id).toBeUndefined();
 });
 
-test('a printed line is known again, whatever the owner wrote behind its amount', () => {
+test('"SOAP (LUX)" printed once makes no Lux of a "SOAP"', () => {
   const col = [60, 480, 600, 760];
   const line = (y: number, ...cells: string[]): Put[] => cells.map((c, i) => [c, col[i]!, y, { size: 22 }]); // prettier-ignore
-  const seen = (text: string) =>
+  const read = (name: string) =>
     readBill(
-      [fakePage([['GSTIN 21ABCDE1234F1Z5', 60, 60, { size: 24 }], ...line(200, 'Description', 'Qty', 'Rate', 'Amount'), ...line(250, 'TATA SALT 1KG', '4', '520.00', '2080.00'), ...line(290, 'GLOW SOAP 75G', '12', '30.50', '366.00')])], // prettier-ignore
+      [fakePage([['GSTIN 21ABCDE1234F1Z5', 60, 60, { size: 24 }], ...line(200, 'Description', 'Qty', 'Rate', 'Amount'), ...line(250, 'TATA SALT 1KG', '4', '520.00', '2080.00'), ...line(290, name, '12', '30.00', '360.00')])], // prettier-ignore
       about,
-      { ...known, written: [{ partyId: 'ram', text, itemId: 'wheel', level: 1 }] },
+      {
+        items: [...known.items, { id: 'lux', name: 'Lux', units: [{ level: 1, name: 'Pcs' }] }],
+        bought: [...known.bought, { itemId: 'lux', partyId: 'ram', level: 1, paise: 3000 }],
+        written: [{ partyId: 'ram', text: 'SOAP (LUX)', itemId: 'lux', level: 1 }],
+      },
     )!.lines[1]!;
-  const line2 = seen('GLOW SOAP 75G (nahane ka)');
-  expect(line2.item_id).toBe('wheel');
-  expect(line2.flags).toEqual(seen('GLOW SOAP 75G').flags);
+  expect(read('SOAP (LUX)').item_id).toBe('lux');
+  expect(read('SOAP').item_id).toBeUndefined();
 });
