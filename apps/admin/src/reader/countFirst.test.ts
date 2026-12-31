@@ -178,6 +178,18 @@ test('the day without its stroke, beside other writing at the head', () => {
   expect(old.bill_date).toBeUndefined();
 });
 
+test('2712 rupees are no day, and what stands below a sum that does not agree is told', () => {
+  // A line above the ones that add up.
+  const line: Put[] = [['Kaju tukda', 60, 130], ['2712', 600, 130]]; // prettier-ignore
+  const above = read(paper(quick, { head: line }));
+  expect(above.bill_date).toBeUndefined();
+  expect(above.ai_note).toContain('Kaju tukda');
+  const day: Put[] = [['M/S', 60, 60], ['mono', 200, 60], ['2712', 800, 60]]; // prettier-ignore
+  const b = readBill([fakePage([...day, ['Badi 5 kg', 60, 200], ['245', 600, 200], ['Suji 3 kg', 60, 270], ['120', 600, 270], ['Total', 300, 340], ['999', 600, 340], ['2711L', 600, 410]])], about, none)!; // prettier-ignore
+  expect(b.bill_date).toBe('2026-12-27');
+  expect(b.ai_note).toContain('2711L');
+});
+
 test('nothing of use on most lines: it waits for Claude, though the amounts add up', () => {
   expect(read(paper(quick)).poor).toBe(true);
   // Read clearly, new names are of use.

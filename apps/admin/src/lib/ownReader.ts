@@ -219,8 +219,8 @@ async function startClaude(shopId: string) {
     const late = r.state === 'running' ? bills.filter(([, at]) => at > Date.parse(r.since!)) : [];
     // Asked once: opening the app again does not ask again.
     for (const b of bills) if (!late.includes(b)) setTries(b[0], MOST + 1);
-    if (!late.length) more = 0;
-    if (!late.length || more++ > 2) return;
+    more = late.length && more < 3 ? more + 1 : 0;
+    if (!more) return;
     late.forEach(([id, since]) => forClaude.set(id, since));
     startSoon(shopId, Math.max(SOON, Date.parse(r.next!) - Date.now() + 5000));
   } catch {

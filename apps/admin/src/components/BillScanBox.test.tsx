@@ -746,6 +746,10 @@ describe('what the app cannot read goes to Claude by itself', () => {
     await send('f1');
     await wait(3 * 3_600_000);
     expect(api.startBillReading).toHaveBeenCalledTimes(4);
+    // The next bill has its own four.
+    await send('f2', ['f1']);
+    await wait(3 * 3_600_000);
+    expect(api.startBillReading).toHaveBeenCalledTimes(8);
   });
 
   test('one given back by hand is asked for once, though the server got it long ago', async () => {
